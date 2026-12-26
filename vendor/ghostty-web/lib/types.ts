@@ -1,0 +1,541 @@
+/**
+ * TypeScript type definitions for libghostty-vt WASM API
+ * Based on include/ghostty/vt/*.h from Ghostty repository
+ */
+
+// ============================================================================
+// Key Encoder Types
+// ============================================================================
+
+/**
+ * Kitty keyboard protocol flags
+ * From include/ghostty/vt/key/encoder.h
+ */
+export enum KittyKeyFlags {
+  DISABLED = 0,
+  DISAMBIGUATE = 1 << 0, // Disambiguate escape codes
+  REPORT_EVENTS = 1 << 1, // Report press and release
+  REPORT_ALTERNATES = 1 << 2, // Report alternate key codes
+  REPORT_ALL = 1 << 3, // Report all events
+  REPORT_ASSOCIATED = 1 << 4, // Report associated text
+  ALL = 0x1f, // All flags enabled
+}
+
+/**
+ * Key encoder options
+ */
+export enum KeyEncoderOption {
+  CURSOR_KEY_APPLICATION = 0, // DEC mode 1
+  KEYPAD_KEY_APPLICATION = 1, // DEC mode 66
+  IGNORE_KEYPAD_WITH_NUMLOCK = 2, // DEC mode 1035
+  ALT_ESC_PREFIX = 3, // DEC mode 1036
+  MODIFY_OTHER_KEYS_STATE_2 = 4, // xterm modifyOtherKeys
+  KITTY_KEYBOARD_FLAGS = 5, // Kitty protocol flags
+  WIN32_INPUT = 6, // ConPTY key records; reset by syncFromTerminal
+}
+
+/**
+ * Key action
+ */
+export enum KeyAction {
+  RELEASE = 0,
+  PRESS = 1,
+  REPEAT = 2,
+}
+
+/**
+ * Physical key codes matching Ghostty's internal Key enum.
+ * These values are used by Ghostty's key encoder to produce correct escape sequences.
+ * Reference: ghostty/src/input/key.zig
+ */
+export enum Key {
+  // Unidentified key
+  UNIDENTIFIED = 0,
+
+  // Writing System Keys
+  GRAVE = 1, // ` and ~
+  BACKSLASH = 2, // \ and |
+  BRACKET_LEFT = 3, // [ and {
+  BRACKET_RIGHT = 4, // ] and }
+  COMMA = 5, // , and <
+  ZERO = 6,
+  ONE = 7,
+  TWO = 8,
+  THREE = 9,
+  FOUR = 10,
+  FIVE = 11,
+  SIX = 12,
+  SEVEN = 13,
+  EIGHT = 14,
+  NINE = 15,
+  EQUAL = 16, // = and +
+  INTL_BACKSLASH = 17,
+  INTL_RO = 18,
+  INTL_YEN = 19,
+  A = 20,
+  B = 21,
+  C = 22,
+  D = 23,
+  E = 24,
+  F = 25,
+  G = 26,
+  H = 27,
+  I = 28,
+  J = 29,
+  K = 30,
+  L = 31,
+  M = 32,
+  N = 33,
+  O = 34,
+  P = 35,
+  Q = 36,
+  R = 37,
+  S = 38,
+  T = 39,
+  U = 40,
+  V = 41,
+  W = 42,
+  X = 43,
+  Y = 44,
+  Z = 45,
+  MINUS = 46, // - and _
+  PERIOD = 47, // . and >
+  QUOTE = 48, // ' and "
+  SEMICOLON = 49, // ; and :
+  SLASH = 50, // / and ?
+
+  // Functional Keys
+  ALT_LEFT = 51,
+  ALT_RIGHT = 52,
+  BACKSPACE = 53,
+  CAPS_LOCK = 54,
+  CONTEXT_MENU = 55,
+  CONTROL_LEFT = 56,
+  CONTROL_RIGHT = 57,
+  ENTER = 58,
+  META_LEFT = 59,
+  META_RIGHT = 60,
+  SHIFT_LEFT = 61,
+  SHIFT_RIGHT = 62,
+  SPACE = 63,
+  TAB = 64,
+  CONVERT = 65,
+  KANA_MODE = 66,
+  NON_CONVERT = 67,
+
+  // Control Pad Section
+  DELETE = 68,
+  END = 69,
+  HELP = 70,
+  HOME = 71,
+  INSERT = 72,
+  PAGE_DOWN = 73,
+  PAGE_UP = 74,
+
+  // Arrow Pad Section
+  DOWN = 75,
+  LEFT = 76,
+  RIGHT = 77,
+  UP = 78,
+
+  // Numpad Section
+  NUM_LOCK = 79,
+  KP_0 = 80,
+  KP_1 = 81,
+  KP_2 = 82,
+  KP_3 = 83,
+  KP_4 = 84,
+  KP_5 = 85,
+  KP_6 = 86,
+  KP_7 = 87,
+  KP_8 = 88,
+  KP_9 = 89,
+  KP_PLUS = 90, // Keypad +
+  KP_BACKSPACE = 91,
+  KP_CLEAR = 92,
+  KP_CLEAR_ENTRY = 93,
+  KP_COMMA = 94,
+  KP_PERIOD = 95, // Keypad .
+  KP_DIVIDE = 96, // Keypad /
+  KP_ENTER = 97, // Keypad Enter
+  KP_EQUAL = 98,
+  KP_MEMORY_ADD = 99,
+  KP_MEMORY_CLEAR = 100,
+  KP_MEMORY_RECALL = 101,
+  KP_MEMORY_STORE = 102,
+  KP_MEMORY_SUBTRACT = 103,
+  KP_MULTIPLY = 104, // Keypad *
+  KP_PAREN_LEFT = 105,
+  KP_PAREN_RIGHT = 106,
+  KP_MINUS = 107, // Keypad -
+  KP_SEPARATOR = 108,
+  NUMPAD_UP = 109,
+  NUMPAD_DOWN = 110,
+  NUMPAD_RIGHT = 111,
+  NUMPAD_LEFT = 112,
+  NUMPAD_BEGIN = 113,
+  NUMPAD_HOME = 114,
+  NUMPAD_END = 115,
+  NUMPAD_INSERT = 116,
+  NUMPAD_DELETE = 117,
+  NUMPAD_PAGE_UP = 118,
+  NUMPAD_PAGE_DOWN = 119,
+
+  // Function Keys
+  ESCAPE = 120,
+  F1 = 121,
+  F2 = 122,
+  F3 = 123,
+  F4 = 124,
+  F5 = 125,
+  F6 = 126,
+  F7 = 127,
+  F8 = 128,
+  F9 = 129,
+  F10 = 130,
+  F11 = 131,
+  F12 = 132,
+  F13 = 133,
+  F14 = 134,
+  F15 = 135,
+  F16 = 136,
+  F17 = 137,
+  F18 = 138,
+  F19 = 139,
+  F20 = 140,
+  F21 = 141,
+  F22 = 142,
+  F23 = 143,
+  F24 = 144,
+  F25 = 145,
+  FN_LOCK = 146,
+  PRINT_SCREEN = 147,
+  SCROLL_LOCK = 148,
+  PAUSE = 149,
+
+  // Media Keys
+  BROWSER_BACK = 150,
+  BROWSER_FAVORITES = 151,
+  BROWSER_FORWARD = 152,
+  BROWSER_HOME = 153,
+  BROWSER_REFRESH = 154,
+  BROWSER_SEARCH = 155,
+  BROWSER_STOP = 156,
+  EJECT = 157,
+  LAUNCH_APP_1 = 158,
+  LAUNCH_APP_2 = 159,
+  LAUNCH_MAIL = 160,
+  MEDIA_PLAY_PAUSE = 161,
+  MEDIA_SELECT = 162,
+  MEDIA_STOP = 163,
+  MEDIA_TRACK_NEXT = 164,
+  MEDIA_TRACK_PREVIOUS = 165,
+  POWER = 166,
+  SLEEP = 167,
+  AUDIO_VOLUME_DOWN = 168,
+  AUDIO_VOLUME_MUTE = 169,
+  AUDIO_VOLUME_UP = 170,
+  WAKE_UP = 171,
+
+  // Clipboard Keys
+  COPY = 172,
+  CUT = 173,
+  PASTE = 174,
+}
+
+/**
+ * Modifier keys
+ */
+export enum Mods {
+  NONE = 0,
+  SHIFT = 1 << 0,
+  CTRL = 1 << 1,
+  ALT = 1 << 2,
+  SUPER = 1 << 3, // Windows/Command key
+  CAPSLOCK = 1 << 4,
+  NUMLOCK = 1 << 5,
+}
+
+/**
+ * Key event structure
+ */
+export interface KeyEvent {
+  action: KeyAction;
+  key: Key;
+  mods: Mods;
+  consumedMods?: Mods;
+  composing?: boolean;
+  utf8?: string;
+  unshiftedCodepoint?: number;
+  /** Optional Windows message data for WIN32_INPUT. VT infers omitted fields. */
+  win32?: {
+    /** WM_KEYDOWN/UP virtual key (0..255; zero means infer). */
+    virtualKey?: number;
+    /** Low byte of the scan code (0..255; zero means infer). */
+    scanCode?: number;
+    /** Extended-key bit, used only with a nonzero scan code. */
+    extended?: boolean;
+    /** WM_CHAR UTF-16 code unit; explicit zero means no character. */
+    unicodeChar?: number;
+  };
+}
+
+// ============================================================================
+// Terminal Types
+// ============================================================================
+
+/**
+ * Dirty state from RenderState
+ */
+export enum DirtyState {
+  NONE = 0,
+  PARTIAL = 1,
+  FULL = 2,
+}
+
+/**
+ * Cursor state from RenderState: position, viewport position, visibility
+ * (DECTCEM) and the DECSCUSR style/blink.
+ */
+export interface RenderStateCursor {
+  x: number;
+  y: number;
+  viewportX: number; // -1 if not in viewport
+  viewportY: number;
+  visible: boolean;
+  blinking: boolean;
+  style: 'block' | 'underline' | 'bar';
+  /**
+   * The cursor is on the spacer tail of a wide character (RenderState
+   * `cursor.viewport.wide_tail`). Reported by render views only; when absent,
+   * the renderer derives it from the row.
+   */
+  wideTail?: boolean;
+}
+
+/**
+ * Default colors from RenderState (`cursor` is null when unset).
+ */
+export interface RenderStateColors {
+  background: RGB;
+  foreground: RGB;
+  cursor: RGB | null;
+}
+
+/**
+ * Terminal configuration.
+ * RGB values use 0xRRGGBB. Without colorPresence, 0 means "use the default";
+ * explicit presence distinguishes pure black from the default.
+ */
+export interface GhosttyTerminalConfig {
+  /** Native page-granular physical-line budget; zero disables history. */
+  scrollbackLimit?: number;
+  fgColor?: number;
+  bgColor?: number;
+  cursorColor?: number;
+  palette?: number[];
+  /** Explicit color presence; when absent, a 0 color means the default. */
+  colorPresence?: {
+    foreground?: boolean;
+    background?: boolean;
+    cursor?: boolean;
+    /** Bit i marks palette[i] as explicitly set, including pure black. */
+    palette?: number;
+  };
+}
+
+/**
+ * Opaque terminal pointer (WASM memory address)
+ */
+export type TerminalHandle = number;
+
+/**
+ * Public renderer cell DTO. The bridge translates upstream render cells into
+ * this stable shape.
+ */
+export interface GhosttyCell {
+  codepoint: number; // u32 (Unicode codepoint - first codepoint of grapheme)
+  fg_r: number; // u8 (foreground red)
+  fg_g: number; // u8 (foreground green)
+  fg_b: number; // u8 (foreground blue)
+  bg_r: number; // u8 (background red)
+  bg_g: number; // u8 (background green)
+  bg_b: number; // u8 (background blue)
+  flags: number; // style flags bitfield (CellFlags)
+  width: number; // u8 (character width: 1=normal, 2=wide, etc.)
+  hyperlink_id: number; // 0 = no link; >0 = opaque link id, equal on cells with the same URI
+  grapheme_len: number; // u8 (number of extra codepoints beyond first)
+  /** Whether fg/bg are the default colors (absent: unknown; renderers treat black bg as default). */
+  fg_default?: boolean;
+  bg_default?: boolean;
+  /** No native RGB background: leave the canvas theme (including its alpha) visible. */
+  bg_use_theme?: boolean;
+  /**
+   * SGR 4:x variant: 0 none, 1 single, 2 double, 3 curly, 4 dotted, 5 dashed.
+   * When absent, CellFlags.UNDERLINE denotes a single underline.
+   */
+  underline_style?: UnderlineStyle;
+  /** Underline color (SGR 58) as 0xRRGGBB; -1 or absent: the text color. */
+  underline_color?: number;
+}
+
+/**
+ * Underline variants, numbered like upstream GhosttySgrUnderline.
+ */
+export enum UnderlineStyle {
+  NONE = 0,
+  SINGLE = 1,
+  DOUBLE = 2,
+  CURLY = 3,
+  DOTTED = 4,
+  DASHED = 5,
+}
+
+/**
+ * RGB color
+ */
+export interface RGB {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/**
+ * Cell style flags (bitfield)
+ */
+export enum CellFlags {
+  BOLD = 1 << 0,
+  ITALIC = 1 << 1,
+  UNDERLINE = 1 << 2,
+  STRIKETHROUGH = 1 << 3,
+  INVERSE = 1 << 4,
+  INVISIBLE = 1 << 5,
+  BLINK = 1 << 6,
+  FAINT = 1 << 7,
+  OVERLINE = 1 << 8,
+}
+
+/**
+ * Cursor position and visibility
+ */
+export interface Cursor {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+// ============================================================================
+// Link Detection System
+// ============================================================================
+
+/**
+ * Represents a coordinate in the terminal buffer
+ */
+export interface IBufferCellPosition {
+  x: number; // Column (0-based)
+  y: number; // Row (0-based, absolute buffer position)
+}
+
+/**
+ * Represents a range in the terminal buffer
+ * Can span multiple lines for wrapped links
+ */
+export interface IBufferRange {
+  start: IBufferCellPosition;
+  end: IBufferCellPosition; // Inclusive
+}
+
+/**
+ * Represents a detected link in the terminal (zero-based, internal).
+ */
+export interface ILink {
+  /** The URL or text of the link */
+  text: string;
+
+  /** The range of the link in the buffer (may span multiple lines) */
+  range: IBufferRange;
+
+  /** Decorations to show while hovered. Both default to true when unset. */
+  readonly decorations?: XtermLinkDecorations;
+
+  /** Called on a link click. The provider decides which modifiers are required. */
+  activate(event: MouseEvent): void;
+
+  /**
+   * Optional: called when mouse enters/leaves the link, with the mouse event
+   * that caused the change when there is one.
+   */
+  hover?(isHovered: boolean, event?: MouseEvent): void;
+
+  /** Optional: called to clean up resources */
+  dispose?(): void;
+}
+
+/**
+ * Provides link detection for a specific type of link (zero-based, internal).
+ * Examples: OSC 8 hyperlinks, URL regex detection
+ */
+export interface ILinkProvider {
+  /**
+   * Provide links for a given row
+   * @param y Absolute row in buffer (0-based)
+   * @param callback Called with detected links (or undefined if none)
+   */
+  provideLinks(y: number, callback: (links: ILink[] | undefined) => void): void;
+
+  /** Optional: called when terminal is disposed */
+  dispose?(): void;
+}
+
+/** A zero-based provider as LinkDetector consumes it. */
+export type InternalLinkProvider = ILinkProvider;
+
+/** An xterm.js 5.5.0 buffer position: `x` and `y` are both one-based. */
+export interface XtermBufferCellPosition {
+  /** Column (1-based). */
+  x: number;
+  /** Absolute buffer line (1-based, including scrollback). */
+  y: number;
+}
+
+/** An xterm.js 5.5.0 buffer range. Both ends are inclusive. */
+export interface XtermBufferRange {
+  start: XtermBufferCellPosition;
+  end: XtermBufferCellPosition;
+}
+
+/** xterm.js 5.5.0 `ILinkDecorations`. */
+export interface XtermLinkDecorations {
+  /** Whether the cursor is set to pointer. */
+  pointerCursor: boolean;
+  /** Whether the underline is visible. */
+  underline: boolean;
+}
+
+/** xterm.js 5.5.0 public `ILink`, with a one-based range. */
+export interface XtermLink {
+  /** The buffer range of the link (1-based, inclusive). */
+  range: XtermBufferRange;
+  /** The text of the link. */
+  text: string;
+  /** Decorations to show while hovered. Both default to true when unset. */
+  decorations?: XtermLinkDecorations;
+  /** Called when the link is activated. */
+  activate(event: MouseEvent, text: string): void;
+  /** Called when the mouse starts hovering the link. */
+  hover?(event: MouseEvent, text: string): void;
+  /** Called when the mouse stops hovering the link. */
+  leave?(event: MouseEvent, text: string): void;
+  /** Called to clean up resources. */
+  dispose?(): void;
+}
+
+/** xterm.js 5.5.0 public `ILinkProvider`. */
+export interface XtermLinkProvider {
+  /**
+   * Provide the links on a buffer line.
+   * @param bufferLineNumber Absolute buffer line (1-based, including scrollback)
+   * @param callback Called with the line's links, or undefined if none
+   */
+  provideLinks(bufferLineNumber: number, callback: (links: XtermLink[] | undefined) => void): void;
+}
