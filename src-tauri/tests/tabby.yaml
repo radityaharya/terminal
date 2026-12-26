@@ -1,0 +1,82 @@
+# Invented for tests. Not taken from a real Tabby config.
+version: 7
+profiles:
+  - id: ssh:custom:box-a:1
+    type: ssh
+    name: box-a
+    group: group-1
+    icon: fas fa-key
+    color: '#9fe3e8'
+    weight: 2
+    options:
+      host: a.example.test
+      user: tester
+      port: 2222
+      auth: password
+      password: hunter2
+      privateKeys:
+        - file:///keys/example
+      algorithms: {}
+      scripts: []
+      forwardedPorts: []
+  - id: ssh:custom:box-b:2
+    type: ssh
+    name: box-b
+    group: group-1
+    icon: fas fa-server
+    color: '#abc'
+    weight: 1
+    options:
+      host: b.example.test
+  - id: local:custom:notes:3
+    type: local
+    name: Notes
+    weight: 3
+    options:
+      command: /bin/bash
+      args: ['-l']
+      cwd: /tmp
+  - id: serial:custom:4
+    type: serial
+    name: Serial thing
+    options: {}
+groups:
+  - id: group-1
+    name: Example
+hotkeys:
+  toggle-window:
+    - Ctrl-Space
+  new-tab:
+    - Ctrl-Shift-T
+  zoom-out:
+    - Ctrl--
+    - Ctrl-Shift--
+  pane-nav-left:
+    - Ctrl-Alt-Left
+  clear: []
+  profile: {}
+terminal:
+  font: FiraCode Nerd Font
+  fontSize: 14
+  fontWeight: 400
+  fontWeightBold: 600
+  linePadding: 2
+  ligatures: false
+  cursor: underline
+  cursorBlink: false
+  copyOnSelect: false
+  rightClick: menu
+  scrollbackLines: 12000
+  minimumContrastRatio: 4
+  colorScheme:
+    name: Dusk
+    foreground: '#eeeeee'
+    background: '#101010'
+    cursor: '#fc0'
+    colors: ['#000000', '#ff0000', '#00ff00', '#ffff00', '#0000ff', '#ff00ff', '#00ffff', '#cccccc',
+             '#444444', '#ff4444', '#44ff44', '#ffff44', '#4444ff', '#ff44ff', '#44ffff', '#ffffff']
+appearance:
+  colorSchemeMode: dark
+profileDefaults:
+  ssh:
+    disableDynamicTitle: true

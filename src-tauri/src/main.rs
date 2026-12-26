@@ -1,0 +1,361 @@
+
+mod config;
+mod desktop;
+mod launch;
+mod marks;
+mod session;
+mod tabby;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use ts_rs::TS;
+
+use config::{SavedTabs, Settings, Store, Target, Window};
+use marks::{Mark, Scanner};
+use session::{Output, Session, Size};
+use tabby::ImportSummary;
+
+/// First byte of every message on a session's channel.
+const DATA: u8 = 0;
+const EVENT: u8 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+enum SessionEvent {
+    Connected,
+    CommandStarted,
+    CommandFinished { code: Option<i32> },
+    WorkingDirectory { path: String },
+    Exited { code: Option<i32>, signal: Option<i32> },
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+struct SessionRequest {
+    pane: String,
+    /// The login shell when missing.
+    profile: Option<String>,
+    cwd: Option<String>,
+    size: PaneSize,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+struct PaneSize {
+    cols: u16,
+    rows: u16,
+    /// Device pixels.
+    width: u16,
+    height: u16,
+}
+
+impl From<PaneSize> for Size {
+    fn from(PaneSize { cols, rows, width, height }: PaneSize) -> Self {
+        Self { cols, rows, width, height }
+    }
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+struct Startup {
+    settings: Settings,
+    tabs: SavedTabs,
+    first_run: bool,
+    /// Where a settings file that could not be read was kept.
+    set_aside: Option<String>,
+    /// Whether Tabby has a config file to import.
+    tabby_found: bool,
+    home: String,
+    system_dark: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+struct Imported {
+    settings: Settings,
+    summary: ImportSummary,
+}
+
+struct App {
+    store: Store,
+    settings: Mutex<Settings>,
+    sessions: Mutex<HashMap<String, Session>>,
+    zsh: PathBuf,
+}
+
+impl App {
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
+        guard(&self.sessions)
+    }
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn tabby_config(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().config_dir().ok()?.join("tabby/config.yaml"))
+}
+
+#[tauri::command]
+fn startup(app: AppHandle, state: State<App>) -> Startup {
+    let loaded = state.store.settings();
+    *guard(&state.settings) = loaded.value.clone();
+    Startup {
+        settings: loaded.value,
+        tabs: state.store.tabs(),
+        first_run: loaded.first_run,
+        set_aside: loaded.set_aside.map(|path| path.display().to_string()),
+        tabby_found: tabby_config(&app).is_some_and(|path| path.is_file()),
+        home: config::home().display().to_string(),
+        system_dark: desktop::prefers_dark(),
+    }
+}
+
+#[tauri::command]
+fn open_session(
+    state: State<App>,
+    request: SessionRequest,
+    channel: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
+    let target = match &request.profile {
+        None => None,
+        Some(id) => {
+            let settings = guard(&state.settings);
+            let profile = settings.profiles.iter().find(|profile| profile.id == *id);
+            Some(profile.ok_or("This profile was deleted.")?.target.clone())
+        }
+    };
+    let local = !matches!(target, Some(Target::Ssh { .. }));
+    let launch = launch::launch(target.as_ref(), request.cwd.map(PathBuf::from), &state.zsh);
+
+    let mut scanner = Scanner::default();
+    let mut directory = None;
+    let send_event = {
+        let channel = channel.clone();
+        move |event: SessionEvent| {
+            let mut message = vec![EVENT];
+            serde_json::to_writer(&mut message, &event).is_ok()
+                && channel.send(InvokeResponseBody::Raw(message)).is_ok()
+        }
+    };
+    let emit = move |pid, output| match output {
+        Output::Exit { code, signal } => send_event(SessionEvent::Exited { code, signal }),
+        Output::Data(data) => {
+            let marks = scanner.scan(&data);
+            let mut message = Vec::with_capacity(data.len() + 1);
+            message.push(DATA);
+            message.extend(data);
+            let mut open = channel.send(InvokeResponseBody::Raw(message)).is_ok();
+            for mark in marks {
+                open &= match mark {
+                    Mark::Connected => send_event(SessionEvent::Connected),
+                    Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
+                    Mark::CommandFinished(code) => {
+                        send_event(SessionEvent::CommandFinished { code })
+                    }
+                    Mark::Title => {
+                        let now = session::working_directory(pid).filter(|_| local);
+                        if now.is_none() || now == directory {
+                            true
+                        } else {
+                            directory = now;
+                            let path = directory.as_ref().map(|path| path.display().to_string());
+                            send_event(SessionEvent::WorkingDirectory {
+                                path: path.unwrap_or_default(),
+                            })
+                        }
+                    }
+                };
+            }
+            open
+        }
+    };
+    let session = Session::spawn(&launch, request.size.into(), emit).map_err(|error| {
+        format!("Couldn’t start {}: {error}", launch.program.to_string_lossy())
+    })?;
+    state.sessions().insert(request.pane, session);
+    Ok(())
+}
+
+/// Raw bytes, with the pane in a header, so input skips JSON.
+#[tauri::command]
+fn write_session(state: State<App>, request: Request) -> Result<(), String> {
+    let pane = request.headers().get("pane").and_then(|pane| pane.to_str().ok());
+    let (Some(pane), InvokeBody::Raw(data)) = (pane, request.body()) else {
+        return Err("Malformed input request.".into());
+    };
+    let sessions = state.sessions();
+    sessions.get(pane).ok_or("This session has ended.")?.write(data);
+    Ok(())
+}
+
+#[tauri::command]
+fn acknowledge_session(state: State<App>, pane: &str, bytes: usize) {
+    if let Some(session) = state.sessions().get(pane) {
+        session.acknowledge(bytes);
+    }
+}
+
+#[tauri::command]
+fn resize_session(state: State<App>, pane: &str, size: PaneSize) -> Result<(), String> {
+    match state.sessions().get(pane) {
+        Some(session) => session.resize(size.into()).map_err(|error| error.to_string()),
+        None => Ok(()),
+    }
+}
+
+#[tauri::command]
+fn close_session(state: State<App>, pane: &str) {
+    state.sessions().remove(pane);
+}
+
+/// Of these panes, the ones running something in front of their shell.
+#[tauri::command]
+fn busy_sessions(state: State<App>, panes: Vec<String>) -> Vec<String> {
+    let sessions = state.sessions();
+    let busy = |pane: &String| sessions.get(pane).is_some_and(Session::is_busy);
+    panes.into_iter().filter(busy).collect()
+}
+
+/// The directory the shell is in now, even without shell integration.
+#[tauri::command]
+fn session_directory(state: State<App>, pane: &str) -> Option<String> {
+    let path = state.sessions().get(pane)?.working_directory()?;
+    Some(path.display().to_string())
+}
+
+#[tauri::command(async)]
+fn save_settings(state: State<App>, mut settings: Settings) -> Result<Settings, String> {
+    settings.sanitize();
+    let mut current = guard(&state.settings);
+    let saved = state.store.save_settings(&settings);
+    saved.map_err(|error| format!("Couldn’t save settings: {error}"))?;
+    current.clone_from(&settings);
+    Ok(settings)
+}
+
+#[tauri::command(async)]
+fn save_tabs(state: State<App>, tabs: SavedTabs) -> Result<(), String> {
+    state.store.save_tabs(&tabs).map_err(|error| format!("Couldn’t save tabs: {error}"))
+}
+
+#[tauri::command(async)]
+fn import_tabby(app: AppHandle, state: State<App>) -> Result<Imported, String> {
+    let path = tabby_config(&app).ok_or("There is no config folder.")?;
+    let yaml = std::fs::read_to_string(&path)
+        .map_err(|error| format!("Couldn’t read {}: {error}", path.display()))?;
+    let mut current = guard(&state.settings);
+    let mut settings = current.clone();
+    let summary = tabby::import(&yaml, &mut settings)?;
+    let saved = state.store.save_settings(&settings);
+    saved.map_err(|error| format!("Couldn’t save settings: {error}"))?;
+    current.clone_from(&settings);
+    Ok(Imported { settings, summary })
+}
+
+/// Closes for real, after the interface has asked about running programs.
+#[tauri::command]
+fn quit(app: AppHandle, state: State<App>) {
+    remember_window(&app, &state.store);
+    state.sessions().clear();
+    app.exit(0);
+}
+
+fn remember_window(app: &AppHandle, store: &Store) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let mut saved = store.window();
+    saved.maximized = window.is_maximized().unwrap_or(false);
+    let fullscreen = window.is_fullscreen().unwrap_or(false);
+    if !saved.maximized
+        && !fullscreen
+        && let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor())
+    {
+        let size = size.to_logical(scale);
+        saved = Window { width: size.width, height: size.height, maximized: false };
+    }
+    if let Err(error) = store.save_window(&saved) {
+        eprintln!("Couldn’t save the window size: {error}");
+    }
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let directory = app.path().app_config_dir()?;
+    let store = Store::new(directory)?;
+    let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
+    let window = store.window();
+    app.manage(App {
+        store,
+        settings: Mutex::default(),
+        sessions: Mutex::default(),
+        zsh,
+    });
+    let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .title("Terminal")
+        .inner_size(window.width, window.height)
+        .min_inner_size(400.0, 260.0)
+        .maximized(window.maximized)
+        .decorations(false)
+        .background_color(if desktop::prefers_dark() {
+            tauri::window::Color(18, 17, 14, 255)
+        } else {
+            tauri::window::Color(245, 243, 238, 255)
+        })
+        .build()?;
+    let handle = app.handle().clone();
+    main.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = handle.emit("close-requested", ());
+        }
+    });
+    let handle = app.handle().clone();
+    desktop::watch_theme(move |dark| {
+        let _ = handle.emit("system-theme", dark);
+    });
+    Ok(())
+}
+
+fn main() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit("opened-again", ());
+        }))
+        .setup(setup)
+        .invoke_handler(tauri::generate_handler![
+            startup,
+            open_session,
+            write_session,
+            acknowledge_session,
+            resize_session,
+            close_session,
+            busy_sessions,
+            session_directory,
+            save_settings,
+            save_tabs,
+            import_tabby,
+            quit,
+            desktop::monospace_fonts,
+            desktop::read_clipboard,
+            desktop::write_clipboard,
+            desktop::open_link,
+        ]);
+    if let Err(error) = builder.run(tauri::generate_context!()) {
+        eprintln!("Terminal couldn’t start: {error}");
+        std::process::exit(1);
+    }
+}

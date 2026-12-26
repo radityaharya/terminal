@@ -1,0 +1,29 @@
+# Loaded by zsh inside Terminal in place of your .zshenv, which it then runs.
+# It reports the directory as the title, and when each command starts and ends.
+
+if (( ${+TERMINAL_ZDOTDIR} )); then
+  export ZDOTDIR=$TERMINAL_ZDOTDIR
+  unset TERMINAL_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+
+if [[ -o interactive ]]; then
+  _terminal_precmd() {
+    local code=$?
+    (( ${+_terminal_running} )) && builtin printf '\e]133;D;%d\a' $code
+    unset _terminal_running
+    builtin print -Pn '\e]2;%~\a'
+  }
+  _terminal_preexec() {
+    typeset -g _terminal_running=1
+    builtin printf '\e]2;%s\a\e]133;C\a' "${(V)${1%%$'\n'*}[1,120]}"
+  }
+  typeset -ga precmd_functions preexec_functions
+  precmd_functions+=(_terminal_precmd)
+  preexec_functions+=(_terminal_preexec)
+fi
+
+if [[ -r ${ZDOTDIR:-$HOME}/.zshenv ]]; then
+  source "${ZDOTDIR:-$HOME}/.zshenv"
+fi

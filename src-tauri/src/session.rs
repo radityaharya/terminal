@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -23,7 +23,7 @@ use nix::pty::{grantpt, posix_openpt, ptsname_r, unlockpt};
 use nix::sys::eventfd::{EfdFlags, EventFd};
 use nix::sys::signal::{Signal, killpg};
 use nix::sys::stat::Mode;
-use nix::unistd::Pid;
+use nix::unistd::{Pid, tcgetpgrp};
 
 const READ_SIZE: usize = 64 * 1024;
 const HIGH_WATER: usize = 1024 * 1024;
@@ -84,7 +84,7 @@ impl Session {
     pub fn spawn(
         launch: &Launch,
         size: Size,
-        emit: impl Fn(Output) -> bool + Send + 'static,
+        emit: impl FnMut(Pid, Output) -> bool + Send + 'static,
     ) -> io::Result<Self> {
         let master = posix_openpt(OFlag::O_RDWR | OFlag::O_NOCTTY | OFlag::O_CLOEXEC)?;
         grantpt(&master)?;
@@ -101,12 +101,14 @@ impl Session {
         let wake = Arc::new(EventFd::from_flags(
             EfdFlags::EFD_CLOEXEC | EfdFlags::EFD_NONBLOCK,
         )?);
-        let child = start(launch, slave)?;
+        let mut child = start(launch, slave)?;
         let pid = Pid::from_raw(child.id() as i32);
+        let process = process_descriptor(pid).inspect_err(|_| {
+            let _ = child.kill();
+            let _ = child.wait();
+        })?;
         // SAFETY: PtyMaster gives up its descriptor here, so File is the only owner.
-        let master = Arc::new(unsafe {
-            File::from_raw_fd(std::os::fd::IntoRawFd::into_raw_fd(master))
-        });
+        let master = Arc::new(unsafe { File::from_raw_fd(master.into_raw_fd()) });
         let shared = Arc::new(Mutex::new(Shared::default()));
 
         let driver = Driver {
@@ -114,7 +116,7 @@ impl Session {
             wake: wake.clone(),
             // A second descriptor would keep the PTY open after close, so it is shared.
             master: Some(master.clone()),
-            process: process_descriptor(pid)?,
+            process,
             child,
         };
         thread::Builder::new()
@@ -147,7 +149,12 @@ impl Session {
     }
 
     pub fn working_directory(&self) -> Option<PathBuf> {
-        std::fs::read_link(format!("/proc/{}/cwd", self.pid)).ok()
+        working_directory(self.pid)
+    }
+
+    /// Whether something other than the shell itself is in the foreground.
+    pub fn is_busy(&self) -> bool {
+        tcgetpgrp(&*self.master).is_ok_and(|group| group != self.pid)
     }
 
     fn notify(&self) {
@@ -161,6 +168,10 @@ impl Drop for Session {
         lock(&self.shared).closed = true;
         self.notify();
     }
+}
+
+pub fn working_directory(pid: Pid) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -214,7 +225,8 @@ struct Driver {
 }
 
 impl Driver {
-    fn run(mut self, emit: impl Fn(Output) -> bool) {
+    fn run(mut self, mut emit: impl FnMut(Pid, Output) -> bool) {
+        let pid = Pid::from_raw(self.child.id() as i32);
         let mut buffer = vec![0; READ_SIZE];
         let mut exited = false;
         loop {
@@ -227,10 +239,9 @@ impl Driver {
             };
             if exited && self.master.is_none() {
                 let status = self.child.wait().ok();
-                emit(Output::Exit {
-                    code: status.and_then(|status| status.code()),
-                    signal: status.and_then(|status| status.signal()),
-                });
+                let code = status.and_then(|status| status.code());
+                let signal = status.and_then(|status| status.signal());
+                emit(pid, Output::Exit { code, signal });
                 return;
             }
 
@@ -243,23 +254,16 @@ impl Driver {
                 self.write_input();
             }
             if reading && (master_ready || exited) {
-                match self.read_output(&mut buffer) {
-                    Ok(0) => self.master = None,
-                    Ok(count) => {
-                        lock(&self.shared).unacknowledged += count;
-                        if !emit(Output::Data(buffer[..count].to_vec())) {
-                            break;
-                        }
+                let (count, more) = self.read_output(&mut buffer);
+                if count > 0 {
+                    lock(&self.shared).unacknowledged += count;
+                    if !emit(pid, Output::Data(buffer[..count].to_vec())) {
+                        break;
                     }
-                    // A background job can hold the PTY open after the shell has gone.
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        if exited {
-                            self.master = None;
-                        }
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    // Linux reports EIO once the last program has closed the PTY.
-                    Err(_) => self.master = None,
+                }
+                // A background job can hold the PTY open after the shell has gone.
+                if !more || (exited && count == 0) {
+                    self.master = None;
                 }
             }
         }
@@ -297,8 +301,21 @@ impl Driver {
         ))
     }
 
-    fn read_output(&self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.master.as_deref().map_or(Ok(0), |mut master| master.read(buffer))
+    /// Gathers what is waiting, because one read returns at most a page. The second
+    /// value is false at end of file; Linux reports that as EIO.
+    fn read_output(&self, buffer: &mut [u8]) -> (usize, bool) {
+        let Some(mut master) = self.master.as_deref() else { return (0, false) };
+        let mut count = 0;
+        while count < buffer.len() {
+            match master.read(&mut buffer[count..]) {
+                Ok(0) => return (count, false),
+                Ok(read) => count += read,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => return (count, false),
+            }
+        }
+        (count, true)
     }
 
     fn write_input(&self) {
@@ -359,7 +376,7 @@ mod tests {
             args: vec!["-c".into(), script.into()],
             ..Launch::default()
         };
-        let session = Session::spawn(&launch, SIZE, move |output| sender.send(output).is_ok());
+        let session = Session::spawn(&launch, SIZE, move |_, output| sender.send(output).is_ok());
         (session.expect("spawn"), receiver)
     }
 
@@ -486,6 +503,6 @@ mod tests {
     #[test]
     fn a_missing_program_is_an_error() {
         let launch = Launch { program: "/nonexistent".into(), ..Launch::default() };
-        assert!(Session::spawn(&launch, SIZE, |_| true).is_err());
+        assert!(Session::spawn(&launch, SIZE, |_, _| true).is_err());
     }
 }
