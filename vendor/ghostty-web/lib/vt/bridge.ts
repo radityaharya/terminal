@@ -1986,7 +1986,7 @@ export class NativeTerminal {
    * Returns whether the selection changed.
    */
   private installSelection(candidate: number): boolean {
-    const { abi, L } = this;
+    const { abi } = this;
     const s = this.scratch!;
     const installed = this.readSelection(s.currentSelection);
     if (!candidate && !installed) return false;

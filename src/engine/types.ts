@@ -1,0 +1,48 @@
+import type { ColorScheme, SessionEvent, Settings } from "@/ipc/bindings"
+
+export type FindResult = { index: number; count: number }
+export type Scroll = { lines: number } | { pages: number } | "top" | "bottom"
+
+export type Look = { settings: Settings; scheme: ColorScheme; dark: boolean; fontSize: number }
+
+/** What a pane tells the control layer. */
+export type PaneHooks = {
+  session(event: SessionEvent): void
+  title(title: string): void
+  bell(): void
+  selected(text: string): void
+  clipboard(text: string): void
+  link(url: string): void
+  focused(): void
+  /** Enter was pressed after the program ended. */
+  restart(): void
+  failed(message: string): void
+}
+
+/** One terminal and its session. Nothing here passes through React. */
+export interface PaneEngine {
+  /** Moves the terminal into a visible container and sizes it to fit. */
+  attach(container: HTMLElement): void
+  detach(): void
+  /** Resolves once the program runs, or rejects with the reason it could not. */
+  start(profile: string | null, cwd: string | null): Promise<void>
+  send(text: string): void
+  paste(text: string): void
+  selection(): string
+  clearSelection(): void
+  selectAll(): void
+  /** Logical lines; wrapped rows are joined. */
+  screen(): string
+  scrollback(lines: number): string
+  find(query: string, direction: "next" | "previous"): FindResult
+  endFind(): void
+  scroll(to: Scroll): void
+  clear(): void
+  /** True when a program such as vim takes the mouse. */
+  takesMouse(): boolean
+  apply(look: Look): void
+  focus(): void
+  dispose(): void
+}
+
+export type EngineFactory = (pane: string, look: Look, hooks: PaneHooks) => PaneEngine

@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test"
+import { arrange, growPane, type LayoutNode, neighbour, paneIds, removePane, setRatio, splitPane } from "./layout"
+
+const pane = (id: string): LayoutNode => ({ type: "pane", id })
+
+/** a on the left, b over c on the right. */
+const nested = splitPane(
+  splitPane(pane("a"), "a", "row", { split: "s1", pane: "b" }),
+  "b",
+  "column",
+  { split: "s2", pane: "c" },
+)
+
+test("splits nest and keep reading order", () => {
+  expect(paneIds(nested)).toEqual(["a", "b", "c"])
+  expect(arrange(nested).panes.get("c")).toEqual({ left: 0.5, top: 0.5, width: 0.5, height: 0.5 })
+  expect(arrange(nested).dividers.map((divider) => divider.split.id)).toEqual(["s1", "s2"])
+})
+
+test("splitting an unknown pane changes nothing", () => {
+  expect(splitPane(nested, "missing", "row", { split: "x", pane: "y" })).toBe(nested)
+})
+
+test("closing a pane gives its space to its neighbour", () => {
+  const left = removePane(nested, "b")
+  expect(left && arrange(left).panes.get("c")).toEqual({ left: 0.5, top: 0, width: 0.5, height: 1 })
+  expect(removePane(pane("a"), "a")).toBeNull()
+  expect(removePane(nested, "missing")).toBe(nested)
+})
+
+test("focus moves to the touching pane", () => {
+  expect(neighbour(nested, "a", "right")).toBe("b")
+  expect(neighbour(nested, "c", "left")).toBe("a")
+  expect(neighbour(nested, "c", "up")).toBe("b")
+  expect(neighbour(nested, "a", "left")).toBeUndefined()
+  expect(neighbour(setRatio(nested, "s2", 0.3), "a", "right")).toBe("c")
+})
+
+test("growing moves the nearest divider the right way", () => {
+  const width = (node: LayoutNode, id: string) => arrange(node).panes.get(id)?.width
+  expect(width(growPane(nested, "a", "row", 0.1), "a")).toBeCloseTo(0.6)
+  expect(width(growPane(nested, "c", "row", 0.1), "c")).toBeCloseTo(0.6)
+  const taller = growPane(nested, "c", "column", 0.1)
+  expect(arrange(taller).panes.get("c")?.height).toBeCloseTo(0.6)
+  expect(growPane(pane("a"), "a", "row", 0.1)).toEqual(pane("a"))
+})
+
+test("a pane never shrinks away", () => {
+  expect(arrange(setRatio(nested, "s1", -3)).panes.get("a")?.width).toBeCloseTo(0.08)
+  expect(arrange(growPane(nested, "a", "row", 5)).panes.get("b")?.width).toBeCloseTo(0.08)
+})

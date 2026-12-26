@@ -479,7 +479,8 @@ export class Surface {
    * separately; the non-Apple copy binding is performable only with text. */
   private keyBinding(key: SurfaceKeyEvent): 'browser' | 'consumed' | 'encode' {
     const mods = key.bindingMods & BINDING_MODS;
-    if (key.event.key === Key.V && mods & (Mods.CTRL | Mods.SUPER)) return 'browser';
+    // Terminal: the host binds paste, so a plain Ctrl+V reaches the program.
+    if (key.event.key === Key.V && mods & Mods.SUPER) return 'browser';
     if (key.event.key === Key.C) {
       if (mods & Mods.SUPER) return key.copy?.() ? 'consumed' : 'browser';
       if (!key.apple && mods === (Mods.CTRL | Mods.SHIFT) && key.copy?.()) return 'consumed';

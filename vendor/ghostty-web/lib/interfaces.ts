@@ -39,6 +39,15 @@ export interface ITerminalOptions {
   scrollback?: number;
   fontSize?: number; // Default: 15
   fontFamily?: string; // Default: 'monospace'
+  /** Terminal: CSS weights of regular and bold text. Default: 'normal' and 'bold'. */
+  fontWeight?: number | 'normal';
+  fontWeightBold?: number | 'bold';
+  /** Terminal: extra CSS pixels in each row. Default: 0. */
+  linePadding?: number;
+  /** Terminal: shape runs of symbols together, so a font's ligatures show. Default: false. */
+  ligatures?: boolean;
+  /** Terminal: least WCAG contrast between text and its background. Default: 1 (off). */
+  minimumContrast?: number;
   allowTransparency?: boolean;
 
   // Phase 1 additions
@@ -118,7 +127,12 @@ export interface ITheme {
    */
   cursorAccent?: string;
   selectionBackground?: string;
+  /** Empty keeps each cell's own text color. */
   selectionForeground?: string;
+  searchBackground?: string;
+  searchForeground?: string;
+  searchSelectedBackground?: string;
+  searchSelectedForeground?: string;
 
   // ANSI colors (0-15)
   black?: string;

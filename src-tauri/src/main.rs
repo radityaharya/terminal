@@ -29,6 +29,8 @@ const EVENT: u8 = 1;
 #[ts(export, export_to = "bindings.ts")]
 enum SessionEvent {
     Connected,
+    /// A jump host accepted the login; the first is 0.
+    HopConnected { index: usize },
     CommandStarted,
     CommandFinished { code: Option<i32> },
     WorkingDirectory { path: String },
@@ -128,16 +130,19 @@ fn open_session(
     request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    let target = match &request.profile {
-        None => None,
-        Some(id) => {
-            let settings = guard(&state.settings);
-            let profile = settings.profiles.iter().find(|profile| profile.id == *id);
-            Some(profile.ok_or("This profile was deleted.")?.target.clone())
-        }
+    let (local, launch) = {
+        let profiles = &guard(&state.settings).profiles;
+        let target = match &request.profile {
+            None => None,
+            Some(id) => {
+                let profile = profiles.iter().find(|profile| profile.id == *id);
+                Some(&profile.ok_or("This profile was deleted.")?.target)
+            }
+        };
+        let cwd = request.cwd.map(PathBuf::from);
+        let local = !matches!(target, Some(Target::Ssh { .. }));
+        (local, launch::launch(target, profiles, cwd, &state.zsh)?)
     };
-    let local = !matches!(target, Some(Target::Ssh { .. }));
-    let launch = launch::launch(target.as_ref(), request.cwd.map(PathBuf::from), &state.zsh);
 
     let mut scanner = Scanner::default();
     let mut directory = None;
@@ -160,6 +165,7 @@ fn open_session(
             for mark in marks {
                 open &= match mark {
                     Mark::Connected => send_event(SessionEvent::Connected),
+                    Mark::Hop(index) => send_event(SessionEvent::HopConnected { index }),
                     Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
                     Mark::CommandFinished(code) => {
                         send_event(SessionEvent::CommandFinished { code })

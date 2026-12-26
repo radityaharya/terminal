@@ -1,26 +1,26 @@
+import { Fragment } from "react"
 import { cn } from "cn"
 
-function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
-  return (
-    <kbd
-      data-slot="kbd"
-      className={cn(
-        "pointer-events-none inline-flex h-5 w-fit min-w-5 items-center justify-center gap-1 rounded-sm bg-muted px-1 font-sans text-xs font-medium text-muted-foreground select-none in-data-[slot=tooltip-content]:bg-background/20 in-data-[slot=tooltip-content]:text-background dark:in-data-[slot=tooltip-content]:bg-background/10 [&_svg:not([class*='size-'])]:size-3",
-        className
-      )}
-      {...props}
-    />
-  )
+const SYMBOLS: Record<string, string> = { Left: "←", Right: "→", Up: "↑", Down: "↓", "Shift+\\": "|" }
+
+export const readable = (press: string) => {
+  for (const [name, symbol] of Object.entries(SYMBOLS)) {
+    if (press === name) return symbol
+    if (press.endsWith(`+${name}`)) return press.slice(0, -name.length).replaceAll("+", " ") + symbol
+  }
+  return press.replace(/\+(?=.)/g, " ")
 }
 
-function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
+/** Shows a shortcut; the presses of a sequence follow each other. */
+export function Kbd({ keys, className }: { keys: string; className?: string }) {
   return (
-    <kbd
-      data-slot="kbd-group"
-      className={cn("inline-flex items-center gap-1", className)}
-      {...props}
-    />
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground", className)}>
+      {keys.split(" ").map((press, index) => (
+        <Fragment key={index}>
+          {index > 0 && "then"}
+          <kbd className="rounded-xs border bg-card px-1.5 font-mono text-key font-medium whitespace-nowrap">{readable(press)}</kbd>
+        </Fragment>
+      ))}
+    </span>
   )
 }
-
-export { Kbd, KbdGroup }

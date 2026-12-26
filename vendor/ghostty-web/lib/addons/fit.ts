@@ -51,6 +51,9 @@ interface FitHost extends ITerminalCore {
 }
 
 export class FitAddon implements ITerminalAddon {
+  /** Terminal: `scrollbarWidth` is the space kept free for the scrollbar. */
+  constructor(private readonly scrollbarWidth = DEFAULT_SCROLLBAR_WIDTH) {}
+
   private _terminal?: FitHost;
   private _resizeObserver?: ResizeObserver;
   private _resizeDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -199,7 +202,7 @@ export class FitAddon implements ITerminalAddon {
     }
 
     // Calculate available space (subtract padding since clientWidth includes padding)
-    const availableWidth = containerWidth - paddingLeft - paddingRight - DEFAULT_SCROLLBAR_WIDTH;
+    const availableWidth = containerWidth - paddingLeft - paddingRight - this.scrollbarWidth;
     const padding = paddingTop + paddingBottom;
     let availableHeight = containerHeight - padding;
 

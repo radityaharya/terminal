@@ -6,7 +6,7 @@ rust-version = "1.101"
 publish = false
 
 [build-dependencies]
-tauri-build = "=2.8.1"
+tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
 gtk = "=0.19.0"
@@ -14,7 +14,7 @@ nix = { version = "=0.32.0", features = ["event", "fs", "ioctl", "poll", "proces
 serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = "=3.2.0"
 serde_json = "=1.0.157"
-tauri = "=2.13.1"
+tauri = { version = "=2.13.1", features = [] }
 tauri-plugin-single-instance = "=2.5.5"
 tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", default-features = false, features = ["sync"] }

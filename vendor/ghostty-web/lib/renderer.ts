@@ -10,10 +10,16 @@
  * - Dirty line optimization for 60 FPS
  */
 
-import { type CellMetrics, type DecorationMetrics, measureCellMetrics } from './font/metrics';
+import {
+  type CellMetrics,
+  type DecorationMetrics,
+  measureCellMetrics,
+  padCell,
+} from './font/metrics';
 import { spriteBounds } from './font/sprite/canvas';
 import { type SpriteOp, drawSprite, hasSprite, renderSprite } from './font/sprite/face';
 import type { ITheme } from './interfaces';
+import { ensureContrast } from './renderer/contrast';
 import { type CursorStyle, cursorRects, cursorStyle as cursorStyleFor } from './renderer/cursor';
 import {
   type DecorationBox,
@@ -33,22 +39,14 @@ import {
   glyphConstraint,
   placeGlyph,
 } from './renderer/glyph-constraint';
+import { type LigatureRun, ligatureRuns } from './renderer/ligatures';
 import type { Preedit, PreeditRange } from './renderer/preedit';
 import { type State, readState } from './renderer/state';
-import type { GhosttyCell, ILink, RGB } from './types';
+import type { GhosttyCell, RGB } from './types';
 import { CellFlags, UnderlineStyle } from './types';
 import type { HeldFrameView, NativeRenderView, SearchHighlight } from './vt/types';
 
 const BLINK_MS = 530;
-
-/**
- * Ghostty's default search-foreground/-background and
- * search-selected-foreground/-background (config/Config.zig @58deb5f).
- */
-const SEARCH_COLORS = {
-  match: { background: '#ffe082', foreground: '#000000' },
-  selected: { background: '#f2a57e', foreground: '#000000' },
-} as const;
 
 /** Ghostty's default `faint-opacity`, for faint glyphs and their decorations. */
 const FAINT_OPACITY = 0.5;
@@ -114,7 +112,19 @@ export interface RendererOptions {
   cursorBlink?: boolean; // Default: false
   theme?: ITheme;
   devicePixelRatio?: number; // Default: window.devicePixelRatio
+  fontWeight?: number | 'normal';
+  fontWeightBold?: number | 'bold';
+  linePadding?: number;
+  ligatures?: boolean;
+  minimumContrast?: number;
 }
+
+type Typography = Required<
+  Pick<
+    RendererOptions,
+    'fontWeight' | 'fontWeightBold' | 'linePadding' | 'ligatures' | 'minimumContrast'
+  >
+>;
 
 /**
  * Cell size in CSS pixels. The grid is laid out in whole device pixels, so at
@@ -166,6 +176,11 @@ export const DEFAULT_THEME: Required<ITheme> = {
   // Using Ghostty's approach: selection bg = default fg, selection fg = default bg
   selectionBackground: '#d4d4d4',
   selectionForeground: '#1e1e1e',
+  // Ghostty's default search colors (config/Config.zig @58deb5f).
+  searchBackground: '#ffe082',
+  searchForeground: '#000000',
+  searchSelectedBackground: '#f2a57e',
+  searchSelectedForeground: '#000000',
   black: '#000000',
   red: '#cd3131',
   green: '#0dbc79',
@@ -261,6 +276,7 @@ export class CanvasRenderer {
   private fontSize: number;
   private fontFamily: string;
   private readonly cellFonts: string[] = [];
+  private typography: Typography;
   private cursorBlink: boolean;
   // Theme of the frame being drawn (all drawing reads this)
   private theme: Required<ITheme>;
@@ -279,7 +295,6 @@ export class CanvasRenderer {
   private readonly followsWindowDevicePixelRatio: boolean;
   // The cell in whole device pixels: every grid edge is a multiple of it
   private cell: CellMetrics;
-  private palette: string[];
 
   // Cursor blinking state
   private cursorBlinkSince?: number;
@@ -380,6 +395,13 @@ export class CanvasRenderer {
     // Apply options
     this.fontSize = options.fontSize ?? 15;
     this.fontFamily = options.fontFamily ?? 'monospace';
+    this.typography = {
+      fontWeight: options.fontWeight ?? 'normal',
+      fontWeightBold: options.fontWeightBold ?? 'bold',
+      linePadding: options.linePadding ?? 0,
+      ligatures: options.ligatures ?? false,
+      minimumContrast: options.minimumContrast ?? 1,
+    };
     this.cursorBlink = options.cursorBlink ?? false;
     this.theme = { ...DEFAULT_THEME, ...options.theme };
     this.themeInputs.set(this.theme, { ...options.theme });
@@ -387,25 +409,6 @@ export class CanvasRenderer {
     this.followsWindowDevicePixelRatio = options.devicePixelRatio === undefined;
     this.devicePixelRatio = options.devicePixelRatio ?? window.devicePixelRatio ?? 1;
 
-    // Build color palette (16 ANSI colors)
-    this.palette = [
-      this.theme.black,
-      this.theme.red,
-      this.theme.green,
-      this.theme.yellow,
-      this.theme.blue,
-      this.theme.magenta,
-      this.theme.cyan,
-      this.theme.white,
-      this.theme.brightBlack,
-      this.theme.brightRed,
-      this.theme.brightGreen,
-      this.theme.brightYellow,
-      this.theme.brightBlue,
-      this.theme.brightMagenta,
-      this.theme.brightCyan,
-      this.theme.brightWhite,
-    ];
 
     // Measure font metrics
     this.cell = this.measureFont();
@@ -430,7 +433,10 @@ export class CanvasRenderer {
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d')!;
     const dpr = this.devicePixelRatio;
-    return measureCellMetrics(ctx, deviceExtent(this.fontSize, dpr), this.fontFamily, dpr);
+    const size = deviceExtent(this.fontSize, dpr);
+    const { fontWeight, linePadding } = this.typography;
+    const cell = measureCellMetrics(ctx, size, this.fontFamily, dpr, fontWeight);
+    return linePadding > 0 ? padCell(cell, Math.round(linePadding * dpr)) : cell;
   }
 
   /** Cell size in CSS pixels (device pixels over the ratio). */
@@ -944,7 +950,7 @@ export class CanvasRenderer {
       const above = this.frame?.line(y - 1);
       if (above) {
         for (const x of spill) {
-          this.renderCellText(above[x], x, y - 1, this.cursorTextColor(x, y - 1), above);
+          this.renderCellText(above[x], x, y - 1, above);
         }
       }
     }
@@ -958,12 +964,17 @@ export class CanvasRenderer {
     // Ordinary text never overflows downward; only overshooting sprites do.
     const below = this.frame?.line(y + 1);
     if (below) {
+      const runs = this.ligatureRuns(below, y + 1);
+      const reaching = new Set<LigatureRun>();
       for (let x = 0; x < below.length; x++) {
         const cell = below[x];
         if (cell.width === 0 || this.underPreedit(cell, x, y + 1)) continue;
         if (!this.mayReachRowAbove(cell, x, y + 1, below)) continue;
-        this.renderCellText(cell, x, y + 1, this.cursorTextColor(x, y + 1), below);
+        const run = runs?.get(x);
+        if (run) reaching.add(run);
+        this.renderCellText(cell, x, y + 1, below, !run);
       }
+      for (const run of reaching) this.renderLigatures(run, y + 1, below);
       // Tall preedit text reaches up here like the text it previews.
       if (this.preeditRange?.y === y + 1) this.renderPreedit(this.preeditRange, false);
     }
@@ -977,14 +988,17 @@ export class CanvasRenderer {
   /** Draw a line's text and decorations (pass 2), in CSS pixels. */
   private renderLineText(line: GhosttyCell[], y: number): void {
     let spill: number[] | undefined;
+    const runs = this.ligatureRuns(line, y);
     for (let x = 0; x < line.length; x++) {
       const cell = line[x];
       if (cell.width === 0) continue; // Skip spacer cells for wide characters
       if (this.underPreedit(cell, x, y)) continue;
-      if (this.renderCellText(cell, x, y, this.cursorTextColor(x, y), line)) {
+      const run = runs?.get(x);
+      if (this.renderCellText(cell, x, y, line, !run)) {
         spill ??= [];
         spill.push(x);
       }
+      if (run?.end === x) this.renderLigatures(run, y, line);
     }
     if (spill) this.downwardSprites.set(y, spill);
   }
@@ -1016,7 +1030,7 @@ export class CanvasRenderer {
     const preedit = this.preedit;
     if (!preedit) return;
     const cols = this.frame?.dims.cols ?? 0;
-    const font = `${this.fontSize}px ${this.fontFamily}`;
+    const font = this.styledFont(0);
     const cellY = this.deviceY(placement.y) / this.devicePixelRatio;
     const faceX = faceOffsetX(this.constraintMetrics());
     this.ctx.font = font;
@@ -1093,11 +1107,76 @@ export class CanvasRenderer {
     const style = cell.flags & (CellFlags.BOLD | CellFlags.ITALIC);
     const cached = this.cellFonts[style];
     if (cached) return cached;
-    const italic = style & CellFlags.ITALIC ? 'italic ' : '';
-    const bold = style & CellFlags.BOLD ? 'bold ' : '';
-    const font = `${italic}${bold}${this.fontSize}px ${this.fontFamily}`;
+    const font = this.styledFont(style);
     this.cellFonts[style] = font;
     return font;
+  }
+
+  private styledFont(style: number): string {
+    const { fontWeight, fontWeightBold } = this.typography;
+    const italic = style & CellFlags.ITALIC ? 'italic ' : '';
+    const weight = style & CellFlags.BOLD ? fontWeightBold : fontWeight;
+    return `${italic}${weight === 'normal' ? '' : `${weight} `}${this.fontSize}px ${this.fontFamily}`;
+  }
+
+  /** Runs of row `y` to shape as one text, by every column they cover. */
+  private ligatureRuns(line: GhosttyCell[], y: number): Map<number, LigatureRun> | undefined {
+    if (!this.typography.ligatures) return undefined;
+    return ligatureRuns(line, (cell, x) =>
+      this.underPreedit(cell, x, y) || cell.flags & CellFlags.INVISIBLE
+        ? null
+        : `${this.cellFont(cell)}|${cell.flags & CellFlags.FAINT}|${this.cellTextColor(cell, x, y)}`
+    );
+  }
+
+  /**
+   * Draw a run of symbols as one text. The face's own advance is rarely a whole
+   * pixel, so the run is stretched by that fraction to land on the cell edges.
+   */
+  private renderLigatures(run: LigatureRun, y: number, line: readonly GhosttyCell[]): void {
+    const cell = line[run.start];
+    const dpr = this.devicePixelRatio;
+    const faint = (cell.flags & CellFlags.FAINT) !== 0 && !this.cursorTextColor(run.start, y);
+    this.ctx.font = this.cellFont(cell);
+    this.ctx.fillStyle = this.cellTextColor(cell, run.start, y);
+    if (faint) this.ctx.globalAlpha = FAINT_OPACITY;
+    this.ctx.setTransform(
+      (dpr * this.cell.width) / this.cell.faceWidth,
+      0,
+      0,
+      dpr,
+      this.deviceX(run.start),
+      this.deviceY(y) + this.cell.baseline
+    );
+    this.ctx.fillText(run.text, 0, 0);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (faint) this.ctx.globalAlpha = 1;
+  }
+
+  /** Final text color of a cell: cursor, then selection or search, then its own. */
+  private cellTextColor(cell: GhosttyCell, x: number, y: number): string {
+    const fixed = this.cursorTextColor(x, y) ?? this.overlayForeground(x, y);
+    if (fixed) return fixed;
+    const inverse = (cell.flags & CellFlags.INVERSE) !== 0;
+    const color = inverse
+      ? (cell.bg_r << 16) | (cell.bg_g << 8) | cell.bg_b
+      : (cell.fg_r << 16) | (cell.fg_g << 8) | cell.fg_b;
+    const { minimumContrast } = this.typography;
+    // Built-in sprites join up with cell backgrounds, so their color is exact.
+    const adjusted =
+      minimumContrast > 1 && !this.isSpriteCell(cell)
+        ? ensureContrast(color, this.cellBackground(cell, x, y, inverse), minimumContrast)
+        : color;
+    return this.rgbToCSS(adjusted >> 16, (adjusted >> 8) & 0xff, adjusted & 0xff);
+  }
+
+  private cellBackground(cell: GhosttyCell, x: number, y: number, inverse: boolean): number {
+    const overlay = this.overlayBackground(x, y);
+    const rgb = overlay ? this.resolveColor(overlay).rgb : undefined;
+    if (rgb) return (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+    return inverse
+      ? (cell.fg_r << 16) | (cell.fg_g << 8) | cell.fg_b
+      : (cell.bg_r << 16) | (cell.bg_g << 8) | cell.bg_b;
   }
 
   /** Text drawn for a cell: its full grapheme cluster, or its single codepoint. */
@@ -1290,9 +1369,10 @@ export class CanvasRenderer {
     cell: GhosttyCell,
     x: number,
     y: number,
-    colorOverride: string | undefined,
-    line: readonly GhosttyCell[]
+    line: readonly GhosttyCell[],
+    glyph = true
   ): boolean {
+    const colorOverride = this.cursorTextColor(x, y);
     const metrics = this.metrics;
     const cellX = this.deviceX(x) / this.devicePixelRatio;
     const cellY = this.deviceY(y) / this.devicePixelRatio;
@@ -1302,25 +1382,11 @@ export class CanvasRenderer {
       return false;
     }
 
-    // Selection or search foreground, matching the background drawn for it.
-    const overlay = this.overlayForeground(x, y);
-
     // Set text style
     const font = this.cellFont(cell);
     this.ctx.font = font;
 
-    // Set text color - use override, overlay foreground, or normal color
-    let textColor: string;
-    if (colorOverride) {
-      textColor = colorOverride;
-    } else if (overlay) {
-      textColor = overlay;
-    } else if (cell.flags & CellFlags.INVERSE) {
-      // When inverted, foreground becomes background
-      textColor = this.rgbToCSS(cell.bg_r, cell.bg_g, cell.bg_b);
-    } else {
-      textColor = this.rgbToCSS(cell.fg_r, cell.fg_g, cell.fg_b);
-    }
+    const textColor = this.cellTextColor(cell, x, y);
 
     // Decoration policy from Ghostty (ghostty-org/ghostty @ 58deb5f),
     // src/renderer/generic.zig rebuildRow (3192-3369): faint alpha for glyph and
@@ -1376,7 +1442,7 @@ export class CanvasRenderer {
     let spillsBelow = false;
     if (this.isSpriteCell(cell)) {
       spillsBelow = this.renderCellSprite(cell, x, y);
-    } else {
+    } else if (glyph) {
       const text = this.cellText(cell, x, y);
       const placement = this.constrainedGlyph(x, y, line, font, text);
       if (placement) {
@@ -1656,25 +1722,6 @@ export class CanvasRenderer {
     this.liveTheme = { ...DEFAULT_THEME, ...(theme ?? {}) };
     this.themeInputs.set(this.liveTheme, { ...theme });
 
-    // Rebuild palette
-    this.palette = [
-      this.liveTheme.black,
-      this.liveTheme.red,
-      this.liveTheme.green,
-      this.liveTheme.yellow,
-      this.liveTheme.blue,
-      this.liveTheme.magenta,
-      this.liveTheme.cyan,
-      this.liveTheme.white,
-      this.liveTheme.brightBlack,
-      this.liveTheme.brightRed,
-      this.liveTheme.brightGreen,
-      this.liveTheme.brightYellow,
-      this.liveTheme.brightBlue,
-      this.liveTheme.brightMagenta,
-      this.liveTheme.brightCyan,
-      this.liveTheme.brightWhite,
-    ];
   }
 
   /**
@@ -1691,6 +1738,14 @@ export class CanvasRenderer {
    */
   public setFontFamily(family: string): void {
     this.fontFamily = family;
+    this.cell = this.measureFont();
+    this.inkAscents.clear();
+  }
+
+  /** Terminal: weights, row padding, ligatures and contrast. */
+  public setTypography(options: Typography): void {
+    const { fontWeight, fontWeightBold, linePadding, ligatures, minimumContrast } = options;
+    this.typography = { fontWeight, fontWeightBold, linePadding, ligatures, minimumContrast };
     this.cell = this.measureFont();
     this.inkAscents.clear();
   }
@@ -1745,12 +1800,12 @@ export class CanvasRenderer {
       }
     );
     if (!geometry) return;
-    const { left, right, top, track, thumbTop, thumbHeight } = geometry;
-    ctx.fillStyle = `rgba(128, 128, 128, ${0.1 * opacity})`;
-    ctx.fillRect(left, top, right - left, track);
-    const baseOpacity = viewportY > 0 ? 0.5 : 0.3;
-    ctx.fillStyle = `rgba(128, 128, 128, ${baseOpacity * opacity})`;
+    const { left, right, thumbTop, thumbHeight } = geometry;
+    ctx.save();
+    ctx.globalAlpha = 0.35 * opacity;
+    ctx.fillStyle = this.theme.foreground;
     ctx.fillRect(left, thumbTop, right - left, thumbHeight);
+    ctx.restore();
   }
   /**
    * Cell size in CSS pixels, for layout. Pixel sizes sent to the PTY use the
@@ -1824,14 +1879,14 @@ export class CanvasRenderer {
     if (this.isInSelection(x, y)) return this.theme.selectionBackground;
     const match = this.searchAt(x, y);
     if (!match) return null;
-    return (match.selected ? SEARCH_COLORS.selected : SEARCH_COLORS.match).background;
+    return match.selected ? this.theme.searchSelectedBackground : this.theme.searchBackground;
   }
 
   private overlayForeground(x: number, y: number): string | null {
-    if (this.isInSelection(x, y)) return this.theme.selectionForeground;
+    if (this.isInSelection(x, y)) return this.theme.selectionForeground || null;
     const match = this.searchAt(x, y);
     if (!match) return null;
-    return (match.selected ? SEARCH_COLORS.selected : SEARCH_COLORS.match).foreground;
+    return match.selected ? this.theme.searchSelectedForeground : this.theme.searchForeground;
   }
 
   /** @internal Current hover used for incremental overlay invalidation. */

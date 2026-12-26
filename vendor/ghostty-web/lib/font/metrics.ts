@@ -110,11 +110,11 @@ function positive(value: number | undefined): number | undefined {
  * Decoration geometry for a cell box (device pixels, baseline from the top),
  * as Ghostty's `Metrics.calc` derives it. Without `face`, the ascent is taken
  * as the baseline offset and the faceHeight as the cell height, and every
- * other value uses Ghostty's estimate from them. `widthPx` completes the cell
+ * other value uses Ghostty's estimate from them. `_widthPx` completes the cell
  * box; none of the current values depend on it.
  */
 export function deriveMetrics(
-  widthPx: number,
+  _widthPx: number,
   heightPx: number,
   baselinePx: number,
   face: DecorationFace = {}
@@ -196,6 +196,20 @@ export function fitInk(cell: CellMetrics, ink: InkExtent): CellMetrics {
   };
 }
 
+/** Terminal: add `rows` device pixels to the cell, split above and below the face. */
+export function padCell(cell: CellMetrics, rows: number): CellMetrics {
+  const above = Math.floor(rows / 2);
+  return {
+    ...cell,
+    height: cell.height + rows,
+    baseline: cell.baseline + above,
+    faceY: cell.faceY + rows - above,
+    underlinePosition: cell.underlinePosition + above,
+    strikethroughPosition: cell.strikethroughPosition + above,
+    overlinePosition: cell.overlinePosition + above,
+  };
+}
+
 /** The subset of CanvasRenderingContext2D used for measuring. */
 export interface MeasureContext {
   font: string;
@@ -215,9 +229,10 @@ export function measureCellMetrics(
   ctx: MeasureContext,
   sizePx: number,
   family: string,
-  scale = 1
+  scale = 1,
+  weight: number | 'normal' = 'normal'
 ): CellMetrics {
-  ctx.font = `${sizePx}px ${family}`;
+  ctx.font = weight === 'normal' ? `${sizePx}px ${family}` : `${weight} ${sizePx}px ${family}`;
   // Ghostty measures every printable ASCII glyph: the widest advance is the
   // face width, and the ink box bounds what the cell must show.
   let advance = 0;

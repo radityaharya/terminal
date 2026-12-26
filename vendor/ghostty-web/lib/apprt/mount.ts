@@ -159,6 +159,11 @@ export class BrowserMount {
       scrollback: options.scrollback ?? 10000,
       fontSize: options.fontSize ?? 15,
       fontFamily: options.fontFamily ?? 'monospace',
+      fontWeight: options.fontWeight ?? 'normal',
+      fontWeightBold: options.fontWeightBold ?? 'bold',
+      linePadding: options.linePadding ?? 0,
+      ligatures: options.ligatures ?? false,
+      minimumContrast: options.minimumContrast ?? 1,
       allowTransparency: options.allowTransparency ?? false,
       convertEol: options.convertEol ?? false,
       scrollOnUserInput: options.scrollOnUserInput ?? true,
@@ -244,6 +249,21 @@ export class BrowserMount {
           this.renderer.setFontFamily(this.options.fontFamily);
           this.handleFontChange();
         }
+        break;
+
+      case 'fontWeight':
+      case 'fontWeightBold':
+      case 'linePadding':
+        if (this.renderer) {
+          this.renderer.setTypography(this.options);
+          this.handleFontChange();
+        }
+        break;
+
+      case 'ligatures':
+      case 'minimumContrast':
+        this.renderer?.setTypography(this.options);
+        this.render(true);
         break;
     }
   }
@@ -599,6 +619,11 @@ export class BrowserMount {
         fontFamily: this.options.fontFamily,
         cursorBlink: this.options.cursorBlink,
         theme: this.options.theme,
+        fontWeight: this.options.fontWeight,
+        fontWeightBold: this.options.fontWeightBold,
+        linePadding: this.options.linePadding,
+        ligatures: this.options.ligatures,
+        minimumContrast: this.options.minimumContrast,
       });
 
       // Size canvas to terminal dimensions (use renderer.resize for proper DPI scaling)

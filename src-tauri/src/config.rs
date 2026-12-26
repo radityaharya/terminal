@@ -75,6 +75,14 @@ pub enum Appearance {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
+pub enum TabLayout {
+    Top,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
 pub enum CursorStyle {
     Bar,
     Block,
@@ -102,6 +110,15 @@ pub enum ProfileIcon {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
+pub enum Jump {
+    /// A saved ssh profile, with its own user, port, keys and jump hosts.
+    Profile { id: String },
+    Address { host: String, user: String, port: Option<u16> },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
 pub enum Target {
     Local {
         /// The login shell when empty.
@@ -115,6 +132,9 @@ pub enum Target {
         user: String,
         port: Option<u16>,
         identity_files: Vec<String>,
+        /// Servers to go through, nearest first.
+        #[serde(default)]
+        jumps: Vec<Jump>,
     },
 }
 
@@ -155,7 +175,11 @@ pub struct Settings {
     pub right_click: RightClick,
     pub scrollback_lines: u32,
     pub restore_tabs: bool,
+    pub tab_layout: TabLayout,
+    /// Whether the sidebar shows when tabs are on the left.
+    pub sidebar: bool,
     /// Only the actions the user changed; the rest keep the app's defaults.
+    /// Keys pressed one after the other are separated by spaces.
     pub shortcuts: BTreeMap<String, Vec<String>>,
     pub profiles: Vec<Profile>,
 }
@@ -181,6 +205,8 @@ impl Default for Settings {
             right_click: RightClick::Paste,
             scrollback_lines: 50_000,
             restore_tabs: true,
+            tab_layout: TabLayout::Top,
+            sidebar: true,
             shortcuts: BTreeMap::new(),
             profiles: Vec::new(),
         }

@@ -3,12 +3,16 @@
 
 /// Sent by ssh's LocalCommand once the server has accepted the login.
 pub const CONNECTED: &str = "7777;connected";
+/// The same from a jump host, followed by its place in the route.
+pub const HOP: &str = "7777;hop;";
 
 const LONGEST: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
     Connected,
+    /// The login to this jump host was accepted; the first is 0.
+    Hop(usize),
     CommandStarted,
     CommandFinished(Option<i32>),
     /// The title changed, which shells do at each prompt.
@@ -72,6 +76,9 @@ fn parse(body: &[u8]) -> Option<Mark> {
     if body == CONNECTED {
         return Some(Mark::Connected);
     }
+    if let Some(hop) = body.strip_prefix(HOP) {
+        return hop.parse().ok().map(Mark::Hop);
+    }
     let (code, rest) = body.split_once(';')?;
     match code {
         "0" | "2" => Some(Mark::Title),
@@ -95,11 +102,11 @@ mod tests {
     fn finds_marks_among_ordinary_output() {
         let mut scanner = Scanner::default();
         let marks = scanner.scan(
-            b"\x1b[1mhi\x1b]133;C\x07out\x1b]133;D;2\x1b\\\x1b]0;~/api\x07\x1b]7777;connected\x1b\\",
+            b"\x1b[1mhi\x1b]133;C\x07out\x1b]133;D;2\x1b\\\x1b]0;~/api\x07\x1b]7777;hop;1\x07\x1b]7777;connected\x1b\\",
         );
         assert_eq!(
             marks,
-            [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Title, Mark::Connected]
+            [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Title, Mark::Hop(1), Mark::Connected]
         );
     }
 

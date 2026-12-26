@@ -238,7 +238,8 @@ export class Ghostty {
     return WebAssembly.compile(wasmBytes);
   }
 
-  private static async fromModule(wasmModule: WebAssembly.Module): Promise<Ghostty> {
+  /** Terminal: public, so each pane has its own memory, released when the pane closes. */
+  static async fromModule(wasmModule: WebAssembly.Module): Promise<Ghostty> {
     // libghostty-vt builds for wasm32-freestanding import nothing.
     const wasmInstance = await WebAssembly.instantiate(wasmModule, {});
     return new Ghostty(wasmInstance);

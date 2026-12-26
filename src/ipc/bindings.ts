@@ -20,6 +20,8 @@ skipped: Array<string>, };
 
 export type Imported = { settings: Settings, summary: ImportSummary, };
 
+export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, };
+
 export type PaneSize = { cols: number, rows: number, 
 /**
  * Device pixels.
@@ -50,7 +52,7 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
-export type SessionEvent = { "type": "connected" } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "exited", code: number | null, signal: number | null, };
+export type SessionEvent = { "type": "connected" } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
 /**
@@ -62,9 +64,14 @@ export type Settings = { appearance: Appearance, darkScheme: string, lightScheme
 /**
  * Extra pixels in each row.
  */
-linePadding: number, ligatures: boolean, minimumContrast: number, cursorStyle: CursorStyle, cursorBlink: boolean, copyOnSelect: boolean, rightClick: RightClick, scrollbackLines: number, restoreTabs: boolean, 
+linePadding: number, ligatures: boolean, minimumContrast: number, cursorStyle: CursorStyle, cursorBlink: boolean, copyOnSelect: boolean, rightClick: RightClick, scrollbackLines: number, restoreTabs: boolean, tabLayout: TabLayout, 
+/**
+ * Whether the sidebar shows when tabs are on the left.
+ */
+sidebar: boolean, 
 /**
  * Only the actions the user changed; the rest keep the app's defaults.
+ * Keys pressed one after the other are separated by spaces.
  */
 shortcuts: { [key in string]: Array<string> }, profiles: Array<Profile>, };
 
@@ -78,6 +85,8 @@ setAside: string | null,
  */
 tabbyFound: boolean, home: string, systemDark: boolean, };
 
+export type TabLayout = "top" | "left";
+
 export type Target = { "type": "local", 
 /**
  * The login shell when empty.
@@ -86,4 +95,8 @@ program: string, args: Array<string>, cwd: string, } | { "type": "ssh",
 /**
  * A host name or an alias from ~/.ssh/config.
  */
-host: string, user: string, port: number | null, identityFiles: Array<string>, };
+host: string, user: string, port: number | null, identityFiles: Array<string>, 
+/**
+ * Servers to go through, nearest first.
+ */
+jumps: Array<Jump>, };

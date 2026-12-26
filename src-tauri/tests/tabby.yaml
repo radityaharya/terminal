@@ -10,6 +10,7 @@ profiles:
     weight: 2
     options:
       host: a.example.test
+      jumpHost: ssh:custom:box-b:2
       user: tester
       port: 2222
       auth: password
@@ -48,6 +49,8 @@ hotkeys:
     - Ctrl-Space
   new-tab:
     - Ctrl-Shift-T
+    - ['Ctrl-A', 'C']
+  rename-tab: F2
   zoom-out:
     - Ctrl--
     - Ctrl-Shift--

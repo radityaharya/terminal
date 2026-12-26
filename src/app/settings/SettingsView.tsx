@@ -1,0 +1,254 @@
+import { useQuery } from "@tanstack/react-query"
+import { cn } from "cn"
+import { Import, X } from "lucide-react"
+import { type ReactNode, useId, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Choice } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import type { SettingsSection } from "@/control/store"
+import { useApp, useControl } from "../context"
+import { importFromTabby } from "../profiles"
+import { Profiles } from "./Profiles"
+import { Shortcuts } from "./Shortcuts"
+import type { Settings } from "@/ipc/bindings"
+
+const SECTIONS: Record<SettingsSection, string> = {
+  appearance: "Appearance",
+  terminal: "Terminal",
+  profiles: "Profiles",
+  shortcuts: "Shortcuts",
+}
+
+export default function SettingsView({ section }: { section: SettingsSection }) {
+  const control = useControl()
+  const Content = { appearance: Appearance, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts }[section]
+  return (
+    <div
+      className="@container flex min-h-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
+      }}
+    >
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
+        <nav aria-label="Settings" className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-0.5">
+          {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => (
+            <Button key={id} variant="ghost" autoFocus={id === section} aria-pressed={id === section} onClick={() => control.openSettings(id)}>
+              {SECTIONS[id]}
+            </Button>
+          ))}
+        </nav>
+        <Button variant="ghost" size="icon" aria-label="Close settings" title="Close settings (Escape)" onClick={() => control.showTerminal()}>
+          <X />
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col px-6 py-6">
+          <Content />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function Title({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-3">
+      <h1 className="font-display text-sub font-bold tracking-tight">{children}</h1>
+      {action}
+    </div>
+  )
+}
+
+function Setting({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
+  const id = useId()
+  return (
+    <div className="flex min-h-14 items-center justify-between gap-6 border-t py-2.5">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-ui">
+          {label}
+        </label>
+        {detail && <p className="text-caption text-muted-foreground">{detail}</p>}
+      </div>
+      {children(id)}
+    </div>
+  )
+}
+
+/** The setting and a way to change it, which saves at once. */
+function useSetting<K extends keyof Settings>(key: K) {
+  const control = useControl()
+  const value = useApp((state) => state.settings[key])
+  const change = (next: Settings[K]) =>
+    void control.changeSettings({ [key]: next } as Pick<Settings, K>).then((result) => control.report(result))
+  return [value, change] as const
+}
+
+type KeysOf<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings]
+
+function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: string; detail?: string }) {
+  const [value, change] = useSetting(setting)
+  return (
+    <Setting label={label} detail={detail}>
+      {(id) => <Switch id={id} checked={value} onCheckedChange={change} />}
+    </Setting>
+  )
+}
+
+type NumberProps = { setting: KeysOf<number>; label: string; detail?: string; min: number; max: number; step?: number }
+
+function NumberField({ setting, label, detail, min, max, step = 1 }: NumberProps) {
+  const [value, change] = useSetting(setting)
+  const [draft, setDraft] = useState<string | null>(null)
+  const number = Number(draft)
+  const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
+  const commit = () => {
+    if (draft !== null && valid && number !== value) change(number)
+    setDraft(null)
+  }
+  return (
+    <Setting label={label} detail={valid ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
+      {(id) => (
+        <Input
+          id={id}
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={draft ?? value}
+          aria-invalid={!valid}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => event.key === "Enter" && commit()}
+          className="w-24 shrink-0 text-right font-mono"
+        />
+      )}
+    </Setting>
+  )
+}
+
+type ChoiceProps<K extends keyof Settings> = {
+  setting: K
+  label: string
+  detail?: string
+  options: { value: Settings[K] & (string | number); label: string }[]
+}
+
+function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, options }: ChoiceProps<K>) {
+  const [value, change] = useSetting(setting)
+  return (
+    <Setting label={label} detail={detail}>
+      {(id) => <Choice id={id} value={value as Settings[K] & (string | number)} options={options} onChange={(next) => change(next as Settings[K])} />}
+    </Setting>
+  )
+}
+
+const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+
+function Appearance() {
+  const { data: fonts = [] } = useQuery({ queryKey: ["fonts"], queryFn: useControl().listFonts, staleTime: Number.POSITIVE_INFINITY })
+  const schemes = useApp((state) => state.settings.schemes).map(({ name }) => ({ value: name, label: name }))
+  const family = useApp((state) => state.settings.fontFamily)
+  const families = [...new Set([family, ...fonts])].sort((a, b) => a.localeCompare(b))
+  return (
+    <>
+      <Title>Appearance</Title>
+      <ChoiceSetting
+        setting="tabLayout"
+        label="Tabs"
+        options={[
+          { value: "top", label: "Top" },
+          { value: "left", label: "Left sidebar" },
+        ]}
+      />
+      <ChoiceSetting
+        setting="appearance"
+        label="Theme"
+        options={[
+          { value: "system", label: "Follow the desktop" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+      />
+      <ChoiceSetting setting="darkScheme" label="Dark terminal colours" options={schemes} />
+      <ChoiceSetting setting="lightScheme" label="Light terminal colours" options={schemes} />
+      <ChoiceSetting setting="fontFamily" label="Font" options={families.map((value) => ({ value, label: value }))} />
+      <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
+      <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
+      <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />
+      <NumberField setting="linePadding" label="Line spacing" detail="Extra pixels in each row" min={0} max={24} />
+      <Toggle setting="ligatures" label="Ligatures" detail="Joins symbols such as => when the font can" />
+      <NumberField setting="minimumContrast" label="Minimum contrast" detail="Adjusts text that is hard to read. 1 turns it off." min={1} max={21} step={0.5} />
+    </>
+  )
+}
+
+function Terminal() {
+  return (
+    <>
+      <Title>Terminal</Title>
+      <ChoiceSetting
+        setting="cursorStyle"
+        label="Cursor"
+        options={[
+          { value: "bar", label: "Bar" },
+          { value: "block", label: "Block" },
+          { value: "underline", label: "Underline" },
+        ]}
+      />
+      <Toggle setting="cursorBlink" label="Blinking cursor" />
+      <Toggle setting="copyOnSelect" label="Copy on select" />
+      <ChoiceSetting
+        setting="rightClick"
+        label="Right click"
+        options={[
+          { value: "paste", label: "Pastes" },
+          { value: "menu", label: "Opens a menu" },
+        ]}
+      />
+      <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane" min={0} max={200000} step={1000} />
+      <Toggle setting="restoreTabs" label="Restore tabs" detail="Opens your tabs and splits again at the next start" />
+      <TabbyImport />
+    </>
+  )
+}
+
+function TabbyImport() {
+  const control = useControl()
+  const found = useApp((state) => state.tabbyFound)
+  const [skipped, setSkipped] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  return (
+    <>
+      <div className={cn("flex min-h-14 items-center justify-between gap-6 border-t py-2.5", skipped.length === 0 && "border-b")}>
+        <div className="min-w-0">
+          <p className="text-ui">Import from Tabby</p>
+          <p className="text-caption text-muted-foreground">
+            {found ? "Brings over profiles, shortcuts and terminal settings. Importing again updates them." : "Tabby’s config file wasn’t found."}
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          disabled={!found || busy}
+          onClick={async () => {
+            setBusy(true)
+            setSkipped(await importFromTabby(control))
+            setBusy(false)
+          }}
+        >
+          <Import /> Import
+        </Button>
+      </div>
+      {skipped.length > 0 && (
+        <div className="rounded-lg border bg-panel p-4 text-label">
+          <p className="font-medium">Not carried over</p>
+          <ul className="mt-1.5 list-disc pl-4 text-muted-foreground select-text">
+            {skipped.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  )
+}

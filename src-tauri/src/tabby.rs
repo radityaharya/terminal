@@ -8,7 +8,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::config::{
-    ColorScheme, CursorStyle, Profile, ProfileIcon, RightClick, Settings, Target,
+    ColorScheme, CursorStyle, Jump, Profile, ProfileIcon, RightClick, Settings, Target,
 };
 
 /// Keeps imported profiles apart from the user's own, so a repeat updates them.
@@ -179,6 +179,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("pane-nav-right", "focusRight"),
     ("pane-nav-up", "focusUp"),
     ("pane-nav-down", "focusDown"),
+    ("pane-maximize", "maximizePane"),
     ("pane-nav-next", "focusNextPane"),
     ("pane-nav-previous", "focusPreviousPane"),
     ("pane-increase-horizontal", "widenPane"),
@@ -221,7 +222,16 @@ fn import_shortcuts(
     let Some(hotkeys) = hotkeys.as_object() else { return };
     let known: BTreeMap<_, _> = ACTIONS.iter().copied().collect();
     for (name, value) in hotkeys {
-        let Some(bindings) = value.as_array() else { continue };
+        let one = std::slice::from_ref(value);
+        let bindings = match value {
+            Value::Array(list) => list.as_slice(),
+            Value::String(_) => one,
+            _ => continue,
+        };
+        // These keys already work without a shortcut.
+        if matches!(name.as_str(), "home" | "end") {
+            continue;
+        }
         let Some(action) = known.get(name.as_str()) else {
             if !bindings.is_empty() {
                 skipped.insert(format!("Shortcut “{name}”: there is no such action here"));
@@ -230,10 +240,10 @@ fn import_shortcuts(
         };
         let mut shortcuts = Vec::new();
         for binding in bindings {
-            match binding.as_str().and_then(shortcut) {
+            match sequence(binding) {
                 Some(shortcut) => shortcuts.push(shortcut),
                 None => {
-                    skipped.insert(format!("Shortcut “{name}”: only single key presses work"));
+                    skipped.insert(format!("Shortcut “{name}”: one of its keys isn’t known here"));
                 }
             }
         }
@@ -242,6 +252,18 @@ fn import_shortcuts(
             summary.shortcuts += shortcuts.len();
             settings.shortcuts.insert((*action).into(), shortcuts);
         }
+    }
+}
+
+/// Tabby writes one key press as text and a sequence as a list of them.
+fn sequence(binding: &Value) -> Option<String> {
+    match binding {
+        Value::String(key) => shortcut(key),
+        Value::Array(keys) if !keys.is_empty() => {
+            let keys: Option<Vec<_>> = keys.iter().map(|key| shortcut(key.as_str()?)).collect();
+            Some(keys?.join(" "))
+        }
+        _ => None,
     }
 }
 
@@ -294,6 +316,16 @@ fn import_profiles(
             }
         }
     }
+    let known = |id: &String| incoming.iter().any(|(_, profile)| profile.id == *id);
+    let missing = incoming.iter().any(|(_, profile)| match &profile.target {
+        Target::Ssh { jumps, .. } => {
+            jumps.iter().any(|jump| matches!(jump, Jump::Profile { id } if !known(id)))
+        }
+        Target::Local { .. } => false,
+    });
+    if missing {
+        skipped.insert("A jump host that is no longer among Tabby’s profiles".into());
+    }
     incoming.sort_by_key(|(weight, _)| *weight);
     summary.groups = incoming
         .iter()
@@ -333,6 +365,10 @@ fn profile(
             identity_files: strings(&options["privateKeys"])
                 .iter()
                 .map(|path| path.strip_prefix("file://").unwrap_or(path).to_string())
+                .collect(),
+            jumps: text(&options["jumpHost"])
+                .map(|id| Jump::Profile { id: format!("{ID_PREFIX}{id}") })
+                .into_iter()
                 .collect(),
         },
         "local" => Target::Local {
@@ -386,8 +422,8 @@ fn note_unsupported(entry: &Value, skipped: &mut BTreeSet<String>) {
     if filled("scripts") {
         skipped.insert("Login scripts".into());
     }
-    if text(&options["jumpHost"]).is_some() || text(&options["proxyCommand"]).is_some() {
-        skipped.insert("Jump hosts and proxies: set them in ~/.ssh/config".into());
+    if text(&options["proxyCommand"]).is_some() || text(&options["socksProxyHost"]).is_some() {
+        skipped.insert("Proxies: set them in ~/.ssh/config".into());
     }
 }
 
@@ -432,6 +468,7 @@ mod tests {
                 user: "tester".into(),
                 port: Some(2222),
                 identity_files: vec!["/keys/example".into()],
+                jumps: vec![Jump::Profile { id: "tabby:ssh:custom:box-b:2".into() }],
             }
         );
     }
@@ -453,7 +490,8 @@ mod tests {
     #[test]
     fn carries_over_shortcuts_and_names_what_it_cannot() {
         let (settings, summary) = imported();
-        assert_eq!(settings.shortcuts["newTab"], ["Ctrl+Shift+T"]);
+        assert_eq!(settings.shortcuts["newTab"], ["Ctrl+Shift+T", "Ctrl+A C"]);
+        assert_eq!(settings.shortcuts["renameTab"], ["F2"]);
         assert_eq!(settings.shortcuts["zoomOut"], ["Ctrl+-", "Ctrl+Shift+-"]);
         assert_eq!(settings.shortcuts["focusLeft"], ["Ctrl+Alt+Left"]);
         assert!(!settings.shortcuts.contains_key("clear"));

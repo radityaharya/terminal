@@ -1,0 +1,204 @@
+/* Colours, type and spacing */
+:root, [data-theme="light"] {
+  --background: #f5f3ee; /* Page ground. Warm paper in light, warm near-black in dark. */
+  --panel: #fbfaf7; /* Sidebars, code blocks, tab strips. One step off the page. */
+  --card: #ffffff; /* Cards, inputs, menus, dialogs. */
+  --muted: #e9e6de; /* Quiet fills: current nav item, neutral tags, tracks, skeletons. */
+  --hover: rgba(22,20,15,0.06); /* Hover wash on rows, ghost buttons and menu items, over any surface. */
+  --foreground: #16140f; /* Text and icons. */
+  --muted-foreground: #5e5a51; /* Secondary text: descriptions, labels, meta. */
+  --border: #e2ded4; /* Decorative hairlines and card outlines. Never the only edge of a control. */
+  --input: #8f897b; /* Edges of controls: inputs, outline buttons, unselected chips. At least 3:1. */
+  --dot: rgba(22,20,15,0.13); /* The 24px dot field behind pages. */
+  --primary: #16140f; /* Default action fill: buttons, selected chips, switch track. */
+  --primary-foreground: #f5f3ee; /* Text on primary. */
+  --brand: #c9f25d; /* Signal lime. A fill, for the one thing that matters on a view. */
+  --brand-foreground: #16140f; /* Text and icons on brand, in both themes. */
+  --brand-foreground-muted: #2e3a10; /* Secondary text on brand, in both themes. */
+  --brand-text: #486100; /* Links and lime-coloured text on background, panel and card. Olive in light, lime in dark. */
+  --brand-on-primary: #c9f25d; /* Small lime detail inside a primary button. */
+  --brand-halo: rgba(201,242,93,0.55); /* 3px focus halo around fields. Always with a ring-coloured border. */
+  --ring: #16140f; /* Focus ring: 2px, offset 2px. */
+  --night: #16140f; /* Ground of dark blocks: call-to-action band, toast, surface-night. Dark in both themes. */
+  --night-raised: #2a2822; /* Controls and raised parts on night. */
+  --night-foreground: #f5f3ee; /* Text on night, in both themes. */
+  --night-muted: #b9b4a7; /* Secondary text on night, in both themes. */
+  --night-border: #2e2b25; /* Hairlines on night. */
+  --peach: #ffb38a; /* Category fill. Ink text only. */
+  --lilac: #c7b8ff; /* Category fill. Ink text only. */
+  --aqua: #9fe3e8; /* Category fill. Ink text only. */
+  --success: #2f7a45; /* Success text, icons and status dots. */
+  --warning: #8a5a00; /* Warning text and icons. */
+  --warning-soft: #fbebc5; /* Ground behind warning text. */
+  --destructive: #c2410c; /* Destructive fill, with white text. */
+  --destructive-text: #b23a0c; /* Error text and icons, destructive outline buttons. */
+  --destructive-soft: #fde4d6; /* Ground behind destructive-text. */
+  --chart-1: #16140f; /* First data series, or the only one when it isn't the story. */
+  --chart-2: #486100; /* Second series, or the one series being talked about. */
+  --chart-3: #b8562a; /* Third series. */
+  --chart-4: #1c7f88; /* Fourth series. Traffic and time-series bars. */
+  --chart-5: #7059c4; /* Fifth series. Past five, group the rest as Other. */
+  --chart-rest: #8f897b; /* The Other series and anything de-emphasised. */
+  --heat-1: #b5bda0; /* Heat scale step 1 of 4 (step 0 is muted). Contribution grids, heatmaps. */
+  --heat-2: #8d9b6d; /* Heat scale step 2 of 4 (step 0 is muted). Contribution grids, heatmaps. */
+  --heat-3: #697d3e; /* Heat scale step 3 of 4 (step 0 is muted). Contribution grids, heatmaps. */
+  --heat-4: #486100; /* Heat scale step 4 of 4 (step 0 is muted). Contribution grids, heatmaps. */
+  --scrim: rgba(22,20,15,0.45); /* Behind dialogs and the command palette. */
+  --shadow-float: 0 18px 40px -12px rgba(22,20,15,0.28), 0 2px 6px rgba(22,20,15,0.08); /* Menus, toasts, dialogs, the save bar. Cards never have a shadow. */
+  --shadow-press: 0 1px 2px rgba(22,20,15,0.10); /* The selected item in a segmented control. */
+}
+[data-theme="dark"] {
+  --background: #12110e;
+  --panel: #171613;
+  --card: #1c1a16;
+  --muted: #2a2822;
+  --hover: rgba(243,241,234,0.07);
+  --foreground: #f3f1ea;
+  --muted-foreground: #a39e91;
+  --border: #2e2b25;
+  --input: #6b665a;
+  --dot: rgba(243,241,234,0.09);
+  --primary: #f3f1ea;
+  --primary-foreground: #12110e;
+  --brand: #c9f25d;
+  --brand-foreground: #16140f;
+  --brand-foreground-muted: #2e3a10;
+  --brand-text: #c9f25d;
+  --brand-on-primary: #486100;
+  --brand-halo: rgba(201,242,93,0.35);
+  --ring: #c9f25d;
+  --night: #1c1a16;
+  --night-raised: #2a2822;
+  --night-foreground: #f5f3ee;
+  --night-muted: #b9b4a7;
+  --night-border: #2e2b25;
+  --peach: #ffb38a;
+  --lilac: #c7b8ff;
+  --aqua: #9fe3e8;
+  --success: #6fd08f;
+  --warning: #f5c460;
+  --warning-soft: #3a2e10;
+  --destructive: #c2410c;
+  --destructive-text: #ff8a5c;
+  --destructive-soft: #3a1e12;
+  --chart-1: #f3f1ea;
+  --chart-2: #c9f25d;
+  --chart-3: #ffb38a;
+  --chart-4: #9fe3e8;
+  --chart-5: #c7b8ff;
+  --chart-rest: #6b665a;
+  --heat-1: #555e37;
+  --heat-2: #7d9046;
+  --heat-3: #a3c152;
+  --heat-4: #c9f25d;
+  --scrim: rgba(0,0,0,0.60);
+  --shadow-float: 0 18px 40px -12px rgba(0,0,0,0.7), 0 0 0 1px #2e2b25;
+  --shadow-press: 0 1px 2px rgba(0,0,0,0.5);
+}
+:root {
+  --space-1: 4px; /* Icon to text. */
+  --space-2: 8px; /* Between related controls. */
+  --space-3: 12px; /* Row padding, chip gaps. */
+  --space-4: 16px; /* Fields in a form. */
+  --space-5: 20px; /* Phone gutter, app card padding, gaps between cards. */
+  --space-6: 28px; /* Site card padding from tablet up. */
+  --space-7: 40px; /* Section heading to content. */
+  --space-8: 64px; /* Hero padding on desktop. */
+  --space-9: 96px; /* Bottom of a page. */
+  --space-10: 128px; /* Largest gap between site sections. */
+  --radius-xs: 6px; /* Badges, key caps, copy buttons. */
+  --radius-sm: 9px; /* 32px controls, icon tiles in lists, tab items. */
+  --radius-md: 10px; /* 36px buttons, nav items, menu items. */
+  --radius-lg: 12px; /* 48px buttons, inputs, code blocks. */
+  --radius-xl: 16px; /* Feature cards, menus, images. */
+  --radius-2xl: 20px; /* Cards, dialogs, the command palette. */
+  --radius-3xl: 28px; /* Hero, form panel, call-to-action band. */
+  --radius-full: 9999px; /* Chips, nav pills, switches, avatars. */
+  --size-hero: clamp(1.75rem, min(8.8cqi, 1.45rem + 3.9cqi), 4.5rem); /* Size of type-hero. 34px at 390, 72px at 1280. */
+  --size-page: clamp(3rem, 1.75rem + 5.4cqi, 6rem); /* Size of type-page. 49px at 390, 96px at 1280. */
+  --size-section: clamp(2rem, 1.55rem + 1.9cqi, 3.25rem); /* Size of type-section. 32px at 390, 49px at 1280. */
+  --size-title: clamp(1.5rem, 1.3rem + 0.85cqi, 2rem); /* Size of type-title. 24px at 390, 32px at 1280. */
+  --size-lead: clamp(1.125rem, 1.05rem + 0.35cqi, 1.3125rem); /* Size of type-lead. 18px at 390, 21px at 1280. */
+  --rhythm-section: clamp(5rem, 3.6rem + 5.6cqi, 9rem); /* Between sections of a site page. */
+  --rhythm-block: clamp(2rem, 1.6rem + 1.6cqi, 3rem); /* Between blocks inside a section. */
+  --control-sm: 32px; /* Dense toolbars, buttons inside rows. */
+  --control-md: 36px; /* App default, site header. */
+  --control-lg: 48px; /* Site buttons and form fields. */
+  --control-touch: 44px; /* Minimum height of anything tappable on a phone. */
+  --container-page: 1280px; /* Site pages, gutters included. */
+  --container-app: 1024px; /* App content column beside the sidebar. */
+  --container-prose: 42rem; /* Reading column. */
+  --sidebar-width: 224px; /* App sidebar. 64px when collapsed. */
+  --header-site: 64px; /* Site header height. */
+  --header-app: 56px; /* App top bar height. */
+  --bp-sm: 640px; /* Forms go two-up, buttons stop being full width. */
+  --bp-md: 768px; /* Nav replaces the menu button, 32px gutters. */
+  --bp-lg: 1024px; /* Sidebar and split layouts, 48px gutters. */
+  --bp-xl: 1280px; /* Content stops growing. */
+  --duration-fast: 120ms; /* Hover, press, colour. */
+  --duration-base: 180ms; /* Menus, dialogs, card lift. */
+  --duration-enter: 300ms; /* Things arriving on the page. */
+  --duration-slow: 320ms; /* Image zoom, large fades. */
+  --stagger: 45ms; /* Delay between siblings arriving, up to four. */
+  --ease-out: cubic-bezier(.2, .8, .2, 1); /* Default. Everything that moves. */
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1); /* Small shapes popping in: hero dots, grid cells. Nothing else. */
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --text-type-page: 700 96px/0.95 var(--font-display); /* Page title on site pages. One per page. Phone: 49px. */
+  --text-type-hero: 700 72px/0.98 var(--font-display); /* Headline inside the lime hero. Phone: 34px. */
+  --text-type-section: 700 52px/1.02 var(--font-display); /* Section headings, big metrics, phone menu links. Phone: 32px. */
+  --text-type-title: 700 32px/1.12 var(--font-display); /* Card titles, app page titles, list headings. Phone: 24px. */
+  --text-type-sub: 700 19px/1.25 var(--font-display); /* Panel titles, small metrics, feature names. Same size on phones. */
+  --text-type-lead: 400 21px/1.5 var(--font-sans); /* The one or two sentences under a headline. Phone: 18px. */
+  --text-type-prose: 400 18px/1.667 var(--font-sans); /* Long-form reading: articles, case studies. */
+  --text-type-body: 400 16px/1.6 var(--font-sans); /* Default text on sites. */
+  --text-type-ui: 400 14px/20px var(--font-sans); /* Default text in apps: rows, menus, forms. */
+  --text-type-label: 500 13px/18px var(--font-sans); /* Buttons, chips, table headers. */
+  --text-type-caption: 400 12px/16px var(--font-sans); /* Helper text and group labels. The smallest size. */
+  --text-type-meta: 500 13px/1.4 var(--font-mono); /* Dates, counts, handles, paths. In muted-foreground. */
+  --text-type-code: 500 14px/22px var(--font-mono); /* Code blocks and values people copy. */
+  --text-type-key: 500 11px/16px var(--font-mono); /* Keyboard hints and codes inside a key cap. */
+}
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}

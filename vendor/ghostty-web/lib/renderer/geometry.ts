@@ -55,19 +55,21 @@ export function deviceExtent(css: number, pixelRatio: number): number {
   return Math.abs(device - whole) <= whole * RATIO_RELATIVE_ERROR ? whole : device;
 }
 
+const SCROLLBAR_WIDTH = 6;
+
 /** Browser overlay and pointer target, in canvas-relative CSS pixels. */
 export function scrollbarGeometry(size: { width: number; height: number }, scroll: Scrollbar) {
   const history = activeStart(scroll);
   const top = 4;
   const track = size.height - 2 * top;
   if (history <= 0 || track <= 0) return null;
-  const right = size.width - 4;
+  const right = size.width - 2;
   const thumbHeight = Math.min(track, Math.max(20, (scroll.len / scroll.total) * track));
   const travel = track - thumbHeight;
   const offset = Math.max(0, Math.min(history, scroll.offset));
   return {
     history,
-    left: right - 8,
+    left: right - SCROLLBAR_WIDTH,
     right,
     top,
     track,

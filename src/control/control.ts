@@ -1,0 +1,832 @@
+import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
+import type { Backend } from "@/ipc/backend"
+import type { Direction, ImportSummary, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings } from "@/ipc/bindings"
+import { ACTION_IDS, keysOf } from "./actions"
+import { Events, type Listener, type PaneState } from "./events"
+import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
+import { done, failed, messageOf, type Result } from "./result"
+import { isSequence } from "./shortcuts"
+import {
+  type AppStore,
+  initialState,
+  isDark,
+  type Notice,
+  type Pane,
+  paneTitle,
+  profileOf,
+  schemeOf,
+  type SettingsSection,
+  type Tab,
+  tabTitle,
+} from "./store"
+
+export type PaneInfo = {
+  id: string
+  tab: string
+  title: string
+  profile: string | null
+  workingDirectory: string | null
+  state: PaneState
+  focused: boolean
+  commandRunning: boolean
+  lastExitCode: number | null
+}
+export type TabInfo = { id: string; title: string; active: boolean; panes: PaneInfo[] }
+export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?: boolean }
+
+const MAX_SCROLLBACK_READ = 5000
+const MAX_CLOSED_TABS = 20
+const SAVE_DELAY = 400
+const MIN_FONT = 6
+const MAX_FONT = 48
+const RESIZE_STEP = 0.05
+/** A local program that fails sooner than this never really started. */
+const QUICK_EXIT = 1000
+
+/** Escape sequences for keys that `sendKeys` names. */
+const KEYS: Record<string, string> = {
+  Enter: "\r",
+  Tab: "\t",
+  Escape: "\x1b",
+  Backspace: "\x7f",
+  Delete: "\x1b[3~",
+  Up: "\x1b[A",
+  Down: "\x1b[B",
+  Right: "\x1b[C",
+  Left: "\x1b[D",
+  Home: "\x1b[H",
+  End: "\x1b[F",
+  PageUp: "\x1b[5~",
+  PageDown: "\x1b[6~",
+  Space: " ",
+}
+
+function encodeKey(key: string): string | undefined {
+  const control = /^Ctrl\+([A-Za-z[\\\]_])$/.exec(key)
+  if (control) return String.fromCharCode(control[1].toUpperCase().charCodeAt(0) & 0x1f)
+  const alt = /^Alt\+(.)$/.exec(key)
+  if (alt) return `\x1b${alt[1]}`
+  return KEYS[key]
+}
+
+/**
+ * The one way to operate the app. The interface, the shortcuts and the command
+ * menu all call it, and it answers every request with a value or a clear error.
+ */
+export class Control {
+  private readonly events = new Events()
+  private readonly engines = new Map<string, PaneEngine>()
+  private readonly startedAt = new Map<string, number>()
+  private readonly commandStartedAt = new Map<string, number>()
+  private readonly closed: SavedTab[] = []
+  private saveTimer: ReturnType<typeof setTimeout> | undefined
+  private lastSaved = ""
+  private counter = 0
+  private restoring = false
+
+  constructor(
+    readonly store: AppStore,
+    private readonly backend: Backend,
+    private readonly createEngine: EngineFactory,
+  ) {}
+
+  /* Reading */
+
+  subscribe(listener: Listener): () => void {
+    return this.events.subscribe(listener)
+  }
+
+  listTabs(): TabInfo[] {
+    const state = this.store.getState()
+    return state.tabs.map((tab) => ({
+      id: tab.id,
+      title: tabTitle(tab, state),
+      active: tab.id === state.activeTab,
+      panes: paneIds(tab.root).map((id) => this.describe(state.panes[id], tab)),
+    }))
+  }
+
+  private describe(pane: Pane, tab: Tab): PaneInfo {
+    const { activeTab, settings } = this.store.getState()
+    return {
+      id: pane.id,
+      tab: tab.id,
+      title: paneTitle(pane, settings),
+      profile: pane.profile,
+      workingDirectory: pane.cwd,
+      state: pane.state,
+      focused: tab.id === activeTab && tab.activePane === pane.id,
+      commandRunning: pane.commandRunning,
+      lastExitCode: pane.lastCode,
+    }
+  }
+
+  /** The pane that has the user's attention. */
+  focusedPane(): string | undefined {
+    const { tabs, activeTab } = this.store.getState()
+    return tabs.find((tab) => tab.id === activeTab)?.activePane
+  }
+
+  readSelection(pane: string): Result<string> {
+    return this.withEngine(pane, (engine) => engine.selection())
+  }
+
+  readScreen(pane: string): Result<string> {
+    return this.withEngine(pane, (engine) => engine.screen())
+  }
+
+  readScrollback(pane: string, lines: number): Result<string> {
+    if (!Number.isInteger(lines) || lines < 1 || lines > MAX_SCROLLBACK_READ)
+      return failed("invalid", `Ask for 1 to ${MAX_SCROLLBACK_READ} lines.`)
+    return this.withEngine(pane, (engine) => engine.scrollback(lines))
+  }
+
+  /* Tabs */
+
+  openTab({ profile = null, cwd = null, focus = true }: OpenOptions = {}): Result<{ tab: string; pane: string }> {
+    if (profile !== null && !profileOf(this.store.getState().settings, profile))
+      return failed("notFound", "There is no such profile.")
+    const pane = this.addPane(profile, cwd)
+    const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
+    this.events.emit({ type: "paneOpened", pane, tab })
+    if (focus) this.focusTab(tab)
+    else void this.start(pane)
+    return done({ tab, pane })
+  }
+
+  private insertTab(tab: Omit<Tab, "id" | "maximized">): string {
+    const id = this.nextId("tab")
+    this.store.setState(({ tabs, activeTab }) => {
+      const at = tabs.findIndex((other) => other.id === activeTab)
+      const next = [...tabs]
+      next.splice(this.restoring || at < 0 ? tabs.length : at + 1, 0, { ...tab, id, maximized: null })
+      return { tabs: next }
+    })
+    this.scheduleSave()
+    return id
+  }
+
+  focusTab(id: string): Result {
+    const tab = this.tab(id)
+    if (!tab) return failed("notFound", "There is no such tab.")
+    this.store.setState((state) => ({
+      activeTab: id,
+      finding: state.activeTab === id ? state.finding : null,
+      panes: this.patched(state.panes, tab.activePane, { attention: false }),
+    }))
+    this.focusEngine(tab.activePane)
+    this.events.emit({ type: "focused", pane: tab.activePane, tab: id })
+    this.scheduleSave()
+    return done()
+  }
+
+  /** Moves through the tabs, wrapping at the ends. */
+  cycleTab(step: number): Result {
+    const { tabs, activeTab } = this.store.getState()
+    if (tabs.length === 0) return failed("notFound", "No tab is open.")
+    const at = tabs.findIndex((tab) => tab.id === activeTab)
+    return this.focusTab(tabs[(at + step + tabs.length) % tabs.length].id)
+  }
+
+  moveTab(id: string, index: number): Result {
+    const { tabs } = this.store.getState()
+    const tab = tabs.find((other) => other.id === id)
+    if (!tab) return failed("notFound", "There is no such tab.")
+    const next = tabs.filter((other) => other !== tab)
+    next.splice(Math.min(next.length, Math.max(0, index)), 0, tab)
+    this.store.setState({ tabs: next })
+    this.scheduleSave()
+    return done()
+  }
+
+  /** An empty name lets the title follow the shell again. */
+  renameTab(id: string, name: string): Result {
+    if (!this.tab(id)) return failed("notFound", "There is no such tab.")
+    this.patchTab(id, { name: name.trim() || null })
+    this.scheduleSave()
+    return done()
+  }
+
+  async closeTab(id: string, options: { force?: boolean } = {}): Promise<Result> {
+    const tab = this.tab(id)
+    if (!tab) return failed("notFound", "There is no such tab.")
+    const panes = paneIds(tab.root)
+    if (!options.force && !(await this.mayClose(panes, "tab"))) return failed("refused", "The tab was kept open.")
+    // It may have closed on its own while the question was open.
+    const current = this.tab(id)
+    if (!current) return done()
+    this.closed.push(this.savedTab(current))
+    if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
+    this.dropTab(current)
+    return done()
+  }
+
+  private dropTab(tab: Tab) {
+    const { tabs, activeTab } = this.store.getState()
+    const at = tabs.findIndex((other) => other.id === tab.id)
+    const next = tabs.filter((other) => other.id !== tab.id)
+    for (const pane of paneIds(tab.root)) this.releasePane(pane)
+    this.store.setState((state) => ({
+      tabs: next,
+      activeTab: activeTab === tab.id ? null : activeTab,
+      renaming: state.renaming === tab.id ? null : state.renaming,
+    }))
+    if (activeTab === tab.id && next.length > 0) this.focusTab(next[Math.min(at, next.length - 1)].id)
+    this.scheduleSave()
+  }
+
+  async reopenTab(): Promise<Result> {
+    const saved = this.closed.pop()
+    if (!saved) return failed("notFound", "No tab was closed yet.")
+    this.focusTab(this.restoreTab(saved))
+    return done()
+  }
+
+  private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
+    const busy = await this.backend.busySessions(panes).catch(() => [])
+    if (busy.length === 0) return true
+    const detail =
+      busy.length === 1 ? "A program is still running. Closing stops it." : `${busy.length} programs are still running. Closing stops them.`
+    return this.ask({ title: `Close this ${what}?`, detail, confirm: `Close ${what}` })
+  }
+
+  /* Panes */
+
+  splitPane(pane: string, direction: Direction, options: OpenOptions = {}): Result<{ pane: string }> {
+    const tab = this.tabOf(pane)
+    const source = this.store.getState().panes[pane]
+    if (!tab || !source) return failed("notFound", "There is no such pane.")
+    const profile = options.profile === undefined ? source.profile : options.profile
+    if (profile !== null && !profileOf(this.store.getState().settings, profile))
+      return failed("notFound", "There is no such profile.")
+    const added = this.addPane(profile, options.cwd ?? source.cwd)
+    const root = splitPane(tab.root, pane, direction, { split: this.nextId("split"), pane: added })
+    this.patchTab(tab.id, { root, maximized: null })
+    this.events.emit({ type: "paneOpened", pane: added, tab: tab.id })
+    if (options.focus !== false) this.focusPane(added)
+    else void this.start(added)
+    this.scheduleSave()
+    return done({ pane: added })
+  }
+
+  focusPane(pane: string): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    const maximized = tab.maximized && tab.maximized !== pane ? null : tab.maximized
+    this.patchTab(tab.id, { activePane: pane, maximized })
+    return this.focusTab(tab.id)
+  }
+
+  /** Called when the browser itself moved focus into a pane, for example by a click. */
+  private notePaneFocus(pane: string) {
+    const tab = this.tabOf(pane)
+    if (!tab || tab.activePane === pane) return
+    this.patchTab(tab.id, { activePane: pane })
+    this.store.setState(({ panes }) => ({ panes: this.patched(panes, pane, { attention: false }) }))
+    this.events.emit({ type: "focused", pane, tab: tab.id })
+  }
+
+  focusNeighbour(pane: string, side: Side): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    const next = neighbour(tab.root, pane, side)
+    return next ? this.focusPane(next) : failed("notFound", "There is no pane on that side.")
+  }
+
+  cyclePane(step: number): Result {
+    const pane = this.focusedPane()
+    const tab = pane && this.tabOf(pane)
+    if (!pane || !tab) return failed("notFound", "No pane is open.")
+    const ids = paneIds(tab.root)
+    return this.focusPane(ids[(ids.indexOf(pane) + step + ids.length) % ids.length])
+  }
+
+  resizePane(pane: string, direction: Direction, steps: number): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    this.patchTab(tab.id, { root: growPane(tab.root, pane, direction, steps * RESIZE_STEP) })
+    this.scheduleSave()
+    return done()
+  }
+
+  setSplitRatio(tab: string, split: string, ratio: number): Result {
+    const target = this.tab(tab)
+    if (!target) return failed("notFound", "There is no such tab.")
+    if (!Number.isFinite(ratio)) return failed("invalid", "The ratio must be a number.")
+    this.patchTab(tab, { root: setRatio(target.root, split, ratio) })
+    this.scheduleSave()
+    return done()
+  }
+
+  toggleMaximized(pane: string): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    if (tab.root.type === "pane") return done()
+    this.patchTab(tab.id, { maximized: tab.maximized ? null : pane, activePane: pane })
+    this.focusEngine(pane)
+    return done()
+  }
+
+  async closePane(pane: string, options: { force?: boolean } = {}): Promise<Result> {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    if (tab.root.type === "pane") return this.closeTab(tab.id, options)
+    if (!options.force && !(await this.mayClose([pane], "pane"))) return failed("refused", "The pane was kept open.")
+    const current = this.tabOf(pane)
+    if (!current) return done()
+    const root = removePane(current.root, pane)
+    if (!root) return this.closeTab(current.id, { force: true })
+    this.releasePane(pane)
+    const activePane = current.activePane === pane ? paneIds(root)[0] : current.activePane
+    this.patchTab(current.id, { root, activePane, maximized: null })
+    if (this.store.getState().activeTab === current.id) this.focusTab(current.id)
+    this.scheduleSave()
+    return done()
+  }
+
+  /** Starts the program again in a pane whose program has ended. */
+  async restartPane(pane: string): Promise<Result> {
+    const current = this.store.getState().panes[pane]
+    if (!current) return failed("notFound", "There is no such pane.")
+    if (current.state !== "ended") return failed("invalid", "The program is still running.")
+    this.patchPane(pane, { state: "waiting" })
+    return this.start(pane)
+  }
+
+  private addPane(profile: string | null, cwd: string | null): string {
+    const id = this.nextId("pane")
+    const pane: Pane = {
+      id,
+      profile,
+      cwd,
+      title: "",
+      state: "waiting",
+      connected: false,
+      hops: 0,
+      exit: null,
+      error: null,
+      commandRunning: false,
+      lastCode: null,
+      attention: false,
+    }
+    this.store.setState(({ panes }) => ({ panes: { ...panes, [id]: pane } }))
+    return id
+  }
+
+  private releasePane(id: string) {
+    this.engines.get(id)?.dispose()
+    this.engines.delete(id)
+    this.startedAt.delete(id)
+    this.commandStartedAt.delete(id)
+    this.store.setState((state) => {
+      const { [id]: _, ...panes } = state.panes
+      return { panes, finding: state.finding === id ? null : state.finding }
+    })
+    this.events.emit({ type: "paneClosed", pane: id })
+  }
+
+  /* The terminal inside a pane */
+
+  /** Puts a pane's terminal on screen, and starts its program the first time. */
+  attach(pane: string, container: HTMLElement): () => void {
+    const engine = this.engine(pane)
+    engine.attach(container)
+    if (this.focusedPane() === pane && this.store.getState().view.type === "terminal") engine.focus()
+    void this.start(pane)
+    return () => engine.detach()
+  }
+
+  private engine(pane: string): PaneEngine {
+    let engine = this.engines.get(pane)
+    if (!engine) {
+      engine = this.createEngine(pane, this.look(), this.hooks(pane))
+      this.engines.set(pane, engine)
+    }
+    return engine
+  }
+
+  /** Restored panes wait until they are first looked at or used. */
+  private async start(id: string): Promise<Result> {
+    const pane = this.store.getState().panes[id]
+    if (!pane) return failed("notFound", "There is no such pane.")
+    if (pane.state !== "waiting") return done()
+    const remote = profileOf(this.store.getState().settings, pane.profile)?.target.type === "ssh"
+    this.startedAt.set(id, Date.now())
+    this.commandStartedAt.delete(id)
+    this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false })
+    this.setState(id, remote ? "connecting" : "running")
+    try {
+      await this.engine(id).start(pane.profile, pane.cwd)
+      return done()
+    } catch (error) {
+      const message = messageOf(error)
+      this.patchPane(id, { error: message })
+      this.setState(id, "ended")
+      return failed("failed", message)
+    }
+  }
+
+  async sendText(pane: string, text: string): Promise<Result> {
+    return this.input(pane, text)
+  }
+
+  /** Names like `Enter`, `Up`, `Ctrl+C` or `Alt+b`. */
+  async sendKeys(pane: string, keys: string[]): Promise<Result> {
+    let text = ""
+    for (const key of keys) {
+      const encoded = encodeKey(key)
+      if (encoded === undefined) return failed("invalid", `“${key}” isn’t a key that can be sent.`)
+      text += encoded
+    }
+    return this.input(pane, text)
+  }
+
+  private async input(pane: string, text: string): Promise<Result> {
+    const started = await this.start(pane)
+    if (!started.ok) return started
+    if (this.store.getState().panes[pane]?.state === "ended") return failed("notRunning", "The program in this pane has ended.")
+    this.engine(pane).send(text)
+    return done()
+  }
+
+  find(pane: string, query: string, direction: "next" | "previous" = "next"): Result<FindResult> {
+    return this.withEngine(pane, (engine) => engine.find(query, direction))
+  }
+
+  openFind(pane: string): Result {
+    if (!this.tabOf(pane)) return failed("notFound", "There is no such pane.")
+    this.store.setState({ finding: pane })
+    return done()
+  }
+
+  closeFind(): Result {
+    const { finding } = this.store.getState()
+    if (finding) this.engines.get(finding)?.endFind()
+    this.store.setState({ finding: null })
+    this.focusEngine(this.focusedPane())
+    return done()
+  }
+
+  scroll(pane: string, to: Scroll): Result {
+    return this.withEngine(pane, (engine) => engine.scroll(to))
+  }
+
+  clear(pane: string): Result {
+    return this.withEngine(pane, (engine) => engine.clear())
+  }
+
+  clearSelection(pane: string): Result {
+    return this.withEngine(pane, (engine) => engine.clearSelection())
+  }
+
+  selectAll(pane: string): Result {
+    return this.withEngine(pane, (engine) => engine.selectAll())
+  }
+
+  async copySelection(pane: string): Promise<Result> {
+    const selection = this.readSelection(pane)
+    if (!selection.ok) return selection
+    if (!selection.value) return failed("invalid", "Nothing is selected.")
+    return this.copyText(selection.value)
+  }
+
+  async copyText(text: string): Promise<Result> {
+    return this.attempt(() => this.backend.writeClipboard(text))
+  }
+
+  async paste(pane: string, text?: string): Promise<Result> {
+    const engine = this.engines.get(pane)
+    if (!engine) return failed("notFound", "There is no such pane.")
+    return this.attempt(async () => engine.paste(text ?? (await this.backend.readClipboard())))
+  }
+
+  takesMouse(pane: string): boolean {
+    return this.engines.get(pane)?.takesMouse() ?? false
+  }
+
+  openLink(url: string): Promise<Result> {
+    return this.attempt(() => this.backend.openLink(url))
+  }
+
+  private hooks(pane: string): PaneHooks {
+    return {
+      session: (event) => this.sessionEvent(pane, event),
+      title: (title) => {
+        if (this.store.getState().panes[pane]?.title === title) return
+        this.patchPane(pane, { title })
+        this.events.emit({ type: "titleChanged", pane, title })
+      },
+      bell: () => {
+        this.markUnseen(pane)
+        this.events.emit({ type: "bell", pane })
+      },
+      selected: (text) => {
+        if (this.store.getState().settings.copyOnSelect) void this.copyText(text).then((result) => this.report(result))
+      },
+      clipboard: (text) => void this.copyText(text).then((result) => this.report(result)),
+      link: (url) => void this.openLink(url).then((result) => this.report(result)),
+      focused: () => this.notePaneFocus(pane),
+      restart: () => void this.restartPane(pane),
+      failed: (message) => this.notify(message, "error"),
+    }
+  }
+
+  private sessionEvent(pane: string, event: SessionEvent) {
+    switch (event.type) {
+      case "connected":
+        this.patchPane(pane, { connected: true })
+        this.setState(pane, "running")
+        break
+      case "hopConnected":
+        this.patchPane(pane, { hops: event.index + 1 })
+        break
+      case "commandStarted":
+        this.commandStartedAt.set(pane, Date.now())
+        this.patchPane(pane, { commandRunning: true })
+        this.events.emit({ type: "commandStarted", pane })
+        break
+      case "commandFinished": {
+        const milliseconds = Date.now() - (this.commandStartedAt.get(pane) ?? Date.now())
+        this.commandStartedAt.delete(pane)
+        this.patchPane(pane, { commandRunning: false, lastCode: event.code })
+        this.events.emit({ type: "commandFinished", pane, code: event.code, milliseconds })
+        break
+      }
+      case "workingDirectory":
+        this.patchPane(pane, { cwd: event.path })
+        this.events.emit({ type: "workingDirectoryChanged", pane, path: event.path })
+        this.scheduleSave()
+        break
+      case "exited":
+        this.sessionExited(pane, event.code, event.signal)
+        break
+    }
+  }
+
+  private sessionExited(id: string, code: number | null, signal: number | null) {
+    const pane = this.store.getState().panes[id]
+    if (!pane) return
+    this.patchPane(id, { exit: { code, signal }, commandRunning: false })
+    this.setState(id, "ended")
+    this.events.emit({ type: "exited", pane: id, code, signal })
+    const remote = profileOf(this.store.getState().settings, pane.profile)?.target.type === "ssh"
+    const lived = Date.now() - (this.startedAt.get(id) ?? 0)
+    // ssh uses 255 for its own failures; anything else is the remote shell ending.
+    const finished = remote ? pane.connected && code !== null && code !== 255 : code === 0 || (code !== null && lived > QUICK_EXIT)
+    if (finished) void this.closePane(id, { force: true })
+    else this.markUnseen(id)
+  }
+
+  private markUnseen(pane: string) {
+    if (this.focusedPane() !== pane) this.patchPane(pane, { attention: true })
+  }
+
+  /* Settings and look */
+
+  async changeSettings(change: Partial<Settings>): Promise<Result> {
+    const before = this.store.getState().settings
+    this.useSettings({ ...before, ...change })
+    const wanted = this.store.getState().settings
+    const saved = await this.attempt(() => this.backend.saveSettings(wanted))
+    if (!saved.ok) return saved
+    // A newer change is on its way; its own answer will settle things.
+    if (this.store.getState().settings === wanted) this.useSettings(saved.value)
+    return done()
+  }
+
+  private useSettings(settings: Settings) {
+    if (JSON.stringify(settings) === JSON.stringify(this.store.getState().settings)) return
+    this.store.setState({ settings })
+    this.applyLook()
+  }
+
+  async importTabby(): Promise<Result<ImportSummary>> {
+    const imported = await this.attempt(() => this.backend.importTabby())
+    if (!imported.ok) return imported
+    const { settings, summary } = imported.value
+    // Tabby's keys come over as they are; the sequences in use here stay beside them.
+    const before = this.store.getState().settings
+    const shortcuts = { ...settings.shortcuts }
+    for (const id of ACTION_IDS) {
+      const keys = shortcuts[id]
+      if (keys) shortcuts[id] = [...new Set([...keys, ...keysOf(id, before).filter(isSequence)])]
+    }
+    const saved = await this.changeSettings({ ...settings, shortcuts })
+    return saved.ok ? done(summary) : saved
+  }
+
+  zoom(step: number | "reset"): Result {
+    const { zoom, settings } = this.store.getState()
+    const wanted = step === "reset" ? 0 : zoom + step
+    this.store.setState({ zoom: Math.min(MAX_FONT - settings.fontSize, Math.max(MIN_FONT - settings.fontSize, wanted)) })
+    this.applyLook()
+    return done()
+  }
+
+  setSystemDark(dark: boolean) {
+    this.store.setState({ systemDark: dark })
+    this.applyLook()
+  }
+
+  private look(): Look {
+    const state = this.store.getState()
+    return {
+      settings: state.settings,
+      scheme: schemeOf(state),
+      dark: isDark(state),
+      fontSize: state.settings.fontSize + state.zoom,
+    }
+  }
+
+  private applyLook() {
+    const look = this.look()
+    for (const engine of this.engines.values()) engine.apply(look)
+  }
+
+  /* Views */
+
+  /** An arrow function, so it can be handed to a query as it is. */
+  readonly listFonts = () => this.backend.monospaceFonts()
+
+  toggleTabLayout(): Promise<Result> {
+    const { tabLayout } = this.store.getState().settings
+    return this.changeSettings({ tabLayout: tabLayout === "top" ? "left" : "top" })
+  }
+
+  async toggleSidebar(): Promise<Result> {
+    if (this.store.getState().settings.tabLayout === "top") {
+      this.notify("The sidebar belongs to tabs on the left. You can choose that in Settings.")
+      return failed("invalid", "Tabs are at the top.")
+    }
+    return this.changeSettings({ sidebar: !this.store.getState().settings.sidebar })
+  }
+
+  openSwitcher() {
+    this.store.setState({ view: { type: "switcher" } })
+  }
+
+  openCommands() {
+    this.store.setState({ view: { type: "commands" } })
+  }
+
+  openSettings(section: SettingsSection = "appearance") {
+    this.store.setState({ view: { type: "settings", section } })
+  }
+
+  showTerminal() {
+    this.store.setState({ view: { type: "terminal" } })
+    this.focusEngine(this.focusedPane())
+  }
+
+  startRenaming(tab: string | null) {
+    this.store.setState({ renaming: tab })
+    if (tab === null) this.focusEngine(this.focusedPane())
+  }
+
+  ask(question: { title: string; detail: string; confirm: string }): Promise<boolean> {
+    this.store.getState().question?.answer(false)
+    return new Promise((resolve) => {
+      const answer = (accepted: boolean) => {
+        this.store.setState({ question: null })
+        resolve(accepted)
+        this.focusEngine(this.focusedPane())
+      }
+      this.store.setState({ question: { ...question, answer } })
+    })
+  }
+
+  notify(text: string, tone: Notice["tone"] = "plain") {
+    this.store.setState({ notice: { id: ++this.counter, text, tone } })
+  }
+
+  dismissNotice() {
+    this.store.setState({ notice: null })
+  }
+
+  /** Shows a failure the user should know about. */
+  report(result: Result<unknown>) {
+    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error")
+  }
+
+  /* Start and end */
+
+  async load(): Promise<void> {
+    const startup = await this.backend.startup()
+    this.store.setState(initialState(startup))
+    if (startup.setAside) this.notify(`Settings couldn’t be read, so defaults are in use. The old file is at ${startup.setAside}`, "error")
+    const { tabs, active } = startup.tabs
+    if (startup.settings.restoreTabs && tabs.length > 0) {
+      this.restoring = true
+      const ids = tabs.map((tab) => this.restoreTab(tab))
+      this.restoring = false
+      this.focusTab(ids[Math.min(active, ids.length - 1)])
+    } else {
+      this.openTab()
+    }
+  }
+
+  async quit(): Promise<Result> {
+    const { panes } = this.store.getState()
+    if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")
+    await this.saveNow()
+    return this.attempt(() => this.backend.quit())
+  }
+
+  private restoreTab(saved: SavedTab): string {
+    const { settings } = this.store.getState()
+    const restore = (node: SavedPane): LayoutNode =>
+      node.type === "pane"
+        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd) }
+        : {
+            type: "split",
+            id: this.nextId("split"),
+            direction: node.direction,
+            ratio: node.ratio,
+            first: restore(node.first),
+            second: restore(node.second),
+          }
+    const root = restore(saved.root)
+    const ids = paneIds(root)
+    const tab = this.insertTab({ name: saved.name, root, activePane: ids[0] })
+    for (const pane of ids) this.events.emit({ type: "paneOpened", pane, tab })
+    return tab
+  }
+
+  private savedTab(tab: Tab): SavedTab {
+    const { panes } = this.store.getState()
+    const save = (node: LayoutNode): SavedPane =>
+      node.type === "pane"
+        ? { type: "pane", profile: panes[node.id].profile, cwd: panes[node.id].cwd }
+        : { type: "split", direction: node.direction, ratio: node.ratio, first: save(node.first), second: save(node.second) }
+    return { name: tab.name, root: save(tab.root) }
+  }
+
+  private scheduleSave() {
+    if (this.restoring) return
+    clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => void this.saveNow().then((result) => this.report(result)), SAVE_DELAY)
+  }
+
+  private async saveNow(): Promise<Result> {
+    clearTimeout(this.saveTimer)
+    const { tabs, activeTab } = this.store.getState()
+    const saved: SavedTabs = {
+      tabs: tabs.map((tab) => this.savedTab(tab)),
+      active: Math.max(0, tabs.findIndex((tab) => tab.id === activeTab)),
+    }
+    const text = JSON.stringify(saved)
+    if (text === this.lastSaved) return done()
+    this.lastSaved = text
+    return this.attempt(() => this.backend.saveTabs(saved))
+  }
+
+  /* Helpers */
+
+  private nextId(kind: string) {
+    return `${kind}-${++this.counter}`
+  }
+
+  private tab(id: string) {
+    return this.store.getState().tabs.find((tab) => tab.id === id)
+  }
+
+  private tabOf(pane: string) {
+    return this.store.getState().tabs.find((tab) => paneIds(tab.root).includes(pane))
+  }
+
+  private patchTab(id: string, change: Partial<Tab>) {
+    this.store.setState(({ tabs }) => ({ tabs: tabs.map((tab) => (tab.id === id ? { ...tab, ...change } : tab)) }))
+  }
+
+  private patched(panes: Record<string, Pane>, id: string, change: Partial<Pane>) {
+    return panes[id] ? { ...panes, [id]: { ...panes[id], ...change } } : panes
+  }
+
+  private patchPane(id: string, change: Partial<Pane>) {
+    this.store.setState(({ panes }) => ({ panes: this.patched(panes, id, change) }))
+  }
+
+  private setState(pane: string, state: PaneState) {
+    if (this.store.getState().panes[pane]?.state === state) return
+    this.patchPane(pane, { state })
+    this.events.emit({ type: "stateChanged", pane, state })
+  }
+
+  private focusEngine(pane: string | undefined) {
+    if (pane && this.store.getState().view.type === "terminal") this.engines.get(pane)?.focus()
+  }
+
+  private withEngine<T>(pane: string, use: (engine: PaneEngine) => T): Result<T> {
+    if (!this.store.getState().panes[pane]) return failed("notFound", "There is no such pane.")
+    const engine = this.engines.get(pane)
+    return engine ? done(use(engine)) : failed("notRunning", "This pane hasn’t started yet.")
+  }
+
+  private async attempt<T>(run: () => Promise<T>): Promise<Result<T>> {
+    try {
+      return done(await run())
+    } catch (error) {
+      return failed("failed", messageOf(error))
+    }
+  }
+}
