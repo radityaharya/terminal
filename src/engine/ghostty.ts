@@ -71,8 +71,10 @@ function optionsOf({ settings, scheme, dark, fontSize }: Look) {
 let lastSize = { cols: 80, rows: 24 }
 
 class GhosttyPane implements PaneEngine {
+  private readonly frame = document.createElement("div")
   private readonly host = document.createElement("div")
-  // The scrollbar only covers the last column while scrolling, so it needs no space.
+  private readonly track = document.createElement("div")
+  // The scrollbar has its own place beside the text.
   private readonly fit = new FitAddon(0)
   private readonly search = new SearchAddon()
   private readonly observer = new ResizeObserver(() => this.queueFit())
@@ -96,6 +98,10 @@ class GhosttyPane implements PaneEngine {
   ) {
     this.host.className = "terminal-host"
     this.host.dataset.pane = pane
+    this.frame.className = "terminal-frame"
+    this.track.className = "terminal-track"
+    this.track.append(document.createElement("div"))
+    this.frame.append(this.host, this.track)
     this.ready = this.open()
     this.ready.catch(() => {})
   }
@@ -110,6 +116,7 @@ class GhosttyPane implements PaneEngine {
       ghostty,
       ...optionsOf(this.look),
       ...lastSize,
+      scrollbarTrack: this.track,
       autoFocus: false,
       copyOnSelect: false,
       linkActivation: "click",
@@ -139,7 +146,7 @@ class GhosttyPane implements PaneEngine {
   }
 
   attach(container: HTMLElement) {
-    container.append(this.host)
+    container.append(this.frame)
     this.observer.observe(this.host)
     this.fitNow()
   }
@@ -148,7 +155,7 @@ class GhosttyPane implements PaneEngine {
     this.observer.disconnect()
     cancelAnimationFrame(this.fitFrame)
     this.fitFrame = 0
-    this.host.remove()
+    this.frame.remove()
   }
 
   private queueFit() {

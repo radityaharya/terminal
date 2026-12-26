@@ -243,11 +243,21 @@ export class Control {
   }
 
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
-    const busy = await this.backend.busySessions(panes).catch(() => [])
+    // A login that is still being tried has nothing to lose.
+    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running")
+    const busy = await this.backend.busySessions(running).catch(() => [])
     if (busy.length === 0) return true
     const detail =
       busy.length === 1 ? "A program is still running. Closing stops it." : `${busy.length} programs are still running. Closing stops them.`
-    return this.ask({ title: `Close this ${what}?`, detail, confirm: `Close ${what}` })
+    const answer = this.ask({ title: `Close this ${what}?`, detail, confirm: `Close ${what}` })
+    const { question } = this.store.getState()
+    // Nothing is left to ask about once the programs have ended on their own.
+    const left = new Set(busy)
+    const stop = this.subscribe((event) => {
+      if (event.type !== "exited" || !left.delete(event.pane) || left.size > 0) return
+      question?.answer(true)
+    })
+    return answer.finally(stop)
   }
 
   /* Panes */

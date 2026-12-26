@@ -48,6 +48,8 @@ export interface ITerminalOptions {
   ligatures?: boolean;
   /** Terminal: least WCAG contrast between text and its background. Default: 1 (off). */
   minimumContrast?: number;
+  /** Terminal: where the scrollbar goes instead of over the canvas; holds its thumb. */
+  scrollbarTrack?: HTMLElement;
   allowTransparency?: boolean;
 
   // Phase 1 additions

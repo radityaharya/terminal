@@ -285,10 +285,12 @@ fn remember_window(app: &AppHandle, store: &Store) {
     let fullscreen = window.is_fullscreen().unwrap_or(false);
     if !saved.maximized
         && !fullscreen
-        && let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor())
+        && let Ok(window) = window.gtk_window()
     {
-        let size = size.to_logical(scale);
-        saved = Window { width: size.width, height: size.height, maximized: false };
+        // Not inner_size(): that includes the title bar GTK keeps for a window without
+        // one, so the window would grow with every start.
+        let (width, height) = gtk::prelude::GtkWindowExt::size(&window);
+        saved = Window { width: width.into(), height: height.into(), maximized: false };
     }
     if let Err(error) = store.save_window(&saved) {
         eprintln!("Couldn’t save the window size: {error}");
@@ -317,7 +319,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         } else {
             tauri::window::Color(245, 243, 238, 255)
         })
+        // Shown below: the window library replaces the title bar after the window is up,
+        // and the first one would stay in its height.
+        .visible(false)
         .build()?;
+    main.show()?;
     let handle = app.handle().clone();
     main.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {

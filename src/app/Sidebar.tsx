@@ -1,4 +1,3 @@
-import { cn } from "cn"
 import { Plus, Search, Settings2 } from "lucide-react"
 import { type ReactNode, useMemo } from "react"
 import { Button } from "@/components/ui/button"
@@ -6,10 +5,11 @@ import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
 import { paneTitle, type Tab } from "@/control/store"
 import type { Profile } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { groupProfiles } from "./profiles"
-import { CloseTab, ProfileGlyph, RenameField, Status, TabList, useTab } from "./tabs"
+import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useTab } from "./tabs"
 
 export function Sidebar() {
   const control = useControl()
@@ -17,34 +17,37 @@ export function Sidebar() {
   const profiles = useApp((state) => state.settings.profiles)
   const settingsOpen = useApp((state) => state.view.type === "settings")
   const searchKeys = useKeys("openSwitcher")
+  const waiting = useApp((state) => state.pressed !== null)
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   return (
-    <nav aria-label="Sessions" className="flex w-59 shrink-0 flex-col gap-0.5 p-2">
+    <nav aria-label="Sessions" onMouseDown={keepFocus} className="flex w-sidebar shrink-0 flex-col gap-1 p-2">
       <button
         type="button"
         onClick={() => control.openSwitcher()}
-        className="relative flex h-9 shrink-0 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-label text-muted-foreground transition-colors hover:text-foreground"
+        className="relative flex h-8 shrink-0 items-center gap-2 rounded-sm border border-input bg-card px-2 text-label text-muted-foreground transition-colors hover:text-foreground"
       >
-        <Search className="size-3.5" />
+        <span className="grid size-5 place-items-center">
+          <Search className="size-4" />
+        </span>
         <span className="flex-1 text-left">Search</span>
-        {searchKeys && <Kbd keys={searchKeys} />}
-        <KeyHint action="openSwitcher" className="right-2.5" />
+        {searchKeys && !waiting && <Kbd keys={searchKeys} />}
+        <RowHint action="openSwitcher" />
       </button>
-      <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2">
+      <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-scroll pb-2 pl-2">
         <Heading>
           Open
-          <Button variant="ghost" size="small" aria-label="New tab" title="New tab" className="relative -mb-1" onClick={() => control.openSwitcher()}>
+          <Button variant="ghost" size="mini" aria-label="New tab" title="New tab" className="relative" onClick={() => control.openSwitcher()}>
             <Plus />
-            <KeyHint action="newTab" className="right-0" />
+            <KeyHint action="newTab" />
           </Button>
         </Heading>
-        <TabList axis="y" className="flex flex-col gap-0.5">
+        <TabList axis="y" className="flex flex-col gap-1">
           {tabs.map((tab, index) => (
             <TabRow key={tab.id} tab={tab} index={index} />
           ))}
         </TabList>
         {groups.map(([name, members]) => (
-          <section key={name} aria-label={name} className="flex flex-col gap-0.5">
+          <section key={name} aria-label={name} className="flex flex-col gap-1">
             <Heading>{name}</Heading>
             {members.map((profile) => (
               <ProfileRow key={profile.id} profile={profile} />
@@ -53,25 +56,34 @@ export function Sidebar() {
         ))}
       </div>
       <button type="button" aria-current={settingsOpen || undefined} onClick={() => control.openSettings()} className={row}>
-        <Settings2 className="size-4" />
+        <span className="grid size-5 place-items-center">
+          <Settings2 className="size-4" />
+        </span>
         Settings
-        <KeyHint action="openSettings" className="right-2.5" />
+        <RowHint action="openSettings" />
       </button>
     </nav>
   )
 }
 
 const row =
-  "relative flex h-8.5 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:font-medium aria-[current]:text-foreground"
+  "relative flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:text-foreground"
 
 const Heading = ({ children }: { children: ReactNode }) => (
-  <h2 className="flex h-9 shrink-0 items-end justify-between pr-1 pb-1.5 pl-2.5 text-caption text-muted-foreground">{children}</h2>
+  <h2 className="mt-2 flex h-mini shrink-0 items-center justify-between pr-1 pl-2 text-caption text-muted-foreground">{children}</h2>
+)
+
+/** The hint of a whole row sits at its end, in line with the tabs' hints. */
+const RowHint = ({ action }: { action: ActionId }) => (
+  <span className="pointer-events-none absolute right-1 size-mini">
+    <KeyHint action={action} />
+  </span>
 )
 
 function ProfileRow({ profile }: { profile: Profile }) {
   const control = useControl()
   return (
-    <button type="button" title={profile.name} className={row} onClick={() => control.openTab({ profile: profile.id })}>
+    <button type="button" onPointerEnter={titleWhenCut} className={row} onClick={() => control.openTab({ profile: profile.id })}>
       <ProfileGlyph icon={profile.icon} color={profile.color} />
       <span className="truncate">{profile.name}</span>
     </button>
@@ -81,24 +93,22 @@ function ProfileRow({ profile }: { profile: Profile }) {
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
   return (
-    <div data-tab={tab.id}>
+    <div data-tab={tab.id} className="flex flex-col gap-1">
       <div
         className={cn(
-          "group relative flex h-8.5 items-center rounded-md pr-1.5 text-label text-muted-foreground transition-colors hover:bg-hover",
-          current && "bg-muted font-medium text-foreground hover:bg-muted",
+          "group flex h-8 items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
+          current && "bg-muted text-foreground hover:bg-muted",
         )}
       >
         {renaming ? (
           <RenameField tab={tab.id} title={title} />
         ) : (
-          <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md pl-2.5 text-left">
+          <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
             {glyph}
             <span className="truncate">{title}</span>
           </button>
         )}
-        <span className="flex items-center px-1 group-focus-within:hidden group-hover:hidden">{ids.length === 1 && <Status panes={panes} />}</span>
-        {index < 10 && <KeyHint action={`tab${index + 1}` as ActionId} className="right-2.5" />}
-        {!renaming && <CloseTab tab={tab.id} title={title} className="hidden group-focus-within:inline-flex group-hover:inline-flex" />}
+        <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />
       </div>
       {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} current={current && tab.activePane === id} />)}
     </div>
@@ -113,18 +123,20 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
   return (
     <button
       type="button"
-      title={title}
+      onPointerEnter={titleWhenCut}
       onClick={() => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
         control.focusPane(id)
       }}
       className={cn(
-        "flex h-7 w-full items-center gap-2 rounded-md pr-2.5 pl-9.5 text-left font-mono text-caption font-medium text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+        "flex h-8 w-full items-center gap-2 rounded-sm pr-1 pl-9 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
         current && "text-foreground",
       )}
     >
       <span className="flex-1 truncate">{title}</span>
-      <Status panes={[pane]} />
+      <span className="grid size-mini place-items-center">
+        <Status panes={[pane]} />
+      </span>
     </button>
   )
 }

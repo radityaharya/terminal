@@ -1,10 +1,11 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
-import { cn } from "cn"
 import { X } from "lucide-react"
 import { lazy, Suspense, useEffect } from "react"
 import { Button } from "@/components/ui/button"
+import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark } from "@/control/store"
+import { isDark, schemeOf } from "@/control/store"
+import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHintBar } from "./KeyHints"
 import { Commands, Switcher } from "./Palette"
@@ -18,6 +19,7 @@ const NOTICE_TIME = 6000
 export function App() {
   const loaded = useApp((state) => state.loaded)
   const dark = useApp(isDark)
+  const paper = useApp((state) => (state.loaded ? schemeOf(state).background : undefined))
   const view = useApp((state) => state.view)
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
@@ -33,7 +35,11 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main className={cn("flex min-h-0 flex-1 gap-2 px-2 pb-2", sidebar && "pl-0")}>
-          <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+          <div
+            // The sheet takes the terminal's own colour, so no edge shows around the text.
+            style={view.type !== "settings" && tab ? { background: paper } : undefined}
+            className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
+          >
             {view.type === "settings" ? (
               <Suspense>
                 <SettingsView section={view.section} />
@@ -60,8 +66,8 @@ function Empty() {
   const newTab = useKeys("newTab")
   const reopen = useKeys("reopenTab")
   return (
-    <div className="m-auto flex flex-col items-center gap-4 p-6 text-center">
-      <h1 className="font-display text-sub font-bold tracking-tight">No open tabs</h1>
+    <div className="m-auto flex flex-col items-center gap-4 p-5 text-center">
+      <h1 className="font-display text-sub">No open tabs</h1>
       <div className="flex gap-2">
         <Button autoFocus title={newTab} onClick={() => control.openTab()}>
           New shell
@@ -85,21 +91,23 @@ function QuestionDialog() {
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-scrim" />
+        <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
           finalFocus={false}
-          className="fixed top-1/2 left-1/2 z-50 w-96 max-w-[calc(100vw-1.5rem)] -translate-1/2 animate-enter rounded-2xl bg-card p-5 shadow-float outline-none"
+          className={dialogClass("w-96")}
         >
-          <AlertDialog.Title className="font-display text-sub font-bold tracking-tight">{question.title}</AlertDialog.Title>
-          <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
-          <div className="mt-5 flex justify-end gap-2">
+          <DialogBody>
+            <AlertDialog.Title className={dialogTitleClass}>{question.title}</AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
+          </DialogBody>
+          <DialogFooter>
             <Button variant="outline" onClick={() => question.answer(false)}>
               Cancel
             </Button>
             <Button variant="destructive" autoFocus onClick={() => question.answer(true)}>
               {question.confirm}
             </Button>
-          </div>
+          </DialogFooter>
         </AlertDialog.Popup>
       </AlertDialog.Portal>
     </AlertDialog.Root>
@@ -118,9 +126,9 @@ function NoticeBar() {
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
-      className="fixed bottom-5 left-1/2 z-50 flex max-w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 animate-enter items-center gap-2.5 rounded-lg bg-card py-1.5 pr-1.5 pl-3.5 text-label shadow-float"
+      className="fixed bottom-5 left-1/2 z-50 flex max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card p-2 pl-4 text-ui shadow-float"
     >
-      {notice.tone === "error" && <span className="size-[7px] shrink-0 rounded-full bg-peach" />}
+      {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>
       <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => control.dismissNotice()}>
         <X />

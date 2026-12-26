@@ -10,7 +10,8 @@ import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
 import { describeTarget, formatAddress, groupProfiles, parseAddress } from "../profiles"
 import { ProfileGlyph } from "../tabs"
-import { Title } from "./SettingsView"
+import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
+import { GroupHeading, Toolbar } from "./SettingsView"
 
 const SSH: Target = { type: "ssh", host: "", user: "", port: null, identityFiles: [], jumps: [] }
 const LOCAL: Target = { type: "local", program: "", args: [], cwd: "" }
@@ -44,28 +45,24 @@ export function Profiles() {
 
   return (
     <>
-      <Title
-        action={
-          <Button variant="outline" onClick={add}>
-            <Plus /> Add profile
-          </Button>
-        }
-      >
-        Profiles
-      </Title>
-      {profiles.length === 0 && (
-        <p className="border-t py-6 text-label text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
-      )}
+      <Toolbar>
+        <p className="text-ui text-muted-foreground">
+          {profiles.length === 0 ? "No profiles yet. A profile opens a server or a program in one step." : "Each opens a server or a program in one step."}
+        </p>
+        <Button variant="outline" onClick={add}>
+          <Plus /> Add profile
+        </Button>
+      </Toolbar>
       {groups.map(([name, members]) => (
         <section key={name} aria-label={name}>
-          <h2 className="pt-4 pb-1.5 text-caption text-muted-foreground">{name}</h2>
+          <GroupHeading>{name}</GroupHeading>
           {members.map((profile) => (
-            <div key={profile.id} className="flex h-11 items-center gap-3 border-t">
+            <div key={profile.id} className="flex h-10 items-center gap-2 border-b">
               <ProfileGlyph icon={profile.icon} color={profile.color} />
-              <span className="max-w-[50%] truncate text-ui" title={profile.name}>
+              <span className="w-[38%] shrink-0 truncate text-ui" title={profile.name}>
                 {profile.name}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-caption font-medium text-muted-foreground">{[describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">{[describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")}</span>
               <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing(profile)}>
                 <Pencil />
               </Button>
@@ -96,8 +93,8 @@ export function Profiles() {
 function Field({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
   const id = useId()
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="text-label font-medium">
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <label htmlFor={id} className="text-label">
         {label}
       </label>
       {children(id)}
@@ -134,23 +131,23 @@ function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onCha
   }
 
   return (
-    <fieldset className="col-span-2 flex min-w-0 flex-col gap-1.5">
-      <legend className="mb-1.5 text-label font-medium">Jump hosts</legend>
+    <fieldset className="col-span-2 flex min-w-0 flex-col gap-2">
+      <legend className="mb-1 text-label">Jump hosts</legend>
       {jumps.map((jump, index) => (
-        <div key={jump.type === "profile" ? jump.id : formatAddress(jump)} className="flex h-8 items-center gap-2 rounded-sm border pr-1 pl-2.5">
-          <span className="font-mono text-caption font-medium text-muted-foreground">{index + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-label">{nameOf(jump)}</span>
+        <div key={jump.type === "profile" ? jump.id : formatAddress(jump)} className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-2 pl-3">
+          <span className="font-mono text-key text-muted-foreground">{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate text-ui">{nameOf(jump)}</span>
           {index > 0 && (
             <Button
               variant="ghost"
-              size="small"
+              size="mini"
               aria-label={`Use ${nameOf(jump)} earlier`}
               onClick={() => onChange(jumps.toSpliced(index - 1, 2, jump, jumps[index - 1]))}
             >
               <ArrowUp />
             </Button>
           )}
-          <Button variant="ghost" size="small" aria-label={`Remove ${nameOf(jump)}`} onClick={() => onChange(jumps.toSpliced(index, 1))}>
+          <Button variant="ghost" size="mini" aria-label={`Remove ${nameOf(jump)}`} onClick={() => onChange(jumps.toSpliced(index, 1))}>
             <X />
           </Button>
         </div>
@@ -215,17 +212,19 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 max-h-[calc(100vh-1.5rem)] w-120 max-w-[calc(100vw-1.5rem)] -translate-1/2 animate-enter overflow-y-auto rounded-2xl bg-card p-5 shadow-float outline-none">
-          <Dialog.Title className="font-display text-sub font-bold tracking-tight">{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
+        <Dialog.Backdrop className={backdropClass} />
+        <Dialog.Popup className={dialogClass("w-120")}>
+          <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
           <form
             noValidate
             onSubmit={(event) => {
               event.preventDefault()
               submit()
             }}
-            className="mt-4 grid grid-cols-2 gap-4"
+            className="flex min-h-0 flex-col"
           >
+            <DialogBody>
+              <div className="grid grid-cols-2 gap-4">
             <Field label="Opens">
               {(id) => (
                 <Choice
@@ -307,12 +306,14 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
             <Field label="Keep this name as the title">
               {(id) => <Switch id={id} checked={draft.fixedTitle} onCheckedChange={(fixedTitle) => change({ fixedTitle })} />}
             </Field>
-            <div className="col-span-2 flex justify-end gap-2 pt-1">
+              </div>
+            </DialogBody>
+            <DialogFooter>
               <Button variant="outline" onClick={onCancel}>
                 Cancel
               </Button>
               <Button type="submit">Save profile</Button>
-            </div>
+            </DialogFooter>
           </form>
         </Dialog.Popup>
       </Dialog.Portal>

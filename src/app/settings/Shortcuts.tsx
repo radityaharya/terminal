@@ -7,7 +7,8 @@ import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf } from "@/contr
 import { conflictsWith, isSequence, shortcutOf, withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
-import { Title } from "./SettingsView"
+import { cn } from "@/lib/utils"
+import { GroupHeading, rowClass, Toolbar } from "./SettingsView"
 
 const MAX_PRESSES = 4
 
@@ -19,6 +20,12 @@ export function Shortcuts() {
   const settings = useApp((state) => state.settings)
   const [query, setQuery] = useState("")
   const [recording, setRecording] = useState<ActionId | "first" | null>(null)
+  /** Gets the focus back after its recorder closes. */
+  const [recorded, setRecorded] = useState<ActionId | "first" | null>(null)
+  const record = (id: ActionId | "first") => {
+    setRecorded(id)
+    setRecording(id)
+  }
 
   const save = (shortcuts: Settings["shortcuts"]) => {
     setRecording(null)
@@ -40,10 +47,10 @@ export function Shortcuts() {
 
   return (
     <>
-      <Title action={<Input value={query} aria-label="Find an action" placeholder="Find an action" onChange={(event) => setQuery(event.target.value)} className="w-52" />}>
-        Shortcuts
-      </Title>
-      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t py-2.5">
+      <Toolbar>
+        <Input value={query} aria-label="Find an action" placeholder="Find an action" onChange={(event) => setQuery(event.target.value)} />
+      </Toolbar>
+      <div data-two-step className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
         <div className="min-w-0 flex-1 basis-60">
           <p className="text-ui">Two-step shortcuts</p>
           <p className="text-caption text-muted-foreground">Pick a first key, and common actions get a second one. You can change each below.</p>
@@ -51,7 +58,7 @@ export function Shortcuts() {
         {recording === "first" ? (
           <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save(withTwoStepKeys(keys, settings))} />
         ) : (
-          <Button variant="outline" onClick={() => setRecording("first")}>
+          <Button variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
             Pick a first key
           </Button>
         )}
@@ -59,27 +66,31 @@ export function Shortcuts() {
       {shown.map((id, index) => (
         <div key={id}>
           {ACTIONS[id].group !== (shown[index - 1] && ACTIONS[shown[index - 1]].group) && (
-            <h2 className="pt-5 pb-1.5 text-caption text-muted-foreground">{(ACTIONS[id] as Action).group}</h2>
+            <GroupHeading>{(ACTIONS[id] as Action).group}</GroupHeading>
           )}
-          <div className="flex min-h-11 flex-wrap items-center justify-end gap-x-2 gap-y-1.5 border-t py-1.5">
-            <span className="min-w-40 flex-1 text-ui">{ACTIONS[id].label}</span>
+          <div className="group flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
+            <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             {keysOf(id, settings).map((keys) => (
-              <span key={keys} className="group flex items-center">
+              <span key={keys} className="flex items-center">
                 <Kbd keys={keys} />
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="mini"
                   aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
+                  title="Remove"
+                  className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
                   onClick={() => save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })}
                 >
                   <X />
                 </Button>
               </span>
             ))}
+            </span>
             {settings.shortcuts[id] && (
               <Button
                 variant="ghost"
-                size="small"
+                size="mini"
                 aria-label={`Reset ${ACTIONS[id].label}`}
                 title="Back to the default"
                 onClick={() => {
@@ -93,14 +104,14 @@ export function Shortcuts() {
             {recording === id ? (
               <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
             ) : (
-              <Button variant="ghost" size="small" aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => setRecording(id)}>
+              <Button variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
                 <Plus />
               </Button>
             )}
           </div>
         </div>
       ))}
-      {shown.length === 0 && <p className="py-6 text-center text-label text-muted-foreground">No action matches “{query}”.</p>}
+      {shown.length === 0 && <p className="py-5 text-center text-ui text-muted-foreground">No action matches “{query}”.</p>}
     </>
   )
 }
@@ -139,9 +150,9 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
   }, [presses, keys, limit, onSave, onCancel])
 
   return (
-    <div className="flex w-full flex-col items-end gap-1.5">
+    <div className="flex w-full flex-col items-end gap-1">
       <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
-        <div role="status" className="flex h-8 items-center gap-2 rounded-sm border border-ring bg-card px-2.5 ring-3 ring-brand-halo">
+        <div role="status" className="flex h-9 items-center gap-2 rounded-lg border border-ring bg-card px-3 ring-3 ring-brand-halo">
           {keys && <Kbd keys={keys} />}
           {presses.length < limit && (
             <span className="text-caption text-muted-foreground">{keys ? "then another key, if you like" : "Press the keys"}</span>

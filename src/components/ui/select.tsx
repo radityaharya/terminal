@@ -1,6 +1,6 @@
 import { Select } from "@base-ui/react/select"
-import { cn } from "cn"
 import { Check, ChevronDown } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 type Props<T> = {
   id?: string
@@ -16,22 +16,22 @@ export function Choice<T extends string | number>({ id, value, options, onChange
       <Select.Trigger
         id={id}
         className={cn(
-          "flex h-8 w-52 min-w-0 items-center justify-between gap-2 rounded-sm border border-input bg-card pr-2 pl-2.5 text-left text-label transition-colors hover:bg-hover",
+          "flex h-9 w-52 min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-left text-ui transition-colors hover:bg-hover",
           className,
         )}
       >
         <Select.Value className="truncate" />
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </Select.Trigger>
       <Select.Portal>
         <Select.Positioner sideOffset={4} alignItemWithTrigger={false} className="z-50">
-          <Select.Popup className="max-h-(--available-height) min-w-(--anchor-width) animate-enter overflow-y-auto rounded-xl bg-card p-1.5 shadow-float outline-none">
+          <Select.Popup className="max-h-(--available-height) min-w-(--anchor-width) animate-enter overflow-y-auto rounded-xl bg-card p-menu shadow-float outline-none">
             <Select.List>
               {options.map((option) => (
                 <Select.Item
                   key={option.value}
                   value={option.value}
-                  className="flex h-9 items-center justify-between gap-6 rounded-md px-2.5 text-label outline-none data-highlighted:bg-hover data-selected:font-medium"
+                  className="flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-highlighted:bg-hover"
                 >
                   <Select.ItemText>{option.label}</Select.ItemText>
                   <Select.ItemIndicator>

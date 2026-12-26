@@ -1,9 +1,9 @@
-import { cn } from "cn"
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { arrange, type Divider, type Rect } from "@/control/layout"
 import { type Pane, profileOf, routeOf, type Tab } from "@/control/store"
+import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { FindBar } from "./FindBar"
 import { type MenuPoint, PointMenu } from "./PointMenu"
@@ -99,7 +99,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
     <section aria-label="Terminal" style={place(rect)} className="absolute flex flex-col">
       <div
         onContextMenuCapture={onContextMenu}
-        className={cn("min-h-0 flex-1 px-4.5 pt-3.5 pb-2 transition-opacity", dimmed && "opacity-70")}
+        className={cn("min-h-0 flex-1 px-4 py-3 transition-opacity", dimmed && "opacity-70")}
       >
         <div ref={host} className="size-full" />
       </div>
@@ -153,21 +153,21 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const remote = profile?.target.type === "ssh"
   if (pane.state === "connecting")
     return (
-      <p role="status" className="absolute right-4 bottom-3 truncate rounded-sm bg-muted px-2.5 py-1 text-caption text-muted-foreground">
+      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
         Connecting to {pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}
       </p>
     )
   if (pane.state !== "ended") return null
   return (
-    <div role="status" className="m-2 mt-0 flex shrink-0 flex-wrap items-center gap-2 rounded-lg border bg-card p-2 pl-3 text-label">
-      <span className="size-[7px] shrink-0 rounded-full bg-peach" />
+    <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui">
+      <span className="size-2 shrink-0 rounded-full bg-peach" />
       <span className="min-w-32 flex-1 select-text">{endedText(pane, remote, name, route)}</span>
-      <Button variant="ghost" title={closeKeys} onClick={() => void control.closePane(pane.id, { force: true })}>
+      <Button variant="ghost" size="row" title={closeKeys} onClick={() => void control.closePane(pane.id, { force: true })}>
         Close
       </Button>
-      <Button onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
+      <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
         {remote ? "Reconnect" : "Restart"}
-        <Kbd keys="Enter" className="[&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0 [&_kbd]:text-current" />
+        <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
       </Button>
     </div>
   )

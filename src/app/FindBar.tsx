@@ -19,7 +19,7 @@ export function FindBar({ pane }: { pane: string }) {
   const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
 
   return (
-    <search className="absolute top-2 right-3 z-20 flex h-10 w-80 max-w-[calc(100%-1.5rem)] animate-enter items-center gap-0.5 rounded-lg bg-card pr-1 pl-3 shadow-float">
+    <search className="absolute top-2 right-2 z-20 flex h-10 w-80 max-w-[calc(100%-16px)] animate-enter items-center gap-1 rounded-lg bg-card pr-1 pl-3 shadow-float">
       <input
         ref={input}
         value={query}
@@ -35,9 +35,9 @@ export function FindBar({ pane }: { pane: string }) {
           // The newest output is at the bottom, so Enter looks upwards.
           if (event.key === "Enter") find(query, event.shiftKey ? "next" : "previous")
         }}
-        className="min-w-0 flex-1 bg-transparent text-label outline-none select-text placeholder:text-muted-foreground"
+        className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
       />
-      <span role="status" className="px-1.5 font-mono text-caption font-medium whitespace-nowrap text-muted-foreground">
+      <span role="status" className="px-1 font-mono text-key whitespace-nowrap text-muted-foreground">
         {status}
       </span>
       <Button variant="ghost" size="icon" aria-label="Previous match" title="Previous match (Enter)" disabled={result.count === 0} onClick={() => find(query, "previous")}>

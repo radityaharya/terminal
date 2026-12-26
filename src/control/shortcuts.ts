@@ -21,6 +21,8 @@ const NAMES: Record<string, string> = {
   BracketRight: "]",
   Backquote: "`",
   Space: "Space",
+  // WebKitGTK reports Shift+Tab as an unidentified key.
+  Tab: "Tab",
   NumpadAdd: "=",
   NumpadSubtract: "-",
 }

@@ -38,7 +38,15 @@ import type { NativeScrollState } from '../vt/types';
 
 export type ScrollbarSnapshot = NativeScrollState;
 
+/** Terminal: the shortest thumb when it has an element of its own. */
+const SHORTEST_THUMB = 28;
+
 export interface SurfaceScrollbarOptions {
+  /**
+   * Terminal: a track outside the canvas, holding the thumb as its only child, so
+   * the scrollbar never covers text. Without it the renderer paints one over the canvas.
+   */
+  track?: HTMLElement;
   canvas: HTMLCanvasElement;
   /** Current native scrollbar state; called fresh for every hit test and drag step. */
   read: () => ScrollbarSnapshot;
@@ -71,7 +79,8 @@ const isPointerEvent = (e: MouseEvent): e is PointerEvent => e.type.startsWith('
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export class SurfaceScrollbar {
-  private readonly canvas: HTMLCanvasElement;
+  private readonly canvas: HTMLElement;
+  private readonly track?: HTMLElement;
   private readonly read: () => ScrollbarSnapshot;
   private readonly scrollToRow: (row: number) => void;
   private readonly requestRender: () => void;
@@ -92,7 +101,8 @@ export class SurfaceScrollbar {
   private activeAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: SurfaceScrollbarOptions) {
-    this.canvas = options.canvas;
+    this.canvas = options.track ?? options.canvas;
+    this.track = options.track;
     this.read = options.read;
     this.scrollToRow = options.scrollToRow;
     this.requestRender = options.requestRender;
@@ -114,6 +124,7 @@ export class SurfaceScrollbar {
     this.listen(this.canvas, 'pointerdown', this.onPress);
     this.listen(this.canvas, 'mousedown', this.onPress);
     this.listen(this.canvas, 'lostpointercapture', this.onLostCapture);
+    if (this.track) this.listen(this.track, 'pointerenter', () => this.noteActivity());
     // Document capture: the drag follows the pointer outside the canvas and sees releases.
     this.listen(doc, 'pointerdown', this.onAnyPress);
     this.listen(doc, 'mousedown', this.onAnyPress);
@@ -149,6 +160,25 @@ export class SurfaceScrollbar {
     if (this.disposed) return;
     this.show(now);
     this.requestRender();
+  }
+
+  private geometry(snapshot: ScrollbarSnapshot) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { rect, geometry: scrollbarGeometry(rect, snapshot, this.track && SHORTEST_THUMB) };
+  }
+
+  /** Terminal: puts the thumb where the frame at `now` has it. False without a track. */
+  place(now: number): boolean {
+    const thumb = this.track?.firstElementChild as HTMLElement | null | undefined;
+    if (!thumb) return false;
+    const opacity = this.getOpacity(now);
+    const { geometry } = opacity > 0 ? this.geometry(this.read()) : { geometry: null };
+    thumb.style.opacity = geometry ? String(opacity) : '0';
+    if (geometry) {
+      thumb.style.height = `${geometry.thumbHeight}px`;
+      thumb.style.transform = `translateY(${geometry.thumbTop}px)`;
+    }
+    return true;
   }
 
   /** Overlay opacity in [0, 1] at `now` (pass the frame timestamp). Pure: no side effects. */
@@ -225,12 +255,11 @@ export class SurfaceScrollbar {
 
     const snapshot = this.read();
     if (this.disposed || this.drag) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const geometry = scrollbarGeometry(rect, snapshot);
+    const { rect, geometry } = this.geometry(snapshot);
     if (!geometry) return;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (x < geometry.left || x > geometry.right) return;
+    if (!this.track && (x < geometry.left || x > geometry.right)) return;
 
     this.consume(e);
     if (isPointerEvent(e)) this.consumedPointerId = e.pointerId;
@@ -292,7 +321,7 @@ export class SurfaceScrollbar {
 
     const snapshot = this.read();
     if (this.drag !== drag) return;
-    const geometry = scrollbarGeometry(this.canvas.getBoundingClientRect(), snapshot);
+    const { geometry } = this.geometry(snapshot);
     if (!geometry || geometry.travel <= 0) {
       drag.remainder = 0;
       return;

@@ -104,3 +104,8 @@ test("conflicts are named", () => {
   expect(waits.length).toBeGreaterThan(5)
   expect(waits.every((conflict) => conflict.kind === "waits")).toBe(true)
 })
+
+test("Shift+Tab is recognised although WebKitGTK doesn't name it", () => {
+  const press = { key: "Unidentified", code: "Tab", ctrlKey: true, altKey: false, shiftKey: true, metaKey: false }
+  expect(shortcutOf(press)).toBe("Ctrl+Shift+Tab")
+})

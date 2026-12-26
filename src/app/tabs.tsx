@@ -1,29 +1,34 @@
-import { cn } from "cn"
 import { KeyRound, Monitor, Server, SquareTerminal, X } from "lucide-react"
 import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import type { ActionId } from "@/control/actions"
 import { paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
 import type { ProfileIcon } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
+import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 
 /** What the tab strip and the sidebar share. They only differ in how tabs are laid out. */
 
 const ICONS = { terminal: SquareTerminal, server: Server, key: KeyRound, monitor: Monitor }
 
+/** Always 20px wide, so names line up whether or not a profile has a colour. */
 export function ProfileGlyph({ icon, color }: { icon: ProfileIcon; color?: string }) {
   const Icon = ICONS[icon]
-  if (!color) return <Icon className="size-4 shrink-0" />
   return (
-    <span style={{ background: color }} className="grid size-4.5 shrink-0 place-items-center rounded-[5px] text-brand-foreground">
-      <Icon className="size-3" />
+    <span
+      style={{ background: color }}
+      className={cn("grid size-5 shrink-0 place-items-center rounded-xs", color && "text-brand-foreground")}
+    >
+      <Icon className={color ? "size-3.5" : "size-4"} />
     </span>
   )
 }
 
 const Dot = ({ label, className }: { label: string; className: string }) => (
-  <span role="img" aria-label={label} title={label} className={cn("size-[7px] shrink-0 rounded-full", className)} />
+  <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", className)} />
 )
 
 /** Ctrl+C also ends a command with a code, but nothing went wrong. */
@@ -38,7 +43,7 @@ export function Status({ panes }: { panes: Pane[] }) {
   const failed = panes.find(commandFailed)
   if (!failed) return null
   return (
-    <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key font-medium text-destructive-text">
+    <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key text-destructive-text">
       {failed.lastCode}
     </span>
   )
@@ -116,6 +121,20 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
   )
 }
 
+/**
+ * Clicking a button around the terminal leaves the focus in the terminal. Otherwise
+ * the next Space or Enter would press that button again. Tab still reaches them all.
+ */
+export function keepFocus(event: MouseEvent) {
+  if (!(event.target as HTMLElement).closest("input")) event.preventDefault()
+}
+
+/** A tooltip that repeats a name in full view is only in the way. */
+export function titleWhenCut({ currentTarget }: PointerEvent<HTMLElement>) {
+  const label = currentTarget.querySelector(".truncate")
+  currentTarget.title = label && label.scrollWidth > label.clientWidth ? (label.textContent ?? "") : ""
+}
+
 /** Everything a tab shows and does, for either layout. */
 export function useTab(tab: Tab) {
   const control = useControl()
@@ -132,7 +151,7 @@ export function useTab(tab: Tab) {
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
     glyph: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
     button: {
-      title,
+      onPointerEnter: titleWhenCut,
       "aria-current": current || undefined,
       onClick: () => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
@@ -146,19 +165,26 @@ export function useTab(tab: Tab) {
   }
 }
 
-export function CloseTab({ tab, title, className }: { tab: string; title: string; className?: string }) {
+/** The end of a tab: its status, or the close button while hovered, or its key hint. The space never changes. */
+export function TabEnd({ tab, title, index, panes }: { tab: string; title: string; index: number; panes: Pane[] }) {
   const control = useControl()
   return (
-    <Button
-      data-close
-      variant="ghost"
-      size="small"
-      aria-label={`Close ${title}`}
-      className={className}
-      onClick={() => void control.closeTab(tab)}
-    >
-      <X />
-    </Button>
+    <span className="relative grid size-mini shrink-0 place-items-center">
+      <span className="grid place-items-center group-focus-within:invisible group-hover:invisible">
+        <Status panes={panes} />
+      </span>
+      <Button
+        data-close
+        variant="ghost"
+        size="mini"
+        aria-label={`Close ${title}`}
+        className="absolute inset-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        onClick={() => void control.closeTab(tab)}
+      >
+        <X />
+      </Button>
+      {index < 10 && <KeyHint action={`tab${index + 1}` as ActionId} />}
+    </span>
   )
 }
 
@@ -184,7 +210,7 @@ export function RenameField({ tab, title }: { tab: string; title: string }) {
         if (event.key === "Enter") finish(event.currentTarget.value)
         if (event.key === "Escape") finish()
       }}
-      className="mx-1 h-6 min-w-0 flex-1 rounded-xs border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"
+      className="mx-1 h-mini min-w-0 flex-1 rounded-mini border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"
     />
   )
 }

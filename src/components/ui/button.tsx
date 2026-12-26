@@ -1,9 +1,9 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-sm text-label font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 text-label whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -12,7 +12,12 @@ const buttonVariants = cva(
         ghost: "text-muted-foreground hover:bg-hover hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground",
         destructive: "bg-destructive text-[#fff] hover:opacity-90",
       },
-      size: { default: "h-8 px-3", icon: "size-8", small: "size-6 rounded-xs [&_svg]:size-3.5" },
+      size: {
+        default: "h-9 rounded-md px-4",
+        row: "h-8 rounded-sm px-3",
+        icon: "size-8 rounded-sm",
+        mini: "size-mini rounded-mini",
+      },
     },
     defaultVariants: { variant: "default", size: "default" },
   },

@@ -164,6 +164,7 @@ export class BrowserMount {
       linePadding: options.linePadding ?? 0,
       ligatures: options.ligatures ?? false,
       minimumContrast: options.minimumContrast ?? 1,
+      scrollbarTrack: options.scrollbarTrack!,
       allowTransparency: options.allowTransparency ?? false,
       convertEol: options.convertEol ?? false,
       scrollOnUserInput: options.scrollOnUserInput ?? true,
@@ -698,6 +699,7 @@ export class BrowserMount {
 
       // Browser apprt owns DOM subscriptions and the toolkit scrollbar.
       this.scrollbar = new SurfaceScrollbar({
+        track: this.options.scrollbarTrack,
         canvas: this.canvas,
         read: () => this.surface!.snapshot,
         scrollToRow: (row) => this.surface?.performBindingAction({ kind: 'row', row }),
@@ -1235,7 +1237,7 @@ export class BrowserMount {
     const painted = this.renderer.render(
       this.wasmTerm,
       full,
-      this.scrollbar?.getOpacity(timestamp) ?? 0,
+      this.scrollbar?.place(timestamp) ? 0 : (this.scrollbar?.getOpacity(timestamp) ?? 0),
       timestamp,
       output || content
         ? (view, line) => {

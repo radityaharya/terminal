@@ -1,5 +1,5 @@
 import { Fragment } from "react"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 const SYMBOLS: Record<string, string> = { Left: "←", Right: "→", Up: "↑", Down: "↓", "Shift+\\": "|" }
 
@@ -14,11 +14,11 @@ export const readable = (press: string) => {
 /** Shows a shortcut; the presses of a sequence follow each other. */
 export function Kbd({ keys, className }: { keys: string; className?: string }) {
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground", className)}>
+    <span className={cn("inline-flex shrink-0 items-center gap-1 text-caption text-muted-foreground", className)}>
       {keys.split(" ").map((press, index) => (
         <Fragment key={index}>
           {index > 0 && "then"}
-          <kbd className="rounded-xs border bg-card px-1.5 font-mono text-key font-medium whitespace-nowrap">{readable(press)}</kbd>
+          <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border bg-card px-1 font-mono text-key whitespace-nowrap">{readable(press)}</kbd>
         </Fragment>
       ))}
     </span>

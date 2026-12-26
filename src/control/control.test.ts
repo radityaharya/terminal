@@ -1,0 +1,299 @@
+import { expect, test } from "bun:test"
+import type { EngineFactory, PaneHooks } from "@/engine/types"
+import type { Backend } from "@/ipc/backend"
+import type { Profile, SavedTabs, Settings, Startup } from "@/ipc/bindings"
+import { Control } from "./control"
+import type { ControlEvent } from "./events"
+import type { Result } from "./result"
+import { createAppStore } from "./store"
+
+const server: Profile = {
+  id: "server",
+  name: "Example",
+  group: "",
+  icon: "server",
+  color: "",
+  fixedTitle: false,
+  target: { type: "ssh", host: "example.test", user: "", port: null, identityFiles: [], jumps: [] },
+}
+
+const settings = {
+  appearance: "dark",
+  darkScheme: "Dark",
+  lightScheme: "Light",
+  schemes: [{ name: "Dark" }, { name: "Light" }],
+  fontSize: 13,
+  copyOnSelect: true,
+  restoreTabs: true,
+  tabLayout: "top",
+  sidebar: true,
+  shortcuts: {},
+  profiles: [server],
+} as unknown as Settings
+
+type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean }
+
+async function open(options: { tabs?: SavedTabs; startError?: string } = {}) {
+  const panes = new Map<string, FakePane>()
+  const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
+  const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
+  const startup: Startup = {
+    settings,
+    tabs: options.tabs ?? { tabs: [], active: 0 },
+    firstRun: false,
+    setAside: null,
+    tabbyFound: false,
+    home: "/home/someone",
+    systemDark: true,
+  }
+  const backend: Partial<Backend> = {
+    startup: async () => startup,
+    busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)),
+    saveSettings: async (next) => {
+      saved.settings.push(next)
+      return next
+    },
+    saveTabs: async (tabs) => void saved.tabs.push(tabs),
+    readClipboard: async () => fake.clipboard,
+    writeClipboard: async (text) => {
+      fake.clipboard = text
+    },
+    quit: async () => {
+      fake.quit = true
+    },
+  }
+  const createEngine: EngineFactory = (id, _look, hooks) => {
+    const pane: FakePane = { hooks, sent: "", running: false, disposed: false }
+    panes.set(id, pane)
+    const nothing = () => {}
+    return {
+      attach: nothing,
+      detach: nothing,
+      start: async () => {
+        if (fake.startError) throw new Error(fake.startError)
+        pane.running = true
+      },
+      send: (text) => {
+        pane.sent += text
+      },
+      paste: (text) => {
+        pane.sent += `<${text}>`
+      },
+      selection: () => (id === "pane-1" ? "chosen" : ""),
+      clearSelection: nothing,
+      selectAll: nothing,
+      screen: () => `screen of ${id}`,
+      scrollback: (lines) => `${lines} lines of ${id}`,
+      find: () => ({ index: 0, count: 1 }),
+      endFind: nothing,
+      scroll: nothing,
+      clear: nothing,
+      takesMouse: () => false,
+      apply: nothing,
+      focus: nothing,
+      dispose: () => {
+        pane.disposed = true
+      },
+    }
+  }
+  const store = createAppStore()
+  const control = new Control(store, backend as Backend, createEngine)
+  const events: ControlEvent[] = []
+  control.subscribe((event) => events.push(event))
+  await control.load()
+  await settled()
+  return { control, store, events, fake }
+}
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function value<T>(result: Result<T>): T {
+  if (!result.ok) throw new Error(result.error.message)
+  return result.value
+}
+const code = (result: Result<unknown>) => (result.ok ? "ok" : result.error.code)
+
+test("a background pane can be typed into and read without taking the focus", async () => {
+  const { control, fake } = await open()
+  const front = control.focusedPane()
+  const { pane } = value(control.openTab({ focus: false }))
+  await settled()
+  value(await control.sendText(pane, "ls"))
+  value(await control.sendKeys(pane, ["Enter", "Ctrl+C", "Alt+b", "Up"]))
+  expect(fake.panes.get(pane)?.sent).toBe("ls\r\x03\x1bb\x1b[A")
+  expect(value(control.readScreen(pane))).toBe(`screen of ${pane}`)
+  expect(value(control.readScrollback(pane, 20))).toBe(`20 lines of ${pane}`)
+  expect(control.focusedPane()).toBe(front)
+})
+
+test("wrong requests get a clear error and send nothing", async () => {
+  const { control, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  value(await control.sendText(pane, ""))
+  expect(code(await control.sendText("pane-99", "x"))).toBe("notFound")
+  expect(code(await control.sendKeys(pane, ["Enter", "Hyper+Q"]))).toBe("invalid")
+  expect(code(control.readScrollback(pane, 0))).toBe("invalid")
+  expect(code(control.readScrollback(pane, 1e9))).toBe("invalid")
+  expect(code(control.openTab({ profile: "gone" }))).toBe("notFound")
+  expect(code(control.splitPane(pane, "row", { profile: "gone" }))).toBe("notFound")
+  expect(code(await control.closeTab("tab-99"))).toBe("notFound")
+  expect(code(await control.restartPane(pane))).toBe("invalid")
+  expect(fake.panes.get(pane)?.sent).toBe("")
+})
+
+test("a program that couldn't start leaves its reason and can be started again", async () => {
+  const { control, fake } = await open({ startError: "zsh wasn’t found" })
+  const pane = control.focusedPane() ?? ""
+  const first = await control.sendText(pane, "x")
+  expect(first).toEqual({ ok: false, error: { code: "failed", message: "zsh wasn’t found" } })
+  expect(code(await control.sendText(pane, "x"))).toBe("notRunning")
+  fake.startError = undefined
+  value(await control.restartPane(pane))
+  value(await control.sendText(pane, "x"))
+  expect(fake.panes.get(pane)?.sent).toBe("x")
+})
+
+test("splits share the tab, and closing one releases only its own terminal", async () => {
+  const { control, fake, events } = await open()
+  const first = control.focusedPane() ?? ""
+  await control.sendText(first, "")
+  const { pane: second } = value(control.splitPane(first, "row"))
+  await control.sendText(second, "")
+  expect(control.listTabs().map((tab) => tab.panes.map((pane) => pane.id))).toEqual([[first, second]])
+  expect(control.focusedPane()).toBe(second)
+  value(control.focusNeighbour(second, "left"))
+  expect(control.focusedPane()).toBe(first)
+  value(await control.closePane(second))
+  expect(fake.panes.get(second)?.disposed).toBe(true)
+  expect(fake.panes.get(first)?.disposed).toBe(false)
+  expect(events).toContainEqual({ type: "paneClosed", pane: second })
+})
+
+test("closing a busy tab asks, and only a yes closes it", async () => {
+  const { control, store, fake } = await open()
+  const [tab] = control.listTabs()
+  await control.sendText(tab.panes[0].id, "")
+  fake.busy = [tab.panes[0].id]
+  const refused = control.closeTab(tab.id)
+  await settled()
+  store.getState().question?.answer(false)
+  expect(code(await refused)).toBe("refused")
+  expect(control.listTabs()).toHaveLength(1)
+  const accepted = control.closeTab(tab.id)
+  await settled()
+  store.getState().question?.answer(true)
+  value(await accepted)
+  expect(control.listTabs()).toHaveLength(0)
+})
+
+test("a question about a running program goes away when the program ends", async () => {
+  const { control, store, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  fake.busy = [pane]
+  const closing = control.closeTab(control.listTabs()[0].id)
+  await settled()
+  expect(store.getState().question).not.toBeNull()
+  fake.panes.get(pane)?.hooks.session({ type: "exited", code: null, signal: 9 })
+  value(await closing)
+  expect(store.getState().question).toBeNull()
+  expect(control.listTabs()).toHaveLength(0)
+})
+
+test("a login that is still being tried closes without a question", async () => {
+  const { control, store, fake } = await open()
+  const { tab, pane } = value(control.openTab({ profile: "server" }))
+  await control.sendText(pane, "")
+  fake.busy = [pane]
+  value(await control.closeTab(tab))
+  expect(store.getState().question).toBeNull()
+})
+
+test("a closed tab comes back with its name, splits and folders", async () => {
+  const { control, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  fake.panes.get(pane)?.hooks.session({ type: "workingDirectory", path: "/srv/example" })
+  value(control.splitPane(pane, "column"))
+  const [tab] = control.listTabs()
+  value(control.renameTab(tab.id, "  work "))
+  value(await control.closeTab(tab.id))
+  value(await control.reopenTab())
+  const [again] = control.listTabs()
+  expect(again.title).toBe("work")
+  expect(again.panes.map((each) => each.workingDirectory)).toEqual(["/srv/example", "/srv/example"])
+  expect(code(await control.reopenTab())).toBe("notFound")
+})
+
+test("restored tabs start only when they are used", async () => {
+  const saved = (cwd: string) => ({ name: null, root: { type: "pane" as const, profile: "deleted", cwd } })
+  const { control } = await open({ tabs: { tabs: [saved("/a"), saved("/b")], active: 1 } })
+  const [first, second] = control.listTabs()
+  expect(second.active).toBe(true)
+  expect(first.panes[0]).toMatchObject({ state: "waiting", profile: null, title: "a" })
+  expect(code(control.readScreen(first.panes[0].id))).toBe("notRunning")
+  value(await control.sendText(first.panes[0].id, ""))
+  expect(control.listTabs()[0].panes[0].state).toBe("running")
+})
+
+test("events tell when commands run and how they ended", async () => {
+  const { control, events, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  const hooks = fake.panes.get(pane)?.hooks
+  hooks?.session({ type: "commandStarted" })
+  expect(control.listTabs()[0].panes[0].commandRunning).toBe(true)
+  hooks?.session({ type: "commandFinished", code: 2 })
+  expect(control.listTabs()[0].panes[0]).toMatchObject({ commandRunning: false, lastExitCode: 2 })
+  expect(events.filter((event) => event.type.startsWith("command"))).toMatchObject([
+    { type: "commandStarted", pane },
+    { type: "commandFinished", pane, code: 2 },
+  ])
+})
+
+test("a finished login closes, a lost one stays with its reason", async () => {
+  const { control, fake } = await open()
+  const login = async () => {
+    const { pane } = value(control.openTab({ profile: "server" }))
+    await control.sendText(pane, "")
+    expect(control.listTabs().find((tab) => tab.active)?.panes[0].state).toBe("connecting")
+    fake.panes.get(pane)?.hooks.session({ type: "connected" })
+    return pane
+  }
+  const finished = await login()
+  fake.panes.get(finished)?.hooks.session({ type: "exited", code: 1, signal: null })
+  await settled()
+  expect(control.listTabs()).toHaveLength(1)
+  const lost = await login()
+  fake.panes.get(lost)?.hooks.session({ type: "exited", code: 255, signal: null })
+  await settled()
+  expect(control.listTabs().find((tab) => tab.active)?.panes[0]).toMatchObject({ id: lost, state: "ended" })
+})
+
+test("copy, paste and the switch of tab layout go through the backend", async () => {
+  const { control, fake, store } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  value(await control.copySelection(pane))
+  expect(fake.clipboard).toBe("chosen")
+  value(await control.paste(pane))
+  expect(fake.panes.get(pane)?.sent).toBe("<chosen>")
+  value(await control.toggleTabLayout())
+  expect(store.getState().settings.tabLayout).toBe("left")
+  expect(fake.saved.settings.at(-1)?.tabLayout).toBe("left")
+  expect(fake.panes.get(pane)?.disposed).toBe(false)
+})
+
+test("quitting saves the tabs first, and waits for an answer when a program runs", async () => {
+  const { control, fake, store } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  fake.busy = [pane]
+  const quitting = control.quit()
+  await settled()
+  expect(fake.quit).toBe(false)
+  store.getState().question?.answer(true)
+  value(await quitting)
+  expect(fake.quit).toBe(true)
+  expect(fake.saved.tabs.at(-1)?.tabs).toHaveLength(1)
+})

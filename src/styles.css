@@ -29,6 +29,12 @@
   --color-scrim: var(--scrim);
   --color-transparent: transparent;
   --color-current: currentColor;
+  /* Sizes for a dense desktop layout. */
+  --spacing-bar: 48px;
+  --spacing-mini: 24px;
+  --spacing-menu: 6px;
+  --spacing-sidebar: var(--sidebar-width);
+  --radius-mini: 5px;
   --radius-xs: 6px;
   --radius-sm: 9px;
   --radius-md: 10px;
@@ -42,14 +48,21 @@
   --shadow-press: var(--shadow-press);
   --text-key: 11px;
   --text-key--line-height: 16px;
+  --text-key--font-weight: 500;
   --text-caption: 12px;
   --text-caption--line-height: 16px;
   --text-label: 13px;
   --text-label--line-height: 18px;
+  --text-label--font-weight: 500;
+  --text-meta: 13px;
+  --text-meta--line-height: 18px;
+  --text-meta--font-weight: 500;
   --text-ui: 14px;
   --text-ui--line-height: 20px;
   --text-sub: 19px;
   --text-sub--line-height: 24px;
+  --text-sub--font-weight: 700;
+  --text-sub--letter-spacing: -0.014em;
   --default-transition-duration: 120ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -81,6 +94,10 @@
     outline-offset: 2px;
   }
 
+  input::-webkit-inner-spin-button {
+    display: none;
+  }
+
   ::selection {
     background: var(--brand-halo);
   }
@@ -104,6 +121,29 @@
       animation-duration: 0s !important;
     }
   }
+}
+
+.terminal-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* In the pane's 16px padding, so the thumb stands 4px from the edge and never on text. */
+.terminal-track {
+  position: absolute;
+  top: 0;
+  right: -14px;
+  bottom: 0;
+  width: 12px;
+}
+
+.terminal-track > div {
+  margin-left: 4px;
+  width: 6px;
+  border-radius: 9999px;
+  background: var(--input);
+  opacity: 0;
 }
 
 .terminal-host {

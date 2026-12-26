@@ -129,7 +129,8 @@ export function routeOf(settings: Settings, id: string | null): string[] {
 export function paneTitle(pane: Pane, settings: Settings): string {
   const profile = profileOf(settings, pane.profile)
   if (profile?.fixedTitle) return profile.name
-  return pane.title || profile?.name || "Shell"
+  // A restored pane that hasn't started yet is known by its folder.
+  return pane.title || profile?.name || pane.cwd?.split("/").at(-1) || "Shell"
 }
 
 export const tabTitle = (tab: Tab, state: Pick<AppState, "panes" | "settings">): string => {

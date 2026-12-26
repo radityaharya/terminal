@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
-import { cn } from "cn"
 import { Import, X } from "lucide-react"
-import { type ReactNode, useId, useState } from "react"
+import { type ReactNode, useEffect, useId, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
@@ -12,6 +11,7 @@ import { importFromTabby } from "../profiles"
 import { Profiles } from "./Profiles"
 import { Shortcuts } from "./Shortcuts"
 import type { Settings } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
 
 const SECTIONS: Record<SettingsSection, string> = {
   appearance: "Appearance",
@@ -22,28 +22,35 @@ const SECTIONS: Record<SettingsSection, string> = {
 
 export default function SettingsView({ section }: { section: SettingsSection }) {
   const control = useControl()
+  useEffect(() => {
+    // On the window, because focus may be nowhere after a button went away.
+    const onKeyDown = (event: KeyboardEvent) => {
+      const open = document.querySelector("[role=dialog], [role=alertdialog], [role=listbox]")
+      if (event.key === "Escape" && !event.defaultPrevented && !open) control.showTerminal()
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => window.removeEventListener("keydown", onKeyDown, true)
+  }, [control])
   const Content = { appearance: Appearance, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts }[section]
   return (
-    <div
-      className="@container flex min-h-0 flex-1 flex-col"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
-      }}
-    >
-      <div className="flex h-12 shrink-0 items-center gap-1 border-b px-3">
-        <nav aria-label="Settings" className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-0.5">
-          {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => (
-            <Button key={id} variant="ghost" autoFocus={id === section} aria-pressed={id === section} onClick={() => control.openSettings(id)}>
-              {SECTIONS[id]}
-            </Button>
-          ))}
-        </nav>
-        <Button variant="ghost" size="icon" aria-label="Close settings" title="Close settings (Escape)" onClick={() => control.showTerminal()}>
-          <X />
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col px-6 py-6">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="shrink-0 border-b pr-7 pl-5">
+        <div className={cn(column, "flex h-bar items-center gap-2")}>
+          {/* The buttons' text, not their edge, lines up with the rows below. */}
+          <nav key={section} aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1">
+            {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => (
+              <Button key={id} variant="ghost" size="row" autoFocus={id === section} aria-pressed={id === section} onClick={() => control.openSettings(id)}>
+                {SECTIONS[id]}
+              </Button>
+            ))}
+          </nav>
+          <Button variant="ghost" size="icon" aria-label="Close settings" title="Close settings (Escape)" className="-mr-2" onClick={() => control.showTerminal()}>
+            <X />
+          </Button>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
+        <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>
       </div>
@@ -51,19 +58,23 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   )
 }
 
-export function Title({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-3">
-      <h1 className="font-display text-sub font-bold tracking-tight">{children}</h1>
-      {action}
-    </div>
-  )
-}
+const column = "mx-auto w-full max-w-3xl"
+
+/** What a section offers above its list. */
+export const Toolbar = ({ children }: { children: ReactNode }) => (
+  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 pb-3">{children}</div>
+)
+
+export const GroupHeading = ({ children }: { children: ReactNode }) => (
+  <h2 className="pt-5 pb-2 text-caption text-muted-foreground">{children}</h2>
+)
+
+export const rowClass = "flex min-h-13 items-center border-b py-2 last:border-b-0"
 
 function Setting({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
   const id = useId()
   return (
-    <div className="flex min-h-14 items-center justify-between gap-6 border-t py-2.5">
+    <div className={cn(rowClass, "justify-between gap-5")}>
       <div className="min-w-0">
         <label htmlFor={id} className="text-ui">
           {label}
@@ -120,7 +131,7 @@ function NumberField({ setting, label, detail, min, max, step = 1 }: NumberProps
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => event.key === "Enter" && commit()}
-          className="w-24 shrink-0 text-right font-mono"
+          className="w-28 shrink-0 text-right font-mono text-meta"
         />
       )}
     </Setting>
@@ -152,7 +163,6 @@ function Appearance() {
   const families = [...new Set([family, ...fonts])].sort((a, b) => a.localeCompare(b))
   return (
     <>
-      <Title>Appearance</Title>
       <ChoiceSetting
         setting="tabLayout"
         label="Tabs"
@@ -186,7 +196,6 @@ function Appearance() {
 function Terminal() {
   return (
     <>
-      <Title>Terminal</Title>
       <ChoiceSetting
         setting="cursorStyle"
         label="Cursor"
@@ -220,7 +229,7 @@ function TabbyImport() {
   const [busy, setBusy] = useState(false)
   return (
     <>
-      <div className={cn("flex min-h-14 items-center justify-between gap-6 border-t py-2.5", skipped.length === 0 && "border-b")}>
+      <div className={cn(rowClass, "justify-between gap-5")}>
         <div className="min-w-0">
           <p className="text-ui">Import from Tabby</p>
           <p className="text-caption text-muted-foreground">
@@ -240,9 +249,9 @@ function TabbyImport() {
         </Button>
       </div>
       {skipped.length > 0 && (
-        <div className="rounded-lg border bg-panel p-4 text-label">
-          <p className="font-medium">Not carried over</p>
-          <ul className="mt-1.5 list-disc pl-4 text-muted-foreground select-text">
+        <div className="py-3 text-ui">
+          <p>Not carried over</p>
+          <ul className="mt-1 list-disc pl-4 text-caption text-muted-foreground select-text">
             {skipped.map((note) => (
               <li key={note}>{note}</li>
             ))}

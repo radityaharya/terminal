@@ -15,16 +15,16 @@ export function PointMenu({ point, onClose, items }: { point: MenuPoint | null; 
     <Menu.Root open onOpenChange={(open) => !open && onClose()}>
       <Menu.Portal>
         <Menu.Positioner anchor={anchor} side="bottom" align="start" className="z-50">
-          <Menu.Popup className="min-w-56 animate-enter rounded-xl bg-card p-1.5 shadow-float outline-none">
+          <Menu.Popup className="min-w-56 animate-enter rounded-xl bg-card p-menu shadow-float outline-none">
             {items.map((item, index) => {
-              if (item === "divider") return <Menu.Separator key={`divider-${index}`} className="mx-2 my-1.5 h-px bg-border" />
+              if (item === "divider") return <Menu.Separator key={`divider-${index}`} className="mx-2 my-1 h-px bg-border" />
               const keys = item.action && keysOf(item.action, settings)[0]
               return (
                 <Menu.Item
                   key={item.label}
                   disabled={item.disabled}
                   onClick={item.run}
-                  className="flex h-9 items-center justify-between gap-6 rounded-md px-2.5 text-label outline-none data-disabled:opacity-50 data-highlighted:bg-hover"
+                  className="flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-disabled:opacity-50 data-highlighted:bg-hover"
                 >
                   {item.label}
                   {keys && <Kbd keys={keys} />}

@@ -1,4 +1,3 @@
-import { cn } from "cn"
 import { useMemo } from "react"
 import { Kbd, readable } from "@/components/ui/kbd"
 import { ACTIONS, type ActionId } from "@/control/actions"
@@ -20,17 +19,14 @@ function useNextKeys(): Map<ActionId, string> | null {
   }, [pressed, settings])
 }
 
-/** The next key, laid over the button it triggers. It takes no space of its own. */
-export function KeyHint({ action, className }: { action: ActionId; className?: string }) {
+/** The next key, laid over the middle of its nearest positioned parent. It takes no space of its own. */
+export function KeyHint({ action }: { action: ActionId }) {
   const keys = useNextKeys()?.get(action)
   if (!keys) return null
   return (
     <span
       data-hint={action}
-      className={cn(
-        "pointer-events-none absolute z-10 grid h-4.5 min-w-4.5 place-items-center rounded-xs bg-primary px-1 font-mono text-key leading-none font-semibold whitespace-nowrap text-primary-foreground",
-        className,
-      )}
+      className="pointer-events-none absolute inset-0 z-10 m-auto grid h-5 w-fit min-w-5 place-items-center rounded-xs bg-primary px-1 font-mono text-key whitespace-nowrap text-primary-foreground"
     >
       {keys.split(" ").map(readable).join(" ")}
     </span>
@@ -56,13 +52,14 @@ export function KeyHintBar() {
   const tabs = useApp((state) => state.tabs)
   const next = useNextKeys()
   if (!pressed || !next) return null
-  const rest = [...next].filter(([action]) => tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs }))
+  const useful = (action: ActionId) => action !== "toggleSidebar" || settings.tabLayout === "left"
+  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs }))
   return (
-    <div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex justify-center">
-      <div className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-lg bg-card px-4 py-2.5 text-label shadow-float">
+    <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">
+      <div className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">
         <Kbd keys={pressed.join(" ")} />
         {rest.map(([action, keys]) => (
-          <span key={action} className="flex items-center gap-1.5 whitespace-nowrap">
+          <span key={action} className="flex items-center gap-2 whitespace-nowrap">
             <Kbd keys={keys} className="[&_kbd]:border-input [&_kbd]:text-foreground" />
             {ACTIONS[action].label}
           </span>

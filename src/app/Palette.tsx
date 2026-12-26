@@ -1,11 +1,11 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { cn } from "cn"
 import { Import, Plus, Search } from "lucide-react"
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
 import { profileOf, tabTitle } from "@/control/store"
+import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -103,7 +103,7 @@ export function Commands() {
   const settings = useApp((state) => state.settings)
   const items = useMemo(
     () =>
-      ACTION_IDS.filter((id) => id !== "openCommands").map((id): Item => {
+      ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
@@ -152,10 +152,12 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
           aria-label={label}
           initialFocus={input}
           finalFocus={false}
-          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
+          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
-          <div className="flex h-13 shrink-0 items-center gap-3 border-b px-5">
-            <Search className="size-4 shrink-0 text-muted-foreground" />
+          <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
+            <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+              <Search className="size-4" />
+            </span>
             <input
               ref={input}
               role="combobox"
@@ -173,13 +175,12 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
               onKeyDown={onKeyDown}
               className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
-            <Kbd keys="Esc" />
           </div>
           <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && item.group !== "New" && (
-                  <div className="px-3 pt-2.5 pb-1.5 text-caption text-muted-foreground">{item.group}</div>
+                  <div className="px-3 pt-3 pb-1 text-caption text-muted-foreground">{item.group}</div>
                 )}
                 <div
                   id={`${id}-${index}`}
@@ -189,20 +190,20 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
                   onPointerMove={() => index !== current && setSelected(index)}
                   onClick={(event) => item.run(event.ctrlKey)}
                   onKeyDown={onKeyDown}
-                  className={cn("flex h-9 items-center gap-3 rounded-md px-3 text-label", index === current && "bg-muted")}
+                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-muted")}
                 >
-                  {item.icon && <span className="flex w-4.5 shrink-0 justify-center text-muted-foreground">{item.icon}</span>}
-                  <span className="min-w-0 shrink-0 max-w-[60%] truncate" title={item.label}>
+                  {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
+                  <span className={cn("min-w-0 shrink-0 truncate", item.detail ? "w-[38%]" : "flex-1 shrink")} title={item.label}>
                     {item.label}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-caption font-medium text-muted-foreground">{item.detail}</span>
+                  {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">{item.detail}</span>}
                   {item.keys && <Kbd keys={item.keys} />}
                 </div>
               </div>
             ))}
-            {shown.length === 0 && <p className="px-3 py-6 text-center text-label text-muted-foreground">Nothing matches “{query}”.</p>}
+            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui text-muted-foreground">Nothing matches “{query}”.</p>}
           </div>
-          {hint && <p className="shrink-0 border-t px-5 py-2.5 text-caption text-muted-foreground">{hint}</p>}
+          {hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{hint}</p>}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
