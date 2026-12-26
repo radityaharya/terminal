@@ -29,6 +29,7 @@ const settings = {
   sidebar: true,
   shortcuts: {},
   profiles: [server],
+  ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
 } as unknown as Settings
 
 type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null }
@@ -78,6 +79,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
       send: (text) => {
         pane.sent += text
       },
+      sendIfSame: async () => false,
       paste: (text) => {
         pane.sent += `<${text}>`
       },

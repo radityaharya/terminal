@@ -1,27 +1,23 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { type ComponentType, useEffect, useState } from "react"
+import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { isDark, schemeOf } from "@/control/store"
-import type { SettingsSection } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHintBar } from "./KeyHints"
+import { loadable } from "./loadable"
 import { Commands, Switcher } from "./Palette"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
+import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
 
-type SettingsProps = { section: SettingsSection }
-let LoadedSettings: ComponentType<SettingsProps> | undefined
-const loadSettings = async () => {
-  LoadedSettings ??= (await import("./settings/SettingsView")).default
-  return LoadedSettings
-}
-/** Settings stay out of the launch, but are there before anyone opens them. */
-const SETTINGS_DELAY = 1000
+const Settings = loadable("Settings", () => import("./settings/SettingsView"))
+/** Views outside the launch are there before anyone opens them. */
+const PRELOAD_DELAY = 1000
 const NOTICE_TIME = 6000
 
 export function App() {
@@ -30,6 +26,7 @@ export function App() {
   const paper = useApp((state) => (state.loaded ? schemeOf(state).background : undefined))
   const view = useApp((state) => state.view)
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
+  const toolOpen = useApp((state) => state.tool !== null)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
 
   useEffect(() => {
@@ -38,24 +35,24 @@ export function App() {
 
   useEffect(() => {
     if (!loaded) return
-    const timer = setTimeout(() => void loadSettings().catch(() => {}), SETTINGS_DELAY)
+    const timer = setTimeout(() => void Promise.all([Settings.preload(), preloadTools()]).catch(() => {}), PRELOAD_DELAY)
     return () => clearTimeout(timer)
   }, [loaded])
 
   if (!loaded) return null
   return (
     <div className="flex h-full">
-      {sidebar && <Sidebar />}
+      {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className={cn("flex min-h-0 flex-1 gap-2 px-2 pb-2", sidebar && "pl-0")}>
+        <main className={cn("flex min-h-0 flex-1 gap-2 px-2 pb-2", sidebar && (toolOpen ? "min-[1000px]:pl-0" : "pl-0"))}>
           <div
             // The sheet takes the terminal's own colour, so no edge shows around the text.
             style={view.type !== "settings" && tab ? { background: paper } : undefined}
             className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
           >
             {view.type === "settings" ? (
-              <Settings section={view.section} />
+              <Settings.View section={view.section} />
             ) : tab ? (
               <Panes key={tab.id} tab={tab} />
             ) : (
@@ -63,6 +60,8 @@ export function App() {
             )}
             <KeyHintBar />
           </div>
+          <ToolSheet />
+          <ToolRail />
         </main>
       </div>
       {view.type === "switcher" && <Switcher />}
@@ -71,20 +70,6 @@ export function App() {
       <NoticeBar />
     </div>
   )
-}
-
-/** Not React.lazy: it holds back what it reveals for 300 ms, even once the code is there. */
-function Settings(props: SettingsProps) {
-  const control = useControl()
-  const [View, setView] = useState(() => LoadedSettings)
-  useEffect(() => {
-    if (View) return
-    loadSettings().then(
-      (loaded) => setView(() => loaded),
-      () => control.notify("Settings couldn’t be loaded. Restart the app and try again.", "error"),
-    )
-  }, [View, control])
-  return View ? <View {...props} /> : null
 }
 
 function Empty() {

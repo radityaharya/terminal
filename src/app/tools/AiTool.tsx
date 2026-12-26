@@ -1,0 +1,341 @@
+import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, Plus, Square, X } from "lucide-react"
+import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import Markdown, { type Components } from "react-markdown"
+import remarkGfm from "remark-gfm"
+import { useStore } from "zustand"
+import type { Conversation, Entry, Mode, StepState } from "@/ai/assistant"
+import { Button } from "@/components/ui/button"
+import { paneTitle } from "@/control/store"
+import { cn } from "@/lib/utils"
+import { useApp, useAssistant, useControl } from "../context"
+import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
+import { ToolHeader } from "./ToolRail"
+
+function useConversation<T>(select: (state: Conversation) => T): T {
+  return useStore(useAssistant().store, select)
+}
+
+export default function AiTool() {
+  const assistant = useAssistant()
+  const pane = useConversation((state) => state.pane)
+  const empty = useConversation((state) => state.entries.length === 0)
+  const title = useApp((state) => (pane && state.panes[pane] ? paneTitle(state.panes[pane], state.settings) : null))
+  const connected = useApp((state) => state.settings.ai.baseUrl !== "")
+  return (
+    <>
+      <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
+        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={() => assistant.clear()}>
+          <Plus />
+        </Button>
+      </ToolHeader>
+      {connected ? (
+        <>
+          {empty ? <Welcome /> : <Entries />}
+          <Composer />
+        </>
+      ) : (
+        <Connect />
+      )}
+    </>
+  )
+}
+
+function Connect() {
+  const control = useControl()
+  return (
+    <div className="m-auto flex flex-col items-center gap-4 p-5 text-center">
+      <div>
+        <p className="text-ui">No model server yet</p>
+        <p className="mt-1 text-caption text-muted-foreground">Any server with an OpenAI-compatible API works. Nothing is sent before you ask something.</p>
+      </div>
+      <Button onClick={() => control.openSettings("ai")}>Set up a server</Button>
+    </div>
+  )
+}
+
+const Welcome = () => (
+  <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
+    <p className="text-ui">Ask about your terminal, or say what to do.</p>
+    <p className="mt-1 text-caption text-muted-foreground">
+      It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
+    </p>
+  </div>
+)
+
+function Entries() {
+  const entries = useConversation((state) => state.entries)
+  const running = useConversation((state) => state.running)
+  const list = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  // Stays at the end while it grows, until the user scrolls up.
+  const following = useRef(true)
+  useLayoutEffect(() => {
+    if (!list.current || !content.current) return
+    const observer = new ResizeObserver(() => {
+      if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
+    })
+    observer.observe(list.current)
+    observer.observe(content.current)
+    return () => observer.disconnect()
+  }, [])
+  const last = entries.at(-1)
+  const thinking = running && !(last?.type === "step" && (last.state === "waiting" || last.state === "running"))
+  return (
+    <div
+      ref={list}
+      role="log"
+      aria-label="Conversation"
+      onScroll={({ currentTarget: at }) => {
+        if (at.scrollHeight - at.scrollTop - at.clientHeight < 4) following.current = true
+      }}
+      // Only the user's own scrolling counts: the list also moves when an entry changes its size.
+      onWheel={({ deltaY }) => {
+        if (deltaY < 0) following.current = false
+      }}
+      onPointerDown={({ currentTarget: at, nativeEvent }) => {
+        if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
+      }}
+      className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
+    >
+      <div ref={content} className="flex flex-col gap-3 py-4">
+      {entries.map((entry) => (
+        // Entries out of view are neither laid out nor painted.
+        <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+          <EntryView entry={entry} />
+        </div>
+      ))}
+      {thinking && (
+        <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+          {/* Arriving text shows by itself that something happens. */}
+          {last?.type === "reply" ? (
+            "Writing"
+          ) : (
+            <>
+              <LoaderCircle className="size-3.5 animate-spin" />
+              Working
+            </>
+          )}
+        </p>
+      )}
+      </div>
+    </div>
+  )
+}
+
+const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
+  const control = useControl()
+  switch (entry.type) {
+    case "user":
+      return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
+    case "reply":
+      return <Reply text={entry.text} />
+    case "step":
+      return <Step entry={entry} />
+    case "stopped":
+      return (
+        <p className="flex items-center gap-2 text-caption text-muted-foreground">
+          <Square className="size-3.5 fill-current" />
+          Stopped
+        </p>
+      )
+    case "error":
+      return (
+        <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
+          <p className="wrap-anywhere">
+            <span className="mr-2 inline-block size-2 rounded-full bg-peach" />
+            {entry.text}
+          </p>
+          {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
+          {entry.fix && (
+            <Button variant="outline" size="row" onClick={() => control.openSettings("ai")}>
+              Open settings
+            </Button>
+          )}
+        </div>
+      )
+  }
+})
+
+const MARKDOWN: Components = {
+  p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
+  h1: ({ children }) => <p className="font-medium">{children}</p>,
+  h2: ({ children }) => <p className="font-medium">{children}</p>,
+  h3: ({ children }) => <p className="font-medium">{children}</p>,
+  h4: ({ children }) => <p className="font-medium">{children}</p>,
+  ul: ({ children }) => <ul className="flex list-disc flex-col gap-1 pl-5">{children}</ul>,
+  ol: ({ children, start }) => (
+    <ol start={start} className="flex list-decimal flex-col gap-1 pl-5">
+      {children}
+    </ol>
+  ),
+  code: ({ children }) => <code className="font-mono text-meta">{children}</code>,
+  pre: ({ children }) => <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-meta">{children}</pre>,
+  blockquote: ({ children }) => <blockquote className="border-l pl-3 text-muted-foreground">{children}</blockquote>,
+  hr: () => <hr />,
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table className="text-left">{children}</table>
+    </div>
+  ),
+  th: ({ children }) => <th className="border-b py-1 pr-4 font-medium">{children}</th>,
+  td: ({ children }) => <td className="border-b py-1 pr-4 align-top">{children}</td>,
+  // Loading one would tell its server that the reply was read.
+  img: ({ alt }) => <span className="text-muted-foreground">{alt || "An image"}</span>,
+  a: ({ href, children }) => <Link href={href}>{children}</Link>,
+}
+const PLUGINS = [remarkGfm]
+
+function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
+  const control = useControl()
+  return (
+    <a
+      href={href}
+      title={href}
+      onClick={(event) => {
+        event.preventDefault()
+        if (href) void control.openLink(href).then((result) => control.report(result))
+      }}
+      className="text-brand-text underline underline-offset-2"
+    >
+      {children}
+    </a>
+  )
+}
+
+const Reply = ({ text }: { text: string }) => (
+  <div className="flex flex-col gap-2 text-ui">
+    <Markdown remarkPlugins={PLUGINS} components={MARKDOWN}>
+      {text}
+    </Markdown>
+  </div>
+)
+
+const STATE: Record<StepState, { word: string; icon: React.ReactNode }> = {
+  waiting: { word: "Waiting for you", icon: null },
+  running: { word: "Running", icon: <LoaderCircle className="animate-spin" /> },
+  done: { word: "Done", icon: <Check /> },
+  failed: { word: "Failed", icon: <X className="text-destructive-text" /> },
+  refused: { word: "You said no", icon: <CircleSlash /> },
+  stopped: { word: "Stopped", icon: <Square className="fill-current" /> },
+  withdrawn: { word: "Not run, because the terminal changed", icon: <CircleSlash /> },
+}
+
+function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
+  const assistant = useAssistant()
+  const [open, setOpen] = useState(false)
+  const { label, detail, state, shared } = entry
+  if (state === "waiting")
+    return (
+      <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
+        <p className="text-label wrap-anywhere">{label}?</p>
+        {detail && <Exact text={detail} />}
+        <div className="flex gap-2">
+          <Button variant="brand" size="row" onClick={() => assistant.decide(true)}>
+            Allow
+          </Button>
+          <Button variant="outline" size="row" onClick={() => assistant.decide(false)}>
+            Don’t allow
+          </Button>
+        </div>
+      </div>
+    )
+  const { word, icon } = STATE[state]
+  const more = Boolean(detail || shared)
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        aria-expanded={more ? open : undefined}
+        disabled={!more}
+        title={more ? "Show exactly what was done and shared" : undefined}
+        onClick={() => setOpen(!open)}
+        className="flex h-mini w-full items-center gap-2 rounded-xs text-left text-caption text-muted-foreground enabled:hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
+      >
+        {icon}
+        <span className="min-w-0 truncate">
+          {label}
+          {detail && <span className="font-mono text-meta"> {detail.split("\n")[0]}</span>}
+        </span>
+        <span className={cn("shrink-0", ["running", "done"].includes(state) && "sr-only")}>{word}</span>
+        {more && <ChevronRight className={cn("ml-auto transition-transform", open && "rotate-90")} />}
+      </button>
+      {open && detail && <Exact text={detail} />}
+      {open && shared && <Exact text={shared} />}
+    </div>
+  )
+}
+
+const Exact = ({ text }: { text: string }) => (
+  <pre className="max-h-60 overflow-auto rounded-sm bg-muted p-2 font-mono text-meta wrap-anywhere whitespace-pre-wrap">{text}</pre>
+)
+
+const MODES: { value: Mode; label: string; detail: string }[] = [
+  { value: "ask", label: "Ask first", detail: "Waits for your yes before every action" },
+  { value: "full", label: "Full control", detail: "Acts on its own until you stop it" },
+]
+
+function Composer() {
+  const control = useControl()
+  const assistant = useAssistant()
+  const draft = useConversation((state) => state.draft)
+  const running = useConversation((state) => state.running)
+  const mode = useConversation((state) => state.mode)
+  const model = useApp((state) => state.settings.ai.model)
+  const waiting = useConversation((state) => state.entries.some((entry) => entry.type === "step" && entry.state === "waiting"))
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => field.current?.focus(), [])
+
+  const send = () => void assistant.send(draft)
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault()
+      send()
+    }
+    if (event.key === "Escape") {
+      if (running) assistant.stop()
+      else control.showTerminal()
+    }
+  }
+  return (
+    <div className="shrink-0 p-2 pt-0">
+      <div
+        className={cn(
+          "rounded-lg border border-input bg-card transition-shadow",
+          // While a request waits, its Allow button is the one lime thing here.
+          waiting
+            ? "has-[textarea:focus]:border-foreground has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-foreground"
+            : "has-[textarea:focus]:border-ring has-[textarea:focus]:ring-3 has-[textarea:focus]:ring-brand-halo",
+        )}
+      >
+        <textarea
+          ref={field}
+          rows={1}
+          aria-label="Message"
+          placeholder="Ask, or say what to do"
+          value={draft}
+          onChange={(event) => assistant.setDraft(event.target.value)}
+          onKeyDown={onKeyDown}
+          className="block field-sizing-content max-h-60 w-full resize-none bg-transparent px-3 py-2 text-ui outline-none select-text placeholder:text-muted-foreground"
+        />
+        {/* One row while it fits: the model's name gives way first. */}
+        <div className="flex flex-wrap items-center gap-1 p-1">
+          <ModelMenu />
+          <EffortMenu />
+          <div className="flex grow items-center justify-between gap-1">
+            <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
+            {running ? (
+              <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={() => assistant.stop()}>
+                <Square className="fill-current" />
+              </Button>
+            ) : (
+              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={send}>
+                <ArrowUp />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

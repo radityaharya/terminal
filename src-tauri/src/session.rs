@@ -11,6 +11,7 @@ use std::os::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ use nix::sys::eventfd::{EfdFlags, EventFd};
 use nix::sys::signal::{Signal, killpg};
 use nix::sys::stat::Mode;
 use nix::unistd::{Pid, tcgetpgrp};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 const READ_SIZE: usize = 64 * 1024;
 /// Enough to keep the engine busy, which is fastest for plain output.
@@ -79,9 +82,46 @@ pub enum Output {
     Exit { code: Option<i32>, signal: Option<i32> },
 }
 
+/// What a pane was when someone looked at it. Input meant for that moment is only
+/// written while this still holds.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct Stamp {
+    session: u32,
+    /// How often something was typed.
+    inputs: u32,
+    /// How often the shell reported a command's start or end.
+    marks: u32,
+    /// The process group in front, unless the shell says it is at its prompt: what a
+    /// prompt runs for itself comes and goes.
+    front: Option<i32>,
+}
+
+static SESSIONS: AtomicU32 = AtomicU32::new(0);
+
+/// What the shell has reported so far.
+#[derive(Default)]
+struct Reported {
+    marks: u32,
+    at_prompt: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct Activity(Arc<Mutex<Reported>>);
+
+impl Activity {
+    pub fn command(&self, started: bool) {
+        let mut reported = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        reported.marks += 1;
+        reported.at_prompt = !started;
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     input: VecDeque<u8>,
+    inputs: u32,
     unacknowledged: usize,
     /// The thread waits for the engine to catch up.
     paused: bool,
@@ -93,6 +133,8 @@ pub struct Session {
     wake: Arc<EventFd>,
     master: Arc<File>,
     pid: Pid,
+    id: u32,
+    pub activity: Activity,
 }
 
 impl Session {
@@ -138,13 +180,54 @@ impl Session {
         thread::Builder::new()
             .name("pty".into())
             .spawn(move || driver.run(emit))?;
-        Ok(Self { shared, wake, master, pid })
+        let id = SESSIONS.fetch_add(1, Ordering::Relaxed);
+        Ok(Self { shared, wake, master, pid, id, activity: Activity::default() })
     }
 
     pub fn write(&self, data: &[u8]) {
+        self.queue(&mut lock(&self.shared), data);
+    }
+
+    /// What the terminal itself answers. It isn't typing, so stamps stay valid.
+    pub fn reply(&self, data: &[u8]) {
+        lock(&self.shared).input.extend(data);
+        self.notify();
+    }
+
+    /// Writes only if nothing was typed, started or ended since the stamp was taken.
+    /// Without a stamp there was no session yet, so nothing may have been typed in this one.
+    pub fn write_if_same(&self, data: &[u8], stamp: Option<&Stamp>) -> bool {
+        let mut shared = lock(&self.shared);
+        let same = match stamp {
+            Some(stamp) => *stamp == self.stamp_of(&shared),
+            None => shared.inputs == 0,
+        };
+        if same {
+            self.queue(&mut shared, data);
+        }
+        same
+    }
+
+    pub fn stamp(&self) -> Stamp {
+        self.stamp_of(&lock(&self.shared))
+    }
+
+    fn stamp_of(&self, shared: &Shared) -> Stamp {
+        let reported = self.activity.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let front = tcgetpgrp(&*self.master).ok().map(Pid::as_raw);
+        Stamp {
+            session: self.id,
+            inputs: shared.inputs,
+            marks: reported.marks,
+            front: front.filter(|_| !reported.at_prompt),
+        }
+    }
+
+    fn queue(&self, shared: &mut Shared, data: &[u8]) {
         *LAST_INPUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
             Some((self.pid, Instant::now()));
-        lock(&self.shared).input.extend(data);
+        shared.input.extend(data);
+        shared.inputs = shared.inputs.wrapping_add(1);
         self.notify();
     }
 
@@ -445,6 +528,45 @@ mod tests {
         let (data, exit) = finish(&session, &receiver);
         assert_eq!(data, b"hello");
         assert_eq!(exit, Output::Exit { code: Some(7), signal: None });
+    }
+
+    #[test]
+    fn a_stamped_write_is_refused_once_anything_happened() {
+        let (session, receiver) = shell("stty -echo; echo ready; while read line; do echo got $line; done");
+        read_until(&session, &receiver, "ready");
+        let stamp = session.stamp();
+        // What the terminal answers by itself changes nothing.
+        session.reply(b"");
+        assert!(session.write_if_same(b"first\n", Some(&stamp)));
+        read_until(&session, &receiver, "got first");
+        // The same stamp again: something was typed since.
+        assert!(!session.write_if_same(b"second\n", Some(&stamp)));
+        // The bad order: the change comes first, the yes after it, and no event was seen yet.
+        let stamp = session.stamp();
+        session.write(b"user\n");
+        assert!(!session.write_if_same(b"second\n", Some(&stamp)));
+        let stamp = session.stamp();
+        session.activity.command(true);
+        assert!(!session.write_if_same(b"second\n", Some(&stamp)));
+        assert!(!session.write_if_same(b"second\n", None));
+        session.write(b"last\n");
+        let text = read_until(&session, &receiver, "got last");
+        assert!(!text.contains("second"), "{text}");
+        // Another session in the same pane is another place.
+        let (other, _receiver) = shell("sleep 5");
+        assert!(!other.write_if_same(b"x", Some(&session.stamp())));
+    }
+
+    #[test]
+    fn a_stamped_write_is_refused_when_another_program_is_in_front() {
+        // Job control without any marks, as in a shell without integration.
+        let (session, receiver) = shell("set -m; echo ready; read line; sleep 20");
+        read_until(&session, &receiver, "ready");
+        let stamp = session.stamp();
+        lock(&session.shared).input.extend(b"go\n");
+        session.notify();
+        wait_until("sleep is in front", || session.is_busy());
+        assert!(!session.write_if_same(b"second\n", Some(&stamp)));
     }
 
     #[test]

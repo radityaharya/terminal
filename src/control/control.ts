@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Direction, ImportSummary, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings } from "@/ipc/bindings"
+import type { Direction, ImportSummary, Model, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
@@ -18,6 +18,7 @@ import {
   type SettingsSection,
   type Tab,
   tabTitle,
+  type ToolId,
 } from "./store"
 
 export type PaneInfo = {
@@ -43,6 +44,14 @@ const MAX_FONT = 48
 const RESIZE_STEP = 0.05
 /** A local program that fails sooner than this never really started. */
 const QUICK_EXIT = 1000
+/** Enter, Ctrl+C, Ctrl+D and Ctrl+U leave an empty line behind. */
+const ENDS_LINE = /[\r\x03\x04\x15]$/
+/** How long opening or closing a pane may take to reach the screen. */
+const QUIET_TIME = 300
+/** Ctrl+C also ends a command with a code, but nothing went wrong. */
+const INTERRUPTED = 130
+
+export const isFailure = (code: number | null): code is number => code !== null && code !== 0 && code !== INTERRUPTED
 
 /** Escape sequences for keys that `sendKeys` names. */
 const KEYS: Record<string, string> = {
@@ -79,11 +88,13 @@ export class Control {
   private readonly engines = new Map<string, PaneEngine>()
   private readonly startedAt = new Map<string, number>()
   private readonly commandStartedAt = new Map<string, number>()
+  private readonly unfinished = new Set<string>()
   private readonly closed: SavedTab[] = []
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private lastSaved = ""
   private counter = 0
   private restoring = false
+  private quietUntil = 0
 
   constructor(
     readonly store: AppStore,
@@ -380,6 +391,7 @@ export class Control {
       error: null,
       commandRunning: false,
       lastCode: null,
+      justFailed: false,
       attention: false,
     }
     this.store.setState(({ panes }) => ({ panes: { ...panes, [id]: pane } }))
@@ -389,6 +401,7 @@ export class Control {
   private releasePane(id: string) {
     this.engines.get(id)?.dispose()
     this.engines.delete(id)
+    this.unfinished.delete(id)
     this.startedAt.delete(id)
     this.commandStartedAt.delete(id)
     this.store.setState((state) => {
@@ -404,7 +417,7 @@ export class Control {
   attach(pane: string, container: HTMLElement): () => void {
     const engine = this.engine(pane)
     engine.attach(container)
-    if (this.focusedPane() === pane && this.store.getState().view.type === "terminal") engine.focus()
+    if (this.focusedPane() === pane) this.focusEngine(pane)
     void this.start(pane)
     return () => engine.detach()
   }
@@ -439,26 +452,37 @@ export class Control {
     }
   }
 
-  async sendText(pane: string, text: string): Promise<Result> {
-    return this.input(pane, text)
+  /** With a `stamp`, the text is only sent if nothing happened in the pane since. */
+  async sendText(pane: string, text: string, stamp?: Stamp | null): Promise<Result> {
+    return this.input(pane, text, stamp)
+  }
+
+  /** What a pane is right now, to act on it later only if it is still the same. */
+  stampOf(pane: string): Promise<Result<Stamp | null>> {
+    return this.attempt(() => this.backend.stampSession(pane))
   }
 
   /** Names like `Enter`, `Up`, `Ctrl+C` or `Alt+b`. */
-  async sendKeys(pane: string, keys: string[]): Promise<Result> {
+  async sendKeys(pane: string, keys: string[], stamp?: Stamp | null): Promise<Result> {
     let text = ""
     for (const key of keys) {
       const encoded = encodeKey(key)
       if (encoded === undefined) return failed("invalid", `“${key}” isn’t a key that can be sent.`)
       text += encoded
     }
-    return this.input(pane, text)
+    return this.input(pane, text, stamp)
   }
 
-  private async input(pane: string, text: string): Promise<Result> {
+  private async input(pane: string, text: string, stamp?: Stamp | null): Promise<Result> {
     const started = await this.start(pane)
     if (!started.ok) return started
     if (this.store.getState().panes[pane]?.state === "ended") return failed("notRunning", "The program in this pane has ended.")
-    this.engine(pane).send(text)
+    if (stamp === undefined) this.engine(pane).send(text)
+    else {
+      const sent = await this.attempt(() => this.engine(pane).sendIfSame(text, stamp))
+      if (!sent.ok) return sent
+      if (!sent.value) return failed("changed", "The terminal changed before this could run, so it didn’t.")
+    }
     return done()
   }
 
@@ -539,9 +563,22 @@ export class Control {
       clipboard: (text) => void this.copyText(text).then((result) => this.report(result)),
       link: (url) => void this.openLink(url).then((result) => this.report(result)),
       focused: () => this.notePaneFocus(pane),
+      typed: (text) => this.noteTyping(pane, text),
       restart: () => void this.restartPane(pane),
       failed: (message) => this.notify(message, "error"),
     }
+  }
+
+  private noteTyping(pane: string, text: string) {
+    this.dismissFailure(pane)
+    if (ENDS_LINE.test(text)) this.unfinished.delete(pane)
+    else this.unfinished.add(pane)
+    this.events.emit({ type: "typed", pane })
+  }
+
+  /** Whether the user typed something at the prompt that a command would be added to. */
+  hasUnfinishedInput(pane: string): boolean {
+    return this.unfinished.has(pane)
   }
 
   private sessionEvent(pane: string, event: SessionEvent) {
@@ -555,13 +592,15 @@ export class Control {
         break
       case "commandStarted":
         this.commandStartedAt.set(pane, Date.now())
-        this.patchPane(pane, { commandRunning: true })
+        this.unfinished.delete(pane)
+        this.patchPane(pane, { commandRunning: true, justFailed: false })
         this.events.emit({ type: "commandStarted", pane })
         break
       case "commandFinished": {
         const milliseconds = Date.now() - (this.commandStartedAt.get(pane) ?? Date.now())
         this.commandStartedAt.delete(pane)
-        this.patchPane(pane, { commandRunning: false, lastCode: event.code })
+        this.unfinished.delete(pane)
+        this.patchPane(pane, { commandRunning: false, lastCode: event.code, justFailed: isFailure(event.code) })
         this.events.emit({ type: "commandFinished", pane, code: event.code, milliseconds })
         break
       }
@@ -671,7 +710,13 @@ export class Control {
       this.notify("The sidebar belongs to tabs on the left. You can choose that in Settings.")
       return failed("invalid", "Tabs are at the top.")
     }
-    return this.changeSettings({ sidebar: !this.store.getState().settings.sidebar })
+    const { tool, settings } = this.store.getState()
+    // It is on, but hidden behind the tool, so closing the tool is what brings it back.
+    if (tool && settings.sidebar && globalThis.matchMedia?.("(max-width: 1000px)").matches) {
+      this.closeTool()
+      return done()
+    }
+    return this.changeSettings({ sidebar: !settings.sidebar })
   }
 
   openSwitcher() {
@@ -689,6 +734,58 @@ export class Control {
   showTerminal() {
     this.store.setState({ view: { type: "terminal" } })
     this.focusEngine(this.focusedPane())
+  }
+
+  openTool(tool: ToolId) {
+    this.store.setState({ tool })
+  }
+
+  closeTool() {
+    this.store.setState({ tool: null })
+    this.focusEngine(this.focusedPane())
+  }
+
+  toggleTool(tool: ToolId) {
+    if (this.store.getState().tool === tool) this.closeTool()
+    else this.openTool(tool)
+  }
+
+  toggleToolSize() {
+    this.store.setState(({ toolExpanded }) => ({ toolExpanded: !toolExpanded }))
+  }
+
+  /** Opens the assistant and asks it about the last command, which failed. */
+  askWhy(pane: string): Result {
+    const state = this.store.getState().panes[pane]
+    if (!state) return failed("notFound", "There is no such pane.")
+    if (!isFailure(state.lastCode)) return failed("invalid", "The last command didn’t fail.")
+    this.patchPane(pane, { justFailed: false })
+    this.openTool("ai")
+    this.events.emit({ type: "helpAsked", pane, text: `Why did the last command fail? It ended with code ${state.lastCode}.` })
+    return done()
+  }
+
+  /** Takes back the offer to ask about a failed command. */
+  dismissFailure(pane: string) {
+    if (this.store.getState().panes[pane]?.justFailed) this.patchPane(pane, { justFailed: false })
+  }
+
+  /** Runs something on the assistant's behalf. A user typing in a tool keeps the keyboard there. */
+  withoutFocus<T>(run: () => T): T {
+    if (globalThis.document?.activeElement?.closest("[data-tool]")) this.quietUntil = Date.now() + QUIET_TIME
+    return run()
+  }
+
+  hasAiKey(): Promise<Result<boolean>> {
+    return this.attempt(() => this.backend.hasAiKey(this.store.getState().settings.ai.baseUrl))
+  }
+
+  saveAiKey(key: string): Promise<Result> {
+    return this.attempt(() => this.backend.saveAiKey(this.store.getState().settings.ai.baseUrl, key))
+  }
+
+  listAiModels(): Promise<Result<Model[]>> {
+    return this.attempt(() => this.backend.listAiModels(this.store.getState().settings.ai.baseUrl))
   }
 
   startRenaming(tab: string | null) {
@@ -827,6 +924,7 @@ export class Control {
   }
 
   private focusEngine(pane: string | undefined) {
+    if (Date.now() < this.quietUntil) return
     if (pane && this.store.getState().view.type === "terminal") this.engines.get(pane)?.focus()
   }
 

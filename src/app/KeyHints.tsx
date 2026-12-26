@@ -38,6 +38,7 @@ const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ??
 /** Actions whose hint already shows on a button. */
 function hasButton(action: ActionId, { settings, tabs }: Pick<AppState, "settings" | "tabs">): boolean {
   const number = tabNumber(action)
+  if (action === "toggleAi") return true
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true
   if (left && !settings.sidebar) return false
@@ -50,9 +51,10 @@ export function KeyHintBar() {
   const pressed = useApp((state) => state.pressed)
   const settings = useApp((state) => state.settings)
   const tabs = useApp((state) => state.tabs)
+  const tool = useApp((state) => state.tool)
   const next = useNextKeys()
   if (!pressed || !next) return null
-  const useful = (action: ActionId) => action !== "toggleSidebar" || settings.tabLayout === "left"
+  const useful = (action: ActionId) => (action !== "toggleSidebar" || settings.tabLayout === "left") && (action !== "toggleToolSize" || tool !== null)
   const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs }))
   return (
     <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">

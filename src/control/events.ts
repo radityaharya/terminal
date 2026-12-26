@@ -10,6 +10,10 @@ export type ControlEvent =
   | { type: "exited"; pane: string; code: number | null; signal: number | null }
   | { type: "bell"; pane: string }
   | { type: "commandStarted"; pane: string }
+  /** The user typed in a pane. What was typed is never part of an event. */
+  | { type: "typed"; pane: string }
+  /** The user wants the assistant to look at something. */
+  | { type: "helpAsked"; pane: string; text: string }
   | { type: "commandFinished"; pane: string; code: number | null; milliseconds: number }
 
 export type Listener = (event: ControlEvent) => void

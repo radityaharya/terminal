@@ -1,10 +1,13 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
-import type { ColorScheme, PaneSize } from "@/ipc/bindings"
+import type { ColorScheme, PaneSize, Stamp } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
 /** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
 const ACKNOWLEDGE_AT = 32 * 1024
+
+/** What the terminal itself sends: answers to a program's questions, focus changes and the mouse. */
+const TERMINAL_REPLY = /^\x1b(?:[\]P][?>\d]|\[[?>IO<M]|\[[\d;]+[Rntc]$)/
 
 const encoder = new TextEncoder()
 let compiled: Promise<WebAssembly.Module> | undefined
@@ -84,7 +87,8 @@ class GhosttyPane implements PaneEngine {
   private fitFrame = 0
   private unacknowledged = 0
   private outgoing: Uint8Array[] = []
-  private sending = false
+  private onlyReplies = true
+  private sending: Promise<void> | null = null
   private running = false
   private ended = false
   private wantsFocus = false
@@ -230,20 +234,24 @@ class GhosttyPane implements PaneEngine {
       if (data === "\r") this.hooks.restart()
       return
     }
-    this.queue(encoder.encode(data))
+    const reply = TERMINAL_REPLY.test(data)
+    if (!reply) this.hooks.typed(data)
+    this.queue(encoder.encode(data), reply)
   }
 
   /** One write at a time keeps the order; keys typed meanwhile go together. */
-  private queue(data: Uint8Array) {
+  private queue(data: Uint8Array, reply = false) {
     this.outgoing.push(data)
-    if (!this.sending) void this.flush()
+    this.onlyReplies &&= reply
+    if (!this.sending) this.sending = this.flush()
   }
 
   private async flush() {
-    this.sending = true
     while (this.outgoing.length > 0 && !this.disposed) {
       const parts = this.outgoing
+      const reply = this.onlyReplies
       this.outgoing = []
+      this.onlyReplies = true
       const only = parts.length === 1 ? parts[0] : new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
       if (parts.length > 1) {
         let at = 0
@@ -253,13 +261,19 @@ class GhosttyPane implements PaneEngine {
         }
       }
       // A failed write means the program just ended, which arrives as its own event.
-      await this.backend.writeSession(this.pane, only).catch(() => {})
+      await this.backend.writeSession(this.pane, only, reply).catch(() => {})
     }
-    this.sending = false
+    this.sending = null
   }
 
   send(text: string) {
     this.queue(encoder.encode(text))
+  }
+
+  async sendIfSame(text: string, stamp: Stamp | null) {
+    // What the user typed before this has to count, so it goes first.
+    while (this.sending) await this.sending
+    return !this.disposed && this.backend.writeIfSame(this.pane, text, stamp)
   }
 
   paste(text: string) {

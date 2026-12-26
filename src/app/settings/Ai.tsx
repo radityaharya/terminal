@@ -1,0 +1,94 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { type ReactNode, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useApp, useControl } from "../context"
+
+const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
+    <label htmlFor={id} className="text-ui">
+      {label}
+    </label>
+    <div className="flex items-center gap-2">{children}</div>
+    <p className="text-caption text-muted-foreground">{detail}</p>
+  </div>
+)
+
+export function Ai() {
+  const control = useControl()
+  const queries = useQueryClient()
+  const ai = useApp((state) => state.settings.ai)
+  const [address, setAddress] = useState<string | null>(null)
+  const [key, setKey] = useState("")
+  const saved = useQuery({
+    queryKey: ["ai-key", ai.baseUrl],
+    enabled: ai.baseUrl !== "",
+    queryFn: async () => {
+      const has = await control.hasAiKey()
+      if (!has.ok) throw new Error(has.error.message)
+      return has.value
+    },
+  })
+  const typed = address?.trim() ?? ai.baseUrl
+  const valid = typed === "" || /^https?:\/\/[^\s/@]+(\/\S*)?$/.test(typed)
+  const saveAddress = () => {
+    if (!valid) return
+    setAddress(null)
+    if (typed !== ai.baseUrl) void control.changeSettings({ ai: { ...ai, baseUrl: typed } }).then((result) => control.report(result))
+  }
+  const saveKey = async (next: string) => {
+    const result = await control.saveAiKey(next)
+    control.report(result)
+    if (!result.ok) return
+    setKey("")
+    void queries.invalidateQueries({ queryKey: ["ai-key"] })
+    void queries.invalidateQueries({ queryKey: ["models"] })
+  }
+  const keyDetail = !ai.baseUrl
+    ? "Set the server address first."
+    : saved.error
+      ? saved.error.message
+      : saved.data
+        ? "A key for this server is in the system keyring. It’s never shown again."
+        : "Kept in the system keyring, for this server only. Leave it empty if the server needs none."
+  return (
+    <>
+      <FieldRow
+        id="ai-address"
+        label="Server address"
+        detail={valid ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
+      >
+        <Input
+          id="ai-address"
+          placeholder="http://127.0.0.1:8317/v1"
+          value={address ?? ai.baseUrl}
+          aria-invalid={!valid}
+          onChange={(event) => setAddress(event.target.value)}
+          onBlur={saveAddress}
+          onKeyDown={(event) => event.key === "Enter" && saveAddress()}
+          className="font-mono text-meta"
+        />
+      </FieldRow>
+      <FieldRow id="ai-key" label="Key" detail={keyDetail}>
+        <Input
+          id="ai-key"
+          type="password"
+          placeholder={saved.data ? "Saved" : ""}
+          value={key}
+          disabled={!ai.baseUrl}
+          onChange={(event) => setKey(event.target.value)}
+          onKeyDown={(event) => event.key === "Enter" && key.trim() && void saveKey(key)}
+        />
+        <Button variant="outline" disabled={!key.trim() || !ai.baseUrl} onClick={() => void saveKey(key)}>
+          Save key
+        </Button>
+        {saved.data && (
+          <Button variant="outline" onClick={() => void saveKey("")}>
+            Remove
+          </Button>
+        )}
+      </FieldRow>
+      <p className="py-4 text-caption text-muted-foreground">You choose the model and its effort in the AI sidebar. Nothing is sent to the server before you use it.</p>
+    </>
+  )
+}

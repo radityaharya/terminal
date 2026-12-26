@@ -159,6 +159,19 @@ pub struct Profile {
     pub target: Target,
 }
 
+/// The model server for the AI sidebar. Its key is only in the system keyring.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct AiSettings {
+    /// Up to and including `/v1`. Empty until the user sets it.
+    pub base_url: String,
+    pub model: String,
+    /// The effort chosen for each model; models without one use their own default.
+    pub efforts: BTreeMap<String, String>,
+    pub favourites: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export, export_to = "bindings.ts")]
@@ -188,6 +201,7 @@ pub struct Settings {
     /// Keys pressed one after the other are separated by spaces.
     pub shortcuts: BTreeMap<String, Vec<String>>,
     pub profiles: Vec<Profile>,
+    pub ai: AiSettings,
 }
 
 impl Default for Settings {
@@ -215,6 +229,7 @@ impl Default for Settings {
             sidebar: true,
             shortcuts: BTreeMap::new(),
             profiles: Vec::new(),
+            ai: AiSettings::default(),
         }
     }
 }

@@ -20,6 +20,8 @@ export type Pane = {
   error: string | null
   commandRunning: boolean
   lastCode: number | null
+  /** The last command failed and nothing was typed since. */
+  justFailed: boolean
   /** Rang, or finished a command, while nobody was looking. */
   attention: boolean
 }
@@ -32,7 +34,8 @@ export type Tab = {
   maximized: string | null
 }
 
-export type SettingsSection = "appearance" | "terminal" | "profiles" | "shortcuts"
+export type SettingsSection = "appearance" | "terminal" | "profiles" | "shortcuts" | "ai"
+export type ToolId = "ai"
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection }
 
 export type Question = {
@@ -55,6 +58,9 @@ export type AppState = {
   systemDark: boolean
   zoom: number
   view: View
+  /** The tool open beside the terminal. */
+  tool: ToolId | null
+  toolExpanded: boolean
   /** The pane being searched. */
   finding: string | null
   renaming: string | null
@@ -80,12 +86,14 @@ export const createAppStore = () =>
     tabs: [],
     activeTab: null,
     panes: {},
-    settings: { profiles: [], schemes: [], shortcuts: {} } as unknown as Settings,
+    settings: { profiles: [], schemes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
     home: "",
     tabbyFound: false,
     systemDark: true,
     zoom: 0,
     view: { type: "terminal" },
+    tool: null,
+    toolExpanded: false,
     finding: null,
     renaming: null,
     question: null,

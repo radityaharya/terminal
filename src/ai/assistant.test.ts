@@ -1,0 +1,332 @@
+import { expect, test } from "bun:test"
+import { Control } from "@/control/control"
+import { createAppStore } from "@/control/store"
+import type { EngineFactory, PaneHooks } from "@/engine/types"
+import type { Backend } from "@/ipc/backend"
+import type { ChatEvent, ChatRequest, Settings, Startup } from "@/ipc/bindings"
+import { Assistant, type Entry, explained, shortened } from "./assistant"
+import { TOOL_LIST, TOOLS } from "./tools"
+
+type Reply = ChatEvent[] | "hang"
+const say = (text: string): ChatEvent[] => [{ type: "text", text }, { type: "done", reason: "stop" }]
+const call = (...calls: [string, object | string][]): ChatEvent[] => [
+  ...calls.flatMap(([name, args], index): ChatEvent[] => {
+    const body = typeof args === "string" ? args : JSON.stringify(args)
+    return [
+      { type: "call", index, id: `c${index}`, name, arguments: "" },
+      { type: "call", index, id: "", name: "", arguments: body.slice(0, 5) },
+      { type: "call", index, id: "", name: "", arguments: body.slice(5) },
+    ]
+  }),
+  { type: "done", reason: "tool_calls" },
+]
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
+  const requests: ChatRequest[] = []
+  const stopped: string[] = []
+  const sent: Record<string, string> = {}
+  const hooks: Record<string, PaneHooks> = {}
+  /** What happened in a pane, whether or not its event has arrived yet. */
+  const happened: Record<string, number> = {}
+  const settings = {
+    appearance: "dark", darkScheme: "Dark", lightScheme: "Light", schemes: [{ name: "Dark" }, { name: "Light" }], fontSize: 13,
+    tabLayout: "top", sidebar: true, shortcuts: {}, profiles: [], restoreTabs: true, copyOnSelect: true,
+    ai: { baseUrl: "http://model.test/v1", model: "maple", efforts: {}, favourites: [], ...ai },
+  } as unknown as Settings
+  const backend: Partial<Backend> = {
+    startup: async () => ({ settings, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    busySessions: async () => [],
+    saveSettings: async (next) => next,
+    saveTabs: async () => {},
+    stampSession: async (id) => ({ session: 1, inputs: happened[id], marks: 0, front: null }),
+    startAiReply: async (_id, request, receive) => {
+      requests.push(structuredClone(request))
+      const reply = replies.shift() ?? say("ok")
+      if (reply === "hang") receive({ type: "text", text: "half a rep" })
+      else for (const event of reply) receive(event)
+    },
+    stopAiReply: async (id) => void stopped.push(id),
+  }
+  const engine: EngineFactory = (id, _look, paneHooks) => {
+    hooks[id] = paneHooks
+    sent[id] = ""
+    happened[id] = 0
+    const nothing = () => {}
+    const send = (text: string) => {
+      sent[id] += text
+      happened[id]++
+      if (!text.endsWith("\r")) return
+      paneHooks.session({ type: "commandStarted" })
+      setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
+    }
+    return {
+      attach: nothing, detach: nothing, start: async () => {}, paste: nothing, selection: () => "", clearSelection: nothing, selectAll: nothing,
+      send,
+      sendIfSame: async (text, stamp) => {
+        if (stamp?.inputs !== happened[id]) return false
+        send(text)
+        return true
+      },
+      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
+      clear: nothing, takesMouse: () => false, apply: nothing, focus: nothing, dispose: nothing,
+    }
+  }
+  const control = new Control(createAppStore(), backend as Backend, engine)
+  const assistant = new Assistant(control, backend as Backend)
+  await control.load()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  const steps = () => assistant.store.getState().entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step")
+  return { control, assistant, requests, stopped, sent, hooks, happened, pane, steps }
+}
+const toolAnswers = (request: ChatRequest) =>
+  (request.messages as { role: string; content: string }[]).filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content))
+
+test("nothing is sent before a message, nor without a server or a model", async () => {
+  const { assistant, requests } = await open([])
+  await settled()
+  expect(requests).toHaveLength(0)
+  const bare = await open([], { model: "" })
+  expect((await bare.assistant.send("hello")).ok).toBe(false)
+  expect(bare.assistant.store.getState().draft).toBe("hello")
+  expect(bare.requests).toHaveLength(0)
+  await assistant.send("hello")
+  expect(requests).toHaveLength(1)
+  // The first request names the pane, but holds nothing from inside it.
+  expect(JSON.stringify(requests[0].messages)).not.toContain("screen of")
+})
+
+test("ask first: a command waits for a yes, then its output goes back", async () => {
+  const { assistant, requests, sent, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "ls -la" }]), say("Done.")])
+  const sending = assistant.send("list the files")
+  await settled()
+  expect(steps()).toMatchObject([{ state: "waiting", detail: "ls -la" }])
+  expect(sent[pane]).toBe("")
+  assistant.decide(true)
+  await sending
+  expect(sent[pane]).toBe("ls -la\r")
+  expect(toolAnswers(requests[1])).toEqual([{ terminal_output: "ls -la\nits output", exit_code: 3, state: "finished" }])
+  expect(steps()).toMatchObject([{ state: "done", shared: "ls -la\nits output\n\nEnded with code 3" }])
+  expect(assistant.store.getState().entries.at(-1)).toMatchObject({ type: "reply", text: "Done." })
+})
+
+test("a no is respected and told to the model", async () => {
+  const { assistant, requests, sent, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "rm x" }]), say("Fine.")])
+  const sending = assistant.send("clean up")
+  await settled()
+  assistant.decide(false)
+  await sending
+  expect(sent[pane]).toBe("")
+  expect(steps()).toMatchObject([{ state: "refused", shared: "" }])
+  expect(toolAnswers(requests[1])).toEqual([{ error: "The user refused this action." }])
+})
+
+test("only the pane in use is read without asking", async () => {
+  const { control, assistant, steps } = await open([call(["read_terminal", { pane: "pane-1" }], ["read_terminal", { pane: "pane-3" }])])
+  control.openTab({ focus: false })
+  const sending = assistant.send("look")
+  await settled()
+  expect(steps()).toMatchObject([{ state: "done", shared: "screen of pane-1" }, { state: "waiting" }])
+  assistant.stop()
+  await sending
+})
+
+test("full control acts without asking, on tabs, settings and profiles", async () => {
+  const { control, assistant, steps } = await open([
+    call(["open_tab", {}], ["change_settings", { changes: { appearance: "light" } }], ["save_profile", { name: "Box", host: "box.test", user: "dev" }], ["run_action", { action: "splitRight" }]),
+  ])
+  assistant.setMode("full")
+  await assistant.send("set things up")
+  expect(steps().map(({ state }) => state)).toEqual(["done", "done", "done", "done"])
+  expect(control.listTabs().map((tab) => tab.panes.length)).toEqual([1, 2])
+  const { settings } = control.store.getState()
+  expect(settings.appearance).toBe("light")
+  expect(settings.profiles).toMatchObject([{ name: "Box", target: { type: "ssh", host: "box.test", user: "dev", port: null } }])
+})
+
+test("stop ends the reply at once, and keeps later actions from running", async () => {
+  const { assistant, stopped, requests } = await open(["hang"])
+  const sending = assistant.send("talk")
+  await settled()
+  assistant.stop()
+  await sending
+  expect(stopped).toHaveLength(1)
+  expect(assistant.store.getState()).toMatchObject({ running: false, entries: [{ type: "user" }, { type: "reply", text: "half a rep" }, { type: "stopped" }] })
+  expect(requests).toHaveLength(1)
+
+  const two = await open([call(["run_command", { pane: "pane-1", command: "one" }], ["run_command", { pane: "pane-1", command: "two" }]), say("Hello again.")])
+  const acting = two.assistant.send("go")
+  await settled()
+  two.assistant.stop()
+  await acting
+  expect(two.sent[two.pane]).toBe("")
+  expect(two.requests).toHaveLength(1)
+  // The next message is still a valid conversation: every call has an answer.
+  await two.assistant.send("hello")
+  expect(toolAnswers(two.requests[1])).toHaveLength(2)
+})
+
+test("effort goes out only when chosen, and applies from the next message", async () => {
+  const { control, assistant, requests } = await open([])
+  await assistant.send("one")
+  const { ai } = control.store.getState().settings
+  await control.changeSettings({ ai: { ...ai, efforts: { maple: "high", other: "low" } } })
+  await assistant.send("two")
+  await control.changeSettings({ ai: { ...ai, model: "birch", efforts: { maple: "high" } } })
+  await assistant.send("three")
+  expect(requests.map(({ model, effort }) => [model, effort])).toEqual([["maple", null], ["maple", "high"], ["birch", null]])
+})
+
+test("wrong calls get an answer instead of an action", async () => {
+  const { control, assistant, requests } = await open([
+    call(["format_disk", {}], ["open_tab", "{not json"], ["run_command", { pane: "pane-1", command: "ls\x1b[A" }], ["change_settings", { changes: { ai: {} } }], ["change_settings", { changes: { fontSize: "big" } }], ["close_pane", { pane: "pane-99" }]),
+  ])
+  assistant.setMode("full")
+  await assistant.send("try")
+  const answers = toolAnswers(requests[1])
+  expect(answers).toHaveLength(6)
+  expect(answers.every((answer) => typeof answer.error === "string")).toBe(true)
+  expect(control.listTabs()).toHaveLength(1)
+})
+
+test("terminal text can't pose as anything but a tool's answer", async () => {
+  const { assistant, requests } = await open([call(["read_terminal", { pane: "pane-1" }])])
+  await assistant.send("look")
+  const carrying = (requests[1].messages as { role: string; content: string | null }[]).filter(({ content }) => content?.includes("screen of pane-1"))
+  expect(carrying.map(({ role }) => role)).toEqual(["tool"])
+})
+
+test("asking why sends the exit code and leaves reading to a visible step", async () => {
+  const { control, assistant, requests, hooks, pane } = await open([])
+  expect(control.askWhy(pane).ok).toBe(false)
+  hooks[pane].session({ type: "commandStarted" })
+  hooks[pane].session({ type: "commandFinished", code: 2 })
+  expect(control.store.getState().panes[pane].justFailed).toBe(true)
+  expect(control.askWhy(pane).ok).toBe(true)
+  await settled()
+  expect(control.store.getState()).toMatchObject({ tool: "ai" })
+  expect(assistant.store.getState().entries[0]).toMatchObject({ type: "user", text: "Why did the last command fail? It ended with code 2." })
+  expect(requests).toHaveLength(1)
+})
+
+test("refusals of effort, tools and keys are explained", () => {
+  const refuse = (status: number, message: string, param: string | null = null) => explained({ status, message, param }, "maple", "max")
+  expect(refuse(400, "Unsupported value", "reasoning_effort").text).toContain("effort")
+  expect(refuse(400, "This model does not support tools").text).toContain("can’t use tools")
+  expect(refuse(401, "bad key").fix).toBe("settings")
+  expect(explained({ status: 400, message: "bad reasoning", param: null }, "maple", null).text).toBe("bad reasoning")
+})
+
+test("long output keeps both ends", () => {
+  const text = `first${"x".repeat(50_000)}last`
+  const short = shortened(text)
+  expect(short.length).toBeLessThan(16_100)
+  expect(short.startsWith("first") && short.endsWith("last")).toBe(true)
+})
+
+test("every tool is described, and only looking is free", () => {
+  expect(TOOL_LIST).toHaveLength(Object.keys(TOOLS).length)
+  const free = Object.entries(TOOLS).filter(([, tool]) => !tool.asks({ pane: "pane-1" }, "pane-1")).map(([name]) => name)
+  expect(free).toEqual(["list_tabs", "read_terminal", "read_settings"])
+})
+
+const asking = [call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")]
+
+test("writing, Enter, another mode and another tab are never a yes", async () => {
+  const { control, assistant, requests, sent, pane, steps } = await open([...asking])
+  const sending = assistant.send("go")
+  await settled()
+  assistant.setDraft("yes")
+  expect((await assistant.send("yes")).ok).toBe(false)
+  assistant.setMode("full")
+  control.closeTool()
+  control.openTab()
+  await settled()
+  expect(steps()).toMatchObject([{ state: "waiting" }])
+  expect([sent[pane], requests.length]).toEqual(["", 1])
+  // It still runs where it said it would, not in the tab in front.
+  assistant.decide(true)
+  await sending
+  expect(sent[pane]).toBe("one\r")
+  expect(sent[control.focusedPane() ?? ""] ?? "").toBe("")
+})
+
+test("a request is withdrawn when its pane closes or another program runs there", async () => {
+  const changes: ((open_: Awaited<ReturnType<typeof open>>) => unknown)[] = [
+    ({ control, pane }) => control.closePane(pane, { force: true }),
+    ({ hooks, pane }) => hooks[pane].session({ type: "commandStarted" }),
+    ({ hooks, pane }) => hooks[pane].session({ type: "exited", code: null, signal: 9 }),
+    // A shell that doesn't report commands, such as one on a server.
+    ({ hooks, pane }) => hooks[pane].typed("vi\r"),
+  ]
+  for (const change of changes) {
+    const app = await open([...asking])
+    app.control.openTab({ focus: false })
+    const sending = app.assistant.send("go")
+    await settled()
+    await change(app)
+    app.assistant.decide(true)
+    await sending
+    expect(app.steps()).toMatchObject([{ state: "withdrawn" }])
+    expect(app.sent[app.pane]).toBe("")
+    expect(toolAnswers(app.requests[1])[0].error).toContain("terminal changed")
+  }
+})
+
+test("a command is never added to what the user has half typed", async () => {
+  const { assistant, requests, sent, pane, hooks } = await open([...asking, ...asking])
+  assistant.setMode("full")
+  hooks[pane].typed("rm ")
+  await assistant.send("go")
+  expect(sent[pane]).toBe("")
+  expect(toolAnswers(requests[1])[0].error).toContain("unfinished")
+  hooks[pane].typed("\x03")
+  await assistant.send("go")
+  expect(sent[pane]).toBe("one\r")
+})
+
+test("a new conversation starts empty, also while a request waits", async () => {
+  const { assistant, requests, sent, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("Hello.")])
+  const sending = assistant.send("go")
+  await settled()
+  assistant.clear()
+  await sending
+  await assistant.send("hello")
+  expect(sent[pane]).toBe("")
+  expect((requests[1].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user"])
+  expect(assistant.store.getState().entries).toHaveLength(2)
+})
+
+test("a request says which pane it means when several have the same title", async () => {
+  const { control, assistant, steps } = await open([...asking, call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")])
+  assistant.setMode("full")
+  await assistant.send("go")
+  control.openTab({ focus: false })
+  await assistant.send("go")
+  expect(steps().map(({ label }) => label)).toEqual(["Run in Shell", "Run in Shell (tab 1)"])
+})
+
+test("a yes that comes before the news of a change runs nothing", async () => {
+  for (const [name, args] of [["run_command", { command: "one" }], ["type_text", { text: "one" }], ["press_keys", { keys: ["Enter"] }]] as const) {
+    const { assistant, requests, sent, happened, pane, steps } = await open([call([name, { pane: "pane-1", ...args }]), say("ok")])
+    const sending = assistant.send("go")
+    await settled()
+    // The bad order: something happened in the pane, its event is still on the way, and the yes is first.
+    happened[pane]++
+    assistant.decide(true)
+    await sending
+    expect(steps()).toMatchObject([{ state: "withdrawn" }])
+    expect(sent[pane]).toBe("")
+    expect(toolAnswers(requests[1])[0].error).toContain("terminal changed")
+  }
+})
+
+test("a reply that was cut short says so", async () => {
+  const { assistant } = await open(["hang"])
+  const sending = assistant.send("go")
+  await settled()
+  assistant.stop()
+  await sending
+  expect(assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
+})

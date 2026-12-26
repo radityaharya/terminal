@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { listen } from "@tauri-apps/api/event"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
+import { Assistant } from "@/ai/assistant"
 import { App } from "@/app/App"
-import { ControlProvider } from "@/app/context"
+import { AssistantProvider, ControlProvider } from "@/app/context"
 import { listenForShortcuts } from "@/app/keyboard"
 import { Control } from "@/control/control"
 import { createAppStore } from "@/control/store"
@@ -13,6 +14,7 @@ import type { CommandLine } from "@/ipc/bindings"
 import "./styles.css"
 
 const control = new Control(createAppStore(), tauriBackend, ghosttyEngine(tauriBackend))
+const assistant = new Assistant(control, tauriBackend)
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
 
 listenForShortcuts(control)
@@ -25,14 +27,16 @@ void listen<CommandLine | null>("opened-again", ({ payload }) => {
 
 // The web view's own menu offers page actions that make no sense here.
 window.addEventListener("contextmenu", (event) => {
-  if (!(event.target instanceof HTMLInputElement)) event.preventDefault()
+  if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) event.preventDefault()
 })
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <QueryClientProvider client={queries}>
       <ControlProvider value={control}>
-        <App />
+        <AssistantProvider value={assistant}>
+          <App />
+        </AssistantProvider>
       </ControlProvider>
     </QueryClientProvider>
   </StrictMode>,

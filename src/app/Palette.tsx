@@ -101,9 +101,10 @@ export function Switcher() {
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
+  const tool = useApp((state) => state.tool)
   const items = useMemo(
     () =>
-      ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
+      ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
@@ -116,7 +117,7 @@ export function Commands() {
           },
         }
       }),
-    [control, settings],
+    [control, settings, tool],
   )
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }

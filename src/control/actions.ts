@@ -113,6 +113,9 @@ export const ACTIONS = {
   deleteLine: { label: "Delete the line", group: "Typing", keys: [], run: type("\x1bw") },
   openSwitcher: { label: "Open a profile or tab", group: "App", keys: ["Ctrl+Shift+E"], run: (control) => control.openSwitcher() },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: (control) => control.openCommands() },
+  toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
+  askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },
+  toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
   openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: (control) => control.openSettings() },
@@ -155,6 +158,7 @@ export const TWO_STEP_KEYS: Partial<Record<ActionId, string>> = {
   find: "/",
   openSwitcher: "S",
   toggleSidebar: "B",
+  toggleAi: "A",
 }
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 

@@ -2,6 +2,7 @@ import { KeyRound, Monitor, Server, SquareTerminal, X } from "lucide-react"
 import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
+import { isFailure } from "@/control/control"
 import { paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
 import type { ProfileIcon } from "@/ipc/bindings"
@@ -31,16 +32,12 @@ const Dot = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", className)} />
 )
 
-/** Ctrl+C also ends a command with a code, but nothing went wrong. */
-const INTERRUPTED = 130
-const commandFailed = (pane: Pane) => pane.lastCode !== null && pane.lastCode !== 0 && pane.lastCode !== INTERRUPTED
-
 /** The one thing worth knowing about these panes, or nothing. */
 export function Status({ panes }: { panes: Pane[] }) {
   if (panes.some((pane) => pane.state === "ended")) return <Dot label="Ended" className="bg-peach" />
   if (panes.some((pane) => pane.state === "connecting")) return <Dot label="Connecting" className="border-[1.5px] border-input" />
   if (panes.some((pane) => pane.attention)) return <Dot label="New activity" className="bg-peach" />
-  const failed = panes.find(commandFailed)
+  const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
     <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key text-destructive-text">

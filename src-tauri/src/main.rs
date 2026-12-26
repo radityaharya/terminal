@@ -1,4 +1,5 @@
 
+mod ai;
 mod config;
 mod desktop;
 mod launch;
@@ -17,7 +18,7 @@ use ts_rs::TS;
 
 use config::{SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
-use session::{Output, Session, Size};
+use session::{Activity, Output, Session, Size, Stamp};
 use tabby::ImportSummary;
 
 /// First byte of every message on a session's channel.
@@ -180,6 +181,8 @@ fn open_session(
     };
 
     let mut scanner = Scanner::default();
+    let activity = Activity::default();
+    let reported = activity.clone();
     let mut directory = None;
     let send_event = {
         let channel = channel.clone();
@@ -193,6 +196,13 @@ fn open_session(
         Output::Exit { code, signal } => send_event(SessionEvent::Exited { code, signal }),
         Output::Data(data) => {
             let marks = scanner.scan(&data);
+            for mark in &marks {
+                match mark {
+                    Mark::CommandStarted => reported.command(true),
+                    Mark::CommandFinished(_) => reported.command(false),
+                    _ => {}
+                }
+            }
             let mut message = Vec::with_capacity(data.len() + 1);
             message.push(DATA);
             message.extend(data);
@@ -222,14 +232,16 @@ fn open_session(
             open
         }
     };
-    let session = Session::spawn(&launch, request.size.into(), emit).map_err(|error| {
+    let mut session = Session::spawn(&launch, request.size.into(), emit).map_err(|error| {
         format!("Couldn’t start {}: {error}", launch.program.to_string_lossy())
     })?;
+    session.activity = activity;
     state.sessions().insert(request.pane, session);
     Ok(())
 }
 
-/// Raw bytes, with the pane in a header, so input skips JSON.
+/// Raw bytes, with the pane in a header, so input skips JSON. The `reply` header marks
+/// what the terminal answers by itself.
 #[tauri::command]
 fn write_session(state: State<App>, request: Request) -> Result<(), String> {
     let pane = request.headers().get("pane").and_then(|pane| pane.to_str().ok());
@@ -237,8 +249,27 @@ fn write_session(state: State<App>, request: Request) -> Result<(), String> {
         return Err("Malformed input request.".into());
     };
     let sessions = state.sessions();
-    sessions.get(pane).ok_or("This session has ended.")?.write(data);
+    let session = sessions.get(pane).ok_or("This session has ended.")?;
+    if request.headers().contains_key("reply") {
+        session.reply(data);
+    } else {
+        session.write(data);
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn stamp_session(state: State<App>, pane: &str) -> Option<Stamp> {
+    state.sessions().get(pane).map(Session::stamp)
+}
+
+/// Writes only while the pane is what it was at the stamp; false means it isn't.
+#[tauri::command]
+fn write_if_same(state: State<App>, pane: &str, text: &str, stamp: Option<Stamp>) -> bool {
+    let sessions = state.sessions();
+    sessions
+        .get(pane)
+        .is_some_and(|session| session.write_if_same(text.as_bytes(), stamp.as_ref()))
 }
 
 #[tauri::command]
@@ -337,6 +368,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let store = Store::new(directory)?;
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
+    app.manage(ai::Replies::default());
     app.manage(App {
         store,
         settings: Mutex::default(),
@@ -400,6 +432,8 @@ fn main() {
             startup,
             open_session,
             write_session,
+            stamp_session,
+            write_if_same,
             acknowledge_session,
             resize_session,
             close_session,
@@ -409,6 +443,11 @@ fn main() {
             save_tabs,
             import_tabby,
             quit,
+            ai::has_ai_key,
+            ai::save_ai_key,
+            ai::list_ai_models,
+            ai::start_ai_reply,
+            ai::stop_ai_reply,
             desktop::monospace_fonts,
             desktop::read_clipboard,
             desktop::write_clipboard,

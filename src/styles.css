@@ -4,6 +4,8 @@
 @custom-variant dark (&:is([data-theme="dark"] *));
 
 @theme inline {
+  /* Eight steps a second: a smooth turn redraws the window for every frame of the screen. */
+  --animate-spin: spin 1s steps(8) infinite;
   --color-*: initial;
   --color-background: var(--background);
   --color-panel: var(--panel);
@@ -33,6 +35,7 @@
   --spacing-bar: 48px;
   --spacing-mini: 24px;
   --spacing-menu: 6px;
+  --spacing-tool: 352px;
   --spacing-sidebar: var(--sidebar-width);
   --radius-mini: 5px;
   --radius-xs: 6px;

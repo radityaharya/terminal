@@ -1,4 +1,4 @@
-import type { ColorScheme, SessionEvent, Settings } from "@/ipc/bindings"
+import type { ColorScheme, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
 
 export type FindResult = { index: number; count: number }
 export type Scroll = { lines: number } | { pages: number } | "top" | "bottom"
@@ -17,6 +17,8 @@ export type PaneHooks = {
   clipboard(text: string): void
   link(url: string): void
   focused(): void
+  /** The user typed or pasted this. */
+  typed(text: string): void
   /** Enter was pressed after the program ended. */
   restart(): void
   failed(message: string): void
@@ -30,6 +32,8 @@ export interface PaneEngine {
   /** Resolves once the program runs, or rejects with the reason it could not. */
   start(program: Program): Promise<void>
   send(text: string): void
+  /** Sends only if the pane is still what it was at the stamp, and says whether it did. */
+  sendIfSame(text: string, stamp: Stamp | null): Promise<boolean>
   paste(text: string): void
   selection(): string
   clearSelection(): void

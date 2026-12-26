@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import type { SettingsSection } from "@/control/store"
 import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
+import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { Shortcuts } from "./Shortcuts"
 import type { Settings } from "@/ipc/bindings"
@@ -18,6 +19,7 @@ const SECTIONS: Record<SettingsSection, string> = {
   terminal: "Terminal",
   profiles: "Profiles",
   shortcuts: "Shortcuts",
+  ai: "AI",
 }
 
 export default function SettingsView({ section }: { section: SettingsSection }) {
@@ -26,12 +28,13 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
     // On the window, because focus may be nowhere after a button went away.
     const onKeyDown = (event: KeyboardEvent) => {
       const open = document.querySelector("[role=dialog], [role=alertdialog], [role=listbox]")
-      if (event.key === "Escape" && !event.defaultPrevented && !open) control.showTerminal()
+      const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
+      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool) control.showTerminal()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [control])
-  const Content = { appearance: Appearance, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts }[section]
+  const Content = { appearance: Appearance, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai }[section]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 border-b pr-7 pl-5">

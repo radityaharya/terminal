@@ -11,7 +11,8 @@ import { KeyHint } from "./KeyHints"
 import { groupProfiles } from "./profiles"
 import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useTab } from "./tabs"
 
-export function Sidebar() {
+/** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
+export function Sidebar({ givesWay }: { givesWay: boolean }) {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
   const profiles = useApp((state) => state.settings.profiles)
@@ -20,7 +21,7 @@ export function Sidebar() {
   const waiting = useApp((state) => state.pressed !== null)
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   return (
-    <nav aria-label="Sessions" onMouseDown={keepFocus} className="flex w-sidebar shrink-0 flex-col gap-1 p-2">
+    <nav aria-label="Sessions" onMouseDown={keepFocus} className={cn("flex w-sidebar shrink-0 flex-col gap-1 p-2", givesWay && "max-[1000px]:hidden")}>
       <button
         type="button"
         onClick={() => control.openSwitcher()}
