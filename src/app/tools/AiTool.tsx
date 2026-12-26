@@ -78,6 +78,12 @@ function Entries() {
     observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
+  // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
+  const asked = entries.findLast((entry) => entry.type === "user")?.id
+  useLayoutEffect(() => {
+    following.current = true
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [asked])
   const last = entries.at(-1)
   const thinking = running && !(last?.type === "step" && (last.state === "waiting" || last.state === "running"))
   return (
