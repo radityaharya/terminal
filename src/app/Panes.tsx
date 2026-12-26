@@ -1,4 +1,3 @@
-import { Sparkles } from "lucide-react"
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -106,7 +105,6 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
       </div>
       {finding && <FindBar pane={id} />}
       {pane && <PaneFooter pane={pane} />}
-      {pane?.justFailed && pane.state === "running" && !finding && <AskWhy pane={id} />}
       <PointMenu
         point={menu}
         onClose={() => {
@@ -131,19 +129,6 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
         ]}
       />
     </section>
-  )
-}
-
-/** Leaves with the next key press, so it never stays over what someone types. */
-function AskWhy({ pane }: { pane: string }) {
-  const control = useControl()
-  const connected = useApp((state) => state.settings.ai.baseUrl !== "")
-  if (!connected) return null
-  return (
-    <Button variant="outline" size="row" onClick={() => control.askWhy(pane)} className="absolute right-4 bottom-3 bg-card hover:bg-muted">
-      <Sparkles />
-      Ask why
-    </Button>
   )
 }
 

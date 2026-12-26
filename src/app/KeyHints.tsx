@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import { Kbd, readable } from "@/components/ui/kbd"
 import { ACTIONS, type ActionId } from "@/control/actions"
 import { actionsByShortcut } from "@/control/shortcuts"
-import type { AppState } from "@/control/store"
+import { type AppState, paneToAskAbout } from "@/control/store"
 import { useApp } from "./context"
 
 /** What each action needs next while a sequence waits. */
@@ -36,9 +36,10 @@ export function KeyHint({ action }: { action: ActionId }) {
 const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ?? 0)
 
 /** Actions whose hint already shows on a button. */
-function hasButton(action: ActionId, { settings, tabs }: Pick<AppState, "settings" | "tabs">): boolean {
+function hasButton(action: ActionId, { settings, tabs, asks }: Pick<AppState, "settings" | "tabs"> & { asks: boolean }): boolean {
   const number = tabNumber(action)
   if (action === "toggleAi") return true
+  if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true
   if (left && !settings.sidebar) return false
@@ -52,10 +53,11 @@ export function KeyHintBar() {
   const settings = useApp((state) => state.settings)
   const tabs = useApp((state) => state.tabs)
   const tool = useApp((state) => state.tool)
+  const asks = useApp((state) => paneToAskAbout(state) !== null)
   const next = useNextKeys()
   if (!pressed || !next) return null
   const useful = (action: ActionId) => (action !== "toggleSidebar" || settings.tabLayout === "left") && (action !== "toggleToolSize" || tool !== null)
-  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs }))
+  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs, asks }))
   return (
     <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">
       <div className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">

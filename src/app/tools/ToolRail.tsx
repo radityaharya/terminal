@@ -1,8 +1,8 @@
-import { Maximize2, Minimize2, Sparkles, X } from "lucide-react"
+import { Maximize2, MessageCircleQuestionMark, Minimize2, Sparkles, X } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
-import type { ToolId } from "@/control/store"
+import { paneToAskAbout, type ToolId } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "../context"
 import { KeyHint } from "../KeyHints"
@@ -26,7 +26,32 @@ export function ToolRail() {
       {(Object.keys(TOOLS) as ToolId[]).map((id) => (
         <RailButton key={id} id={id} />
       ))}
+      <AskWhy />
     </nav>
+  )
+}
+
+/** Here and not in the pane, where it would cover text. It leaves with the next key press or command. */
+function AskWhy() {
+  const control = useControl()
+  const pane = useApp(paneToAskAbout)
+  const code = useApp((state) => (pane ? state.panes[pane].lastCode : null))
+  const keys = useKeys("askWhy")
+  if (!pane) return null
+  const name = `Ask why the last command failed with code ${code}`
+  return (
+    <Button
+      variant="outline"
+      size="icon"
+      data-ask-why
+      aria-label={name}
+      title={keys ? `${name} (${keys})` : name}
+      onClick={() => control.askWhy(pane)}
+      className="relative"
+    >
+      <MessageCircleQuestionMark />
+      <KeyHint action="askWhy" />
+    </Button>
   )
 }
 
