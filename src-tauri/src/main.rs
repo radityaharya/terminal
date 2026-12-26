@@ -383,6 +383,10 @@ fn main() {
         println!("{USAGE}");
         std::process::exit(if args[1] == "--help" || args[1] == "-h" { 0 } else { 2 });
     };
+    let context = tauri::generate_context!();
+    // Wayland gets the program's name as the app's ID. The desktop looks for a launcher
+    // entry of that name to find the icon and to group the windows.
+    gtk::glib::set_prgname(Some(&context.config().identifier));
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(window) = app.get_webview_window("main") {
@@ -410,7 +414,7 @@ fn main() {
             desktop::write_clipboard,
             desktop::open_link,
         ]);
-    if let Err(error) = builder.run(tauri::generate_context!()) {
+    if let Err(error) = builder.run(context) {
         eprintln!("Terminal couldn’t start: {error}");
         std::process::exit(1);
     }
