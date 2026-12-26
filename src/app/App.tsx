@@ -1,10 +1,11 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { lazy, Suspense, useEffect } from "react"
+import { type ComponentType, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { isDark, schemeOf } from "@/control/store"
+import type { SettingsSection } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHintBar } from "./KeyHints"
@@ -13,7 +14,14 @@ import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
 import { TopBar } from "./TopBar"
 
-const SettingsView = lazy(() => import("./settings/SettingsView"))
+type SettingsProps = { section: SettingsSection }
+let LoadedSettings: ComponentType<SettingsProps> | undefined
+const loadSettings = async () => {
+  LoadedSettings ??= (await import("./settings/SettingsView")).default
+  return LoadedSettings
+}
+/** Settings stay out of the launch, but are there before anyone opens them. */
+const SETTINGS_DELAY = 1000
 const NOTICE_TIME = 6000
 
 export function App() {
@@ -28,6 +36,12 @@ export function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light"
   }, [dark])
 
+  useEffect(() => {
+    if (!loaded) return
+    const timer = setTimeout(() => void loadSettings().catch(() => {}), SETTINGS_DELAY)
+    return () => clearTimeout(timer)
+  }, [loaded])
+
   if (!loaded) return null
   return (
     <div className="flex h-full">
@@ -41,9 +55,7 @@ export function App() {
             className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
           >
             {view.type === "settings" ? (
-              <Suspense>
-                <SettingsView section={view.section} />
-              </Suspense>
+              <Settings section={view.section} />
             ) : tab ? (
               <Panes key={tab.id} tab={tab} />
             ) : (
@@ -59,6 +71,20 @@ export function App() {
       <NoticeBar />
     </div>
   )
+}
+
+/** Not React.lazy: it holds back what it reveals for 300 ms, even once the code is there. */
+function Settings(props: SettingsProps) {
+  const control = useControl()
+  const [View, setView] = useState(() => LoadedSettings)
+  useEffect(() => {
+    if (View) return
+    loadSettings().then(
+      (loaded) => setView(() => loaded),
+      () => control.notify("Settings couldn’t be loaded. Restart the app and try again.", "error"),
+    )
+  }, [View, control])
+  return View ? <View {...props} /> : null
 }
 
 function Empty() {

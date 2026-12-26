@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { ChevronLeft, ChevronRight, Minus, PanelLeft, Plus, Search, Settings2, Square, X } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState, type WheelEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { type Tab, tabTitle } from "@/control/store"
@@ -69,51 +69,74 @@ function CurrentTitle() {
   )
 }
 
+const TAB_GAP = 4
+const MIN_TAB = 144
+/** One notch of a mouse wheel, which moves by one tab. */
+const NOTCH = 50
+
+type Overflow = { width: number; before: number; after: number }
+
+/** Once the tabs don't fit, they get the width at which only whole tabs show. */
 function TabStrip() {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
+  const activeTab = useApp((state) => state.activeTab)
   const strip = useRef<HTMLDivElement>(null)
-  /** How many tabs are out of view on each side, or null when all fit. */
-  const [hidden, setHidden] = useState<{ before: number; after: number } | null>(null)
+  const wheeled = useRef(0)
+  const [overflow, setOverflow] = useState<Overflow | null>(null)
+  const { length } = tabs
 
-  const count = useCallback(() => {
+  const measure = useCallback(() => {
     const element = strip.current
     if (!element) return
-    const view = element.getBoundingClientRect()
-    let before = 0
-    let after = 0
-    for (const tab of element.querySelectorAll("[data-tab]")) {
-      const { left, right } = tab.getBoundingClientRect()
-      if (left < view.left - 1) before++
-      else if (right > view.right + 1) after++
-    }
-    const next = element.scrollWidth > element.clientWidth + 1 ? { before, after } : null
-    setHidden((last) => (last?.before === next?.before && last?.after === next?.after ? last : next))
-  }, [])
-  // Another number of tabs changes what fits.
-  useLayoutEffect(count, [count, tabs.length])
-  useEffect(() => {
+    const room = element.getBoundingClientRect().width + TAB_GAP
+    const fitting = Math.max(1, Math.floor(room / (MIN_TAB + TAB_GAP)))
+    const step = room / fitting
+    const before = Math.min(Math.round(element.scrollLeft / step), length - fitting)
+    const next = length > fitting ? { width: step - TAB_GAP, before, after: length - fitting - before } : null
+    setOverflow((last) => (last?.width === next?.width && last?.before === next?.before && last?.after === next?.after ? last : next))
+  }, [length])
+  useLayoutEffect(() => {
+    measure()
     if (!strip.current) return
-    const observer = new ResizeObserver(count)
+    const observer = new ResizeObserver(measure)
     observer.observe(strip.current)
     return () => observer.disconnect()
-  }, [count])
+  }, [measure])
 
-  const page = (step: number) => {
-    const element = strip.current
-    element?.scrollBy({ left: step * element.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+  const width = overflow?.width
+  useLayoutEffect(() => {
+    if (!strip.current || width === undefined) return
+    strip.current.scrollLeft = Math.round(strip.current.scrollLeft / (width + TAB_GAP)) * (width + TAB_GAP)
+    strip.current.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [width, activeTab])
+
+  const move = (by: number, smooth: boolean) => {
+    if (!strip.current || width === undefined) return
+    const step = width + TAB_GAP
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches
+    strip.current.scrollTo({ left: (Math.round(strip.current.scrollLeft / step) + by) * step, behavior: smooth && !calm ? "smooth" : "auto" })
+  }
+  const page = overflow ? Math.max(1, length - overflow.before - overflow.after - 1) : 1
+  const onWheel = (event: WheelEvent) => {
+    wheeled.current += event.deltaX || event.deltaY
+    const by = Math.trunc(wheeled.current / NOTCH)
+    wheeled.current -= by * NOTCH
+    if (by) move(by, false)
   }
   return (
     <>
-      {hidden && <HiddenTabs count={hidden.before} side="before" onClick={() => page(-1)} />}
-      <div ref={strip} onScroll={count} className="min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {overflow && <HiddenTabs count={overflow.before} side="before" onClick={() => move(-page, true)} />}
+      {/* Not overflow-auto: the web view would redraw the window for seconds after each
+          scroll, to fade a scrollbar that isn't there. */}
+      <div ref={strip} onScroll={measure} onWheel={onWheel} className="min-w-0 overflow-x-hidden">
         <TabList axis="x" className="flex items-center gap-1">
           {tabs.map((tab, index) => (
-            <StripTab key={tab.id} tab={tab} index={index} />
+            <StripTab key={tab.id} tab={tab} index={index} width={width} />
           ))}
         </TabList>
       </div>
-      {hidden && <HiddenTabs count={hidden.after} side="after" onClick={() => page(1)} />}
+      {overflow && <HiddenTabs count={overflow.after} side="after" onClick={() => move(page, true)} />}
       <BarButton action="newTab" onClick={() => control.openSwitcher()}>
         <Plus />
       </BarButton>
@@ -132,18 +155,12 @@ function HiddenTabs({ count, side, onClick }: { count: number; side: "before" | 
   )
 }
 
-function StripTab({ tab, index }: { tab: Tab; index: number }) {
+function StripTab({ tab, index, width }: { tab: Tab; index: number; width?: number }) {
   const { title, current, renaming, panes, glyph, button } = useTab(tab)
-  const element = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (current) element.current?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [current])
-
   return (
     <div
-      ref={element}
       data-tab={tab.id}
+      style={width === undefined ? undefined : { width, flexShrink: 0 }}
       className={cn(
         "group flex h-8 w-48 min-w-36 shrink items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
         current && "bg-muted text-foreground hover:bg-muted",

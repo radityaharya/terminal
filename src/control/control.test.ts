@@ -31,9 +31,9 @@ const settings = {
   profiles: [server],
 } as unknown as Settings
 
-type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean }
+type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null }
 
-async function open(options: { tabs?: SavedTabs; startError?: string } = {}) {
+async function open(options: { tabs?: SavedTabs; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
@@ -45,6 +45,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string } = {}) {
     tabbyFound: false,
     home: "/home/someone",
     systemDark: true,
+    openedWith: options.openedWith ?? null,
   }
   const backend: Partial<Backend> = {
     startup: async () => startup,
@@ -69,7 +70,8 @@ async function open(options: { tabs?: SavedTabs; startError?: string } = {}) {
     return {
       attach: nothing,
       detach: nothing,
-      start: async () => {
+      start: async ({ command }) => {
+        pane.command = command
         if (fake.startError) throw new Error(fake.startError)
         pane.running = true
       },
@@ -234,6 +236,19 @@ test("restored tabs start only when they are used", async () => {
   expect(code(control.readScreen(first.panes[0].id))).toBe("notRunning")
   value(await control.sendText(first.panes[0].id, ""))
   expect(control.listTabs()[0].panes[0].state).toBe("running")
+})
+
+test("a command from outside gets its own tab beside the restored ones, and is not saved", async () => {
+  const tabs: SavedTabs = { tabs: [{ name: "old", root: { type: "pane", profile: null, cwd: "/old" } }], active: 0 }
+  const { control, fake } = await open({ tabs, openedWith: { command: ["/usr/bin/htop", "-d", "5"], cwd: "/work" } })
+  const [old, added] = control.listTabs()
+  expect(old).toMatchObject({ title: "old", active: false })
+  expect(added).toMatchObject({ title: "htop", active: true })
+  await control.sendText(added.panes[0].id, "q")
+  expect(fake.panes.get(added.panes[0].id)?.command).toEqual(["/usr/bin/htop", "-d", "5"])
+  await control.quit()
+  expect(JSON.stringify(fake.saved.tabs.at(-1))).not.toContain("htop")
+  expect(control.openTab({ profile: "server", command: ["ls"] }).ok).toBe(false)
 })
 
 test("events tell when commands run and how they ended", async () => {

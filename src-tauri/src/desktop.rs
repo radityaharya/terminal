@@ -68,6 +68,16 @@ pub fn watch_theme(changed: impl Fn(bool) + 'static) {
     );
 }
 
+/// The focused terminal holds an invisible text caret, and each of its blinks would make
+/// the web view compose the whole window. Switching blinking off is worse: the web view
+/// then wakes with every screen refresh. So the caret gets a very long blink instead.
+pub fn keep_caret_still() {
+    const ONE_DAY_MS: i32 = 24 * 60 * 60 * 1000;
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_cursor_blink_time(ONE_DAY_MS);
+    }
+}
+
 /// Runs on GTK's thread and waits for the answer without blocking it.
 async fn on_main<T: Send + 'static>(
     app: &AppHandle,

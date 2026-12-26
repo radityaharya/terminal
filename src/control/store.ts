@@ -6,6 +6,8 @@ import type { LayoutNode } from "./layout"
 export type Pane = {
   id: string
   profile: string | null
+  /** The command it was opened with. Never saved, so a restart can't run it again. */
+  command: string[] | null
   title: string
   cwd: string | null
   state: PaneState
@@ -113,8 +115,7 @@ export function routeOf(settings: Settings, id: string | null): string[] {
     if (profile?.target.type !== "ssh" || open.includes(profile.id)) return
     for (const jump of profile.target.jumps) {
       if (jump.type === "address") {
-        const { user, host, port } = jump
-        names.set(`${user}@${host}:${port}`, host)
+        names.set(JSON.stringify(jump), jump.host)
         continue
       }
       const next = profileOf(settings, jump.id)
@@ -130,7 +131,7 @@ export function paneTitle(pane: Pane, settings: Settings): string {
   const profile = profileOf(settings, pane.profile)
   if (profile?.fixedTitle) return profile.name
   // A restored pane that hasn't started yet is known by its folder.
-  return pane.title || profile?.name || pane.cwd?.split("/").at(-1) || "Shell"
+  return pane.title || profile?.name || pane.command?.[0].split("/").at(-1) || pane.cwd?.split("/").at(-1) || "Shell"
 }
 
 export const tabTitle = (tab: Tab, state: Pick<AppState, "panes" | "settings">): string => {

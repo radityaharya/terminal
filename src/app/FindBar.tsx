@@ -19,7 +19,7 @@ export function FindBar({ pane }: { pane: string }) {
   const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
 
   return (
-    <search className="absolute top-2 right-2 z-20 flex h-10 w-80 max-w-[calc(100%-16px)] animate-enter items-center gap-1 rounded-lg bg-card pr-1 pl-3 shadow-float">
+    <search className="absolute top-2 right-4 z-20 flex h-10 w-80 max-w-[calc(100%-32px)] animate-enter items-center gap-1 rounded-lg bg-card pr-1 pl-3 shadow-float">
       <input
         ref={input}
         value={query}
@@ -32,7 +32,7 @@ export function FindBar({ pane }: { pane: string }) {
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") control.closeFind()
-          // The newest output is at the bottom, so Enter looks upwards.
+          // The search starts at the newest output, so Enter looks upwards.
           if (event.key === "Enter") find(query, event.shiftKey ? "next" : "previous")
         }}
         className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"

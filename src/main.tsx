@@ -9,6 +9,7 @@ import { Control } from "@/control/control"
 import { createAppStore } from "@/control/store"
 import { ghosttyEngine } from "@/engine/ghostty"
 import { tauriBackend } from "@/ipc/backend"
+import type { CommandLine } from "@/ipc/bindings"
 import "./styles.css"
 
 const control = new Control(createAppStore(), tauriBackend, ghosttyEngine(tauriBackend))
@@ -17,7 +18,10 @@ const queries = new QueryClient({ defaultOptions: { queries: { retry: false, ref
 listenForShortcuts(control)
 void listen("close-requested", () => void control.quit().then((result) => control.report(result)))
 void listen<boolean>("system-theme", ({ payload }) => control.setSystemDark(payload))
-void listen("opened-again", () => control.openTab())
+void listen<CommandLine | null>("opened-again", ({ payload }) => {
+  control.showTerminal()
+  control.openTab(payload ?? {})
+})
 
 // The web view's own menu offers page actions that make no sense here.
 window.addEventListener("contextmenu", (event) => {

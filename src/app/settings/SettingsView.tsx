@@ -49,7 +49,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
           </Button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
+      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>

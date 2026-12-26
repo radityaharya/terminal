@@ -65,8 +65,8 @@ fn route<'a>(
     ) -> Result<(), String> {
         for jump in jumps {
             let hop = match jump {
-                Jump::Address { host, user, port } => {
-                    Hop { host, user, port: *port, identity_files: &[] }
+                Jump::Address { host, user, port, identity_files } => {
+                    Hop { host, user, port: *port, identity_files }
                 }
                 Jump::Profile { id } => {
                     let profile = profiles.iter().find(|profile| profile.id == *id);
@@ -270,6 +270,26 @@ mod tests {
         assert!(hosts(&profiles[0], &profiles).unwrap_err().contains("circle"));
         assert!(hosts(&server("d", &["a"]), &profiles).unwrap_err().contains("circle"));
         assert!(hosts(&profiles[2], &profiles).unwrap_err().contains("deleted"));
+    }
+
+    #[test]
+    fn a_typed_jump_host_keeps_its_own_key() {
+        let jump = Jump::Address {
+            host: "gate.test".into(),
+            user: "me".into(),
+            port: Some(2201),
+            identity_files: vec!["/keys/gate".into()],
+        };
+        let args = arguments(Target::Ssh {
+            host: "a.test".into(),
+            user: String::new(),
+            port: None,
+            identity_files: vec!["/keys/a".into()],
+            jumps: vec![jump],
+        });
+        let proxy = args.iter().find(|arg| arg.starts_with("ProxyCommand=")).unwrap();
+        assert!(proxy.contains("'-p' '2201' '-l' 'me' '-i' '/keys/gate'"), "{proxy}");
+        assert!(!proxy.contains("/keys/a'"), "{proxy}");
     }
 
     /// Follows the nesting the way ssh does: expand the tokens, then let a shell split it.

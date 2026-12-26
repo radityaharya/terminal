@@ -33,6 +33,7 @@ export type PaneInfo = {
 }
 export type TabInfo = { id: string; title: string; active: boolean; panes: PaneInfo[] }
 export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?: boolean }
+export type OpenTabOptions = OpenOptions & { command?: string[] | null }
 
 const MAX_SCROLLBACK_READ = 5000
 const MAX_CLOSED_TABS = 20
@@ -143,10 +144,11 @@ export class Control {
 
   /* Tabs */
 
-  openTab({ profile = null, cwd = null, focus = true }: OpenOptions = {}): Result<{ tab: string; pane: string }> {
+  openTab({ profile = null, command = null, cwd = null, focus = true }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
-    const pane = this.addPane(profile, cwd)
+    if (command && (profile !== null || !command[0])) return failed("invalid", "Give either a profile or a command.")
+    const pane = this.addPane(profile, cwd, command)
     const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
     this.events.emit({ type: "paneOpened", pane, tab })
     if (focus) this.focusTab(tab)
@@ -363,11 +365,12 @@ export class Control {
     return this.start(pane)
   }
 
-  private addPane(profile: string | null, cwd: string | null): string {
+  private addPane(profile: string | null, cwd: string | null, command: string[] | null = null): string {
     const id = this.nextId("pane")
     const pane: Pane = {
       id,
       profile,
+      command,
       cwd,
       title: "",
       state: "waiting",
@@ -426,7 +429,7 @@ export class Control {
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false })
     this.setState(id, remote ? "connecting" : "running")
     try {
-      await this.engine(id).start(pane.profile, pane.cwd)
+      await this.engine(id).start(pane)
       return done()
     } catch (error) {
       const message = messageOf(error)
@@ -730,9 +733,10 @@ export class Control {
       const ids = tabs.map((tab) => this.restoreTab(tab))
       this.restoring = false
       this.focusTab(ids[Math.min(active, ids.length - 1)])
-    } else {
+    } else if (!startup.openedWith) {
       this.openTab()
     }
+    if (startup.openedWith) this.openTab(startup.openedWith)
   }
 
   async quit(): Promise<Result> {

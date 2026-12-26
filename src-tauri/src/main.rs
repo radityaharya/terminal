@@ -44,6 +44,8 @@ struct SessionRequest {
     pane: String,
     /// The login shell when missing.
     profile: Option<String>,
+    /// A program and its arguments, instead of a profile.
+    command: Option<Vec<String>>,
     cwd: Option<String>,
     size: PaneSize,
 }
@@ -65,6 +67,30 @@ impl From<PaneSize> for Size {
     }
 }
 
+/// What `terminal COMMAND` was asked to run, and where.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+struct CommandLine {
+    command: Vec<String>,
+    cwd: String,
+}
+
+const USAGE: &str = "\
+terminal              open a window, or a tab in the open one
+terminal COMMAND ...  run a command in a tab; -e or -- may come first";
+
+/// The command in these arguments, if any, or None for an option that doesn't exist.
+fn command_line(args: &[String], cwd: String) -> Option<Option<CommandLine>> {
+    let command = match args.get(1).map(String::as_str) {
+        None => return Some(None),
+        Some("-e" | "--") => &args[2..],
+        Some(option) if option.starts_with('-') => return None,
+        Some(_) => &args[1..],
+    };
+    Some((!command.is_empty()).then(|| CommandLine { command: command.to_vec(), cwd }))
+}
+
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
@@ -78,6 +104,7 @@ struct Startup {
     tabby_found: bool,
     home: String,
     system_dark: bool,
+    opened_with: Option<CommandLine>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -93,6 +120,7 @@ struct App {
     settings: Mutex<Settings>,
     sessions: Mutex<HashMap<String, Session>>,
     zsh: PathBuf,
+    opened_with: Mutex<Option<CommandLine>>,
 }
 
 impl App {
@@ -121,6 +149,7 @@ fn startup(app: AppHandle, state: State<App>) -> Startup {
         tabby_found: tabby_config(&app).is_some_and(|path| path.is_file()),
         home: config::home().display().to_string(),
         system_dark: desktop::prefers_dark(),
+        opened_with: guard(&state.opened_with).take(),
     }
 }
 
@@ -132,8 +161,14 @@ fn open_session(
 ) -> Result<(), String> {
     let (local, launch) = {
         let profiles = &guard(&state.settings).profiles;
+        let command = request.command.as_deref().and_then(<[String]>::split_first);
+        let command = command.map(|(program, args)| Target::Local {
+            program: program.clone(),
+            args: args.to_vec(),
+            cwd: String::new(),
+        });
         let target = match &request.profile {
-            None => None,
+            None => command.as_ref(),
             Some(id) => {
                 let profile = profiles.iter().find(|profile| profile.id == *id);
                 Some(&profile.ok_or("This profile was deleted.")?.target)
@@ -297,7 +332,7 @@ fn remember_window(app: &AppHandle, store: &Store) {
     }
 }
 
-fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), Box<dyn std::error::Error>> {
     let directory = app.path().app_config_dir()?;
     let store = Store::new(directory)?;
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
@@ -307,7 +342,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         settings: Mutex::default(),
         sessions: Mutex::default(),
         zsh,
+        opened_with: Mutex::new(opened_with),
     });
+    desktop::keep_caret_still();
     let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Terminal")
         .inner_size(window.width, window.height)
@@ -339,15 +376,22 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    let args: Vec<String> =
+        std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let cwd = std::env::current_dir().unwrap_or_else(|_| config::home());
+    let Some(opened_with) = command_line(&args, cwd.display().to_string()) else {
+        println!("{USAGE}");
+        std::process::exit(if args[1] == "--help" || args[1] == "-h" { 0 } else { 2 });
+    };
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-            let _ = app.emit("opened-again", ());
+            let _ = app.emit("opened-again", command_line(&args, cwd).flatten());
         }))
-        .setup(setup)
+        .setup(|app| setup(app, opened_with))
         .invoke_handler(tauri::generate_handler![
             startup,
             open_session,
@@ -369,5 +413,24 @@ fn main() {
     if let Err(error) = builder.run(tauri::generate_context!()) {
         eprintln!("Terminal couldn’t start: {error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_is_taken_as_it_is_and_unknown_options_are_refused() {
+        let read = |words: &[&str]| {
+            let args: Vec<_> = ["terminal"].iter().chain(words).map(|word| word.to_string()).collect();
+            command_line(&args, "/work".into()).map(|line| line.map(|line| line.command))
+        };
+        assert_eq!(read(&[]), Some(None));
+        assert_eq!(read(&["-e"]), Some(None));
+        for start in [&["sh", "-c", "a b"][..], &["-e", "sh", "-c", "a b"], &["--", "sh", "-c", "a b"]] {
+            assert_eq!(read(start), Some(Some(vec!["sh".into(), "-c".into(), "a b".into()])));
+        }
+        assert_eq!(read(&["--wrong"]), None);
     }
 }

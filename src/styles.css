@@ -113,6 +113,10 @@
     background: var(--input) content-box;
   }
 
+  .quiet-scrollbar:not(:hover, :has(:focus-visible))::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

@@ -33,7 +33,7 @@ export function Sidebar() {
         {searchKeys && !waiting && <Kbd keys={searchKeys} />}
         <RowHint action="openSwitcher" />
       </button>
-      <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-scroll pb-2 pl-2">
+      <div className="quiet-scrollbar -mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-scroll pb-2 pl-2">
         <Heading>
           Open
           <Button variant="ghost" size="mini" aria-label="New tab" title="New tab" className="relative" onClick={() => control.openSwitcher()}>
@@ -55,13 +55,15 @@ export function Sidebar() {
           </section>
         ))}
       </div>
-      <button type="button" aria-current={settingsOpen || undefined} onClick={() => control.openSettings()} className={row}>
-        <span className="grid size-5 place-items-center">
-          <Settings2 className="size-4" />
-        </span>
-        Settings
-        <RowHint action="openSettings" />
-      </button>
+      <div className="-mx-2 border-t px-2 pt-2">
+        <button type="button" aria-current={settingsOpen || undefined} onClick={() => control.openSettings()} className={row}>
+          <span className="grid size-5 place-items-center">
+            <Settings2 className="size-4" />
+          </span>
+          Settings
+          <RowHint action="openSettings" />
+        </button>
+      </div>
     </nav>
   )
 }

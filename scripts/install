@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds the release and installs it for this user only, under ~/.local.
+# With --no-build it installs the release that is already there.
+set -e
+cd "$(dirname "$0")/.."
+id=app.terminal
+base="$HOME/.local"
+program="$base/bin/terminal"
+entry="$base/share/applications/$id.desktop"
+icons="$base/share/icons/hicolor"
+
+if [ "$1" != --no-build ]; then
+  bun install --frozen-lockfile
+  bunx tauri build --no-bundle
+fi
+
+# `install` replaces the file, so a running copy keeps working until it is closed.
+install -Dm755 src-tauri/target/release/terminal "$program"
+install -Dm644 src-tauri/icons/icon.png "$icons/512x512/apps/$id.png"
+install -Dm644 src-tauri/icons/icon.svg "$icons/scalable/apps/$id.svg"
+mkdir -p "$(dirname "$entry")"
+cat > "$entry" <<END
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Tabs, splits and servers in one terminal
+Exec="$program"
+Icon=$id
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;ssh;console;
+StartupNotify=true
+StartupWMClass=$id
+END
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$entry"; fi
+update-desktop-database "$base/share/applications" 2>/dev/null || true
+echo "Installed Terminal. Open it from the launcher, or run $program"

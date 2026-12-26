@@ -30,7 +30,7 @@ export function parseAddress(text: string): Extract<Jump, { type: "address" }> |
   if (!match) return null
   const port = match[5] ? Number(match[5]) : null
   if (port !== null && (port < 1 || port > 65535)) return null
-  return { type: "address", user: match[1] ?? "", host: match[2] ?? match[3] ?? match[4], port }
+  return { type: "address", user: match[1] ?? "", host: match[2] ?? match[3] ?? match[4], port, identityFiles: [] }
 }
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`

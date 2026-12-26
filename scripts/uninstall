@@ -1,0 +1,11 @@
+#!/bin/sh
+# Removes what scripts/install put under ~/.local. Settings and tabs stay where they are.
+set -e
+id=app.terminal
+base="$HOME/.local"
+rm -f "$base/bin/terminal" \
+  "$base/share/applications/$id.desktop" \
+  "$base/share/icons/hicolor/512x512/apps/$id.png" \
+  "$base/share/icons/hicolor/scalable/apps/$id.svg"
+update-desktop-database "$base/share/applications" 2>/dev/null || true
+echo "Removed Terminal. Your settings are still in ${XDG_CONFIG_HOME:-$HOME/.config}/$id"

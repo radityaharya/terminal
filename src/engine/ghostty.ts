@@ -1,10 +1,10 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
 import type { ColorScheme, PaneSize } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
-import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "./types"
+import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
-/** Rust pauses a program at 1 MiB of unparsed output; small amounts need no reply. */
-const ACKNOWLEDGE_AT = 128 * 1024
+/** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
+const ACKNOWLEDGE_AT = 32 * 1024
 
 const encoder = new TextEncoder()
 let compiled: Promise<WebAssembly.Module> | undefined
@@ -138,7 +138,8 @@ class GhosttyPane implements PaneEngine {
       if (text) this.hooks.selected(text)
     })
     this.search.onDidChangeResults(({ resultIndex, resultCount }) => {
-      this.found = { index: resultIndex, count: resultCount }
+      // The engine counts from the newest match; people read from the top.
+      this.found = { index: resultCount - 1 - resultIndex, count: resultCount }
     })
     this.host.addEventListener("focusin", () => this.hooks.focused())
     this.fitNow()
@@ -183,7 +184,7 @@ class GhosttyPane implements PaneEngine {
     if (this.running) this.backend.resizeSession(this.pane, this.size()).catch(() => {})
   }
 
-  async start(profile: string | null, cwd: string | null) {
+  async start({ profile, command, cwd }: Program) {
     await this.ready
     if (this.disposed) return
     this.unacknowledged = 0
@@ -193,7 +194,7 @@ class GhosttyPane implements PaneEngine {
     this.running = true
     try {
       const size = this.size()
-      await this.backend.openSession({ pane: this.pane, profile, cwd, size }, (message) => this.receive(message))
+      await this.backend.openSession({ pane: this.pane, profile, command, cwd, size }, (message) => this.receive(message))
       if (this.disposed) await this.backend.closeSession(this.pane)
     } catch (error) {
       this.running = false
@@ -301,8 +302,9 @@ class GhosttyPane implements PaneEngine {
 
   find(query: string, direction: "next" | "previous") {
     this.found = { index: -1, count: 0 }
-    if (direction === "next") this.search.findNext(query)
-    else this.search.findPrevious(query)
+    // The engine's "next" is the next older match, which is further up.
+    if (direction === "next") this.search.findPrevious(query)
+    else this.search.findNext(query)
     return this.found
   }
 

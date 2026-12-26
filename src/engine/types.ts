@@ -5,6 +5,9 @@ export type Scroll = { lines: number } | { pages: number } | "top" | "bottom"
 
 export type Look = { settings: Settings; scheme: ColorScheme; dark: boolean; fontSize: number }
 
+/** A profile, or a command with its arguments, or else the login shell. */
+export type Program = { profile: string | null; command: string[] | null; cwd: string | null }
+
 /** What a pane tells the control layer. */
 export type PaneHooks = {
   session(event: SessionEvent): void
@@ -25,7 +28,7 @@ export interface PaneEngine {
   attach(container: HTMLElement): void
   detach(): void
   /** Resolves once the program runs, or rejects with the reason it could not. */
-  start(profile: string | null, cwd: string | null): Promise<void>
+  start(program: Program): Promise<void>
   send(text: string): void
   paste(text: string): void
   selection(): string

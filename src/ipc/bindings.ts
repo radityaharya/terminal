@@ -8,6 +8,11 @@ export type ColorScheme = { name: string, foreground: string, background: string
  */
 colors: Array<string>, };
 
+/**
+ * What `terminal COMMAND` was asked to run, and where.
+ */
+export type CommandLine = { command: Array<string>, cwd: string, };
+
 export type CursorStyle = "bar" | "block" | "underline";
 
 export type Direction = "row" | "column";
@@ -20,7 +25,7 @@ skipped: Array<string>, };
 
 export type Imported = { settings: Settings, summary: ImportSummary, };
 
-export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, };
+export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, identityFiles: Array<string>, };
 
 export type PaneSize = { cols: number, rows: number, 
 /**
@@ -58,7 +63,11 @@ export type SessionRequest = { pane: string,
 /**
  * The login shell when missing.
  */
-profile: string | null, cwd: string | null, size: PaneSize, };
+profile: string | null, 
+/**
+ * A program and its arguments, instead of a profile.
+ */
+command: Array<string> | null, cwd: string | null, size: PaneSize, };
 
 export type Settings = { appearance: Appearance, darkScheme: string, lightScheme: string, schemes: Array<ColorScheme>, fontFamily: string, fontSize: number, fontWeight: number, fontWeightBold: number, 
 /**
@@ -83,7 +92,7 @@ setAside: string | null,
 /**
  * Whether Tabby has a config file to import.
  */
-tabbyFound: boolean, home: string, systemDark: boolean, };
+tabbyFound: boolean, home: string, systemDark: boolean, openedWith: CommandLine | null, };
 
 export type TabLayout = "top" | "left";
 

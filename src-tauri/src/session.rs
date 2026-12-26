@@ -1,6 +1,6 @@
 //! One PTY and its child process, driven by one thread.
 //!
-//! The thread owns every descriptor. It stops reading once `HIGH_WATER` bytes are
+//! The thread owns every descriptor. It stops reading once `high_water()` bytes are
 //! waiting for the terminal engine, so a flood blocks the program, not the app.
 
 use std::collections::VecDeque;
@@ -26,8 +26,22 @@ use nix::sys::stat::Mode;
 use nix::unistd::{Pid, tcgetpgrp};
 
 const READ_SIZE: usize = 64 * 1024;
+/// Enough to keep the engine busy, which is fastest for plain output.
 const HIGH_WATER: usize = 1024 * 1024;
+/// A key's echo waits behind the output of every other pane, so while someone types
+/// those may queue less. More than the engine leaves unacknowledged, or output would stop.
+const TYPING_HIGH_WATER: usize = 64 * 1024;
+const TYPING: Duration = Duration::from_secs(1);
 const HANGUP_GRACE: Duration = Duration::from_millis(1500);
+
+/// The session that last got input, and when.
+static LAST_INPUT: Mutex<Option<(Pid, Instant)>> = Mutex::new(None);
+
+fn high_water(own: Pid) -> usize {
+    let last = *LAST_INPUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let typing_elsewhere = last.is_some_and(|(pid, at)| pid != own && at.elapsed() < TYPING);
+    if typing_elsewhere { TYPING_HIGH_WATER } else { HIGH_WATER }
+}
 
 nix::ioctl_write_ptr_bad!(set_window_size, libc::TIOCSWINSZ, libc::winsize);
 
@@ -69,6 +83,8 @@ pub enum Output {
 struct Shared {
     input: VecDeque<u8>,
     unacknowledged: usize,
+    /// The thread waits for the engine to catch up.
+    paused: bool,
     closed: bool,
 }
 
@@ -126,6 +142,8 @@ impl Session {
     }
 
     pub fn write(&self, data: &[u8]) {
+        *LAST_INPUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some((self.pid, Instant::now()));
         lock(&self.shared).input.extend(data);
         self.notify();
     }
@@ -133,9 +151,8 @@ impl Session {
     /// The terminal engine has parsed this many bytes.
     pub fn acknowledge(&self, bytes: usize) {
         let mut shared = lock(&self.shared);
-        let paused = shared.unacknowledged >= HIGH_WATER;
         shared.unacknowledged = shared.unacknowledged.saturating_sub(bytes);
-        let resume = paused && shared.unacknowledged < HIGH_WATER;
+        let resume = shared.paused && shared.unacknowledged < high_water(self.pid);
         drop(shared);
         if resume {
             self.notify();
@@ -231,11 +248,12 @@ impl Driver {
         let mut exited = false;
         loop {
             let (reading, writing) = {
-                let shared = lock(&self.shared);
+                let mut shared = lock(&self.shared);
                 if shared.closed {
                     break;
                 }
-                (shared.unacknowledged < HIGH_WATER, !shared.input.is_empty())
+                shared.paused = shared.unacknowledged >= high_water(pid);
+                (!shared.paused, !shared.input.is_empty())
             };
             if exited && self.master.is_none() {
                 let status = self.child.wait().ok();
@@ -464,7 +482,8 @@ mod tests {
         while let Ok(Output::Data(bytes)) = receiver.recv_timeout(Duration::from_millis(500)) {
             held += bytes.len();
         }
-        assert!((HIGH_WATER..HIGH_WATER + READ_SIZE).contains(&held), "held {held}");
+        // Another test may be typing, which allows less.
+        assert!((TYPING_HIGH_WATER..HIGH_WATER + READ_SIZE).contains(&held), "held {held}");
         session.acknowledge(held);
         let (rest, exit) = finish(&session, &receiver);
         assert_eq!(held + rest.len(), TOTAL);

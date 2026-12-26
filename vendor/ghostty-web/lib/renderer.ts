@@ -47,6 +47,8 @@ import { CellFlags, UnderlineStyle } from './types';
 import type { HeldFrameView, NativeRenderView, SearchHighlight } from './vt/types';
 
 const BLINK_MS = 530;
+/** Terminal: a cursor left alone this long stays on, as in GTK, so an idle window draws nothing. */
+const BLINK_TIMEOUT_MS = 10_000;
 
 /** Ghostty's default `faint-opacity`, for faint glyphs and their decorations. */
 const FAINT_OPACITY = 0.5;
@@ -658,9 +660,13 @@ export class CanvasRenderer {
       !this.preedit &&
       this.cursorBlinkSince !== undefined
     ) {
-      const phase = Math.floor(Math.max(0, timestamp - this.cursorBlinkSince) / BLINK_MS);
-      blinkVisible = phase % 2 === 0;
-      this.blinkDeadline = this.cursorBlinkSince + (phase + 1) * BLINK_MS;
+      const elapsed = Math.max(0, timestamp - this.cursorBlinkSince);
+      if (elapsed < BLINK_TIMEOUT_MS) {
+        const phase = Math.floor(elapsed / BLINK_MS);
+        blinkVisible = phase % 2 === 0;
+        this.blinkDeadline =
+          this.cursorBlinkSince + Math.min((phase + 1) * BLINK_MS, BLINK_TIMEOUT_MS);
+      }
     }
     const style = cursorStyleFor(
       {

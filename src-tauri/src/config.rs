@@ -113,7 +113,13 @@ pub enum ProfileIcon {
 pub enum Jump {
     /// A saved ssh profile, with its own user, port, keys and jump hosts.
     Profile { id: String },
-    Address { host: String, user: String, port: Option<u16> },
+    Address {
+        host: String,
+        user: String,
+        port: Option<u16>,
+        #[serde(default)]
+        identity_files: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
