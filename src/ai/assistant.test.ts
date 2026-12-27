@@ -25,6 +25,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
   const requests: ChatRequest[] = []
   const stopped: string[] = []
+  const docker: string[] = []
   const sent: Record<string, string> = {}
   const hooks: Record<string, PaneHooks> = {}
   /** What happened in a pane, whether or not its event has arrived yet. */
@@ -39,6 +40,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     busySessions: async () => [],
     saveSettings: async (next) => next,
     saveTabs: async () => {},
+    dockerAct: async (kind, action, id) => void docker.push(`${action} ${kind} ${id}`),
     stampSession: async (id) => ({ session: 1, inputs: happened[id], marks: 0, front: null }),
     startAiReply: async (_id, request, receive) => {
       requests.push(structuredClone(request))
@@ -78,7 +80,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
   const pane = control.focusedPane() ?? ""
   await control.sendText(pane, "")
   const steps = () => assistant.store.getState().entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step")
-  return { control, assistant, requests, stopped, sent, hooks, happened, pane, steps }
+  return { control, assistant, requests, stopped, docker, sent, hooks, happened, pane, steps }
 }
 const toolAnswers = (request: ChatRequest) =>
   (request.messages as { role: string; content: string }[]).filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content))
@@ -329,4 +331,22 @@ test("a reply that was cut short says so", async () => {
   assistant.stop()
   await sending
   expect(assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
+})
+
+test("removing a Docker item asks in the app too, even in full control", async () => {
+  const remove = call(["act_on_docker", { kind: "volume", action: "remove", id: "data" }])
+  const { control, assistant, docker, requests } = await open([remove, say("no"), remove, say("yes"), call(["act_on_docker", { kind: "container", action: "stop", id: "web" }]), say("ok")])
+  assistant.setMode("full")
+  for (const yes of [false, true]) {
+    const sending = assistant.send("go")
+    await settled()
+    expect(control.store.getState().question?.detail).toContain("data")
+    expect(docker).toEqual([])
+    control.store.getState().question?.answer(yes)
+    await sending
+  }
+  expect(docker).toEqual(["remove volume data"])
+  expect(toolAnswers(requests[1])[0].error).toBe("Nothing was removed.")
+  await assistant.send("stop it")
+  expect(docker.at(-1)).toBe("stop container web")
 })

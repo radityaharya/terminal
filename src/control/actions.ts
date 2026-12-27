@@ -114,6 +114,7 @@ export const ACTIONS = {
   openSwitcher: { label: "Open a profile or tab", group: "App", keys: ["Ctrl+Shift+E"], run: (control) => control.openSwitcher() },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: (control) => control.openCommands() },
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
+  toggleDocker: { label: "Open or close Docker", group: "App", keys: ["Ctrl+Shift+O"], run: (control) => control.toggleTool("docker") },
   askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },
   toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
@@ -159,6 +160,7 @@ export const TWO_STEP_KEYS: Partial<Record<ActionId, string>> = {
   openSwitcher: "S",
   toggleSidebar: "B",
   toggleAi: "A",
+  toggleDocker: "D",
 }
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 

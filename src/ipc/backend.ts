@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup } from "./bindings"
+import type { ChatEvent, ChatRequest, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -31,6 +31,12 @@ export interface Backend {
   listAiModels(baseUrl: string): Promise<Model[]>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
   stopAiReply(id: string): Promise<void>
+  dockerState(): Promise<DockerState>
+  dockerAct(kind: DockerKind, action: DockerAction, id: string): Promise<void>
+  dockerLogs(container: string, tail: number): Promise<string[]>
+  /** Follows a container's log, or without one Docker's changes, until `unfollowDocker`. */
+  followDocker(id: string, container: string | null, tail: number, receive: (event: DockerEvent) => void): Promise<void>
+  unfollowDocker(id: string): Promise<void>
   quit(): Promise<void>
 }
 
@@ -69,5 +75,10 @@ export const tauriBackend: Backend = {
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
+  dockerState: () => invoke("docker_state"),
+  dockerAct: (kind, action, id) => invoke("docker_act", { kind, action, id }),
+  dockerLogs: (container, tail) => invoke("docker_logs", { container, tail }),
+  followDocker: (id, container, tail, receive) => invoke("follow_docker", { id, container, tail, channel: new Channel<DockerEvent>(receive) }),
+  unfollowDocker: (id) => invoke("unfollow_docker", { id }),
   quit: () => invoke("quit"),
 }

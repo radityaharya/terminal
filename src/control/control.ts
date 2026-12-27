@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Direction, ImportSummary, Model, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
+import type { Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
@@ -34,7 +34,8 @@ export type PaneInfo = {
 }
 export type TabInfo = { id: string; title: string; active: boolean; panes: PaneInfo[] }
 export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?: boolean }
-export type OpenTabOptions = OpenOptions & { command?: string[] | null }
+/** `title` shows until the program sets its own, and isn't saved. */
+export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string }
 
 const MAX_SCROLLBACK_READ = 5000
 const MAX_CLOSED_TABS = 20
@@ -50,6 +51,14 @@ const ENDS_LINE = /[\r\x03\x04\x15]$/
 const QUIET_TIME = 300
 /** Ctrl+C also ends a command with a code, but nothing went wrong. */
 const INTERRUPTED = 130
+
+const REMOVALS: Record<DockerKind, (name: string) => { title: string; detail: string; confirm: string }> = {
+  container: (name) => ({ title: "Remove this container?", detail: `${name} and everything written inside it are deleted. Its volumes stay.`, confirm: "Remove container" }),
+  image: (name) => ({ title: "Remove this image?", detail: `${name} is deleted from this computer. Using it again means building or downloading it.`, confirm: "Remove image" }),
+  volume: (name) => ({ title: "Remove this volume?", detail: `${name} and all data in it are deleted. This can’t be undone.`, confirm: "Remove volume" }),
+  network: (name) => ({ title: "Remove this network?", detail: `${name} is deleted. No container uses it now.`, confirm: "Remove network" }),
+  project: (name) => ({ title: "Take down this project?", detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
+}
 
 export const isFailure = (code: number | null): code is number => code !== null && code !== 0 && code !== INTERRUPTED
 
@@ -155,11 +164,12 @@ export class Control {
 
   /* Tabs */
 
-  openTab({ profile = null, command = null, cwd = null, focus = true }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
+  openTab({ profile = null, command = null, cwd = null, focus = true, title }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
     if (command && (profile !== null || !command[0])) return failed("invalid", "Give either a profile or a command.")
     const pane = this.addPane(profile, cwd, command)
+    if (title) this.patchPane(pane, { title })
     const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
     this.events.emit({ type: "paneOpened", pane, tab })
     if (focus) this.focusTab(tab)
@@ -786,6 +796,57 @@ export class Control {
 
   listAiModels(): Promise<Result<Model[]>> {
     return this.attempt(() => this.backend.listAiModels(this.store.getState().settings.ai.baseUrl))
+  }
+
+  /* Docker */
+
+  dockerState(): Promise<Result<DockerState>> {
+    return this.attempt(() => this.backend.dockerState())
+  }
+
+  dockerLogs(container: string, lines: number): Promise<Result<string[]>> {
+    return this.attempt(() => this.backend.dockerLogs(container, lines))
+  }
+
+  /** Calls back whenever something changed, until the returned function is called. */
+  followDocker(receive: (event: DockerEvent) => void): () => void {
+    return this.follow(null, 0, receive)
+  }
+
+  /** The last lines of a container's log, then each new one, until the returned function is called. */
+  followContainer(container: string, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow(container, tail, receive)
+  }
+
+  private follow(container: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+    const id = this.nextId("docker")
+    let on = true
+    const pass = (event: DockerEvent) => {
+      if (on) receive(event)
+    }
+    this.backend.followDocker(id, container, tail, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
+    return () => {
+      on = false
+      this.backend.unfollowDocker(id).catch(() => {})
+    }
+  }
+
+  /** Removing asks the user first, whoever wants it. `name` is what the user knows the item by. */
+  async dockerAct(kind: DockerKind, action: DockerAction, id: string, name = id): Promise<Result> {
+    if (action === "remove") {
+      const { title, detail, confirm } = REMOVALS[kind](name)
+      if (!(await this.ask({ title, detail, confirm }))) return failed("refused", "Nothing was removed.")
+    }
+    if (this.store.getState().dockerBusy.includes(id)) return failed("invalid", "Something is already being done to it.")
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, id] }))
+    const result = await this.attempt(() => this.backend.dockerAct(kind, action, id))
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== id) }))
+    return result
+  }
+
+  openContainerShell(id: string, name: string): Result<{ tab: string; pane: string }> {
+    if (!/^[\w][\w.-]*$/.test(id)) return failed("invalid", "That isn’t a container.")
+    return this.openTab({ command: ["docker", "exec", "-it", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"], title: name })
   }
 
   startRenaming(tab: string | null) {

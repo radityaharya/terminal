@@ -1,0 +1,306 @@
+import { useQuery } from "@tanstack/react-query"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal } from "lucide-react"
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
+import { useApp, useControl } from "../context"
+import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
+import { type DockerRow, isUp, type Listed, rowsOf } from "./docker"
+import { DockerLogs } from "./DockerLogs"
+import { ToolHeader } from "./ToolRail"
+
+const KINDS: { kind: Listed; name: string; none: string }[] = [
+  { kind: "container", name: "Containers", none: "No containers yet." },
+  { kind: "image", name: "Images", none: "No images yet." },
+  { kind: "volume", name: "Volumes", none: "No volumes yet." },
+  { kind: "network", name: "Networks", none: "No networks yet." },
+]
+const HEADING = 36
+/** 52 and the line below. */
+const ROW = 53
+/** A project starting up reports dozens of changes at once. */
+const SETTLE = 200
+
+/** The lists, looked at again whenever Docker says something changed. Nothing runs once the tool closes. */
+function useDocker() {
+  const control = useControl()
+  const [attempt, setAttempt] = useState(0)
+  const [lost, setLost] = useState<string | null>(null)
+  const { data, error, refetch } = useQuery({
+    queryKey: ["docker"],
+    enabled: false,
+    queryFn: async () => {
+      const state = await control.dockerState()
+      if (!state.ok) throw new Error(state.error.message)
+      return state.value
+    },
+  })
+  useEffect(() => {
+    setLost(null)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let first = true
+    const stop = control.followDocker((event) => {
+      if (event.type === "ended") setLost(event.error ?? "Docker stopped.")
+      if (event.type !== "changed") return
+      if (first) void refetch()
+      else
+        timer ??= setTimeout(() => {
+          timer = undefined
+          void refetch()
+        }, SETTLE)
+      first = false
+    })
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [control, refetch, attempt])
+  return { state: data, problem: lost ?? error?.message ?? null, retry: () => setAttempt(attempt + 1) }
+}
+
+export default function DockerTool() {
+  const control = useControl()
+  const { state, problem, retry } = useDocker()
+  const [kind, setKind] = useState<Listed>("container")
+  const [query, setQuery] = useState("")
+  const [open, setOpen] = useState<string | null>(null)
+  const container = state?.containers.find(({ id }) => id === open)
+  const running = state?.containers.filter(isUp).length ?? 0
+  const detail = problem ? "Not connected" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return
+    if (container) setOpen(null)
+    else control.showTerminal()
+  }
+  return (
+    // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
+    <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
+      <ToolHeader title="Docker" detail={detail} />
+      {problem ? (
+        <div role="alert" className="m-auto flex flex-col items-center gap-4 p-5 text-center">
+          <p className="text-ui wrap-anywhere">{problem}</p>
+          <Button onClick={retry}>Try again</Button>
+        </div>
+      ) : container ? (
+        <>
+          <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
+            <Button variant="ghost" size="icon" autoFocus aria-label="Back to containers" title="Back to containers (Escape)" onClick={() => setOpen(null)}>
+              <ArrowLeft />
+            </Button>
+            <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
+              {container.name}
+            </span>
+            <ContainerButtons container={container} logs={null} />
+          </div>
+          <DockerLogs key={container.id} container={container} />
+        </>
+      ) : (
+        <>
+          <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
+            {KINDS.map((item) => (
+              <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => setKind(item.kind)} className="px-2">
+                {item.name}
+              </Button>
+            ))}
+          </nav>
+          <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
+          {state ? <Rows key={kind} state={state} kind={kind} query={query} onOpen={setOpen} /> : <Loading />}
+        </>
+      )}
+    </div>
+  )
+}
+
+const Loading = () => (
+  <p role="status" className="m-auto flex items-center gap-2 text-caption text-muted-foreground">
+    <LoaderCircle className="size-3.5 animate-spin" />
+    Connecting to Docker
+  </p>
+)
+
+export function SearchField({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children?: ReactNode }) {
+  return (
+    <div className="shrink-0 p-2">
+      <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
+        <Search className="size-3.5 shrink-0 text-muted-foreground" />
+        <input
+          aria-label={label}
+          placeholder={label}
+          spellCheck={false}
+          autoComplete="off"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !value) return
+            event.preventDefault()
+            onChange("")
+          }}
+          className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+        />
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed; query: string; onOpen(id: string): void }) {
+  const rows = useMemo(() => rowsOf(state, kind, query), [state, kind, query])
+  const list = useRef<HTMLDivElement>(null)
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => list.current,
+    estimateSize: (index) => (rows[index].type === "project" ? HEADING : ROW),
+    getItemKey: (index) => rows[index].key,
+    overscan: 6,
+  })
+  // Sizes are remembered by place, and a new list has other rows in those places.
+  useEffect(() => virtual.measure(), [virtual, rows])
+  if (rows.length === 0) {
+    const { none } = KINDS.find((item) => item.kind === kind) ?? KINDS[0]
+    return <p className="m-auto p-5 text-center text-ui text-muted-foreground">{query.trim() ? `Nothing matches “${query.trim()}”.` : none}</p>
+  }
+  return (
+    <div ref={list} data-rows aria-label={`${kind}s`} className="min-h-0 flex-1 overflow-y-auto">
+      <div style={{ height: virtual.getTotalSize() }} className="relative">
+        {virtual.getVirtualItems().map(({ index, key, start, size }) => (
+          <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
+            <Row row={rows[index]} onOpen={onOpen} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
+  if (row.type === "project")
+    return (
+      <div className="flex h-full items-center gap-1 pr-2 pl-4 text-caption text-muted-foreground">
+        <span title={row.name} className="min-w-0 flex-1 truncate">
+          {row.name}
+        </span>
+        {row.project && <ProjectButtons project={row.project} up={row.up} down={row.down} />}
+      </div>
+    )
+  const text = (
+    <>
+      <span className="flex min-w-0 flex-col text-left">
+        <span title={row.name} className="truncate text-ui text-foreground">
+          {row.name}
+        </span>
+        <span title={row.detail} className="truncate text-caption text-muted-foreground">{row.detail}</span>
+      </span>
+    </>
+  )
+  const { container } = row
+  return (
+    <div data-row className="flex h-full items-center gap-1 border-b pr-2 pl-4 hover:bg-hover">
+      {container ? (
+        <button type="button" title="Show its log" onClick={() => onOpen(container.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
+          <Mark container={container} />
+          {text}
+        </button>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center">{text}</span>
+      )}
+      {container ? (
+        <ContainerButtons container={container} logs={() => onOpen(container.id)} />
+      ) : row.fixed === "built in" ? null : (
+        <Actions
+          id={row.id}
+          name={row.name}
+          items={(act) => [{ label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) }]}
+        />
+      )}
+    </div>
+  )
+}
+
+/** The words beside it say the same. */
+const Mark = ({ container }: { container: DockerContainer }) => (
+  <span
+    className={cn(
+      "size-2 shrink-0 rounded-full",
+      ["restarting", "dead"].includes(container.state) || container.status.includes("unhealthy") ? "bg-peach" : isUp(container) ? "bg-success" : "border-[1.5px] border-input",
+    )}
+  />
+)
+
+type Act = (kind: DockerKind, action: DockerAction, id: string, name: string) => void
+
+/** One direct action, and the rest in a menu. While something runs, a spinner takes its place. */
+function Actions({ id, name, direct, items }: { id: string; name: string; direct?: (act: Act) => ReactNode; items(act: Act): MenuItem[] }) {
+  const control = useControl()
+  const busy = useApp((state) => state.dockerBusy.includes(id))
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const act: Act = (kind, action, target, label) => void control.dockerAct(kind, action, target, label).then((result) => control.report(result))
+  const onMore = ({ currentTarget }: MouseEvent) => {
+    const { left, bottom } = currentTarget.getBoundingClientRect()
+    setMenu({ x: left, y: bottom + 4 })
+  }
+  if (busy)
+    return (
+      <span role="status" aria-label={`Working on ${name}`} className="grid size-8 shrink-0 place-items-center text-muted-foreground">
+        <LoaderCircle className="size-3.5 animate-spin" />
+      </span>
+    )
+  return (
+    <>
+      {direct?.(act)}
+      <Button variant="ghost" size="icon" aria-label={`More for ${name}`} title="More" onClick={onMore}>
+        <Ellipsis />
+      </Button>
+      <PointMenu point={menu} onClose={() => setMenu(null)} items={menu ? items(act) : []} />
+    </>
+  )
+}
+
+function ContainerButtons({ container, logs }: { container: DockerContainer; logs: (() => void) | null }) {
+  const control = useControl()
+  const { id, name } = container
+  const up = isUp(container)
+  const shell = () => control.report(control.openContainerShell(id, name))
+  return (
+    <Actions
+      id={id}
+      name={name}
+      direct={(act) => (
+        <>
+          {!logs && up && (
+            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" onClick={shell}>
+              <SquareTerminal />
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" aria-label={`${up ? "Stop" : "Start"} ${name}`} title={up ? "Stop" : "Start"} onClick={() => act("container", up ? "stop" : "start", id, name)}>
+            {up ? <CircleStop /> : <CirclePlay />}
+          </Button>
+        </>
+      )}
+      items={(act) => [
+        ...(logs ? [{ label: "Show log", run: logs }] : []),
+        { label: "Open a shell", disabled: !up, run: shell },
+        { label: "Restart", run: () => act("container", "restart", id, name) },
+        "divider",
+        // Docker removes only what isn't running, and nothing is forced here.
+        { label: up ? "Remove (stop it first)" : "Remove", disabled: up, run: () => act("container", "remove", id, name) },
+      ]}
+    />
+  )
+}
+
+const ProjectButtons = ({ project, up, down }: { project: string; up: boolean; down: boolean }) => (
+  <Actions
+    id={project}
+    name={project}
+    items={(act) => [
+      { label: "Start all", disabled: !down, run: () => act("project", "start", project, project) },
+      { label: "Stop all", disabled: !up, run: () => act("project", "stop", project, project) },
+      { label: "Restart all", run: () => act("project", "restart", project, project) },
+      "divider",
+      { label: "Take down", run: () => act("project", "remove", project, project) },
+    ]}
+  />
+)

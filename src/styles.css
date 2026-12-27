@@ -101,8 +101,13 @@
     display: none;
   }
 
-  ::selection {
+  ::selection,
+  mark {
     background: var(--brand-halo);
+  }
+
+  mark {
+    color: inherit;
   }
 
   ::-webkit-scrollbar {

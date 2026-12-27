@@ -1,7 +1,7 @@
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { done, failed, type Result } from "@/control/result"
-import type { Profile, Settings, Stamp } from "@/ipc/bindings"
+import type { DockerAction, DockerKind, Profile, Settings, Stamp } from "@/ipc/bindings"
 
 export type Arguments = Record<string, unknown>
 
@@ -338,6 +338,49 @@ export const TOOLS = {
       const left = profiles.filter((profile) => profile.id !== args.id)
       return left.length === profiles.length ? failed("notFound", "There is no such profile.") : control.changeSettings({ profiles: left })
     },
+  },
+  list_docker: {
+    description: "Lists Docker containers, images, volumes and networks, with their ids, states, compose projects and what uses them.",
+    parameters: {},
+    asks: always,
+    label: () => "Read what Docker has on this computer",
+    run: ({ control }) => control.dockerState(),
+  },
+  read_container_log: {
+    description: "Reads the last lines of a container's log.",
+    parameters: { container: text("The container's name or id"), lines: integer("1 to 1000. Default: 100") },
+    required: ["container"],
+    asks: always,
+    label: (args) => `Read the log of ${string(args.container).slice(0, 40)}`,
+    run: async ({ control }, args) => {
+      const read = await control.dockerLogs(string(args.container), Math.min(1000, Math.max(1, Number(args.lines) || 100)))
+      return read.ok ? done({ log: read.value.join("\n") }) : read
+    },
+  },
+  act_on_docker: {
+    description: "Starts, stops, restarts or removes a Docker item. Only containers and projects start and stop. Removing a project takes down its containers and networks. The app asks the user again before it removes anything.",
+    parameters: {
+      kind: oneOf(["container", "image", "volume", "network", "project"], "What it is; project is a compose project"),
+      action: oneOf(["start", "stop", "restart", "remove"], "What to do"),
+      id: text("Its name or id from list_docker"),
+    },
+    required: ["kind", "action", "id"],
+    asks: always,
+    label: (args) => `${{ start: "Start", stop: "Stop", restart: "Restart", remove: "Remove" }[string(args.action)] ?? "Change"} a Docker ${string(args.kind)}`,
+    detail: (args) => string(args.id),
+    run: ({ control }, args) => {
+      if (!["container", "image", "volume", "network", "project"].includes(string(args.kind)) || !["start", "stop", "restart", "remove"].includes(string(args.action))) return failed("invalid", "There is no such action.")
+      return control.dockerAct(args.kind as DockerKind, args.action as DockerAction, string(args.id))
+    },
+  },
+  open_container_shell: {
+    description: "Opens a shell inside a running container, in a new tab.",
+    parameters: { container: text("The container's name or id") },
+    required: ["container"],
+    asks: always,
+    label: () => "Open a shell in a container",
+    detail: (args) => string(args.container),
+    run: ({ control }, args) => control.openContainerShell(string(args.container), string(args.container)),
   },
   read_settings: {
     description: "Reads the app's settings, the names of its colour schemes, and the shortcuts.",

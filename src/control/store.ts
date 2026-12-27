@@ -35,7 +35,7 @@ export type Tab = {
 }
 
 export type SettingsSection = "appearance" | "terminal" | "profiles" | "shortcuts" | "ai"
-export type ToolId = "ai"
+export type ToolId = "ai" | "docker"
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection }
 
 export type Question = {
@@ -61,6 +61,8 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  /** Docker items something is being done to, by id. */
+  dockerBusy: string[]
   /** The pane being searched. */
   finding: string | null
   renaming: string | null
@@ -94,6 +96,7 @@ export const createAppStore = () =>
     view: { type: "terminal" },
     tool: null,
     toolExpanded: false,
+    dockerBusy: [],
     finding: null,
     renaming: null,
     question: null,

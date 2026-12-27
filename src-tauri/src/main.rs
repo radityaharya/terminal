@@ -2,6 +2,7 @@
 mod ai;
 mod config;
 mod desktop;
+mod docker;
 mod launch;
 mod marks;
 mod session;
@@ -369,6 +370,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
     app.manage(ai::Replies::default());
+    app.manage(docker::Follows::default());
     app.manage(App {
         store,
         settings: Mutex::default(),
@@ -448,6 +450,11 @@ fn main() {
             ai::list_ai_models,
             ai::start_ai_reply,
             ai::stop_ai_reply,
+            docker::docker_state,
+            docker::docker_act,
+            docker::docker_logs,
+            docker::follow_docker,
+            docker::unfollow_docker,
             desktop::monospace_fonts,
             desktop::read_clipboard,
             desktop::write_clipboard,

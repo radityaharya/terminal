@@ -52,6 +52,42 @@ export type CursorStyle = "bar" | "block" | "underline";
 
 export type Direction = "row" | "column";
 
+export type DockerAction = "start" | "stop" | "restart" | "remove";
+
+export type DockerContainer = { id: string, name: string, image: string, 
+/**
+ * created, running, paused, restarting, removing, exited or dead.
+ */
+state: string, 
+/**
+ * In Docker's words, such as “Up 3 minutes (healthy)”.
+ */
+status: string, ports: Array<string>, project: string | null, service: string | null, };
+
+export type DockerEvent = { "type": "changed" } | { "type": "lines", lines: Array<string>, skipped: number, } | { "type": "ended", error: string | null, };
+
+export type DockerImage = { id: string, 
+/**
+ * Every name it goes by. Empty for one that lost its name to a newer build.
+ */
+tags: Array<string>, size: number, 
+/**
+ * Names of the containers made from it.
+ */
+usedBy: Array<string>, };
+
+export type DockerKind = "container" | "image" | "volume" | "network" | "project";
+
+export type DockerNetwork = { id: string, name: string, driver: string, 
+/**
+ * bridge, host and none come with Docker and can't be removed.
+ */
+builtIn: boolean, project: string | null, usedBy: Array<string>, };
+
+export type DockerState = { containers: Array<DockerContainer>, images: Array<DockerImage>, volumes: Array<DockerVolume>, networks: Array<DockerNetwork>, };
+
+export type DockerVolume = { name: string, driver: string, project: string | null, usedBy: Array<string>, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.

@@ -38,7 +38,7 @@ const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ??
 /** Actions whose hint already shows on a button. */
 function hasButton(action: ActionId, { settings, tabs, asks }: Pick<AppState, "settings" | "tabs"> & { asks: boolean }): boolean {
   const number = tabNumber(action)
-  if (action === "toggleAi") return true
+  if (action === "toggleAi" || action === "toggleDocker") return true
   if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true

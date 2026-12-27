@@ -1,4 +1,4 @@
-import { Maximize2, MessageCircleQuestionMark, Minimize2, Sparkles, X } from "lucide-react"
+import { Container, Maximize2, MessageCircleQuestionMark, Minimize2, Sparkles, X } from "lucide-react"
 import type { ComponentType, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
@@ -10,14 +10,16 @@ import { loadable } from "../loadable"
 import { keepFocus } from "../tabs"
 
 const AiTool = loadable("The AI sidebar", () => import("./AiTool"))
+const DockerTool = loadable("Docker", () => import("./DockerTool"))
 
 type ToolEntry = { name: string; action: ActionId; icon: ReactNode; View: ComponentType }
 
 const TOOLS: Record<ToolId, ToolEntry> = {
   ai: { name: "AI", action: "toggleAi", icon: <Sparkles />, View: AiTool.View },
+  docker: { name: "Docker", action: "toggleDocker", icon: <Container />, View: DockerTool.View },
 }
 
-export const preloadTools = () => AiTool.preload()
+export const preloadTools = () => Promise.all([AiTool.preload(), DockerTool.preload()])
 
 /** The tools at the window's edge. One opens at a time, beside the terminal. */
 export function ToolRail() {
