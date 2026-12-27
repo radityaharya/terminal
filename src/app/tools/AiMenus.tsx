@@ -156,7 +156,7 @@ export function ModelMenu() {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Hint text={name} off={open}>
-        <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "pl-1")}>
+        <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "px-1")}>
           {/* Without the provider in front, which would leave no room for the name itself. */}
           <span className="truncate">{ai.model.split("/").at(-1) || ai.model || "Choose a model"}</span>
           <ChevronDown className="size-3.5 shrink-0" />
