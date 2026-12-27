@@ -32,7 +32,7 @@ function useWork() {
 
 const Problem = ({ children }: { children: ReactNode }) =>
   children && (
-    <p role="alert" className="text-ui text-destructive-text select-text">
+    <p role="alert" className="pt-4 text-ui text-destructive-text select-text">
       {children}
     </p>
   )
@@ -295,7 +295,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
         <div className="min-w-0" role="status">
           <p className={cn("text-ui", trouble && !syncing && "text-destructive-text")}>{syncing ? "Syncing…" : trouble ? inWords(trouble) : lastSync ? "Everything is synced" : "Waiting for the first sync"}</p>
           <p className="truncate text-caption text-muted-foreground" title={status.address}>
-            {lastSync ? `Last synced ${timeOf(lastSync)}` : "Not synced yet"}, {status.address.replace("https://", "")}
+            {lastSync ? `Last synced ${timeOf(lastSync)}` : "Not synced yet"}, bucket {status.address.split("/").at(-1)}
           </p>
           <Problem>{open === null && error}</Problem>
         </div>
@@ -391,7 +391,7 @@ function ShownCode() {
   return (
     <div className="flex flex-wrap items-start gap-5 pb-4">
       {/* Always dark on white, with the empty edge that scanners need. */}
-      <svg role="img" aria-label="The setup code as a QR code" viewBox={`-4 -4 ${code.size + 8} ${code.size + 8}`} shapeRendering="crispEdges" className="size-56 shrink-0 rounded-lg bg-white">
+      <svg role="img" aria-label="The setup code as a QR code" viewBox={`-4 -4 ${code.size + 8} ${code.size + 8}`} shapeRendering="crispEdges" className="size-56 shrink-0 rounded-lg bg-[#fff]">
         <path d={code.path} fill="#000" />
       </svg>
       <div className="flex min-w-56 flex-1 flex-col items-start gap-3">
@@ -414,7 +414,7 @@ const KeyLine = ({ name, kind, encrypted, fingerprint, children }: { name: strin
     <div className="min-w-0">
       <p className="truncate text-ui">{name}</p>
       <p className="truncate text-caption text-muted-foreground" title={fingerprint}>
-        {kindOf(kind)}, {encrypted ? "has a passphrase" : "no passphrase"}, <span className="font-mono">{fingerprint}</span>
+        {kindOf(kind)}, {encrypted ? "has a passphrase" : "no passphrase"}, <span className="font-mono text-[11px]">{fingerprint}</span>
       </p>
     </div>
     {children}

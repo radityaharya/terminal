@@ -977,7 +977,8 @@ mod tests {
         live_together(&bucket, "test-x/", &sample_code(), &Mutex::default());
     }
 
-    /// Needs `TERMINAL_SYNC_TEST_ADDRESS` and the token in the file `TERMINAL_SYNC_TEST_TOKEN_FILE`.
+    /// Needs `TERMINAL_SYNC_TEST_ADDRESS`, the token in the file `TERMINAL_SYNC_TEST_TOKEN_FILE`, and
+    /// an ssh that knows nothing of the user's own.
     #[test]
     #[ignore = "uses a real bucket"]
     fn two_computers_live_together_in_a_real_bucket() {
@@ -991,6 +992,9 @@ mod tests {
                 }
             }
         }
+        // The profiles are made up, but ssh would add this user's own name and keys to them.
+        let way = super::super::way::resolve("one", &[server("one", "one.test")]);
+        assert!(way["user"] == "someone" && way["keys"] == json!([]), "run this with an empty HOME and an ssh in PATH whose config has only the user “someone”");
         let variable = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is missing"));
         let address = Address::read(&variable("TERMINAL_SYNC_TEST_ADDRESS")).unwrap();
         let token = Zeroizing::new(std::fs::read_to_string(variable("TERMINAL_SYNC_TEST_TOKEN_FILE")).unwrap());
