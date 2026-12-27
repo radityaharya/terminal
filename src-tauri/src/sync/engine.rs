@@ -1,0 +1,323 @@
+//! One sync of the `data` object, in the order docs/sync.md gives.
+
+use std::path::Path;
+use std::thread::sleep;
+use std::time::Duration;
+
+use super::Code;
+use super::bucket::{Expect, Got, Objects, Put};
+use super::format::{Document, Header, Key, Kind, random, seal, unseal};
+use super::records::{Before, Changes, apply, view};
+use super::state::{State, Synced};
+use super::way::resolve;
+use crate::config::Settings;
+
+const ATTEMPTS: usize = 5;
+
+/// The app around the engine.
+pub trait Device {
+    fn settings(&self) -> Settings;
+    /// Brings in what changed from `before` to `after`, on top of what the user did meanwhile.
+    fn bring_in(&self, before: &Settings, after: &Settings) -> Result<(), Code>;
+    fn save(&self, state: &State) -> Result<(), Code>;
+}
+
+pub struct Vault<'a> {
+    pub objects: &'a dyn Objects,
+    /// `v1/`, or a test's own.
+    pub prefix: &'a str,
+    pub id: &'a str,
+    pub key: &'a Key,
+}
+
+impl Vault<'_> {
+    fn name(&self, kind: Kind) -> String {
+        format!("{}{}/{}", self.prefix, self.id, kind.name())
+    }
+
+    fn check(&self) -> Result<(), Code> {
+        match self.objects.get(&format!("{}vault.json", self.prefix), None)? {
+            Got::Found { body, .. } if Header::read(&body)?.vault == self.id => Ok(()),
+            Got::Found { .. } => Err(Code::VaultChanged),
+            Got::Missing | Got::Same => Err(Code::VaultGone),
+        }
+    }
+
+    pub fn sync_data(&self, device: &dyn Device, state: &mut State, home: &Path, now: i64) -> Result<(), Code> {
+        for attempt in 0..ATTEMPTS {
+            if attempt > 0 {
+                sleep(Duration::from_millis(50 + u64::from(random::<1>()[0]) * 2));
+            }
+            self.check()?;
+            if self.attempt(device, state, home, now)? {
+                state.last_sync = Some(now);
+                return device.save(state);
+            }
+        }
+        Err(Code::Busy)
+    }
+
+    /// False when another device wrote first.
+    fn attempt(&self, device: &dyn Device, state: &mut State, home: &Path, now: i64) -> Result<bool, Code> {
+        let name = self.name(Kind::Data);
+        let known = state.data.as_ref().and_then(|data| data.etag.as_deref());
+        let (bucket, etag) = match self.objects.get(&name, known)? {
+            Got::Found { body, etag } => (unseal(&body, self.id, self.key, Kind::Data)?, Some(etag.ok_or(Code::Failed)?)),
+            Got::Same => state.data.clone().map(|data| (data.document, data.etag)).ok_or(Code::Failed)?,
+            Got::Missing => (Document::default(), None),
+        };
+
+        let settings = device.settings();
+        let here = view(&settings, home);
+        let before = state.data.as_ref().map(|data| Before {
+            document: &data.document,
+            applied: &data.applied,
+            applying: data.applying.as_ref(),
+        });
+        let found = Changes { bucket: Some(&bucket), before, now, by: &state.device }
+            .find(&here, &view(&Settings::default(), home), |id| resolve(id, &settings.profiles));
+
+        let mut merged = bucket.clone();
+        if let Some(data) = &state.data {
+            // Also what an earlier sync brought in here but couldn't write any more.
+            merged.merge(data.document.records.values().cloned());
+            if etag.is_none() {
+                merged.rest = data.document.rest.clone();
+            }
+        }
+        merged.merge(found);
+
+        let write = etag.is_none() || merged != bucket;
+        // Before anything changes here, so what can't be written isn't brought in either.
+        let sealed = write.then(|| seal(&merged, self.id, self.key, Kind::Data)).transpose()?;
+        let next = apply(&merged, &settings);
+        let shown = view(&next, home);
+        let applied = state.data.take().map_or_else(|| here.clone(), |data| data.applied);
+        // Without an ETag until the bucket has it, or the next sync would think it does.
+        let tag = if write { None } else { etag.clone() };
+        state.data = Some(Synced { document: merged, etag: tag, applied, applying: Some(shown.clone()) });
+        device.save(state)?;
+        if next != settings {
+            device.bring_in(&settings, &next)?;
+        }
+        let data = state.data.as_mut().ok_or(Code::Failed)?;
+        data.applied = shown;
+        data.applying = None;
+        device.save(state)?;
+
+        let Some(sealed) = sealed else { return Ok(true) };
+        let expect = etag.as_deref().map_or(Expect::Nothing, Expect::Tag);
+        match self.objects.put(&name, sealed, expect)? {
+            Put::Conflict => Ok(false),
+            Put::Done { etag } => {
+                state.data.as_mut().ok_or(Code::Failed)?.etag = etag;
+                Ok(true)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use super::super::records::{rebase, tests::server};
+    use super::*;
+
+    const ID: &str = "00112233445566778899aabbccddeeff";
+
+    #[derive(Default)]
+    struct Fake {
+        files: Mutex<HashMap<String, (Vec<u8>, usize)>>,
+        /// How many of the next writes another device beats.
+        beaten: Mutex<usize>,
+        offline: Mutex<bool>,
+    }
+
+    impl Objects for Fake {
+        fn get(&self, name: &str, known: Option<&str>) -> Result<Got, Code> {
+            if *self.offline.lock().unwrap() {
+                return Err(Code::Offline);
+            }
+            Ok(match self.files.lock().unwrap().get(name) {
+                None => Got::Missing,
+                Some((_, tag)) if known == Some(&tag.to_string()) => Got::Same,
+                Some((body, tag)) => Got::Found { body: body.clone(), etag: Some(tag.to_string()) },
+            })
+        }
+
+        fn put(&self, name: &str, body: Vec<u8>, expect: Expect) -> Result<Put, Code> {
+            let mut beaten = self.beaten.lock().unwrap();
+            if *beaten > 0 {
+                *beaten -= 1;
+                return Ok(Put::Conflict);
+            }
+            let mut files = self.files.lock().unwrap();
+            let tag = files.get(name).map(|file| file.1);
+            let fits = match expect {
+                Expect::Nothing => tag.is_none(),
+                Expect::Tag(wanted) => tag.is_some_and(|tag| tag.to_string() == wanted),
+            };
+            if !fits {
+                return Ok(Put::Conflict);
+            }
+            let next = tag.unwrap_or(0) + 1;
+            files.insert(name.into(), (body, next));
+            Ok(Put::Done { etag: Some(next.to_string()) })
+        }
+
+        fn delete(&self, name: &str) -> Result<(), Code> {
+            self.files.lock().unwrap().remove(name);
+            Ok(())
+        }
+    }
+
+    struct Computer {
+        settings: RefCell<Settings>,
+        state: RefCell<State>,
+        /// What the user does while a sync brings something in.
+        meanwhile: Cell<Option<fn(&mut Settings)>>,
+    }
+
+    impl Device for Computer {
+        fn settings(&self) -> Settings {
+            self.settings.borrow().clone()
+        }
+
+        fn bring_in(&self, before: &Settings, after: &Settings) -> Result<(), Code> {
+            let mut settings = self.settings.borrow_mut();
+            if let Some(change) = self.meanwhile.take() {
+                change(&mut settings);
+            }
+            let next = rebase(&settings, before, after);
+            *settings = next;
+            Ok(())
+        }
+
+        fn save(&self, _: &State) -> Result<(), Code> {
+            Ok(())
+        }
+    }
+
+    impl Computer {
+        fn new(profiles: &[&str]) -> Self {
+            let profiles = profiles.iter().map(|id| server(id, &format!("{id}.test"))).collect();
+            Self {
+                settings: RefCell::new(Settings { profiles, ..Settings::default() }),
+                state: RefCell::new(State::joined(ID)),
+                meanwhile: Cell::new(None),
+            }
+        }
+
+        fn sync(&self, bucket: &Fake, now: i64) -> Result<(), Code> {
+            let vault = Vault { objects: bucket, prefix: "test-x/", id: ID, key: &Key::default() };
+            vault.sync_data(self, &mut self.state.borrow_mut(), Path::new("/home/someone"), now)
+        }
+
+        fn ids(&self) -> Vec<String> {
+            let mut ids: Vec<_> = self.settings.borrow().profiles.iter().map(|profile| profile.id.clone()).collect();
+            ids.sort();
+            ids
+        }
+    }
+
+    fn bucket() -> Fake {
+        let fake = Fake::default();
+        let header = Header::wrap(ID, &Key::default(), "made up for tests").unwrap();
+        fake.files.lock().unwrap().insert("test-x/vault.json".into(), (header.write(), 1));
+        fake
+    }
+
+    fn data_tag(bucket: &Fake) -> usize {
+        bucket.files.lock().unwrap()[&format!("test-x/{ID}/data")].1
+    }
+
+    #[test]
+    fn two_computers_end_up_the_same_and_deletions_stay() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&["two"]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        a.sync(&bucket, 3).unwrap();
+        assert_eq!((a.ids(), b.ids()), (vec!["one".into(), "two".into()], vec!["one".into(), "two".into()]));
+        a.settings.borrow_mut().profiles.retain(|profile| profile.id != "two");
+        b.settings.borrow_mut().font_size = 20.0;
+        a.sync(&bucket, 4).unwrap();
+        b.sync(&bucket, 5).unwrap();
+        a.sync(&bucket, 6).unwrap();
+        assert_eq!((a.ids(), b.ids()), (vec!["one".into()], vec!["one".into()]));
+        assert_eq!(a.settings.borrow().font_size, 20.0);
+        let tag = data_tag(&bucket);
+        a.sync(&bucket, 7).unwrap();
+        b.sync(&bucket, 8).unwrap();
+        assert_eq!(data_tag(&bucket), tag, "nothing changed, so nothing is written");
+    }
+
+    #[test]
+    fn a_change_made_during_a_sync_is_kept_and_goes_out_next() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.meanwhile.set(Some(|settings| {
+            settings.line_padding = 9;
+            settings.profiles.push(server("mine", "mine.test"));
+        }));
+        b.sync(&bucket, 2).unwrap();
+        assert_eq!((b.ids(), b.settings.borrow().line_padding), (vec!["mine".into(), "one".into()], 9));
+        b.sync(&bucket, 3).unwrap();
+        a.sync(&bucket, 4).unwrap();
+        assert_eq!((a.ids(), a.settings.borrow().line_padding), (vec!["mine".into(), "one".into()], 9));
+    }
+
+    #[test]
+    fn a_lost_race_is_tried_again_and_loses_nothing() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&["two"]));
+        a.sync(&bucket, 1).unwrap();
+        *bucket.beaten.lock().unwrap() = 2;
+        b.sync(&bucket, 2).unwrap();
+        *bucket.beaten.lock().unwrap() = ATTEMPTS;
+        b.settings.borrow_mut().line_padding = 9;
+        assert_eq!(b.sync(&bucket, 3), Err(Code::Busy));
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        assert_eq!((a.ids().len(), a.settings.borrow().line_padding), (2, 9));
+    }
+
+    #[test]
+    fn trouble_changes_nothing_on_either_side() {
+        let (bucket, a) = (bucket(), Computer::new(&["one"]));
+        a.sync(&bucket, 1).unwrap();
+        *bucket.offline.lock().unwrap() = true;
+        a.settings.borrow_mut().line_padding = 9;
+        assert_eq!(a.sync(&bucket, 2), Err(Code::Offline));
+        *bucket.offline.lock().unwrap() = false;
+        let data = format!("test-x/{ID}/data");
+        let whole = bucket.files.lock().unwrap().insert(data.clone(), (b"broken".to_vec(), 7)).unwrap();
+        assert_eq!(a.sync(&bucket, 3), Err(Code::Damaged));
+        assert_eq!(bucket.files.lock().unwrap()[&data], (b"broken".to_vec(), 7));
+        assert_eq!(a.ids(), ["one"]);
+        bucket.files.lock().unwrap().insert(data, (whole.0, 8));
+        a.sync(&bucket, 4).unwrap();
+        let b = Computer::new(&[]);
+        b.sync(&bucket, 5).unwrap();
+        assert_eq!(b.settings.borrow().line_padding, 9);
+
+        let other = Header::wrap(&"0".repeat(32), &Key::default(), "made up for tests").unwrap();
+        bucket.files.lock().unwrap().insert("test-x/vault.json".into(), (other.write(), 2));
+        assert_eq!(a.sync(&bucket, 6), Err(Code::VaultChanged));
+        bucket.delete("test-x/vault.json").unwrap();
+        assert_eq!(a.sync(&bucket, 7), Err(Code::VaultGone));
+        assert_eq!(a.ids(), ["one"]);
+    }
+
+    #[test]
+    fn a_bucket_that_lost_its_data_gets_it_back() {
+        let (bucket, a) = (bucket(), Computer::new(&["one"]));
+        a.sync(&bucket, 1).unwrap();
+        bucket.delete(&format!("test-x/{ID}/data")).unwrap();
+        a.sync(&bucket, 2).unwrap();
+        let b = Computer::new(&[]);
+        b.sync(&bucket, 3).unwrap();
+        assert_eq!((a.ids(), b.ids()), (vec!["one".into()], vec!["one".into()]));
+    }
+}

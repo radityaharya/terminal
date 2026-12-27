@@ -2,6 +2,7 @@
 //! a private bucket. docs/sync.md is the format and its rules.
 
 mod bucket;
+mod engine;
 mod format;
 mod keys;
 mod records;
