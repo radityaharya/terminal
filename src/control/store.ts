@@ -42,6 +42,8 @@ export type Question = {
   title: string
   detail: string
   confirm: string
+  /** It can’t be undone, so Cancel has the focus and Enter doesn’t confirm it. */
+  safe?: boolean
   answer(accepted: boolean): void
 }
 

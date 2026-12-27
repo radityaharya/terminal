@@ -6,7 +6,7 @@ import { isUp, LogBook } from "./docker"
 import { SearchField } from "./DockerTool"
 
 const LINE = 18
-/** Room between the last line and the panel's edge. */
+/** Room above the first line and below the last. */
 export const END = 12
 const KEPT = 10_000
 const TAIL = 1000
@@ -45,7 +45,7 @@ export function DockerLogs({ container }: { container: DockerContainer }) {
     return wanted ? lines.filter((line) => line.toLowerCase().includes(wanted)) : lines
   }, [version, wanted])
   const longest = useMemo(() => lines.reduce((most, line) => Math.max(most, line.length), 0), [lines])
-  const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, paddingEnd: END, overscan: 10 })
+  const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, paddingStart: END, paddingEnd: END, overscan: 10 })
   const shown = virtual.getVirtualItems()
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every new line and every search may move the end.

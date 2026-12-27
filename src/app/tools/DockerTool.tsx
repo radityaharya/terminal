@@ -6,16 +6,17 @@ import { Button } from "@/components/ui/button"
 import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
+import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
 import { ToolHeader } from "./ToolRail"
 
-const KINDS: { kind: Listed; name: string; none: string }[] = [
-  { kind: "container", name: "Containers", none: "No containers yet." },
-  { kind: "image", name: "Images", none: "No images yet." },
-  { kind: "volume", name: "Volumes", none: "No volumes yet." },
-  { kind: "network", name: "Networks", none: "No networks yet." },
+const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
+  { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
+  { kind: "image", name: "Images", none: "No images yet", hint: "Images you build or download show up here by themselves." },
+  { kind: "volume", name: "Volumes", none: "No volumes yet", hint: "Volumes you create show up here by themselves." },
+  { kind: "network", name: "Networks", none: "No networks yet", hint: "Networks you create show up here by themselves." },
 ]
 const HEADING = 36
 /** 52 and the line below. */
@@ -160,11 +161,11 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
   // Sizes are remembered by place, and a new list has other rows in those places.
   useEffect(() => virtual.measure(), [virtual, rows])
   if (rows.length === 0) {
-    const { none } = KINDS.find((item) => item.kind === kind) ?? KINDS[0]
-    return <p className="m-auto p-5 text-center text-ui text-muted-foreground">{query.trim() ? `Nothing matches “${query.trim()}”.` : none}</p>
+    const { none, hint } = KINDS.find((item) => item.kind === kind) ?? KINDS[0]
+    return query.trim() ? <EmptyState title={`Nothing matches “${query.trim()}”.`} /> : <EmptyState title={none} detail={hint} />
   }
   return (
-    <div ref={list} data-rows aria-label={`${kind}s`} className="corner-scrollbar min-h-0 flex-1 overflow-y-auto">
+    <div ref={list} data-rows aria-label={`${kind}s`} className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start, size }) => (
           <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
@@ -179,7 +180,7 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
 function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
   if (row.type === "project")
     return (
-      <div className="flex h-full items-center gap-1 pr-2 pl-4 text-caption text-muted-foreground">
+      <div className="flex h-full items-center gap-1 pl-4 text-caption text-muted-foreground">
         <span title={row.name} className="min-w-0 flex-1 truncate">
           {row.name}
         </span>
@@ -198,7 +199,7 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
   )
   const { container } = row
   return (
-    <div data-row className="flex h-full items-center gap-1 border-b pr-2 pl-4 hover:bg-hover">
+    <div data-row className="flex h-full items-center gap-1 border-b pl-4 hover:bg-hover">
       {container ? (
         <button type="button" title="Show its log" onClick={() => onOpen(container.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
           <Mark container={container} />
@@ -239,8 +240,8 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const act: Act = (kind, action, target, label) => void control.dockerAct(kind, action, target, label).then((result) => control.report(result))
   const onMore = ({ currentTarget }: MouseEvent) => {
-    const { left, bottom } = currentTarget.getBoundingClientRect()
-    setMenu({ x: left, y: bottom + 4 })
+    const { right, bottom } = currentTarget.getBoundingClientRect()
+    setMenu({ x: right, y: bottom + 4 })
   }
   if (busy)
     return (
@@ -254,7 +255,7 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
       <Button variant="ghost" size="icon" aria-label={`More for ${name}`} title="More" onClick={onMore}>
         <Ellipsis />
       </Button>
-      <PointMenu point={menu} onClose={() => setMenu(null)} items={menu ? items(act) : []} />
+      <PointMenu point={menu} align="end" onClose={() => setMenu(null)} items={menu ? items(act) : []} />
     </>
   )
 }

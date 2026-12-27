@@ -112,10 +112,10 @@ function QuestionDialog() {
             <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => question.answer(false)}>
+            <Button variant="outline" autoFocus={question.safe} onClick={() => question.answer(false)}>
               Cancel
             </Button>
-            <Button variant="destructive" autoFocus onClick={() => question.answer(true)}>
+            <Button variant="destructive" autoFocus={!question.safe} onClick={() => question.answer(true)}>
               {question.confirm}
             </Button>
           </DialogFooter>

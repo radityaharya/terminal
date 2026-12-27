@@ -14,6 +14,7 @@ import {
   type Pane,
   paneTitle,
   profileOf,
+  type Question,
   schemeOf,
   type SettingsSection,
   type Tab,
@@ -846,7 +847,7 @@ export class Control {
   async dockerAct(kind: DockerKind, action: DockerAction, id: string, name = id): Promise<Result> {
     if (action === "remove") {
       const { title, detail, confirm } = REMOVALS[kind](name)
-      if (!(await this.ask({ title, detail, confirm }))) return failed("refused", "Nothing was removed.")
+      if (!(await this.ask({ title, detail, confirm, safe: true }))) return failed("refused", "Nothing was removed.")
     }
     if (this.store.getState().dockerBusy.includes(id)) return failed("invalid", "Something is already being done to it.")
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, id] }))
@@ -865,7 +866,7 @@ export class Control {
     if (tab === null) this.focusEngine(this.focusedPane())
   }
 
-  ask(question: { title: string; detail: string; confirm: string }): Promise<boolean> {
+  ask(question: Omit<Question, "answer">): Promise<boolean> {
     this.store.getState().question?.answer(false)
     return new Promise((resolve) => {
       const answer = (accepted: boolean) => {

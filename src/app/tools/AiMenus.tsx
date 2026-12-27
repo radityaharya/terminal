@@ -1,16 +1,17 @@
 import { Popover } from "@base-ui/react/popover"
 import { Select } from "@base-ui/react/select"
+import { Tooltip } from "@base-ui/react/tooltip"
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, ChevronDown, Search, Star } from "lucide-react"
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react"
+import { Check, ChevronDown, Gauge, Search, Star } from "lucide-react"
+import { type KeyboardEvent, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { AiSettings } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 
 const triggerClass =
-  "flex h-8 min-w-0 items-center gap-1 rounded-sm px-2 text-label whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+  "flex h-8 min-w-0 items-center gap-1 rounded-sm px-1.5 text-label whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
 const popupClass = "animate-enter rounded-xl bg-card p-menu shadow-float outline-none"
 const ROW = 36
 /** Lines up with its button, on the other edge if that keeps it inside the panel. */
@@ -22,6 +23,20 @@ function usePanel() {
   return [button?.closest("[data-tool]") ?? undefined, setButton] as const
 }
 const LIST_AGE = 5 * 60_000
+
+/** Says in full what a short button sets. Not a `title`, which the web view keeps on screen over the open menu. */
+const Hint = ({ text, off, children }: { text: string; off: boolean; children: ReactElement }) => (
+  <Tooltip.Root disabled={off}>
+    <Tooltip.Trigger render={children} />
+    <Tooltip.Portal>
+      <Tooltip.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-50">
+        <Tooltip.Popup role="tooltip" className="max-w-80 animate-enter rounded-sm bg-card px-2 py-1 text-caption wrap-anywhere shadow-float">
+          {text}
+        </Tooltip.Popup>
+      </Tooltip.Positioner>
+    </Tooltip.Portal>
+  </Tooltip.Root>
+)
 
 function useAi() {
   const control = useControl()
@@ -51,15 +66,15 @@ type ChoiceProps<T extends string> = {
   value: T
   options: { value: T; label: string; detail?: string }[]
   attention?: boolean
-  /** Shown on the closed control instead of the option's own label. */
-  shown?: string
+  /** Shown before the value on the closed control, where the value alone doesn't say what it sets. */
+  icon?: ReactNode
   note?: string
   onChange(value: T): void
   onOpenChange?(open: boolean): void
 }
 
 /** A select small enough for the composer. */
-export function SmallChoice<T extends string>({ label, value, options, attention, shown, note, onChange, onOpenChange }: ChoiceProps<T>) {
+export function SmallChoice<T extends string>({ label, value, options, attention, icon, note, onChange, onOpenChange }: ChoiceProps<T>) {
   const [panel, button] = usePanel()
   const [open, setOpen] = useState(false)
   const change = (next: boolean) => {
@@ -69,11 +84,16 @@ export function SmallChoice<T extends string>({ label, value, options, attention
   const name = `${label}: ${options.find((option) => option.value === value)?.label ?? value}`
   return (
     <Select.Root items={options} value={value} onValueChange={(next) => next !== null && onChange(next)} open={open} onOpenChange={change}>
-      <Select.Trigger ref={button} aria-label={name} className={cn(triggerClass, "shrink-0")}>
-        {attention && <span className="size-2 rounded-full bg-peach" />}
-        {shown ?? <Select.Value />}
-        <ChevronDown className="size-3.5" />
-      </Select.Trigger>
+      <Hint text={name} off={open}>
+        <Select.Trigger ref={button} aria-label={name} className={cn(triggerClass, "shrink-0")}>
+          {attention && <span className="size-2 rounded-full bg-peach" />}
+          {icon}
+          <span className="max-w-24 truncate">
+            <Select.Value />
+          </span>
+          {!icon && <ChevronDown className="size-3.5" />}
+        </Select.Trigger>
+      </Hint>
       <Select.Portal>
         <Select.Positioner {...placement} collisionBoundary={panel} alignItemWithTrigger={false} className="z-50">
           <Select.Popup className={cn(popupClass, "min-w-44")}>
@@ -117,7 +137,7 @@ export function EffortMenu() {
   return (
     <SmallChoice
       label="Effort"
-      shown={chosen ? `${EFFORTS[chosen] ?? chosen} effort` : "Effort"}
+      icon={<Gauge className="size-3.5 shrink-0" />}
       value={chosen}
       options={[{ value: "", label: "Default" }, ...levels.map((value) => ({ value, label: EFFORTS[value] ?? value }))]}
       note={known ? (known.length === 0 ? "This model has no effort levels." : undefined) : "The server doesn’t say which of these this model accepts."}
@@ -132,17 +152,16 @@ export function ModelMenu() {
   const [open, setOpen] = useState(false)
   const [panel, button] = usePanel()
   const search = useRef<HTMLInputElement>(null)
+  const name = ai.model ? `Model: ${ai.model}` : "Choose a model"
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        ref={button}
-        aria-label={ai.model ? `Model: ${ai.model}` : "Choose a model"}
-        className={cn(triggerClass, "max-w-fit min-w-0 grow-99 basis-22")}
-      >
-        {/* Without the provider in front, which would leave no room for the name itself. */}
-        <span className="truncate">{ai.model.split("/").at(-1) || ai.model || "Choose a model"}</span>
-        <ChevronDown className="size-3.5 shrink-0" />
-      </Popover.Trigger>
+      <Hint text={name} off={open}>
+        <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "pl-1")}>
+          {/* Without the provider in front, which would leave no room for the name itself. */}
+          <span className="truncate">{ai.model.split("/").at(-1) || ai.model || "Choose a model"}</span>
+          <ChevronDown className="size-3.5 shrink-0" />
+        </Popover.Trigger>
+      </Hint>
       <Popover.Portal>
         <Popover.Positioner {...placement} collisionBoundary={panel} className="z-50">
           <Popover.Popup aria-label="Models" initialFocus={search} className={cn(popupClass, "w-80")}>

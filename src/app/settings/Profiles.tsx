@@ -39,6 +39,7 @@ export function Profiles() {
       title: `Delete ${profile.name}?`,
       detail: "Open tabs keep running. The server itself isn’t touched.",
       confirm: "Delete profile",
+      safe: true,
     })
     if (confirmed) save(control.store.getState().settings.profiles.filter((other) => other.id !== profile.id))
   }

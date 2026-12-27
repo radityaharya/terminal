@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { paneTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useAssistant, useControl } from "../context"
+import { EmptyState } from "../EmptyState"
 import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
 import { ToolHeader } from "./ToolRail"
 
@@ -43,22 +44,23 @@ export default function AiTool() {
 function Connect() {
   const control = useControl()
   return (
-    <div className="m-auto flex flex-col items-center gap-4 p-5 text-center">
-      <div>
-        <p className="text-ui">No model server yet</p>
-        <p className="mt-1 text-caption text-muted-foreground">Any server with an OpenAI-compatible API works. Nothing is sent before you ask something.</p>
-      </div>
+    <EmptyState title="No model server yet" detail="Any server with an OpenAI-compatible API works. Nothing is sent before you ask something.">
       <Button onClick={() => control.openSettings("ai")}>Set up a server</Button>
-    </div>
+    </EmptyState>
   )
 }
 
+/** Lines stay short enough to read when the panel is expanded. */
+const COLUMN = "mx-auto w-full max-w-2xl"
+
 const Welcome = () => (
   <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
-    <p className="text-ui">Ask about your terminal, or say what to do.</p>
-    <p className="mt-1 text-caption text-muted-foreground">
-      It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
-    </p>
+    <div className={COLUMN}>
+      <p className="text-ui">Ask about your terminal, or say what to do.</p>
+      <p className="mt-1 text-caption text-muted-foreground">
+        It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
+      </p>
+    </div>
   </div>
 )
 
@@ -103,7 +105,7 @@ function Entries() {
       }}
       className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
     >
-      <div ref={content} className="flex flex-col gap-3 py-4">
+      <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
       {entries.map((entry) => (
         // Entries out of view are neither laid out nor painted.
         <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
@@ -147,9 +149,9 @@ const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
     case "error":
       return (
         <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
-          <p className="wrap-anywhere">
-            <span className="mr-2 inline-block size-2 rounded-full bg-peach" />
-            {entry.text}
+          <p className="flex items-start gap-2">
+            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-peach" />
+            <span className="min-w-0 wrap-anywhere">{entry.text}</span>
           </p>
           {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
           {entry.fix && (
@@ -307,7 +309,8 @@ function Composer() {
     <div className="shrink-0 p-2 pt-0">
       <div
         className={cn(
-          "rounded-lg border border-input bg-card transition-shadow",
+          // 8px wider on both sides than the answers, so that its text lines up with theirs.
+          "mx-auto max-w-[calc(var(--container-2xl)+16px)] rounded-lg border border-input bg-card transition-shadow",
           // While a request waits, its Allow button is the one lime thing here.
           waiting
             ? "has-[textarea:focus]:border-foreground has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-foreground"
@@ -322,13 +325,13 @@ function Composer() {
           value={draft}
           onChange={(event) => assistant.setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          className="block field-sizing-content max-h-60 w-full resize-none bg-transparent px-3 py-2 text-ui outline-none select-text placeholder:text-muted-foreground"
+          className="block field-sizing-content max-h-60 w-full resize-none bg-transparent px-[7px] py-2 text-ui outline-none select-text placeholder:text-muted-foreground"
         />
-        {/* One row while it fits: the model's name gives way first. */}
-        <div className="flex flex-wrap items-center gap-1 p-1">
+        {/* Always one row: the model's name gives way. */}
+        <div className="flex items-center gap-1 px-[3px] pt-1 pb-[3px]">
           <ModelMenu />
           <EffortMenu />
-          <div className="flex grow items-center justify-between gap-1">
+          <div className="flex shrink-0 grow items-center justify-between gap-1">
             <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
             {running ? (
               <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={() => assistant.stop()}>
