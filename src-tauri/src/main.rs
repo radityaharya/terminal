@@ -20,10 +20,11 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use ts_rs::TS;
 
-use config::{SavedTabs, Settings, Store, Target, Window};
+use config::{Current, Saved, SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
 use session::{Activity, Output, Session, Size, Stamp};
 use share::Shares;
+use sync::service::Service;
 use tabby::ImportSummary;
 use theme::Theme;
 
@@ -116,7 +117,7 @@ fn command_line(args: &[String], cwd: String) -> Option<Option<CommandLine>> {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 struct Startup {
-    settings: Settings,
+    current: Current,
     /// The theme that is built in.
     default_theme: Theme,
     tabs: SavedTabs,
@@ -134,13 +135,12 @@ struct Startup {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 struct Imported {
-    settings: Settings,
+    current: Current,
     summary: ImportSummary,
 }
 
 struct App {
-    store: Store,
-    settings: Mutex<Settings>,
+    saved: Arc<Saved>,
     sessions: Mutex<HashMap<String, Session>>,
     zsh: PathBuf,
     opened_with: Mutex<Option<CommandLine>>,
@@ -161,13 +161,15 @@ fn tabby_config(app: &AppHandle) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-fn startup(app: AppHandle, state: State<App>) -> Startup {
-    let loaded = state.store.settings();
-    *guard(&state.settings) = loaded.value.clone();
+fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Startup {
+    let (current, loaded) = state.saved.load();
+    let sync = sync.inner().clone();
+    // The keyring may be slow, and the window doesn't wait for it.
+    std::thread::spawn(move || sync.begin(loaded.found));
     Startup {
-        settings: loaded.value,
+        current,
         default_theme: Theme::default_theme(),
-        tabs: state.store.tabs(),
+        tabs: state.saved.store.tabs(),
         first_run: loaded.first_run,
         set_aside: loaded.set_aside.map(|path| path.display().to_string()),
         tabby_found: tabby_config(&app).is_some_and(|path| path.is_file()),
@@ -185,7 +187,7 @@ fn open_session(
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
     let (local, mut launch) = {
-        let profiles = &guard(&state.settings).profiles;
+        let profiles = &state.saved.settings().profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
         let command = command.map(|(program, args)| Target::Local {
             program: program.clone(),
@@ -350,39 +352,56 @@ fn session_directory(state: State<App>, pane: &str) -> Option<String> {
     Some(path.display().to_string())
 }
 
+/// Why the settings couldn't be changed, for the user.
+struct Unsaved(String);
+
+impl From<std::io::Error> for Unsaved {
+    fn from(error: std::io::Error) -> Self {
+        Self(format!("Couldn’t save settings: {error}"))
+    }
+}
+
+/// Only what differs between `before` and `after` is changed. A sync may have brought in
+/// other things that the interface didn't have yet.
 #[tauri::command(async)]
-fn save_settings(state: State<App>, mut settings: Settings) -> Result<Settings, String> {
-    settings.sanitize();
-    let mut current = guard(&state.settings);
-    let saved = state.store.save_settings(&settings);
-    saved.map_err(|error| format!("Couldn’t save settings: {error}"))?;
-    current.clone_from(&settings);
-    Ok(settings)
+fn save_settings(state: State<App>, sync: State<Arc<Service>>, before: Settings, after: Settings) -> Result<Current, String> {
+    let mut old = Settings::default();
+    let saved = state.saved.update(|now| {
+        old.clone_from(now);
+        Ok::<_, Unsaved>(sync::rebase(now, &before, &after))
+    });
+    let current = saved.map_err(|error| error.0)?;
+    sync.changed(&old, &current.settings);
+    Ok(current)
 }
 
 #[tauri::command(async)]
 fn save_tabs(state: State<App>, tabs: SavedTabs) -> Result<(), String> {
-    state.store.save_tabs(&tabs).map_err(|error| format!("Couldn’t save tabs: {error}"))
+    state.saved.store.save_tabs(&tabs).map_err(|error| format!("Couldn’t save tabs: {error}"))
 }
 
 #[tauri::command(async)]
-fn import_tabby(app: AppHandle, state: State<App>) -> Result<Imported, String> {
+fn import_tabby(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Result<Imported, String> {
     let path = tabby_config(&app).ok_or("There is no config folder.")?;
     let yaml = std::fs::read_to_string(&path)
         .map_err(|error| format!("Couldn’t read {}: {error}", path.display()))?;
-    let mut current = guard(&state.settings);
-    let mut settings = current.clone();
-    let summary = tabby::import(&yaml, &mut settings)?;
-    let saved = state.store.save_settings(&settings);
-    saved.map_err(|error| format!("Couldn’t save settings: {error}"))?;
-    current.clone_from(&settings);
-    Ok(Imported { settings, summary })
+    let mut old = Settings::default();
+    let mut summary = None;
+    let saved = state.saved.update(|now| {
+        old.clone_from(now);
+        let mut settings = now.clone();
+        summary = Some(tabby::import(&yaml, &mut settings).map_err(Unsaved)?);
+        Ok::<_, Unsaved>(settings)
+    });
+    let current = saved.map_err(|error| error.0)?;
+    sync.changed(&old, &current.settings);
+    Ok(Imported { current, summary: summary.ok_or("Nothing was imported.")? })
 }
 
 /// Closes for real, after the interface has asked about running programs.
 #[tauri::command]
 fn quit(app: AppHandle, state: State<App>, shares: State<Shares>) {
-    remember_window(&app, &state.store);
+    remember_window(&app, &state.saved.store);
     state.sessions().clear();
     shares.end();
     app.exit(0);
@@ -416,9 +435,10 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
+    let saved = Arc::new(Saved::new(store));
+    app.manage(sync::commands::start(app.handle(), saved.clone()));
     app.manage(App {
-        store,
-        settings: Mutex::default(),
+        saved,
         sessions: Mutex::default(),
         zsh,
         opened_with: Mutex::new(opened_with),
@@ -445,6 +465,8 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = handle.emit("close-requested", ());
+        } else if let WindowEvent::Focused(true) = event {
+            handle.state::<Arc<Service>>().focused();
         }
     });
     let handle = app.handle().clone();
@@ -513,6 +535,26 @@ fn main() {
             desktop::open_link,
             theme::import_theme,
             theme::export_theme,
+            sync::commands::sync_status,
+            sync::commands::sync_now,
+            sync::commands::sync_connect,
+            sync::commands::sync_connect_with_code,
+            sync::commands::sync_connect_again,
+            sync::commands::sync_made_passphrase,
+            sync::commands::sync_unlock,
+            sync::commands::sync_confirm,
+            sync::commands::sync_cancel,
+            sync::commands::sync_replace_token,
+            sync::commands::sync_change_passphrase,
+            sync::commands::sync_setup_code,
+            sync::commands::sync_turn_off,
+            sync::commands::sync_start_over,
+            sync::commands::sync_choose_keys,
+            sync::commands::sync_choose_key,
+            sync::commands::sync_choose_ai_key,
+            sync::commands::sync_local_keys,
+            sync::commands::sync_bucket_keys,
+            sync::commands::sync_save_key,
         ]);
     if let Err(error) = builder.run(context) {
         eprintln!("Terminal couldn’t start: {error}");

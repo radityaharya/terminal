@@ -1,12 +1,13 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
-import type { Backend } from "@/ipc/backend"
-import type { ContainerUsage, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SystemSample, Theme } from "@/ipc/bindings"
+import type { Backend, SyncBackend } from "@/ipc/backend"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { isSequence } from "./shortcuts"
+import { inWords } from "./sync"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View } from "./store"
 import type { Resizing } from "./widths"
 
@@ -109,6 +110,9 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  /** The settings as Rust last had them. */
+  private latest: Current | null = null
+  private saves = 0
 
   constructor(
     readonly store: AppStore,
@@ -691,11 +695,19 @@ export class Control {
     const before = this.store.getState().settings
     this.useSettings({ ...before, ...change })
     const wanted = this.store.getState().settings
-    const saved = await this.attempt(() => this.backend.saveSettings(wanted))
-    if (!saved.ok) return saved
-    // A newer change is on its way; its own answer will settle things.
-    if (this.store.getState().settings === wanted) this.useSettings(saved.value)
-    return done()
+    this.saves++
+    const saved = await this.attempt(() => this.backend.saveSettings(before, wanted))
+    this.saves--
+    // After a failure, what is really saved shows again.
+    this.settingsArrived(saved.ok ? saved.value : this.latest)
+    return saved.ok ? done() : saved
+  }
+
+  /** Settings from Rust: the answer to a change, or what a sync brought in. */
+  settingsArrived(current: Current | null) {
+    if (current && current.revision >= (this.latest?.revision ?? 0)) this.latest = current
+    // While a change is on its way, its own answer will settle things.
+    if (this.latest && this.saves === 0) this.useSettings(this.latest.settings)
   }
 
   private useSettings(settings: Settings) {
@@ -707,15 +719,17 @@ export class Control {
   async importTabby(): Promise<Result<ImportSummary>> {
     const imported = await this.attempt(() => this.backend.importTabby())
     if (!imported.ok) return imported
-    const { settings, summary } = imported.value
+    const { current, summary } = imported.value
+    const { settings } = current
     // Tabby's keys come over as they are; the sequences in use here stay beside them.
     const before = this.store.getState().settings
+    this.settingsArrived(current)
     const shortcuts = { ...settings.shortcuts }
     for (const id of ACTION_IDS) {
       const keys = shortcuts[id]
       if (keys) shortcuts[id] = [...new Set([...keys, ...keysOf(id, before).filter(isSequence)])]
     }
-    const saved = await this.changeSettings({ ...settings, shortcuts })
+    const saved = await this.changeSettings({ shortcuts })
     return saved.ok ? done(summary) : saved
   }
 
@@ -982,6 +996,21 @@ export class Control {
     return this.attempt(() => this.backend.listAiModels(this.store.getState().settings.ai.baseUrl))
   }
 
+  /* Sync */
+
+  syncChanged(sync: SyncStatus) {
+    this.store.setState({ sync })
+  }
+
+  /** Asks something of sync. What goes wrong comes back in words. */
+  async withSync<T>(ask: (sync: SyncBackend) => Promise<T>): Promise<Result<T>> {
+    try {
+      return done(await ask(this.backend.sync))
+    } catch (error) {
+      return failed("failed", inWords(error))
+    }
+  }
+
   /* Docker. Every call names its machine, so nothing moves to another one when the focus does. */
 
   /** Where Docker is used for a pane: the pane in use when none is named. */
@@ -1100,10 +1129,11 @@ export class Control {
 
   async load(): Promise<void> {
     const startup = await this.backend.startup()
+    this.latest = startup.current
     this.store.setState(initialState(startup))
     if (startup.setAside) this.notify(`Settings couldn’t be read, so defaults are in use. The old file is at ${startup.setAside}`, "error")
     const { tabs, active } = startup.tabs
-    if (startup.settings.restoreTabs && tabs.length > 0) {
+    if (startup.current.settings.restoreTabs && tabs.length > 0) {
       this.restoring = true
       const ids = tabs.map((tab) => this.restoreTab(tab))
       this.restoring = false

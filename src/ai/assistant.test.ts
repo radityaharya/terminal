@@ -38,9 +38,9 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     ai: { baseUrl: "http://model.test/v1", model: "maple", efforts: {}, favourites: [], ...ai },
   } as unknown as Settings
   const backend: Partial<Backend> = {
-    startup: async () => ({ settings, defaultTheme: madeTheme("default", "Default"), tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    startup: async () => ({ current: { revision: 1, settings }, defaultTheme: madeTheme("default", "Default"), tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
     busySessions: async () => [],
-    saveSettings: async (next) => next,
+    saveSettings: async (_, next) => ({ revision: 1, settings: next }),
     saveTabs: async () => {},
     dockerAct: async (machine, kind, action, id) => void docker.push([...(machine ? [machine] : []), action, kind, id].join(" ")),
     systemSample: async () => ({

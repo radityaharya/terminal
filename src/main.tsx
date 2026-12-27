@@ -10,7 +10,7 @@ import { Control } from "@/control/control"
 import { createAppStore } from "@/control/store"
 import { ghosttyEngine } from "@/engine/ghostty"
 import { tauriBackend } from "@/ipc/backend"
-import type { CommandLine } from "@/ipc/bindings"
+import type { CommandLine, Current, SyncStatus } from "@/ipc/bindings"
 import "./styles.css"
 
 const control = new Control(createAppStore(), tauriBackend, ghosttyEngine(tauriBackend))
@@ -24,6 +24,9 @@ void listen<CommandLine | null>("opened-again", ({ payload }) => {
   control.showTerminal()
   control.openFromOutside(payload ?? {})
 })
+
+void listen<Current>("settings-changed", ({ payload }) => control.settingsArrived(payload))
+void listen<SyncStatus>("sync-status", ({ payload }) => control.syncChanged(payload))
 
 // The web view's own menu offers page actions that make no sense here.
 window.addEventListener("contextmenu", (event) => {

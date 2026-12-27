@@ -11,6 +11,7 @@ import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { Shortcuts } from "./Shortcuts"
+import { Sync } from "./Sync"
 import { Themes } from "./Themes"
 import type { Settings } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
@@ -22,6 +23,7 @@ const SECTIONS: Record<SettingsSection, string> = {
   profiles: "Profiles",
   shortcuts: "Shortcuts",
   ai: "AI",
+  sync: "Sync",
 }
 
 export default function SettingsView({ section }: { section: SettingsSection }) {
@@ -36,7 +38,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [control])
-  const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai }[section]
+  const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync }[section]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 border-b pr-7 pl-5">

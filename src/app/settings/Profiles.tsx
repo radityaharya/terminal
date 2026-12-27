@@ -72,8 +72,10 @@ export function Profiles() {
           groups={groups.map(([name]) => name)}
           onCancel={() => setEditing(null)}
           onSave={(profile) => {
+            // A sync may have changed the rest of it while the dialog was open.
+            const changed = Object.fromEntries(Object.entries(profile).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(editing[field as keyof Profile])))
             const known = profiles.some((other) => other.id === profile.id)
-            save(known ? profiles.map((other) => (other.id === profile.id ? profile : other)) : [...profiles, profile])
+            save(known ? profiles.map((other) => (other.id === profile.id ? { ...other, ...changed } : other)) : [...profiles, profile])
             setEditing(null)
           }}
         />

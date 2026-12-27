@@ -1,10 +1,11 @@
 //! What sync remembers between runs, in a file of its own. Never a secret, and of keys only
 //! their names and times.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::engine_keys::{AI_KEY, SSH_KEY};
 use super::format::{Document, hex, random};
 use super::records::View;
 
@@ -13,22 +14,91 @@ use super::records::View;
 pub struct State {
     /// The vault this device joined. Without one, sync is off.
     pub vault: Option<String>,
+    /// The bucket's.
+    pub address: String,
     /// Made anew each time this device joins.
     pub device: String,
     /// None until the first sync, which joins.
     pub data: Option<Synced>,
-    /// Whether the user turned on key sync here.
+    pub choices: Choices,
+    pub keys_etag: Option<String>,
+    /// The records of `keys` without their values.
+    pub known_keys: Document,
+    /// The vault this one replaced, until its objects are deleted.
+    pub replaced: Option<String>,
+    /// In milliseconds since 1970.
+    pub last_sync: Option<i64>,
+}
+
+/// What the user decided about keys here. It can change while a sync runs.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Choices {
+    /// Whether key sync is on here.
     pub keys: bool,
     /// The fingerprints of the ssh keys the user picked here.
     pub picked: BTreeSet<String>,
     pub ai_key: bool,
-    pub keys_etag: Option<String>,
-    /// The records of `keys` without their values.
-    pub known_keys: Document,
-    /// Keys that were saved here once, so they don't come back by themselves.
-    pub brought_in: BTreeSet<String>,
-    /// In milliseconds since 1970.
-    pub last_sync: Option<i64>,
+    /// What the bucket doesn't have yet, by `type/id`.
+    pub wishes: BTreeMap<String, Wish>,
+    /// Something was turned on, so the bucket's keys count as new here.
+    pub fresh: bool,
+    /// Counts the user's decisions, so a sync sees when there was another one.
+    pub turn: u64,
+}
+
+impl Choices {
+    pub fn wish(&mut self, kind: &str, id: &str, wish: Wish) {
+        self.wishes.insert(format!("{kind}/{id}"), wish);
+    }
+
+    /// Off, only what still has to be deleted is kept, for when it is on again.
+    pub fn turn_on(&mut self, on: bool) {
+        let wishes = std::mem::take(&mut self.wishes);
+        *self = Self { keys: on, turn: self.turn, fresh: on, ..Self::default() };
+        self.wishes = wishes.into_iter().filter(|(_, wish)| *wish == Wish::Delete).collect();
+    }
+
+    pub fn pick(&mut self, fingerprint: &str, on: bool) {
+        if on {
+            self.picked.insert(fingerprint.into());
+        } else {
+            self.picked.remove(fingerprint);
+        }
+        self.wish(SSH_KEY, fingerprint, if on { Wish::Add } else { Wish::Delete });
+    }
+
+    /// `known` are the servers whose keys the bucket has.
+    pub fn choose_ai_key(&mut self, on: bool, origin: Option<&str>, known: impl IntoIterator<Item = String>) {
+        self.ai_key = on;
+        self.fresh |= on;
+        self.wishes.retain(|id, _| !id.starts_with(AI_KEY));
+        if on {
+            origin.into_iter().for_each(|origin| self.wish(AI_KEY, origin, Wish::Add));
+        } else {
+            // Also the one in use, which may be on its way.
+            let servers = known.into_iter().chain(origin.map(String::from));
+            servers.for_each(|origin| self.wish(AI_KEY, &origin, Wish::Delete));
+        }
+    }
+
+    /// The same choices for a new vault, which has nothing yet.
+    pub fn again(mut self) -> Self {
+        self.wishes.clear();
+        for fingerprint in self.picked.clone() {
+            self.wish(SSH_KEY, &fingerprint, Wish::Add);
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Wish {
+    /// Unless the bucket has one, which then stays.
+    Add,
+    Replace,
+    Delete,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -46,14 +116,13 @@ impl Default for State {
     fn default() -> Self {
         Self {
             vault: None,
+            address: String::new(),
             device: hex(&random::<16>()),
             data: None,
-            keys: false,
-            picked: BTreeSet::new(),
-            ai_key: false,
+            choices: Choices::default(),
             keys_etag: None,
             known_keys: Document::default(),
-            brought_in: BTreeSet::new(),
+            replaced: None,
             last_sync: None,
         }
     }

@@ -2,7 +2,7 @@
 //! the interface can save or remove it, and ask whether there is one.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use keyring_core::{Entry, Error as KeyringError, api::CredentialStoreApi};
@@ -16,8 +16,9 @@ use ts_rs::TS;
 use zbus_secret_service_keyring_store::Store as Keyring;
 
 use crate::guard;
+use crate::sync::service::Service;
 
-const SERVICE: &str = "app.terminal";
+pub const SERVICE: &str = "app.terminal";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 /// A reasoning model may think for minutes before its first word.
@@ -149,8 +150,9 @@ pub async fn has_ai_key(base_url: String) -> Result<bool, String> {
 
 /// An empty key removes the saved one.
 #[tauri::command]
-pub async fn save_ai_key(base_url: String, key: String) -> Result<(), String> {
+pub async fn save_ai_key(sync: State<'_, Arc<Service>>, base_url: String, key: String) -> Result<(), String> {
     let base = base(&base_url)?;
+    let sync = sync.inner().clone();
     in_background(move || {
         with_entry(&base, |entry| {
             if !key.trim().is_empty() {
@@ -160,7 +162,9 @@ pub async fn save_ai_key(base_url: String, key: String) -> Result<(), String> {
                 Err(KeyringError::NoEntry) => Ok(()),
                 other => other,
             }
-        })
+        })?;
+        sync.ai_key_saved(&base.origin().ascii_serialization(), key.trim().is_empty());
+        Ok(())
     })
     .await
 }

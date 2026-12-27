@@ -15,6 +15,12 @@ efforts: { [key in string]: string }, favourites: Array<string>, };
 
 export type Appearance = "system" | "light" | "dark";
 
+export type BucketKey = { fingerprint: string, name: string, 
+/**
+ * Empty when the key isn't what its record says. Then it can't be saved.
+ */
+kind: string, encrypted: boolean, };
+
 export type ChatError = { 
 /**
  * The HTTP status, when the server answered at all.
@@ -73,6 +79,11 @@ cpuTime: number,
  */
 at: number, memory: number, };
 
+/**
+ * The settings, and how often they changed since the start, so an older copy is never taken for a newer one.
+ */
+export type Current = { revision: number, settings: Settings, };
+
 export type CursorStyle = "bar" | "block" | "underline";
 
 export type Direction = "row" | "column";
@@ -121,7 +132,7 @@ export type ImportSummary = { added: number, updated: number, unchanged: number,
  */
 skipped: Array<string>, };
 
-export type Imported = { settings: Settings, summary: ImportSummary, };
+export type Imported = { current: Current, summary: ImportSummary, };
 
 /**
  * Named after the default theme's tokens. Washes and halos are made from these.
@@ -129,6 +140,8 @@ export type Imported = { settings: Settings, summary: ImportSummary, };
 export type InterfaceColors = { background: string, panel: string, card: string, muted: string, foreground: string, mutedForeground: string, border: string, input: string, primary: string, primaryForeground: string, brand: string, brandForeground: string, brandText: string, brandOnPrimary: string, ring: string, peach: string, success: string, destructive: string, destructiveText: string, };
 
 export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, identityFiles: Array<string>, };
+
+export type LocalKey = { fingerprint: string, path: string, kind: string, encrypted: boolean, };
 
 export type Model = { id: string, 
 /**
@@ -221,6 +234,17 @@ tabWidth: number, sidebarWidth: number, toolWidth: number,
  */
 shortcuts: { [key in string]: Array<string> }, profiles: Array<Profile>, ai: AiSettings, };
 
+export type SetupCode = { text: string, 
+/**
+ * The QR code's dark squares as an SVG path, and how many there are in a row.
+ */
+path: string, size: number, };
+
+/**
+ * What comes next while sync is set up.
+ */
+export type SetupStep = "make" | "join" | "on";
+
 export type Space = { used: number, total: number, };
 
 /**
@@ -242,7 +266,7 @@ marks: number,
  */
 front: number | null, };
 
-export type Startup = { settings: Settings, 
+export type Startup = { current: Current, 
 /**
  * The theme that is built in.
  */
@@ -255,6 +279,29 @@ setAside: string | null,
  * Whether Tabby has a config file to import.
  */
 tabbyFound: boolean, home: string, systemDark: boolean, openedWith: CommandLine | null, };
+
+/**
+ * What the first sync would do, in numbers.
+ */
+export type SyncPreview = { 
+/**
+ * Profiles.
+ */
+arriving: number, leaving: number, replaced: number, same: number, 
+/**
+ * Settings, themes and shortcuts that the bucket has another value for.
+ */
+settings: number, };
+
+export type SyncStatus = { on: boolean, address: string, syncing: boolean, 
+/**
+ * In milliseconds since 1970.
+ */
+lastSync: number | null, trouble: Trouble | null, keys: boolean, 
+/**
+ * The fingerprints of the ssh keys that are synced from here.
+ */
+picked: Array<string>, aiKey: boolean, };
 
 export type SystemSample = { 
 /**
@@ -289,3 +336,12 @@ export type Theme = { id: string, name: string, dark: Palette, light: Palette,
 font: ThemeFont | null, };
 
 export type ThemeFont = { family: string, size: number, weight: number, weightBold: number, };
+
+/**
+ * Why something didn't work, for the interface to put into words.
+ */
+export type Trouble = { code: Code, 
+/**
+ * In words, where the code says too little.
+ */
+detail: string | null, };

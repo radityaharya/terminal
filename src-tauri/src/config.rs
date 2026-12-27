@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use ts_rs::TS;
 
+use crate::guard;
 use crate::sync::state::State;
 use crate::theme::{DEFAULT_THEME, Theme};
 
@@ -277,6 +279,8 @@ pub struct Loaded<T> {
     pub first_run: bool,
     /// Where an unreadable file was moved, so nothing is lost.
     pub set_aside: Option<PathBuf>,
+    /// False when these are defaults, because there was no file or it couldn't be read.
+    pub found: bool,
 }
 
 impl Store {
@@ -320,15 +324,22 @@ impl Store {
         self.write(SYNC, state)
     }
 
+    pub fn forget_sync(&self) -> io::Result<()> {
+        match fs::remove_file(self.directory.join(SYNC)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     fn read<T: DeserializeOwned + Default>(&self, name: &str) -> Loaded<T> {
         let path = self.directory.join(name);
-        let fallback = |first_run, set_aside| Loaded { value: T::default(), first_run, set_aside };
+        let fallback = |first_run, set_aside| Loaded { value: T::default(), first_run, set_aside, found: false };
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => return fallback(error.kind() == io::ErrorKind::NotFound, None),
         };
         match serde_json::from_slice(&bytes) {
-            Ok(value) => Loaded { value, first_run: false, set_aside: None },
+            Ok(value) => Loaded { value, first_run: false, set_aside: None, found: true },
             Err(_) => {
                 let aside = path.with_extension("broken.json");
                 let moved = fs::rename(&path, &aside).is_ok();
@@ -345,6 +356,50 @@ impl Store {
         file.as_file().sync_all()?;
         file.persist(self.directory.join(name))?;
         Ok(())
+    }
+}
+
+/// The settings, and how often they changed since the start, so an older copy is never taken for a newer one.
+#[derive(Clone, Debug, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct Current {
+    pub revision: u32,
+    pub settings: Settings,
+}
+
+/// The settings in use. The interface, imports and sync all change them through here.
+pub struct Saved {
+    pub store: Store,
+    current: Mutex<Current>,
+}
+
+impl Saved {
+    pub fn new(store: Store) -> Self {
+        Self { store, current: Mutex::default() }
+    }
+
+    pub fn load(&self) -> (Current, Loaded<Settings>) {
+        let loaded = self.store.settings();
+        let mut current = guard(&self.current);
+        *current = Current { revision: current.revision + 1, settings: loaded.value.clone() };
+        (current.clone(), loaded)
+    }
+
+    pub fn settings(&self) -> Settings {
+        guard(&self.current).settings.clone()
+    }
+
+    /// Changes them in one step, on disk first.
+    pub fn update<E: From<io::Error>>(&self, change: impl FnOnce(&Settings) -> Result<Settings, E>) -> Result<Current, E> {
+        let mut current = guard(&self.current);
+        let mut settings = change(&current.settings)?;
+        settings.sanitize();
+        if settings != current.settings {
+            self.store.save_settings(&settings)?;
+            *current = Current { revision: current.revision + 1, settings };
+        }
+        Ok(current.clone())
     }
 }
 

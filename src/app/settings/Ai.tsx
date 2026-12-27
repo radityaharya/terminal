@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
 
-const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
+export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
   <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
     <label htmlFor={id} className="text-ui">
       {label}

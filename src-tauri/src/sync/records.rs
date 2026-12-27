@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use ts_rs::TS;
 
 use super::format::{Document, Name, Object, changed, is_deleted};
 use crate::config::{Jump, Profile, Settings, Target};
@@ -22,7 +24,7 @@ fn key(kind: &str, id: &str) -> String {
     format!("{kind}/{id}")
 }
 
-fn name(key: &str) -> Name {
+pub fn name(key: &str) -> Name {
     let (kind, id) = key.split_once('/').unwrap_or((key, ""));
     (kind.into(), id.into())
 }
@@ -349,8 +351,11 @@ fn with_way(mut value: Value, name: &Name, targets: Option<(&Value, &Value)>, re
     value
 }
 
-#[derive(Debug, Default, PartialEq)]
+/// What the first sync would do, in numbers.
+#[derive(Debug, Default, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts", rename = "SyncPreview")]
 pub struct Preview {
+    /// Profiles.
     pub arriving: usize,
     pub leaving: usize,
     pub replaced: usize,
@@ -381,10 +386,15 @@ pub fn preview(document: &Document, settings: &Settings, home: &Path) -> Preview
 }
 
 /// `onto` with what someone changed from `before` to `after`, so neither side undoes the other.
+/// Where both changed the same thing, `after` stays.
 pub fn rebase(onto: &Settings, before: &Settings, after: &Settings) -> Settings {
     fn values(onto: &Value, before: &Value, after: &Value, deep: bool) -> Value {
         if before == after {
             return onto.clone();
+        }
+        // Nothing else happened meanwhile, so this is taken as it is, also in its order.
+        if onto == before {
+            return after.clone();
         }
         if let (Some(onto), Some(before), Some(after)) = (onto.as_object(), before.as_object(), after.as_object()) {
             let mut next = onto.clone();

@@ -394,7 +394,8 @@ mod tests {
         let known: HashMap<_, _> = there.processes.iter().map(|process| ((process.pid, process.started), process)).collect();
         let shared: Vec<_> = here.processes.iter().filter_map(|process| Some((process, *known.get(&(process.pid, process.started))?))).collect();
         assert!(shared.len() * 10 > here.processes.len() * 9, "{} of {}", shared.len(), here.processes.len());
-        for (here, there) in &shared {
+        // The other tests run in this process and use its memory.
+        for (here, there) in shared.iter().filter(|(here, _)| here.pid != std::process::id() as i32) {
             assert!(there.memory.abs_diff(here.memory) <= here.memory / 2 + (32 << 20), "{}: {} and {}", here.name, here.memory, there.memory);
         }
         let renamed = shared.iter().filter(|(here, there)| here.name != there.name).count();

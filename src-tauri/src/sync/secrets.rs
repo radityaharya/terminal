@@ -7,17 +7,17 @@ use zbus_secret_service_keyring_store::Store as Keyring;
 use zeroize::Zeroizing;
 
 use super::bucket::Credentials;
-use super::format::Key;
+use super::format::{Key, is_hex_id};
 
-const SERVICE: &str = "app.terminal.sync";
+pub const SERVICE: &str = "app.terminal.sync";
 const CREDENTIALS: &str = "bucket";
 const VAULT_KEY: &str = "vault-key";
 
 /// Named secrets. Tests have their own, so they never touch the user's keyring.
 pub trait Secrets: Send + Sync {
-    fn get(&self, name: &str) -> Result<Option<Zeroizing<String>>, String>;
+    fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String>;
     /// None removes it.
-    fn set(&self, name: &str, secret: Option<&str>) -> Result<(), String>;
+    fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String>;
 }
 
 pub struct System;
@@ -32,8 +32,8 @@ fn explained(error: Error) -> String {
 }
 
 impl Secrets for System {
-    fn get(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
-        let entry = Keyring::new().and_then(|store| store.build(SERVICE, name, None)).map_err(explained)?;
+    fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        let entry = Keyring::new().and_then(|store| store.build(service, name, None)).map_err(explained)?;
         match entry.get_password() {
             Ok(secret) => Ok(Some(Zeroizing::new(secret))),
             Err(Error::NoEntry) => Ok(None),
@@ -41,8 +41,8 @@ impl Secrets for System {
         }
     }
 
-    fn set(&self, name: &str, secret: Option<&str>) -> Result<(), String> {
-        let entry = Keyring::new().and_then(|store| store.build(SERVICE, name, None)).map_err(explained)?;
+    fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String> {
+        let entry = Keyring::new().and_then(|store| store.build(service, name, None)).map_err(explained)?;
         let done = match secret {
             Some(secret) => entry.set_password(secret),
             None => entry.delete_credential(),
@@ -55,26 +55,33 @@ impl Secrets for System {
 }
 
 pub fn credentials(secrets: &dyn Secrets) -> Result<Option<Credentials>, String> {
-    Ok(secrets.get(CREDENTIALS)?.and_then(|code| Credentials::from_code(&code).ok()))
+    Ok(secrets.get(SERVICE, CREDENTIALS)?.and_then(|code| Credentials::from_code(&code).ok()))
 }
 
 pub fn save_credentials(secrets: &dyn Secrets, credentials: &Credentials) -> Result<(), String> {
-    secrets.set(CREDENTIALS, Some(&credentials.code()))
+    secrets.set(SERVICE, CREDENTIALS, Some(&credentials.code()))
 }
 
-pub fn vault_key(secrets: &dyn Secrets) -> Result<Option<Key>, String> {
-    let Some(text) = secrets.get(VAULT_KEY)? else { return Ok(None) };
-    let bytes = STANDARD.decode(text.as_bytes()).ok().map(Zeroizing::new);
-    Ok(bytes.and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok()).map(Zeroizing::new))
+/// The vault it belongs to, and the key.
+pub fn vault(secrets: &dyn Secrets) -> Result<Option<(String, Key)>, String> {
+    let Some(text) = secrets.get(SERVICE, VAULT_KEY)? else { return Ok(None) };
+    let read = || {
+        let (vault, encoded) = text.split_once(':')?;
+        let bytes = Zeroizing::new(STANDARD.decode(encoded).ok()?);
+        let key = Zeroizing::new(<[u8; 32]>::try_from(bytes.as_slice()).ok()?);
+        is_hex_id(vault).then(|| (vault.to_string(), key))
+    };
+    Ok(read())
 }
 
-pub fn save_vault_key(secrets: &dyn Secrets, key: &Key) -> Result<(), String> {
-    secrets.set(VAULT_KEY, Some(&Zeroizing::new(STANDARD.encode(**key))))
+pub fn save_vault(secrets: &dyn Secrets, vault: &str, key: &Key) -> Result<(), String> {
+    let encoded = Zeroizing::new(STANDARD.encode(**key));
+    secrets.set(SERVICE, VAULT_KEY, Some(&Zeroizing::new(format!("{vault}:{}", *encoded))))
 }
 
 /// Both are tried, so one that fails doesn't leave the other behind.
 pub fn forget(secrets: &dyn Secrets) -> Result<(), String> {
-    let (credentials, key) = (secrets.set(CREDENTIALS, None), secrets.set(VAULT_KEY, None));
+    let (credentials, key) = (secrets.set(SERVICE, CREDENTIALS, None), secrets.set(SERVICE, VAULT_KEY, None));
     credentials.and(key)
 }
 
@@ -90,15 +97,16 @@ pub mod tests {
     pub struct Memory(Mutex<HashMap<String, String>>);
 
     impl Secrets for Memory {
-        fn get(&self, name: &str) -> Result<Option<Zeroizing<String>>, String> {
-            Ok(self.0.lock().unwrap().get(name).cloned().map(Zeroizing::new))
+        fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+            Ok(self.0.lock().unwrap().get(&format!("{service} {name}")).cloned().map(Zeroizing::new))
         }
 
-        fn set(&self, name: &str, secret: Option<&str>) -> Result<(), String> {
+        fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String> {
+            let name = format!("{service} {name}");
             let mut all = self.0.lock().unwrap();
             match secret {
-                Some(secret) => drop(all.insert(name.into(), secret.into())),
-                None => drop(all.remove(name)),
+                Some(secret) => drop(all.insert(name, secret.into())),
+                None => drop(all.remove(&name)),
             }
             Ok(())
         }
@@ -107,16 +115,17 @@ pub mod tests {
     #[test]
     fn secrets_come_back_as_they_were_and_can_be_forgotten() {
         let secrets = Memory::default();
-        assert!(credentials(&secrets).unwrap().is_none() && vault_key(&secrets).unwrap().is_none());
+        assert!(credentials(&secrets).unwrap().is_none() && vault(&secrets).unwrap().is_none());
         let all = vectors();
         let code = all["setupCode"]["text"].as_str().unwrap();
         save_credentials(&secrets, &Credentials::from_code(code).unwrap()).unwrap();
         let key: Key = Zeroizing::new(random());
-        save_vault_key(&secrets, &key).unwrap();
+        save_vault(&secrets, &"0a".repeat(16), &key).unwrap();
         assert_eq!(*credentials(&secrets).unwrap().unwrap().code(), code);
-        assert_eq!(*vault_key(&secrets).unwrap().unwrap(), *key);
+        let (id, saved) = vault(&secrets).unwrap().unwrap();
+        assert_eq!((id, *saved), ("0a".repeat(16), *key));
         forget(&secrets).unwrap();
-        assert!(credentials(&secrets).unwrap().is_none() && vault_key(&secrets).unwrap().is_none());
+        assert!(credentials(&secrets).unwrap().is_none() && vault(&secrets).unwrap().is_none());
     }
 
     #[test]

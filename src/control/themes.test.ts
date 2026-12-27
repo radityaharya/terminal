@@ -18,10 +18,10 @@ async function open(themes: Theme[] = [dusk]) {
   } as unknown as Settings
   const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0, quits: 0 }
   const backend: Partial<Backend> = {
-    startup: async () => ({ settings, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
-    saveSettings: async (next) => {
+    startup: async () => ({ current: { revision: 1, settings }, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    saveSettings: async (_, next) => {
       fake.saved.push(next)
-      return next
+      return { revision: fake.saved.length + 1, settings: next }
     },
     saveTabs: async () => {},
     busySessions: async () => [],

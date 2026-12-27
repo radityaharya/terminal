@@ -45,6 +45,10 @@ impl Address {
             .then(|| Self { host: host.into(), account: account.into(), bucket: bucket.into() })
     }
 
+    pub fn text(&self) -> String {
+        format!("{}/{}", self.endpoint(), self.bucket)
+    }
+
     fn endpoint(&self) -> String {
         format!("https://{}", self.host)
     }

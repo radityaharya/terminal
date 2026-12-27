@@ -1,7 +1,34 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, ContainerUsage, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup, SystemSample, Theme } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
+
+/** Sync between computers. What fails throws a `Trouble`. */
+export interface SyncBackend {
+  status(): Promise<SyncStatus>
+  now(): Promise<void>
+  connect(address: string, token: string): Promise<SetupStep>
+  connectWithCode(code: string): Promise<SetupStep>
+  /** With the bucket in use, after its vault was replaced or deleted. */
+  connectAgain(): Promise<SetupStep>
+  madePassphrase(): Promise<string>
+  /** Tells what turning sync on would do. Only `confirm` does it. */
+  unlock(passphrase: string): Promise<SyncPreview>
+  confirm(): Promise<SetupStep>
+  cancel(): Promise<void>
+  replaceToken(token: string): Promise<void>
+  changePassphrase(passphrase: string): Promise<void>
+  setupCode(): Promise<SetupCode>
+  turnOff(): Promise<void>
+  startOver(passphrase: string): Promise<void>
+  chooseKeys(on: boolean): Promise<void>
+  chooseKey(fingerprint: string, on: boolean): Promise<void>
+  chooseAiKey(on: boolean): Promise<void>
+  localKeys(): Promise<LocalKey[]>
+  bucketKeys(): Promise<BucketKey[]>
+  /** Returns the path it was saved at. */
+  saveKey(fingerprint: string): Promise<string>
+}
 
 /** Everything the interface asks of Rust. */
 export interface Backend {
@@ -18,7 +45,8 @@ export interface Backend {
   closeSession(pane: string): Promise<void>
   busySessions(panes: string[]): Promise<string[]>
   sessionDirectory(pane: string): Promise<string | null>
-  saveSettings(settings: Settings): Promise<Settings>
+  /** Changes only what differs between the two, because something else may have changed meanwhile. */
+  saveSettings(before: Settings, after: Settings): Promise<Current>
   saveTabs(tabs: SavedTabs): Promise<void>
   importTabby(): Promise<Imported>
   monospaceFonts(): Promise<string[]>
@@ -46,6 +74,7 @@ export interface Backend {
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   quit(): Promise<void>
+  sync: SyncBackend
 }
 
 const EVENT = 1
@@ -71,7 +100,7 @@ export const tauriBackend: Backend = {
   closeSession: (pane) => invoke("close_session", { pane }),
   busySessions: (panes) => invoke("busy_sessions", { panes }),
   sessionDirectory: (pane) => invoke("session_directory", { pane }),
-  saveSettings: (settings) => invoke("save_settings", { settings }),
+  saveSettings: (before, after) => invoke("save_settings", { before, after }),
   saveTabs: (tabs) => invoke("save_tabs", { tabs }),
   importTabby: () => invoke("import_tabby"),
   monospaceFonts: () => invoke("monospace_fonts"),
@@ -94,4 +123,26 @@ export const tauriBackend: Backend = {
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   quit: () => invoke("quit"),
+  sync: {
+    status: () => invoke("sync_status"),
+    now: () => invoke("sync_now"),
+    connect: (address, token) => invoke("sync_connect", { address, token }),
+    connectWithCode: (code) => invoke("sync_connect_with_code", { code }),
+    connectAgain: () => invoke("sync_connect_again"),
+    madePassphrase: () => invoke("sync_made_passphrase"),
+    unlock: (passphrase) => invoke("sync_unlock", { passphrase }),
+    confirm: () => invoke("sync_confirm"),
+    cancel: () => invoke("sync_cancel"),
+    replaceToken: (token) => invoke("sync_replace_token", { token }),
+    changePassphrase: (passphrase) => invoke("sync_change_passphrase", { passphrase }),
+    setupCode: () => invoke("sync_setup_code"),
+    turnOff: () => invoke("sync_turn_off"),
+    startOver: (passphrase) => invoke("sync_start_over", { passphrase }),
+    chooseKeys: (on) => invoke("sync_choose_keys", { on }),
+    chooseKey: (fingerprint, on) => invoke("sync_choose_key", { fingerprint, on }),
+    chooseAiKey: (on) => invoke("sync_choose_ai_key", { on }),
+    localKeys: () => invoke("sync_local_keys"),
+    bucketKeys: () => invoke("sync_bucket_keys"),
+    saveKey: (fingerprint) => invoke("sync_save_key", { fingerprint }),
+  },
 }

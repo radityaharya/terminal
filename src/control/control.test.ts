@@ -40,7 +40,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
   const startup: Startup = {
-    settings,
+    current: { revision: 1, settings },
     defaultTheme: madeTheme("default", "Default"),
     tabs: options.tabs ?? { tabs: [], active: 0 },
     firstRun: false,
@@ -53,9 +53,9 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
   const backend: Partial<Backend> = {
     startup: async () => startup,
     busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)),
-    saveSettings: async (next) => {
+    saveSettings: async (_, next) => {
       saved.settings.push(next)
-      return next
+      return { revision: saved.settings.length + 1, settings: next }
     },
     saveTabs: async (tabs) => void saved.tabs.push(tabs),
     readClipboard: async () => fake.clipboard,
@@ -404,4 +404,27 @@ test("a dragged width shows at once, and is saved only when it is let go", async
   control.resize(null)
   expect(fake.saved.settings.at(-1)?.toolWidth).toBe(500)
   expect(widthOf(store.getState(), "toolWidth")).toBe(500)
+})
+
+test("what a sync brings in during a save is shown after it, and an older answer is not", async () => {
+  const { control, store } = await open()
+  const now = () => store.getState().settings
+  const saving = control.changeSettings({ fontSize: 20 })
+  // Rust had this before the save reached it, so it doesn't have the change yet.
+  control.settingsArrived({ revision: 2, settings: { ...settings, copyOnSelect: false } })
+  expect([now().fontSize, now().copyOnSelect]).toEqual([20, true])
+  control.settingsArrived({ revision: 9, settings: { ...settings, fontSize: 20, copyOnSelect: false } })
+  await saving
+  expect([now().fontSize, now().copyOnSelect]).toEqual([20, false])
+  control.settingsArrived({ revision: 3, settings })
+  expect(now().fontSize).toBe(20)
+})
+
+test("a change that couldn't be saved doesn't stay on the screen", async () => {
+  const { control, store, backend } = await open()
+  backend.saveSettings = async () => {
+    throw new Error("The disk is full.")
+  }
+  expect((await control.changeSettings({ fontSize: 20 })).ok).toBe(false)
+  expect(store.getState().settings.fontSize).toBe(13)
 })

@@ -12,7 +12,14 @@ use super::state::{State, Synced};
 use super::way::resolve;
 use crate::config::Settings;
 
-const ATTEMPTS: usize = 5;
+pub const ATTEMPTS: usize = 5;
+
+/// A short time, so two devices don't keep getting in each other's way.
+pub fn wait(attempt: usize) {
+    if attempt > 0 {
+        sleep(Duration::from_millis(50 + u64::from(random::<1>()[0]) * 2));
+    }
+}
 
 /// The app around the engine.
 pub trait Device {
@@ -31,11 +38,11 @@ pub struct Vault<'a> {
 }
 
 impl Vault<'_> {
-    fn name(&self, kind: Kind) -> String {
+    pub fn name(&self, kind: Kind) -> String {
         format!("{}{}/{}", self.prefix, self.id, kind.name())
     }
 
-    fn check(&self) -> Result<(), Code> {
+    pub fn check(&self) -> Result<(), Code> {
         match self.objects.get(&format!("{}vault.json", self.prefix), None)? {
             Got::Found { body, .. } if Header::read(&body)?.vault == self.id => Ok(()),
             Got::Found { .. } => Err(Code::VaultChanged),
@@ -45,9 +52,7 @@ impl Vault<'_> {
 
     pub fn sync_data(&self, device: &dyn Device, state: &mut State, home: &Path, now: i64) -> Result<(), Code> {
         for attempt in 0..ATTEMPTS {
-            if attempt > 0 {
-                sleep(Duration::from_millis(50 + u64::from(random::<1>()[0]) * 2));
-            }
+            wait(attempt);
             self.check()?;
             if self.attempt(device, state, home, now)? {
                 state.last_sync = Some(now);
@@ -118,7 +123,7 @@ impl Vault<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -126,14 +131,34 @@ mod tests {
     use super::super::records::{rebase, tests::server};
     use super::*;
 
-    const ID: &str = "00112233445566778899aabbccddeeff";
+    pub const ID: &str = "00112233445566778899aabbccddeeff";
 
     #[derive(Default)]
-    struct Fake {
-        files: Mutex<HashMap<String, (Vec<u8>, usize)>>,
+    pub struct Fake {
+        pub files: Mutex<HashMap<String, (Vec<u8>, usize)>>,
         /// How many of the next writes another device beats.
-        beaten: Mutex<usize>,
-        offline: Mutex<bool>,
+        pub beaten: Mutex<usize>,
+        pub offline: Mutex<bool>,
+    }
+
+    impl Fake {
+        fn path(name: &str) -> String {
+            format!("test-x/{ID}/{name}")
+        }
+
+        pub fn has(&self, name: &str) -> bool {
+            self.files.lock().unwrap().contains_key(&Self::path(name))
+        }
+
+        pub fn body(&self, name: &str) -> Vec<u8> {
+            self.files.lock().unwrap()[&Self::path(name)].0.clone()
+        }
+
+        pub fn replace(&self, name: &str, body: Vec<u8>) {
+            let mut files = self.files.lock().unwrap();
+            let file = files.get_mut(&Self::path(name)).unwrap();
+            *file = (body, file.1 + 1);
+        }
     }
 
     impl Objects for Fake {
@@ -223,7 +248,7 @@ mod tests {
         }
     }
 
-    fn bucket() -> Fake {
+    pub fn bucket() -> Fake {
         let fake = Fake::default();
         let header = Header::wrap(ID, &Key::default(), "made up for tests").unwrap();
         fake.files.lock().unwrap().insert("test-x/vault.json".into(), (header.write(), 1));

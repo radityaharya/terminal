@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { Palette, Profile, Settings, Startup, Theme } from "@/ipc/bindings"
+import type { Palette, Profile, Settings, Startup, SyncStatus, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
@@ -39,7 +39,7 @@ export type Tab = {
   maximized: string | null
 }
 
-export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai"
+export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
 export type ToolId = "ai" | "docker" | "monitor"
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection }
 
@@ -63,6 +63,7 @@ export type AppState = {
   activeTab: string | null
   panes: Record<string, Pane>
   settings: Settings
+  sync: SyncStatus
   /** The theme that is built in. */
   defaultTheme: Theme
   draft: Draft | null
@@ -90,7 +91,7 @@ export type AppState = {
 
 export const initialState = (startup: Startup): Partial<AppState> => ({
   loaded: true,
-  settings: startup.settings,
+  settings: startup.current.settings,
   defaultTheme: startup.defaultTheme,
   home: startup.home,
   tabbyFound: startup.tabbyFound,
@@ -104,6 +105,7 @@ export const createAppStore = () =>
     activeTab: null,
     panes: {},
     settings: { profiles: [], themes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
+    sync: { on: false, address: "", syncing: false, lastSync: null, trouble: null, keys: false, picked: [], aiKey: false },
     defaultTheme: {} as Theme,
     draft: null,
     home: "",
