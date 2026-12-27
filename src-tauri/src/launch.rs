@@ -13,7 +13,7 @@ use crate::session::Launch;
 const ZSHENV: &str = include_str!("../shell/zshenv");
 
 /// More than anyone needs, and few enough to keep the command line short.
-const MOST_HOPS: usize = 8;
+pub const MOST_HOPS: usize = 8;
 
 pub fn launch(
     target: Option<&Target>,
@@ -43,16 +43,16 @@ pub fn launch(
 }
 
 #[derive(Debug, PartialEq)]
-struct Hop<'a> {
-    host: &'a str,
-    user: &'a str,
-    port: Option<u16>,
-    identity_files: &'a [String],
+pub struct Hop<'a> {
+    pub host: &'a str,
+    pub user: &'a str,
+    pub port: Option<u16>,
+    pub identity_files: &'a [String],
 }
 
 /// Every server on the way, nearest first. A profile used as a jump host brings
 /// its own jump hosts along; one that is already on the way is not repeated.
-fn route<'a>(
+pub fn route<'a>(
     jumps: &'a [Jump],
     profiles: &'a [Profile],
     target: Option<&Target>,

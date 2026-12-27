@@ -4,6 +4,7 @@
 mod bucket;
 mod format;
 mod records;
+mod way;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
