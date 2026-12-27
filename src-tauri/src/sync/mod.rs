@@ -5,6 +5,7 @@ mod bucket;
 mod format;
 mod keys;
 mod records;
+mod secrets;
 mod way;
 
 use serde::{Deserialize, Serialize};
