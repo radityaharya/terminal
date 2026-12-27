@@ -253,6 +253,11 @@ fn overlay(old: &Value, before: &Value, after: &Value) -> Value {
             for (key, value) in after {
                 let value = match (old.get(key), before.get(key)) {
                     (Some(old), Some(before)) => overlay(old, before, value),
+                    // Added on two devices. What only the other one knows of it stays.
+                    (Some(old), None) if says(old, value) => old.clone(),
+                    (Some(old), None) if old.is_object() && value.is_object() && old.get("type") == value.get("type") => {
+                        overlay(old, &json!({}), value)
+                    }
                     _ => value.clone(),
                 };
                 next.insert(key.clone(), value);
@@ -678,5 +683,15 @@ pub mod tests {
         // Someone edited what was deleted elsewhere meanwhile: the edit brings it back.
         let gone = Settings { profiles: vec![], ..before.clone() };
         assert_eq!(rebase(&gone, &before, &user).profiles.iter().filter(|profile| profile.name == "Mine").count(), 1);
+    }
+
+    #[test]
+    fn a_profile_added_on_two_devices_keeps_what_only_one_knows() {
+        let there = json!({ "name": "A", "target": { "type": "ssh", "host": "a", "later": 1, "jumps": [{ "host": "j", "later": 2 }] } });
+        let here = json!({ "name": "B", "target": { "type": "ssh", "host": "b", "jumps": [{ "host": "j" }] } });
+        let both = json!({ "name": "B", "target": { "type": "ssh", "host": "b", "later": 1, "jumps": [{ "host": "j", "later": 2 }] } });
+        assert_eq!(overlay(&there, &json!({}), &here), both);
+        let local = json!({ "target": { "type": "local", "program": "sh" } });
+        assert_eq!(overlay(&there, &json!({}), &local)["target"], local["target"]);
     }
 }

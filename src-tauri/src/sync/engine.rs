@@ -536,4 +536,48 @@ pub mod tests {
             assert_eq!(settings.ai.favourites, list(&["a"]));
         }
     }
+
+    #[test]
+    fn entries_added_on_two_devices_are_both_kept_after_a_lost_write() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        let add = |computer: &Computer, model: &str| drop(computer.settings.borrow_mut().ai.efforts.insert(model.into(), "high".into()));
+        add(&a, "maple");
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        add(&a, "birch");
+        a.settings.borrow_mut().ai.efforts.remove("maple");
+        a.settings.borrow_mut().profiles.clear();
+        *bucket.lost.lock().unwrap() = Some(Lost::Write);
+        assert!(a.sync(&bucket, 3).is_err());
+        add(&b, "oak");
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        b.sync(&bucket, 6).unwrap();
+        for computer in [a, b] {
+            let settings = computer.settings.borrow();
+            assert_eq!(settings.ai.efforts.keys().collect::<Vec<_>>(), ["birch", "oak"]);
+            assert!(settings.profiles.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_field_put_back_elsewhere_stays_so_when_the_write_is_known_to_have_arrived() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        let old = b.settings.borrow().profiles[0].name.clone();
+        a.settings.borrow_mut().profiles[0].name = "Mine".into();
+        a.settings.borrow_mut().line_padding = 9;
+        *bucket.lost.lock().unwrap() = Some(Lost::Answer);
+        assert!(a.sync(&bucket, 3).is_err());
+        b.sync(&bucket, 4).unwrap();
+        assert_eq!(b.settings.borrow().profiles[0].name, "Mine");
+        b.settings.borrow_mut().profiles[0].name = old.clone();
+        b.sync(&bucket, 5).unwrap();
+        a.sync(&bucket, 6).unwrap();
+        b.sync(&bucket, 7).unwrap();
+        for computer in [a, b] {
+            assert_eq!(computer.settings.borrow().profiles[0].name, old);
+        }
+    }
 }

@@ -152,28 +152,24 @@ impl Synced {
     /// Counts what did reach the bucket as synced, so undoing it is a new change, and what another
     /// device wrote after it is newer.
     pub fn note_arrived(&mut self, bucket: &Document) {
-        for Sent { id, at, by, mut shown } in std::mem::take(&mut self.sent) {
-            let name = name(&id);
-            let Some(record) = bucket.records.get(&name).filter(|record| stamp(record) >= (at, by.as_str())) else { continue };
-            // It may also have been written without knowing of this one. Then a field of a profile or
-            // theme that is still as it was before has yet to be changed.
-            if stamp(record) != (at, by.as_str())
-                && matches!(name.0.as_str(), "profile" | "theme")
-                && let (Some(Value::Object(shown)), Some(before)) = (&mut shown, self.applied.get(&id))
-            {
-                for (field, value) in shown {
-                    let there = record.get("value").and_then(|value| value.get(field));
-                    if let (Some(there), Some(before)) = (there, before.get(field))
-                        && says(there, before)
-                    {
-                        value.clone_from(before);
-                    }
-                }
+        let sent = std::mem::take(&mut self.sent);
+        let at = |sent: &Sent| Some(stamp(bucket.records.get(&name(&sent.id))?));
+        // They were all in one write, so one of them is proof for the others.
+        let arrived = sent.iter().any(|sent| at(sent) == Some((sent.at, &sent.by)));
+        for sent in sent {
+            if at(&sent).is_none_or(|at| at < (sent.at, &sent.by)) {
+                continue;
             }
+            let name = name(&sent.id);
+            let record = &bucket.records[&name];
+            let shown = match (sent.shown, self.applied.get(&sent.id)) {
+                (shown, Some(before)) if !arrived => without_proof(shown.as_ref(), before, record.get("value")),
+                (shown, _) => shown,
+            };
             self.document.records.insert(name, record.clone());
             match shown {
-                Some(shown) => self.applied.insert(id, shown),
-                None => self.applied.remove(&id),
+                Some(shown) => self.applied.insert(sent.id, shown),
+                None => self.applied.remove(&sent.id),
             };
         }
     }
@@ -191,6 +187,33 @@ impl Synced {
         }
         true
     }
+}
+
+/// What counts as synced of a change from `before` to `shown` that may not have arrived. Where the
+/// bucket still has the old value, the change is yet to be made. Any other value there is newer.
+fn without_proof(shown: Option<&Value>, before: &Value, there: Option<&Value>) -> Option<Value> {
+    if there.is_some_and(|there| says(there, before) && says(before, there)) {
+        return Some(before.clone());
+    }
+    let (Some(Value::Object(shown)), Value::Object(before), Some(Value::Object(there))) = (shown, before, there) else {
+        return shown.cloned();
+    };
+    let mut next = serde_json::Map::new();
+    for key in shown.keys().chain(before.keys().filter(|key| !shown.contains_key(*key))) {
+        let value = match (shown.get(key), before.get(key), there.get(key)) {
+            // It was added here, and the bucket doesn't have it.
+            (Some(_), None, None) => None,
+            // One server is never made of two. Fields that only others know don't count.
+            (shown, Some(before), Some(there)) if key == "target" => Some(if says(there, before) { before } else { shown.unwrap_or(before) }.clone()),
+            (_, Some(before), Some(there)) if says(there, before) && !there.is_object() => Some(before.clone()),
+            (shown, Some(before), there) => without_proof(shown, before, there),
+            (shown, None, _) => shown.cloned(),
+        };
+        if let Some(value) = value {
+            next.insert(key.clone(), value);
+        }
+    }
+    Some(Value::Object(next))
 }
 
 impl Default for State {
