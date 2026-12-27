@@ -102,9 +102,10 @@ export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
   const tool = useApp((state) => state.tool)
+  const defaultTheme = useApp((state) => state.defaultTheme)
   const items = useMemo(
-    () =>
-      ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
+    () => [
+      ...ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
@@ -117,7 +118,19 @@ export function Commands() {
           },
         }
       }),
-    [control, settings, tool],
+      ...control.listThemes().map(({ id, name, inUse }): Item => ({
+        id: `theme-${id}`,
+        group: "Themes",
+        label: name,
+        detail: inUse ? "In use" : undefined,
+        terms: "use switch theme colours",
+        run: () => {
+          control.showTerminal()
+          void control.chooseTheme(id).then((result) => control.report(result))
+        },
+      })),
+    ],
+    [control, settings, tool, defaultTheme],
   )
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }

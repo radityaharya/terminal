@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
 import type { Profile, SavedTabs, Settings, Startup } from "@/ipc/bindings"
+import { madeTheme } from "@/theme/made"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import type { Result } from "./result"
@@ -19,9 +20,8 @@ const server: Profile = {
 
 const settings = {
   appearance: "dark",
-  darkScheme: "Dark",
-  lightScheme: "Light",
-  schemes: [{ name: "Dark" }, { name: "Light" }],
+  theme: "default",
+  themes: [],
   fontSize: 13,
   copyOnSelect: true,
   restoreTabs: true,
@@ -40,6 +40,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
   const startup: Startup = {
     settings,
+    defaultTheme: madeTheme("default", "Default"),
     tabs: options.tabs ?? { tabs: [], active: 0 },
     firstRun: false,
     setAside: null,

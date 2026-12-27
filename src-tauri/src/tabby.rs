@@ -7,9 +7,8 @@ use serde::Serialize;
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::config::{
-    ColorScheme, CursorStyle, Jump, Profile, ProfileIcon, RightClick, Settings, Target,
-};
+use crate::config::{CursorStyle, Jump, Profile, ProfileIcon, RightClick, Settings, Target};
+use crate::theme::{ColorScheme, Theme, imported_id};
 
 /// Keeps imported profiles apart from the user's own, so a repeat updates them.
 const ID_PREFIX: &str = "tabby:";
@@ -103,24 +102,25 @@ fn import_terminal(terminal: &Value, appearance: &Value, settings: &mut Settings
     );
 
     for custom in terminal["customColorSchemes"].as_array().into_iter().flatten() {
-        if let Some(scheme) = color_scheme(custom) {
-            add_scheme(settings, scheme);
+        if let Some((name, scheme)) = color_scheme(custom) {
+            add_theme(settings, Theme::with_scheme(&imported_id(&name), &name, scheme));
         }
     }
-    if let Some(scheme) = color_scheme(&terminal["colorScheme"]) {
-        settings.dark_scheme = scheme.name.clone();
-        add_scheme(settings, scheme);
-    }
-    if let Some(scheme) = color_scheme(&terminal["lightColorScheme"]) {
-        settings.light_scheme = scheme.name.clone();
-        add_scheme(settings, scheme);
+    let (dark, light) =
+        (color_scheme(&terminal["colorScheme"]), color_scheme(&terminal["lightColorScheme"]));
+    if let Some(name) = dark.as_ref().or(light.as_ref()).map(|(name, _)| name.clone()) {
+        let (dark, light) = (dark.map(|(_, scheme)| scheme), light.map(|(_, scheme)| scheme));
+        // The pair in use replaces a theme of that name, which would hold only one half.
+        let id = imported_id(&name);
+        settings.theme.clone_from(&id);
+        add_theme(settings, Theme::with_schemes(&id, &name, dark, light));
     }
 }
 
-fn add_scheme(settings: &mut Settings, scheme: ColorScheme) {
-    match settings.schemes.iter_mut().find(|known| known.name == scheme.name) {
-        Some(known) => *known = scheme,
-        None => settings.schemes.push(scheme),
+fn add_theme(settings: &mut Settings, theme: Theme) {
+    match settings.themes.iter_mut().find(|known| known.id == theme.id) {
+        Some(known) => *known = theme,
+        None => settings.themes.push(theme),
     }
 }
 
@@ -137,19 +137,22 @@ fn color(value: &Value) -> Option<String> {
     }
 }
 
-fn color_scheme(value: &Value) -> Option<ColorScheme> {
+fn color_scheme(value: &Value) -> Option<(String, ColorScheme)> {
     let colors: Vec<_> = value["colors"].as_array()?.iter().filter_map(color).collect();
     let foreground = color(&value["foreground"])?;
     let background = color(&value["background"])?;
-    (colors.len() == 16).then(|| ColorScheme {
-        name: text(&value["name"]).unwrap_or("Imported").into(),
+    if colors.len() != 16 {
+        return None;
+    }
+    let scheme = ColorScheme {
         cursor: color(&value["cursor"]).unwrap_or_else(|| foreground.clone()),
         cursor_text: color(&value["cursorAccent"]).unwrap_or_else(|| background.clone()),
         selection: color(&value["selection"]).unwrap_or_else(|| colors[8].clone()),
         foreground,
         background,
         colors,
-    })
+    };
+    Some((text(&value["name"]).unwrap_or("Imported").into(), scheme))
 }
 
 /// Tabby's name for an action, and ours.
@@ -447,10 +450,13 @@ mod tests {
         assert_eq!(settings.cursor_style, CursorStyle::Underline);
         assert_eq!(settings.right_click, RightClick::Menu);
         assert_eq!(settings.scrollback_lines, 12_000);
-        assert_eq!(settings.dark_scheme, "Dusk");
-        let dusk = settings.schemes.iter().find(|scheme| scheme.name == "Dusk").unwrap();
+        let theme = settings.themes.iter().find(|theme| theme.id == settings.theme).unwrap();
+        let dusk = &theme.dark.terminal;
+        assert_eq!(theme.name, "Dusk");
         assert_eq!((dusk.cursor.as_str(), dusk.colors[1].as_str()), ("#ffcc00", "#ff0000"));
-        assert_eq!(settings.light_scheme, ColorScheme::light().name);
+        assert_eq!(theme.light, Theme::default_theme().light);
+        assert_eq!(theme.dark.interface, Theme::default_theme().dark.interface);
+        assert!(settings.themes.iter().all(Theme::is_valid));
     }
 
     #[test]
