@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { HERE } from "@/control/store"
 import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
@@ -33,7 +34,7 @@ function useSamples(withContainers: boolean) {
     let frame = 0
     let before: ContainerUsage[] | null = null
     const look = async () => {
-      const [sample, usage] = await Promise.all([control.systemSample(), withContainers ? control.dockerUsage() : null])
+      const [sample, usage] = await Promise.all([control.systemSample(), withContainers ? control.dockerUsage(HERE) : null])
       if (!on) return
       if (!sample.ok) return setProblem(sample.error.message)
       const now = usage?.ok ? usage.value : null
@@ -70,7 +71,7 @@ export default function MonitorTool() {
   return (
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <ToolHeader title="Monitor" detail={problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"} />
+      <ToolHeader title="Monitor" detail={`This computer · ${problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"}`} />
       {problem ? (
         <div role="alert" className="m-auto">
           <EmptyState title={problem}>

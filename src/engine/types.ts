@@ -6,7 +6,7 @@ export type Scroll = { lines: number } | { pages: number } | "top" | "bottom"
 export type Look = { settings: Settings; theme: Theme; dark: boolean; fontSize: number }
 
 /** A profile, or a command with its arguments, or else the login shell. */
-export type Program = { profile: string | null; command: string[] | null; cwd: string | null }
+export type Program = { profile: string | null; command: string[] | null; machine: string | null; cwd: string | null }
 
 /** What a pane tells the control layer. */
 export type PaneHooks = {

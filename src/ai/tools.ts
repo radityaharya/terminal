@@ -1,7 +1,7 @@
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { done, failed, type Result } from "@/control/result"
-import { themeOf } from "@/control/store"
+import { type Machine, themeOf } from "@/control/store"
 import type { DockerAction, DockerKind, Profile, Settings, Stamp } from "@/ipc/bindings"
 
 export type Arguments = Record<string, unknown>
@@ -12,6 +12,8 @@ export type ToolContext = {
   signal: AbortSignal
   /** What the named pane was when the action was asked for, where the tool types. */
   stamp?: Stamp | null
+  /** Where the tool acts, settled before the question shows. */
+  machine: Machine
 }
 
 export type Tool = {
@@ -20,9 +22,11 @@ export type Tool = {
   required?: string[]
   /** It types into a pane, so a yes only counts while the same program is waiting there. */
   types?: true
+  /** It acts on the machine of the pane it names, or of the pane in use. */
+  onMachine?: true
   /** Whether it needs the user's yes in ask-first mode. Only looking at the pane in use doesn't. */
   asks(args: Arguments, workingPane: string | null): boolean
-  /** What it does, for the user. `where` is the name of the pane it names. */
+  /** What it does, for the user. `where` is the name of the pane it names, or of the machine it acts on. */
   label(args: Arguments, where: string): string
   /** The exact command, text or change, shown under the label. */
   detail?(args: Arguments): string
@@ -34,6 +38,7 @@ const integer = (description: string) => ({ type: "integer", description })
 const flag = (description: string) => ({ type: "boolean", description })
 const oneOf = (values: readonly string[], description: string) => ({ type: "string", enum: values, description })
 const pane = text("The pane's id, such as pane-3")
+const machinePane = text("A pane on the machine that is meant: its server for an SSH pane, this computer for a local one. Default: the pane in use")
 const tab = text("The tab's id, such as tab-2")
 
 const DEFAULT_WAIT = 30
@@ -341,37 +346,44 @@ export const TOOLS = {
     },
   },
   list_docker: {
-    description: "Lists Docker containers, images, volumes and networks, with their ids, states, compose projects and what uses them.",
-    parameters: {},
+    description: "Lists Docker containers, images, volumes and networks of one machine, with their ids, states, compose projects and what uses them.",
+    parameters: { pane: machinePane },
+    onMachine: true,
     asks: always,
-    label: () => "Read what Docker has on this computer",
-    run: ({ control }) => control.dockerState(),
+    label: (_, where) => `Read what Docker has on ${where}`,
+    run: async ({ control, machine }) => {
+      const read = await control.dockerState(machine)
+      return read.ok ? done({ machine: machine.name, ...read.value }) : read
+    },
   },
   read_container_log: {
     description: "Reads the last lines of a container's log.",
-    parameters: { container: text("The container's name or id"), lines: integer("1 to 1000. Default: 100") },
+    parameters: { pane: machinePane, container: text("The container's name or id"), lines: integer("1 to 1000. Default: 100") },
     required: ["container"],
+    onMachine: true,
     asks: always,
-    label: (args) => `Read the log of ${string(args.container).slice(0, 40)}`,
-    run: async ({ control }, args) => {
-      const read = await control.dockerLogs(string(args.container), Math.min(1000, Math.max(1, Number(args.lines) || 100)))
+    label: (args, where) => `Read the log of ${string(args.container).slice(0, 40)} on ${where}`,
+    run: async ({ control, machine }, args) => {
+      const read = await control.dockerLogs(machine, string(args.container), Math.min(1000, Math.max(1, Number(args.lines) || 100)))
       return read.ok ? done({ log: read.value.join("\n") }) : read
     },
   },
   act_on_docker: {
     description: "Starts, stops, restarts or removes a Docker item. Only containers and projects start and stop. Removing a project takes down its containers and networks. The app asks the user again before it removes anything.",
     parameters: {
+      pane: machinePane,
       kind: oneOf(["container", "image", "volume", "network", "project"], "What it is; project is a compose project"),
       action: oneOf(["start", "stop", "restart", "remove"], "What to do"),
       id: text("Its name or id from list_docker"),
     },
     required: ["kind", "action", "id"],
+    onMachine: true,
     asks: always,
-    label: (args) => `${{ start: "Start", stop: "Stop", restart: "Restart", remove: "Remove" }[string(args.action)] ?? "Change"} a Docker ${string(args.kind)}`,
+    label: (args, where) => `${{ start: "Start", stop: "Stop", restart: "Restart", remove: "Remove" }[string(args.action)] ?? "Change"} a Docker ${string(args.kind)} on ${where}`,
     detail: (args) => string(args.id),
-    run: ({ control }, args) => {
+    run: ({ control, machine }, args) => {
       if (!["container", "image", "volume", "network", "project"].includes(string(args.kind)) || !["start", "stop", "restart", "remove"].includes(string(args.action))) return failed("invalid", "There is no such action.")
-      return control.dockerAct(args.kind as DockerKind, args.action as DockerAction, string(args.id))
+      return control.dockerAct(machine, args.kind as DockerKind, args.action as DockerAction, string(args.id))
     },
   },
   read_monitor: {
@@ -404,12 +416,13 @@ export const TOOLS = {
   },
   open_container_shell: {
     description: "Opens a shell inside a running container, in a new tab.",
-    parameters: { container: text("The container's name or id") },
+    parameters: { pane: machinePane, container: text("The container's name or id") },
     required: ["container"],
+    onMachine: true,
     asks: always,
-    label: () => "Open a shell in a container",
+    label: (_, where) => `Open a shell in a container on ${where}`,
     detail: (args) => string(args.container),
-    run: ({ control }, args) => control.openContainerShell(string(args.container), string(args.container)),
+    run: ({ control, machine }, args) => control.openContainerShell(machine, string(args.container), string(args.container)),
   },
   read_settings: {
     description: "Reads the app's settings and the shortcuts. Themes have their own tool, list_themes.",

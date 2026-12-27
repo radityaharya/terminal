@@ -1,15 +1,15 @@
-//! Docker for the tools sidebar, over the local socket. Nothing runs while the tool is
+//! Docker for the tools sidebar, on this computer or over a pane's ssh connection on its server. Nothing runs while the tool is
 //! closed: changes arrive on Docker's own event stream, which ends with the tool.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::{Client, Method, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
 use tauri::ipc::Channel;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,6 +17,7 @@ use tokio::net::UnixStream;
 use ts_rs::TS;
 
 use crate::guard;
+use crate::share::{CLOSED, Connection, Shares};
 
 const SOCKET: &str = "/var/run/docker.sock";
 const PROJECT: &str = "com.docker.compose.project";
@@ -148,7 +149,34 @@ pub enum DockerEvent {
     Ended { error: Option<String> },
 }
 
-/// `DOCKER_HOST` when it names a socket; servers elsewhere aren't supported.
+/// Where a request goes. It never holds the connection, which ends with its last pane.
+#[derive(Clone)]
+struct Place {
+    socket: PathBuf,
+    server: Option<Weak<Connection>>,
+}
+
+/// This computer, or the server at the other end of a connection. Never one in place of the other.
+async fn place(shares: &Shares, machine: Option<&str>) -> Result<Place, String> {
+    let Some(machine) = machine else { return Ok(Place { socket: socket(), server: None }) };
+    let connection = shares.find(machine)?;
+    Ok(Place { socket: connection.docker().await?, server: Some(Arc::downgrade(&connection)) })
+}
+
+impl Place {
+    async fn why(&self, error: &reqwest::Error) -> String {
+        match &self.server {
+            _ if error.is_timeout() => "Docker took too long to answer.".into(),
+            None => unreachable(&self.socket),
+            Some(server) => match server.upgrade() {
+                Some(connection) => connection.why().await,
+                None => CLOSED.into(),
+            },
+        }
+    }
+}
+
+/// `DOCKER_HOST` when it names a socket.
 fn socket() -> PathBuf {
     let host = std::env::var("DOCKER_HOST").unwrap_or_default();
     host.strip_prefix("unix://").map_or_else(|| SOCKET.into(), PathBuf::from)
@@ -158,10 +186,7 @@ fn client(socket: &Path) -> Result<Client, String> {
     Client::builder().unix_socket(socket).build().map_err(|error| error.to_string())
 }
 
-fn unreachable(socket: &Path, error: &reqwest::Error) -> String {
-    if error.is_timeout() {
-        return "Docker took too long to answer.".into();
-    }
+fn unreachable(socket: &Path) -> String {
     match std::os::unix::net::UnixStream::connect(socket).map_err(|error| error.kind()) {
         Err(std::io::ErrorKind::PermissionDenied) => {
             "You may not use Docker. Add your user to the docker group, then log in again.".into()
@@ -171,13 +196,15 @@ fn unreachable(socket: &Path, error: &reqwest::Error) -> String {
     }
 }
 
-async fn call(method: Method, path: &str, timeout: Option<Duration>) -> Result<Response, String> {
-    let socket = socket();
-    let mut request = client(&socket)?.request(method, format!("http://docker{path}"));
+async fn call(place: &Place, method: Method, path: &str, timeout: Option<Duration>) -> Result<Response, String> {
+    let mut request = client(&place.socket)?.request(method, format!("http://docker{path}"));
     if let Some(timeout) = timeout {
         request = request.timeout(timeout);
     }
-    let response = request.send().await.map_err(|error| unreachable(&socket, &error))?;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => return Err(place.why(&error).await),
+    };
     // 304 means it already was as asked.
     if response.status().is_success() || response.status().as_u16() == 304 {
         return Ok(response);
@@ -188,8 +215,8 @@ async fn call(method: Method, path: &str, timeout: Option<Duration>) -> Result<R
     Err(message.unwrap_or_else(|| format!("Docker answered with {status}.")))
 }
 
-async fn list(path: &str) -> Result<Value, String> {
-    let response = call(Method::GET, path, Some(LIST_TIMEOUT)).await?;
+async fn list(place: &Place, path: &str) -> Result<Value, String> {
+    let response = call(place, Method::GET, path, Some(LIST_TIMEOUT)).await?;
     response.json().await.map_err(|_| "Docker sent something the app can’t read.".into())
 }
 
@@ -281,11 +308,12 @@ fn read_state(containers: &Value, images: &Value, volumes: &Value, networks: &Va
 }
 
 #[tauri::command]
-pub async fn docker_state() -> Result<DockerState, String> {
-    let containers = list("/containers/json?all=1").await?;
-    let images = list("/images/json").await?;
-    let volumes = list("/volumes").await?;
-    let networks = list("/networks").await?;
+pub async fn docker_state(shares: State<'_, Shares>, machine: Option<String>) -> Result<DockerState, String> {
+    let place = &place(&shares, machine.as_deref()).await?;
+    let containers = list(place, "/containers/json?all=1").await?;
+    let images = list(place, "/images/json").await?;
+    let volumes = list(place, "/volumes").await?;
+    let networks = list(place, "/networks").await?;
     Ok(read_state(&containers, &images, &volumes, &networks))
 }
 
@@ -304,13 +332,14 @@ fn usage_of(id: String, name: String, at: u64, stats: &Value) -> ContainerUsage 
 
 /// What every running container uses now.
 #[tauri::command]
-pub async fn docker_usage() -> Result<Vec<ContainerUsage>, String> {
-    let containers = list("/containers/json").await?;
+pub async fn docker_usage(shares: State<'_, Shares>, machine: Option<String>) -> Result<Vec<ContainerUsage>, String> {
+    let place = place(&shares, machine.as_deref()).await?;
+    let containers = list(&place, "/containers/json").await?;
     let asked: Vec<_> = items(&containers)
         .map(|item| {
-            let (id, name) = (text(&item["Id"]), name_of(item));
+            let (id, name, place) = (text(&item["Id"]), name_of(item), place.clone());
             spawn(async move {
-                let stats = list(&format!("/containers/{id}/stats?stream=false&one-shot=true")).await.ok()?;
+                let stats = list(&place, &format!("/containers/{id}/stats?stream=false&one-shot=true")).await.ok()?;
                 let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
                 Some(usage_of(id, name, at, &stats))
             })
@@ -370,22 +399,36 @@ fn run_compose(args: &[String]) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|error| format!("Couldn’t run docker compose: {error}"))?;
-    if done.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&done.stderr);
+    if done.status.success() { Ok(()) } else { Err(last_line(&String::from_utf8_lossy(&done.stderr))) }
+}
+
+fn last_line(said: &str) -> String {
     let last = said.lines().rev().find(|line| !line.trim().is_empty());
-    Err(last.unwrap_or("docker compose failed without a reason.").trim().to_owned())
+    last.unwrap_or("docker compose failed without a reason.").trim().to_owned()
 }
 
 #[tauri::command]
-pub async fn docker_act(kind: DockerKind, action: DockerAction, id: String) -> Result<(), String> {
+pub async fn docker_act(
+    shares: State<'_, Shares>,
+    machine: Option<String>,
+    kind: DockerKind,
+    action: DockerAction,
+    id: String,
+) -> Result<(), String> {
     if kind == DockerKind::Project {
         let args = compose(&id, action)?;
-        return spawn_blocking(move || run_compose(&args)).await.map_err(|error| error.to_string())?;
+        let server = machine.as_deref().map(|machine| shares.find(machine)).transpose()?;
+        let run = move || {
+            // The server's own compose, as its files and settings are there too.
+            let Some(server) = server else { return run_compose(&args) };
+            let done = server.run_words(&[vec!["docker".into()], args].concat(), ACT_TIMEOUT)?;
+            if done.ok { Ok(()) } else { Err(last_line(&done.said)) }
+        };
+        return spawn_blocking(run).await.map_err(|error| error.to_string())?;
     }
     let (method, path) = request_for(kind, action, &id)?;
-    call(method, &path, Some(ACT_TIMEOUT)).await.map(drop)
+    let place = place(&shares, machine.as_deref()).await?;
+    call(&place, method, &path, Some(ACT_TIMEOUT)).await.map(drop)
 }
 
 /// Takes apart what a container printed. Without a terminal of its own, Docker puts
@@ -480,8 +523,8 @@ impl Batch {
     }
 }
 
-async fn follow_events(send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
-    let mut response = call(Method::GET, "/events", None).await?;
+async fn follow_events(place: &Place, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
+    let mut response = call(place, Method::GET, "/events", None).await?;
     // Whatever changed before the stream was open is caught by one look now.
     if !send(DockerEvent::Changed) {
         return Ok(());
@@ -509,15 +552,15 @@ struct Log {
 const BROKEN: &str = "The connection to Docker broke off.";
 
 impl Log {
-    async fn open(container: &str, tail: u32, follow: bool) -> Result<Self, String> {
+    async fn open(place: &Place, container: &str, tail: u32, follow: bool) -> Result<Self, String> {
         let container = checked(container)?;
-        let details = list(&format!("/containers/{container}/json")).await?;
+        let details = list(place, &format!("/containers/{container}/json")).await?;
         let framed = !details["Config"]["Tty"].as_bool().unwrap_or(false);
         let follow = u8::from(follow);
         let request = format!(
             "GET /containers/{container}/logs?follow={follow}&stdout=1&stderr=1&tail={tail} HTTP/1.0\r\nHost: docker\r\n\r\n"
         );
-        let mut stream = UnixStream::connect(socket()).await.map_err(|_| BROKEN)?;
+        let mut stream = UnixStream::connect(&place.socket).await.map_err(|_| BROKEN)?;
         stream.write_all(request.as_bytes()).await.map_err(|_| BROKEN)?;
         let mut log = Self { stream, buffer: Vec::with_capacity(READ), lines: Lines::new(framed) };
         let mut head = Vec::new();
@@ -561,8 +604,8 @@ impl Log {
     }
 }
 
-async fn follow_logs(container: &str, tail: u32, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
-    let mut log = Log::open(container, tail, true).await?;
+async fn follow_logs(place: &Place, container: &str, tail: u32, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
+    let mut log = Log::open(place, container, tail, true).await?;
     let mut batch = Batch::default();
     let mut due = Instant::now();
     loop {
@@ -590,9 +633,15 @@ async fn follow_logs(container: &str, tail: u32, send: &impl Fn(DockerEvent) -> 
 
 /// The last lines of a log, once.
 #[tauri::command]
-pub async fn docker_logs(container: String, tail: u32) -> Result<Vec<String>, String> {
+pub async fn docker_logs(
+    shares: State<'_, Shares>,
+    machine: Option<String>,
+    container: String,
+    tail: u32,
+) -> Result<Vec<String>, String> {
+    let place = place(&shares, machine.as_deref()).await?;
     let read = async {
-        let mut log = Log::open(&container, tail.min(BATCH_LINES as u32), false).await?;
+        let mut log = Log::open(&place, &container, tail.min(BATCH_LINES as u32), false).await?;
         let mut batch = Batch::default();
         while let Some(lines) = log.next().await? {
             batch.add(lines);
@@ -605,18 +654,24 @@ pub async fn docker_logs(container: String, tail: u32) -> Result<Vec<String>, St
 /// Follows a container's log, or Docker's own events without one, until `unfollow_docker`.
 #[tauri::command]
 pub fn follow_docker(
+    app: AppHandle,
     follows: State<Follows>,
     id: String,
+    machine: Option<String>,
     container: Option<String>,
     tail: u32,
     channel: Channel<DockerEvent>,
 ) {
     let task = spawn(async move {
         let send = |event| channel.send(event).is_ok();
-        let ended = match &container {
-            Some(container) => follow_logs(container, tail, &send).await,
-            None => follow_events(&send).await,
+        let follow = async {
+            let place = place(&app.state::<Shares>(), machine.as_deref()).await?;
+            match &container {
+                Some(container) => follow_logs(&place, container, tail, &send).await,
+                None => follow_events(&place, &send).await,
+            }
         };
+        let ended = follow.await;
         send(DockerEvent::Ended { error: ended.err() });
     });
     if let Some(old) = guard(&follows.0).insert(id, task) {

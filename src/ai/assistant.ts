@@ -5,8 +5,8 @@ import { paneIds } from "@/control/layout"
 import { failed, messageOf, type Result } from "@/control/result"
 import { paneTitle, tabTitle } from "@/control/store"
 import type { Backend } from "@/ipc/backend"
-import type { ChatError, ChatEvent, Stamp } from "@/ipc/bindings"
-import { type Arguments, type Tool, TOOL_LIST, toolNamed } from "./tools"
+import type { ChatError, ChatEvent } from "@/ipc/bindings"
+import { type Arguments, type Tool, type ToolContext, TOOL_LIST, toolNamed } from "./tools"
 
 /** `ask` waits for a yes before every action; `full` doesn't. */
 export type Mode = "ask" | "full"
@@ -234,12 +234,17 @@ export class Assistant {
     } catch {
       return answer(failed("invalid", "The arguments aren’t a JSON object."))
     }
+    if (tool.onMachine) args = { ...args, pane: args.pane || this.store.getState().pane }
+    const known = typeof args.pane !== "string" || args.pane in this.control.store.getState().panes
+    if (tool.onMachine && !known) return answer(failed("notFound", "There is no such pane."))
+    const { machine, problem } = this.control.placeOf(typeof args.pane === "string" ? args.pane : undefined)
+    if (tool.onMachine && problem !== null) return answer(failed("failed", problem))
     // Taken before the question shows, and checked again by the session itself when it writes.
     const stamped = tool.types ? await this.control.stampOf(String(args.pane)) : undefined
     if (stamped && !stamped.ok) return answer(stamped)
     if (signal.aborted) return answer(failed("refused", "The user stopped this before it ran."))
     const needsYes = this.store.getState().mode === "ask" && tool.asks(args, this.store.getState().pane)
-    const step = this.add({ type: "step", label: tool.label(args, this.nameOf(args)), detail: tool.detail?.(args) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
+    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
     const withdrawn = () => {
       this.patch(step, { state: "withdrawn" })
       return answer(failed("changed", "The terminal changed before this ran, so it didn’t run. Look again before you ask again."))
@@ -251,16 +256,16 @@ export class Assistant {
       return answer(failed("refused", signal.aborted ? "The user stopped this before it ran." : "The user refused this action."))
     }
     this.patch(step, { state: "running" })
-    const result = await this.run(tool, args, signal, stamped?.value)
+    const result = await this.run(tool, args, { control: this.control, signal, stamp: stamped?.value, machine })
     if (!result.ok && result.error.code === "changed") return withdrawn()
     const told = answer(result)
     this.patch(step, { state: signal.aborted ? "stopped" : result.ok ? "done" : "failed", shared: readable(result) })
     return told
   }
 
-  private async run(tool: Tool, args: Arguments, signal: AbortSignal, stamp?: Stamp | null): Promise<Result<unknown>> {
+  private async run(tool: Tool, args: Arguments, context: ToolContext): Promise<Result<unknown>> {
     try {
-      return await this.control.withoutFocus(() => tool.run({ control: this.control, signal, stamp }, args))
+      return await this.control.withoutFocus(() => tool.run(context, args))
     } catch (error) {
       return failed("failed", messageOf(error))
     }

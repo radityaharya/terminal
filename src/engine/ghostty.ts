@@ -203,7 +203,7 @@ class GhosttyPane implements PaneEngine {
     if (this.running) this.backend.resizeSession(this.pane, this.size()).catch(() => {})
   }
 
-  async start({ profile, command, cwd }: Program) {
+  async start({ profile, command, machine, cwd }: Program) {
     await this.ready
     if (this.disposed) return
     this.unacknowledged = 0
@@ -213,7 +213,7 @@ class GhosttyPane implements PaneEngine {
     this.running = true
     try {
       const size = this.size()
-      await this.backend.openSession({ pane: this.pane, profile, command, cwd, size }, (message) => this.receive(message))
+      await this.backend.openSession({ pane: this.pane, profile, command, machine: command && machine, cwd, size }, (message) => this.receive(message))
       if (this.disposed) await this.backend.closeSession(this.pane)
     } catch (error) {
       this.running = false

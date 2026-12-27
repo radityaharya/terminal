@@ -135,7 +135,10 @@ fn ssh(target: &Hop, hops: &[Hop]) -> Launch {
     for (index, hop) in hops.iter().enumerate() {
         // The hop's standard output carries the connection, so this goes to the terminal.
         let report = format!(r"printf '\033]{HOP}{index}\007' >/dev/tty");
-        let mut words = vec!["ssh".to_string()];
+        // Closing the pane hangs up its programs. This one carries the shared connection, which a
+        // container's shell may still use, and it ends with that connection.
+        let deaf = ["sh", "-c", "trap '' HUP; exec \"$@\"", "sh", "ssh"];
+        let mut words: Vec<_> = deaf.map(String::from).to_vec();
         words.extend(options(hop, &report, proxy.as_deref()));
         words.extend(["-W".into(), "[%h]:%p".into(), "--".into(), hop.host.into()]);
         let line: Vec<_> = words
@@ -174,7 +177,7 @@ fn options(hop: &Hop, report: &str, proxy: Option<&str>) -> Vec<String> {
 }
 
 /// One word for a POSIX shell, which is what ssh hands a ProxyCommand to.
-fn quote(word: &str) -> String {
+pub fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 

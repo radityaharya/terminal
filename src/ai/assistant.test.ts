@@ -42,7 +42,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     busySessions: async () => [],
     saveSettings: async (next) => next,
     saveTabs: async () => {},
-    dockerAct: async (kind, action, id) => void docker.push(`${action} ${kind} ${id}`),
+    dockerAct: async (machine, kind, action, id) => void docker.push([...(machine ? [machine] : []), action, kind, id].join(" ")),
     systemSample: async () => ({
       cpu: 5, cores: 4, processes: [
         { pid: 7, started: 70, name: "birch", cpu: 1, memory: 9, canEnd: true },
@@ -382,4 +382,23 @@ test("removing a Docker item asks in the app too, even in full control", async (
   expect(toolAnswers(requests[1])[0].error).toBe("Nothing was removed.")
   await assistant.send("stop it")
   expect(docker.at(-1)).toBe("stop container web")
+})
+
+test("Docker tools act on the machine of the pane they name, and say which", async () => {
+  const stop = (pane?: string) => call(["act_on_docker", { kind: "container", action: "stop", id: "web", ...(pane && { pane }) }])
+  const { control, assistant, docker, requests, pane, steps } = await open([stop("far"), say("ok"), stop(), say("ok"), stop("far"), say("ok"), stop("gone"), say("ok")])
+  assistant.setMode("full")
+  const { panes } = control.store.getState()
+  const far = { ...panes[pane], id: "far", server: "maple", machine: "server-3" }
+  control.store.setState({ panes: { ...panes, far } })
+  await assistant.send("there")
+  await assistant.send("here")
+  expect(docker).toEqual(["server-3 stop container web", "stop container web"])
+  expect(steps().map(({ label }) => label)).toEqual(["Stop a Docker container on maple", "Stop a Docker container on this computer"])
+  control.store.setState({ panes: { ...panes, far: { ...far, state: "ended" } } })
+  await assistant.send("there again")
+  await assistant.send("nowhere")
+  expect(docker).toHaveLength(2)
+  expect(toolAnswers(requests[5]).at(-1).error).toContain("isn’t connected")
+  expect(toolAnswers(requests[7]).at(-1).error).toBe("There is no such pane.")
 })

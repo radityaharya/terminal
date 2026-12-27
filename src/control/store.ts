@@ -8,6 +8,10 @@ export type Pane = {
   profile: string | null
   /** The command it was opened with. Never saved, so a restart can't run it again. */
   command: string[] | null
+  /** The server it is on, by name. Null on this computer. */
+  server: string | null
+  /** That server's open connection, which everything done there besides the terminal goes through. */
+  machine: string | null
   title: string
   cwd: string | null
   state: PaneState
@@ -69,7 +73,7 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
-  /** Docker items something is being done to, by id. */
+  /** Docker items something is being done to, by `busyKey`. */
   dockerBusy: string[]
   /** The pane being searched. */
   finding: string | null
@@ -159,6 +163,28 @@ export function routeOf(settings: Settings, id: string | null): string[] {
   visit(profileOf(settings, id), [])
   return [...names.values()]
 }
+
+/** A computer that Docker is used on. `id` is the connection to it, and null for this computer. */
+export type Machine = { id: string | null; name: string }
+export const HERE: Machine = { id: null, name: "this computer" }
+
+/** The machine a pane is on. With a `problem` it can't be used, and no other one may take its place. */
+export type Place = { machine: Machine; problem: string | null; state: PaneState }
+
+export function placeOf({ panes }: Pick<AppState, "panes">, id: string | null | undefined): Place {
+  const pane = panes[id ?? ""]
+  if (!pane || pane.server === null) return { machine: HERE, problem: null, state: "running" }
+  const { server: name, machine, state } = pane
+  const problem =
+    state === "ended" ? `${name} isn’t connected.`
+    : state !== "running" ? `${name} isn’t connected yet. Log in in its terminal first.`
+    : machine === null ? `The connection to ${name} can’t be shared, so only its terminal works.`
+    : null
+  return { machine: { id: machine, name }, problem, state }
+}
+
+/** Something is known by its name on one machine only. */
+export const busyKey = (machine: string | null, id: string) => (machine === null ? id : `${machine} ${id}`)
 
 export function paneTitle(pane: Pane, settings: Settings): string {
   const profile = profileOf(settings, pane.profile)

@@ -7,30 +7,15 @@ import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { isSequence } from "./shortcuts"
-import {
-  type AppStore,
-  initialState,
-  isDark,
-  type Notice,
-  type Pane,
-  paneTitle,
-  profileOf,
-  type Question,
-  type SettingsSection,
-  settingsInUse,
-  shownDraft,
-  type Tab,
-  tabTitle,
-  themeOf,
-  type ToolId,
-  type View,
-} from "./store"
+import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View } from "./store"
 
 export type PaneInfo = {
   id: string
   tab: string
   title: string
   profile: string | null
+  /** The server it is on, or null on this computer. */
+  server: string | null
   workingDirectory: string | null
   state: PaneState
   focused: boolean
@@ -41,7 +26,8 @@ export type TabInfo = { id: string; title: string; active: boolean; panes: PaneI
 export type ThemeInfo = { id: string; name: string; builtIn: boolean; inUse: boolean }
 export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?: boolean }
 /** `title` shows until the program sets its own, and isn't saved. */
-export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string }
+/** With a `machine`, the command runs there. */
+export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string; machine?: Machine }
 
 const MAX_SCROLLBACK_READ = 5000
 const MAX_CLOSED_TABS = 20
@@ -58,12 +44,12 @@ const QUIET_TIME = 300
 /** Ctrl+C also ends a command with a code, but nothing went wrong. */
 const INTERRUPTED = 130
 
-const REMOVALS: Record<DockerKind, (name: string) => { title: string; detail: string; confirm: string }> = {
-  container: (name) => ({ title: "Remove this container?", detail: `${name} and everything written inside it are deleted. Its volumes stay.`, confirm: "Remove container" }),
-  image: (name) => ({ title: "Remove this image?", detail: `${name} is deleted from this computer. Using it again means building or downloading it.`, confirm: "Remove image" }),
-  volume: (name) => ({ title: "Remove this volume?", detail: `${name} and all data in it are deleted. This can’t be undone.`, confirm: "Remove volume" }),
-  network: (name) => ({ title: "Remove this network?", detail: `${name} is deleted. No container uses it now.`, confirm: "Remove network" }),
-  project: (name) => ({ title: "Take down this project?", detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
+const REMOVALS: Record<DockerKind, (name: string, on: string) => { title: string; detail: string; confirm: string }> = {
+  container: (name, on) => ({ title: `Remove this container from ${on}?`, detail: `${name} and everything written inside it are deleted. Its volumes stay.`, confirm: "Remove container" }),
+  image: (name, on) => ({ title: `Remove this image from ${on}?`, detail: `${name} is deleted. Using it there again means building or downloading it.`, confirm: "Remove image" }),
+  volume: (name, on) => ({ title: `Remove this volume from ${on}?`, detail: `${name} and all data in it are deleted. This can’t be undone.`, confirm: "Remove volume" }),
+  network: (name, on) => ({ title: `Remove this network from ${on}?`, detail: `${name} is deleted. No container uses it now.`, confirm: "Remove network" }),
+  project: (name, on) => ({ title: `Take down this project on ${on}?`, detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
 }
 
 /** Typing waits for a paste, so a program that never hands over its clipboard may not hold it for long. */
@@ -151,6 +137,7 @@ export class Control {
       tab: tab.id,
       title: paneTitle(pane, settings),
       profile: pane.profile,
+      server: pane.server,
       workingDirectory: pane.cwd,
       state: pane.state,
       focused: tab.id === activeTab && tab.activePane === pane.id,
@@ -181,11 +168,11 @@ export class Control {
 
   /* Tabs */
 
-  openTab({ profile = null, command = null, cwd = null, focus = true, title }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
+  openTab({ profile = null, command = null, cwd = null, focus = true, title, machine = HERE }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
     if (command && (profile !== null || !command[0])) return failed("invalid", "Give either a profile or a command.")
-    const pane = this.addPane(profile, cwd, command)
+    const pane = this.addPane(profile, cwd, command, machine)
     if (title) this.patchPane(pane, { title })
     const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
     this.events.emit({ type: "paneOpened", pane, tab })
@@ -403,12 +390,15 @@ export class Control {
     return this.start(pane)
   }
 
-  private addPane(profile: string | null, cwd: string | null, command: string[] | null = null): string {
+  private addPane(profile: string | null, cwd: string | null, command: string[] | null = null, machine = HERE): string {
     const id = this.nextId("pane")
+    const own = profileOf(this.store.getState().settings, profile)
     const pane: Pane = {
       id,
       profile,
       command,
+      server: own?.target.type === "ssh" ? own.name : machine.id && machine.name,
+      machine: machine.id,
       cwd,
       title: "",
       state: "waiting",
@@ -463,7 +453,10 @@ export class Control {
     const pane = this.store.getState().panes[id]
     if (!pane) return failed("notFound", "There is no such pane.")
     if (pane.state !== "waiting") return done()
-    const remote = profileOf(this.store.getState().settings, pane.profile)?.target.type === "ssh"
+    const profile = profileOf(this.store.getState().settings, pane.profile)
+    const remote = profile?.target.type === "ssh"
+    // A new login is a new connection. A command stays with the one it was opened for.
+    if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
     this.startedAt.set(id, Date.now())
     this.commandStartedAt.delete(id)
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false })
@@ -611,7 +604,7 @@ export class Control {
   private sessionEvent(pane: string, event: SessionEvent) {
     switch (event.type) {
       case "connected":
-        this.patchPane(pane, { connected: true })
+        this.patchPane(pane, { connected: true, machine: event.machine })
         this.setState(pane, "running")
         break
       case "hopConnected":
@@ -648,10 +641,11 @@ export class Control {
     this.patchPane(id, { exit: { code, signal }, commandRunning: false })
     this.setState(id, "ended")
     this.events.emit({ type: "exited", pane: id, code, signal })
-    const remote = profileOf(this.store.getState().settings, pane.profile)?.target.type === "ssh"
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
-    const finished = remote ? pane.connected && code !== null && code !== 255 : code === 0 || (code !== null && lived > QUICK_EXIT)
+    const lost = pane.server !== null && (!pane.connected || code === 255)
+    const login = pane.server !== null && pane.command === null
+    const finished = lost ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
     if (finished) void this.closePane(id, { force: true })
     else this.markUnseen(id)
   }
@@ -926,33 +920,38 @@ export class Control {
     return this.attempt(() => this.backend.listAiModels(this.store.getState().settings.ai.baseUrl))
   }
 
-  /* Docker */
+  /* Docker. Every call names its machine, so nothing moves to another one when the focus does. */
 
-  dockerState(): Promise<Result<DockerState>> {
-    return this.attempt(() => this.backend.dockerState())
+  /** Where Docker is used for a pane: the pane in use when none is named. */
+  placeOf(pane = this.focusedPane()): Place {
+    return placeOf(this.store.getState(), pane)
   }
 
-  dockerLogs(container: string, lines: number): Promise<Result<string[]>> {
-    return this.attempt(() => this.backend.dockerLogs(container, lines))
+  dockerState(machine: Machine): Promise<Result<DockerState>> {
+    return this.attempt(() => this.backend.dockerState(machine.id))
+  }
+
+  dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {
+    return this.attempt(() => this.backend.dockerLogs(machine.id, container, lines))
   }
 
   /** Calls back whenever something changed, until the returned function is called. */
-  followDocker(receive: (event: DockerEvent) => void): () => void {
-    return this.follow(null, 0, receive)
+  followDocker(machine: Machine, receive: (event: DockerEvent) => void): () => void {
+    return this.follow(machine, null, 0, receive)
   }
 
   /** The last lines of a container's log, then each new one, until the returned function is called. */
-  followContainer(container: string, tail: number, receive: (event: DockerEvent) => void): () => void {
-    return this.follow(container, tail, receive)
+  followContainer(machine: Machine, container: string, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow(machine, container, tail, receive)
   }
 
-  private follow(container: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+  private follow(machine: Machine, container: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
     const id = this.nextId("docker")
     let on = true
     const pass = (event: DockerEvent) => {
       if (on) receive(event)
     }
-    this.backend.followDocker(id, container, tail, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
+    this.backend.followDocker(id, machine.id, container, tail, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
     return () => {
       on = false
       this.backend.unfollowDocker(id).catch(() => {})
@@ -960,21 +959,23 @@ export class Control {
   }
 
   /** Removing asks the user first, whoever wants it. `name` is what the user knows the item by. */
-  async dockerAct(kind: DockerKind, action: DockerAction, id: string, name = id): Promise<Result> {
+  async dockerAct(machine: Machine, kind: DockerKind, action: DockerAction, id: string, name = id): Promise<Result> {
     if (action === "remove") {
-      const { title, detail, confirm } = REMOVALS[kind](name)
+      const { title, detail, confirm } = REMOVALS[kind](name, machine.name)
       if (!(await this.ask({ title, detail, confirm, safe: true }))) return failed("refused", "Nothing was removed.")
     }
-    if (this.store.getState().dockerBusy.includes(id)) return failed("invalid", "Something is already being done to it.")
-    this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, id] }))
-    const result = await this.attempt(() => this.backend.dockerAct(kind, action, id))
-    this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== id) }))
+    const key = busyKey(machine.id, id)
+    if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
+    const result = await this.attempt(() => this.backend.dockerAct(machine.id, kind, action, id))
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
     return result
   }
 
-  openContainerShell(id: string, name: string): Result<{ tab: string; pane: string }> {
+  openContainerShell(machine: Machine, id: string, name: string): Result<{ tab: string; pane: string }> {
     if (!/^[\w][\w.-]*$/.test(id)) return failed("invalid", "That isn’t a container.")
-    return this.openTab({ command: ["docker", "exec", "-it", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"], title: name })
+    const command = ["docker", "exec", "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"]
+    return this.openTab({ command, title: machine.id === null ? name : `${name} on ${machine.name}`, machine })
   }
 
   /* Monitor */
@@ -984,8 +985,8 @@ export class Control {
     return this.attempt(() => this.backend.systemSample())
   }
 
-  dockerUsage(): Promise<Result<ContainerUsage[]>> {
-    return this.attempt(() => this.backend.dockerUsage())
+  dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {
+    return this.attempt(() => this.backend.dockerUsage(machine.id))
   }
 
   /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */

@@ -1,5 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import type { Machine } from "@/control/store"
 import type { DockerContainer } from "@/ipc/bindings"
 import { useControl } from "../context"
 import { isUp, LogBook } from "./docker"
@@ -12,7 +13,7 @@ const KEPT = 10_000
 const TAIL = 1000
 
 /** A container's log as it is written. Only the lines in view exist on the page. */
-export function DockerLogs({ container }: { container: DockerContainer }) {
+export function DockerLogs({ machine, container }: { machine: Machine; container: DockerContainer }) {
   const control = useControl()
   const { id } = container
   const up = isUp(container)
@@ -28,7 +29,7 @@ export function DockerLogs({ container }: { container: DockerContainer }) {
     book.current = new LogBook(KEPT)
     following.current = true
     setEnded(null)
-    return control.followContainer(id, TAIL, (event) => {
+    return control.followContainer(machine, id, TAIL, (event) => {
       if (event.type === "ended") setEnded(event.error ?? "The container isn’t running.")
       if (event.type !== "lines") return
       const gone = book.current.add(event.lines, event.skipped)
@@ -36,7 +37,7 @@ export function DockerLogs({ container }: { container: DockerContainer }) {
       if (gone > 0 && !following.current && list.current) list.current.scrollTop -= gone * LINE
       setVersion((version) => version + 1)
     })
-  }, [control, id, up])
+  }, [control, machine, id, up])
 
   const wanted = query.trim().toLowerCase()
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version stands for the book's contents.

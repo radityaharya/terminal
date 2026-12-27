@@ -248,6 +248,11 @@ impl Session {
         Ok(())
     }
 
+    /// The process group of the program itself.
+    pub fn group(&self) -> i32 {
+        self.pid.as_raw()
+    }
+
     pub fn working_directory(&self) -> Option<PathBuf> {
         working_directory(self.pid)
     }

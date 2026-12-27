@@ -7,12 +7,13 @@ mod launch;
 mod marks;
 mod monitor;
 mod session;
+mod share;
 mod tabby;
 mod theme;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
@@ -22,6 +23,7 @@ use ts_rs::TS;
 use config::{SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
 use session::{Activity, Output, Session, Size, Stamp};
+use share::Shares;
 use tabby::ImportSummary;
 use theme::Theme;
 
@@ -33,7 +35,8 @@ const EVENT: u8 = 1;
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 enum SessionEvent {
-    Connected,
+    /// `machine` names the connection, for all that is done on that server besides the pane.
+    Connected { machine: Option<String> },
     /// A jump host accepted the login; the first is 0.
     HopConnected { index: usize },
     CommandStarted,
@@ -51,6 +54,8 @@ struct SessionRequest {
     profile: Option<String>,
     /// A program and its arguments, instead of a profile.
     command: Option<Vec<String>>,
+    /// Where the command runs, by its connection. This computer when missing.
+    machine: Option<String>,
     cwd: Option<String>,
     size: PaneSize,
 }
@@ -161,13 +166,14 @@ fn startup(app: AppHandle, state: State<App>) -> Startup {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_session(
     state: State<App>,
+    shares: State<Shares>,
     request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    let (local, launch) = {
+    let (local, mut launch) = {
         let profiles = &guard(&state.settings).profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
         let command = command.map(|(program, args)| Target::Local {
@@ -184,8 +190,20 @@ fn open_session(
         };
         let cwd = request.cwd.map(PathBuf::from);
         let local = !matches!(target, Some(Target::Ssh { .. }));
-        (local, launch::launch(target, profiles, cwd, &state.zsh)?)
+        (local && request.machine.is_none(), launch::launch(target, profiles, cwd, &state.zsh)?)
     };
+    // Held by the session, so a connection ends with the last pane that uses it.
+    let mut connection = None;
+    let mut open = false;
+    if let Some(machine) = &request.machine {
+        let shared = shares.find(machine)?;
+        launch = session::Launch { env: launch.env, ..shared.launch(request.command.as_deref().unwrap_or_default()) };
+        (connection, open) = (Some(shared), true);
+    } else if !local && let Some(shared) = shares.share(&mut launch) {
+        (connection, open) = (Some(shared.0), shared.1);
+    }
+    let waiting = if open { None } else { connection.clone() };
+    let machine = connection.as_ref().map(|connection: &Arc<share::Connection>| connection.id.clone());
 
     let mut scanner = Scanner::default();
     let activity = Activity::default();
@@ -199,8 +217,15 @@ fn open_session(
                 && channel.send(InvokeResponseBody::Raw(message)).is_ok()
         }
     };
+    if open {
+        // ssh reports a login only for a connection it makes itself.
+        send_event(SessionEvent::Connected { machine: machine.clone() });
+    }
     let emit = move |pid, output| match output {
-        Output::Exit { code, signal } => send_event(SessionEvent::Exited { code, signal }),
+        Output::Exit { code, signal } => {
+            drop(connection.take());
+            send_event(SessionEvent::Exited { code, signal })
+        }
         Output::Data(data) => {
             let marks = scanner.scan(&data);
             for mark in &marks {
@@ -216,7 +241,12 @@ fn open_session(
             let mut open = channel.send(InvokeResponseBody::Raw(message)).is_ok();
             for mark in marks {
                 open &= match mark {
-                    Mark::Connected => send_event(SessionEvent::Connected),
+                    Mark::Connected => {
+                        if let Some(connection) = &connection {
+                            connection.let_in();
+                        }
+                        send_event(SessionEvent::Connected { machine: machine.clone() })
+                    }
                     Mark::Hop(index) => send_event(SessionEvent::HopConnected { index }),
                     Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
                     Mark::CommandFinished(code) => {
@@ -243,6 +273,9 @@ fn open_session(
         format!("Couldn’t start {}: {error}", launch.program.to_string_lossy())
     })?;
     session.activity = activity;
+    if let Some(connection) = waiting {
+        connection.started(session.group());
+    }
     state.sessions().insert(request.pane, session);
     Ok(())
 }
@@ -345,9 +378,10 @@ fn import_tabby(app: AppHandle, state: State<App>) -> Result<Imported, String> {
 
 /// Closes for real, after the interface has asked about running programs.
 #[tauri::command]
-fn quit(app: AppHandle, state: State<App>) {
+fn quit(app: AppHandle, state: State<App>, shares: State<Shares>) {
     remember_window(&app, &state.store);
     state.sessions().clear();
+    shares.end();
     app.exit(0);
 }
 
@@ -377,6 +411,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let window = store.window();
     app.manage(ai::Replies::default());
     app.manage(docker::Follows::default());
+    app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
     app.manage(App {
         store,

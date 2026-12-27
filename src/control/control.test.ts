@@ -107,7 +107,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
   control.subscribe((event) => events.push(event))
   await control.load()
   await settled()
-  return { control, store, events, fake }
+  return { control, store, events, fake, backend }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -275,7 +275,7 @@ test("a finished login closes, a lost one stays with its reason", async () => {
     const { pane } = value(control.openTab({ profile: "server" }))
     await control.sendText(pane, "")
     expect(control.listTabs().find((tab) => tab.active)?.panes[0].state).toBe("connecting")
-    fake.panes.get(pane)?.hooks.session({ type: "connected" })
+    fake.panes.get(pane)?.hooks.session({ type: "connected", machine: "server-1" })
     return pane
   }
   const finished = await login()
@@ -314,4 +314,31 @@ test("quitting saves the tabs first, and waits for an answer when a program runs
   value(await quitting)
   expect(fake.quit).toBe(true)
   expect(fake.saved.tabs.at(-1)?.tabs).toHaveLength(1)
+})
+
+test("Docker stays on the machine it was started on, and never falls back to this computer", async () => {
+  const { control, store, backend } = await open()
+  const did: string[] = []
+  backend.dockerAct = async (machine, kind, action, id) => void did.push(`${machine} ${action} ${kind} ${id}`)
+  const local = control.focusedPane() ?? ""
+  const { pane } = value(control.openTab({ profile: "server" }))
+  await control.sendText(pane, "")
+  expect(control.placeOf()).toMatchObject({ machine: { id: null }, state: "connecting" })
+  expect(control.placeOf().problem).toContain("isn’t connected yet")
+  store.setState(({ panes }) => ({ panes: { ...panes, [pane]: { ...panes[pane], state: "running", machine: "server-7" } } }))
+  const { machine, problem } = control.placeOf()
+  expect(problem).toBeNull()
+
+  const removing = control.dockerAct(machine, "container", "remove", "web")
+  expect(store.getState().question?.title).toBe(`Remove this container from ${machine.name}?`)
+  control.focusPane(local)
+  expect(control.placeOf().machine.name).toBe("this computer")
+  store.getState().question?.answer(true)
+  await removing
+  expect(did).toEqual(["server-7 remove container web"])
+
+  await control.changeSettings({ profiles: [] })
+  expect(control.placeOf(pane).machine).toEqual(machine)
+  store.setState(({ panes }) => ({ panes: { ...panes, [pane]: { ...panes[pane], state: "ended" } } }))
+  expect(control.placeOf(pane).problem).toContain("isn’t connected")
 })

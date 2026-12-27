@@ -169,7 +169,7 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
-export type SessionEvent = { "type": "connected" } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "exited", code: number | null, signal: number | null, };
+export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
 /**
@@ -179,7 +179,11 @@ profile: string | null,
 /**
  * A program and its arguments, instead of a profile.
  */
-command: Array<string> | null, cwd: string | null, size: PaneSize, };
+command: Array<string> | null, 
+/**
+ * Where the command runs, by its connection. This computer when missing.
+ */
+machine: string | null, cwd: string | null, size: PaneSize, };
 
 export type Settings = { appearance: Appearance, 
 /**
