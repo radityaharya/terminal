@@ -24,7 +24,22 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 
 ## Install
 
-There are no packages yet, so you need to build it. You'll need [Bun](https://bun.sh), [Rust](https://rustup.rs) and [Tauri's Linux dependencies](https://v2.tauri.app/start/prerequisites/#linux).
+Download a package from [Releases](https://github.com/radityaharya/terminal/releases). They are for 64-bit Intel and AMD computers.
+
+```sh
+sudo apt install ./terminal_*.deb   # Debian, Ubuntu
+sudo dnf install ./terminal-*.rpm   # Fedora
+```
+
+On other distributions, install WebKitGTK 4.1 and GTK 3, then unpack the `.tar.gz` into `~/.local`:
+
+```sh
+tar -xzf terminal_*.tar.gz -C ~/.local --strip-components=1
+```
+
+### Build it yourself
+
+You'll need [Bun](https://bun.sh), [Rust](https://rustup.rs) and [Tauri's Linux dependencies](https://v2.tauri.app/start/prerequisites/#linux).
 
 ```sh
 scripts/install

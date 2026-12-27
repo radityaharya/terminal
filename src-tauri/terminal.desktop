@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Tabs, splits and servers in one terminal
+Exec=terminal
+Icon=app.terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;ssh;console;
+StartupNotify=true
+StartupWMClass=app.terminal

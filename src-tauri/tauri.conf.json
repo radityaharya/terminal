@@ -17,5 +17,33 @@
       "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm"],
+    "icon": ["icons/icon.png"],
+    "publisher": "The Terminal authors",
+    "license": "MIT",
+    "shortDescription": "Terminal with tabs, splits and saved SSH servers",
+    "linux": {
+      "deb": {
+        "section": "x11",
+        "recommends": ["openssh-client"],
+        "desktopTemplate": "terminal.desktop",
+        "files": {
+          "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",
+          "/usr/share/icons/hicolor/scalable/apps/app.terminal.svg": "icons/icon.svg",
+          "/usr/share/doc/terminal/LICENSE": "../LICENSE"
+        }
+      },
+      "rpm": {
+        "recommends": ["openssh-clients"],
+        "desktopTemplate": "terminal.desktop",
+        "files": {
+          "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",
+          "/usr/share/icons/hicolor/scalable/apps/app.terminal.svg": "icons/icon.svg",
+          "/usr/share/doc/terminal/LICENSE": "../LICENSE"
+        }
+      }
+    }
+  }
 }
