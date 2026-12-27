@@ -42,7 +42,8 @@ pub struct Output {
     pub said: String,
 }
 
-/// Runs a program to its end, but no longer than `time` and reading no more than `most` bytes.
+/// Runs a program to its end, but no longer than `time`. One that says more than `most` bytes is
+/// ended there. Whoever holds its pipes after that, such as a shared connection, isn't waited for.
 fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, String> {
     let piped = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = piped.spawn().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
@@ -55,27 +56,39 @@ fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, Str
             read
         })
     }
-    let out = reader(child.stdout.take(), most);
+    let mut out = Some(reader(child.stdout.take(), most));
     let said = reader(child.stderr.take(), SMALL);
+    let mut read = Vec::new();
     let deadline = Instant::now() + time;
     let status = loop {
+        if let Some(done) = out.take_if(|out| out.is_finished()) {
+            read = done.join().unwrap_or_default();
+            if read.len() as u64 == most {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(Output { ok: false, out: read, said: String::new() });
+            }
+        }
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                break None;
+                return Err("The server took too long to answer.".into());
             }
         }
     };
-    let (out, said) = (out.join().unwrap_or_default(), said.join().unwrap_or_default());
-    let status = status.ok_or("The server took too long to answer.")?;
-    // ssh's own failure. It never opens a connection of its own here, so the shared one is gone.
-    if status.code() == Some(255) {
+    if let Some(out) = out {
+        read = out.join().unwrap_or_default();
+    }
+    // ssh's own failure. It never opens a connection of its own here, so the shared one is gone,
+    // unless it failed because nobody read on.
+    if status.code() == Some(255) && (read.len() as u64) < most {
         return Err(CLOSED.into());
     }
-    Ok(Output { ok: status.success(), out, said: String::from_utf8_lossy(&said).into_owned() })
+    let said = said.join().unwrap_or_default();
+    Ok(Output { ok: status.success(), out: read, said: String::from_utf8_lossy(&said).into_owned() })
 }
 
 /// An ssh that can only use the connection behind this socket, and never opens another.
@@ -479,8 +492,28 @@ mod tests {
 
     #[test]
     fn gives_up_on_what_never_ends() {
-        let mut command = Command::new("sleep");
-        command.arg("30");
-        assert!(finish(command, SMALL, Duration::from_millis(50)).is_err());
+        let started = Instant::now();
+        let run = |script: &str, most, time| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            finish(command, most, time)
+        };
+        // Another process holds the pipes in both, as a shared connection does.
+        assert!(run("sleep 9 & sleep 9", SMALL, Duration::from_millis(50)).is_err());
+        let much = run("sleep 9 & yes | head -c 5000; sleep 9", 1000, ANSWER).unwrap();
+        assert!(!much.ok && much.out.len() == 1000);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(run("printf abc", SMALL, ANSWER).unwrap().out, b"abc");
+    }
+
+    #[test]
+    fn an_answer_that_is_too_long_is_not_a_closed_connection() {
+        let ends = |script: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            finish(command, 10, ANSWER).map(|done| (done.ok, done.out.len()))
+        };
+        assert_eq!(ends("yes 2>/dev/null; exit 255"), Ok((false, 10)));
+        assert_eq!(ends("echo short; exit 255"), Err(CLOSED.into()));
     }
 }
