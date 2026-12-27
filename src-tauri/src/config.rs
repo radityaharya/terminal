@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use ts_rs::TS;
 
+use crate::sync::state::State;
 use crate::theme::{DEFAULT_THEME, Theme};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
@@ -269,6 +270,7 @@ pub struct Store {
 const SETTINGS: &str = "settings.json";
 const TABS: &str = "tabs.json";
 const WINDOW: &str = "window.json";
+const SYNC: &str = "sync.json";
 
 pub struct Loaded<T> {
     pub value: T,
@@ -307,6 +309,15 @@ impl Store {
 
     pub fn save_window(&self, window: &Window) -> io::Result<()> {
         self.write(WINDOW, window)
+    }
+
+    /// The records and times of the last sync. The settings themselves stay in their own file.
+    pub fn sync(&self) -> Loaded<State> {
+        self.read(SYNC)
+    }
+
+    pub fn save_sync(&self, state: &State) -> io::Result<()> {
+        self.write(SYNC, state)
     }
 
     fn read<T: DeserializeOwned + Default>(&self, name: &str) -> Loaded<T> {

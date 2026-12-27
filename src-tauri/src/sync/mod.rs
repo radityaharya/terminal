@@ -6,7 +6,7 @@ mod format;
 mod keys;
 mod records;
 mod secrets;
-mod state;
+pub mod state;
 mod way;
 
 use serde::{Deserialize, Serialize};
