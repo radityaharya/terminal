@@ -25,7 +25,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
       <button
         type="button"
         onClick={() => control.openSwitcher()}
-        className="relative flex h-8 shrink-0 items-center gap-2 rounded-sm border border-input bg-card px-2 text-label text-muted-foreground transition-colors hover:text-foreground"
+        className="relative flex h-8 shrink-0 items-center gap-2 rounded-sm border border-input bg-card px-[7px] text-label text-muted-foreground transition-colors hover:text-foreground"
       >
         <span className="grid size-5 place-items-center">
           <Search className="size-4" />
@@ -70,7 +70,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
 }
 
 const row =
-  "relative flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:text-foreground"
+  "relative flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:text-foreground aria-[current]:inset-ring aria-[current]:inset-ring-input"
 
 const Heading = ({ children }: { children: ReactNode }) => (
   <h2 className="mt-2 flex h-mini shrink-0 items-center justify-between pr-1 pl-2 text-caption text-muted-foreground">{children}</h2>
@@ -100,7 +100,7 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
       <div
         className={cn(
           "group flex h-8 items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
-          current && "bg-muted text-foreground hover:bg-muted",
+          current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
         )}
       >
         {renaming ? (

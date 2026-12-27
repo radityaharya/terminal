@@ -43,6 +43,8 @@ export async function importFromTabby(control: Control): Promise<string[]> {
   }
   const { added, updated, unchanged, shortcuts, skipped } = imported.value
   const parts = [added > 0 && `${added} added`, updated > 0 && `${updated} updated`, unchanged > 0 && `${unchanged} unchanged`]
-  control.notify(`${count(added + updated + unchanged, "profile")} (${parts.filter(Boolean).join(", ") || "none"}) and ${count(shortcuts, "shortcut")} imported from Tabby.`)
+  const all = added + updated + unchanged
+  const detail = all > added ? ` (${parts.filter(Boolean).join(", ")})` : ""
+  control.notify(`${count(all, "profile")}${detail} and ${count(shortcuts, "shortcut")} imported from Tabby.`)
   return skipped
 }

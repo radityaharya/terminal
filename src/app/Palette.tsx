@@ -19,6 +19,8 @@ type Item = {
   keys?: string
   /** Extra words to match. */
   terms?: string
+  /** What the keys do with it, shown while it is the current one. */
+  hint?: string
   run(split: boolean): void
 }
 
@@ -40,6 +42,8 @@ function filterItems(items: Item[], query: string): Item[] {
   return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
 }
 
+const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
+
 /** Opens tabs and profiles. */
 export function Switcher() {
   const control = useControl()
@@ -56,7 +60,7 @@ export function Switcher() {
       else control.openTab({ profile })
     }
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], run: open(null) },
+      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: OPENS, run: open(null) },
     ]
     if (tabbyFound && settings.profiles.length === 0)
       list.push({
@@ -64,6 +68,7 @@ export function Switcher() {
         group: "New",
         label: "Import servers and settings from Tabby",
         icon: <Import className="size-4" />,
+        hint: "Enter starts the import",
         run: () => void importFromTabby(control),
       })
     for (const [index, tab] of tabs.entries()) {
@@ -76,6 +81,7 @@ export function Switcher() {
         detail: count > 1 ? `${count} panes` : undefined,
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
+        hint: "Enter goes to the tab",
         run: () => {
           control.showTerminal()
           control.focusTab(tab.id)
@@ -90,12 +96,13 @@ export function Switcher() {
           label: profile.name,
           detail: describeTarget(profile),
           icon: <ProfileGlyph icon={profile.icon} color={profile.color} />,
+          hint: OPENS,
           run: open(profile.id),
         })
     return list
   }, [control, tabs, panes, settings, tabbyFound])
 
-  return <Palette label="Open a tab or server" placeholder="Search tabs and servers" items={items} hint="Ctrl Enter opens it in a split" />
+  return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
 
 export function Commands() {
@@ -135,7 +142,7 @@ export function Commands() {
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }
 
-function Palette({ label, placeholder, items, hint }: { label: string; placeholder: string; items: Item[]; hint?: string }) {
+function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
   const [query, setQuery] = useState("")
@@ -204,7 +211,7 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
                   onPointerMove={() => index !== current && setSelected(index)}
                   onClick={(event) => item.run(event.ctrlKey)}
                   onKeyDown={onKeyDown}
-                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-muted")}
+                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
                   <span className={cn("min-w-0 shrink-0 truncate", item.detail ? "w-[38%]" : "flex-1 shrink")} title={item.label}>
@@ -217,7 +224,7 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui text-muted-foreground">Nothing matches “{query}”.</p>}
           </div>
-          {hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{hint}</p>}
+          {shown[current]?.hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{shown[current].hint}</p>}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

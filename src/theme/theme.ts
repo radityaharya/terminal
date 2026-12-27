@@ -68,6 +68,14 @@ export function mix(from: string, to: string, share: number): string {
     .join("")}`
 }
 
+/** The fill and text of the find match in use. It has to stand out from the terminal and be read, in any theme. */
+export function currentMatch({ interface: colors, terminal }: Palette, dark: boolean): [fill: string, text: string] {
+  const lime: [string, string] = [colors.brand, colors.brandForeground]
+  const olive: [string, string] = [colors.brandText, colors.panel]
+  const clear = ([fill, text]: [string, string]) => contrastOf(fill, terminal.background) >= 3 && contrastOf(fill, text) >= 4.5
+  return (dark ? [lime, olive] : [olive, lime]).find(clear) ?? [terminal.foreground, terminal.background]
+}
+
 /** The tokens a theme sets. The rest, such as spacing and radius, stay the default theme's. */
 export function tokensOf({ interface: colors }: Palette, dark: boolean): Record<string, string> {
   const tokens: Record<string, string> = {}
