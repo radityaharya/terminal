@@ -1,0 +1,66 @@
+# Terminal
+
+A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, React and Ghostty's terminal core.
+
+![Tabs, saved servers and a split](screenshots/tabs-and-splits.png)
+
+## Features
+
+- Tabs on top or in a sidebar, and split panes
+- Saved SSH servers with jump hosts, using your existing `~/.ssh/config` and keys
+- Docker panel: containers, images, volumes, logs and shells
+- System monitor: CPU, memory, disk, network and processes
+- Docker and the monitor also work on the server you're connected to
+- AI sidebar for any OpenAI-compatible API
+- Custom themes and shortcuts
+- Import from Tabby
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Search tabs and servers](screenshots/switcher.png) | ![AI asking before it runs a command](screenshots/ai-approval.png) |
+| ![System monitor](screenshots/monitor.png) | ![A custom theme](screenshots/theme.png) |
+
+## Install
+
+There are no packages yet, so you need to build it. You'll need [Bun](https://bun.sh), [Rust](https://rustup.rs) and [Tauri's Linux dependencies](https://v2.tauri.app/start/prerequisites/#linux).
+
+```sh
+scripts/install
+```
+
+This installs to `~/.local`. Run `scripts/uninstall` to remove it.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+Shift+T` | New tab |
+| `Ctrl+Shift+S` / `Ctrl+Shift+D` | Split right / down |
+| `Ctrl+Shift+E` | Search tabs and servers |
+| `Ctrl+Shift+P` | All commands |
+| `Ctrl+Shift+I` | AI |
+| `Ctrl+Shift+O` | Docker |
+| `Ctrl+Shift+M` | Monitor |
+
+You can change them in Settings.
+
+## Status
+
+Early. It has only been tested on Ubuntu with COSMIC on Wayland, and not yet with a real AI provider. Docker and the monitor only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
+
+In full control mode, the AI can run commands without asking.
+
+## Development
+
+```sh
+bun install
+bunx tauri dev
+bun test src
+cd src-tauri && cargo test
+```
+
+## License
+
+[MIT](LICENSE). [ghostty-web](vendor/ghostty-web/LICENSE) and [Ghostty](vendor/ghostty-web/LICENSE-Ghostty) are MIT too. The fonts in `public/fonts` are under the SIL Open Font License.
