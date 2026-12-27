@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use ts_rs::TS;
 
-use crate::theme::{self, ColorScheme, DEFAULT_THEME, Theme};
+use crate::theme::{DEFAULT_THEME, Theme};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -212,43 +212,6 @@ impl Settings {
     }
 }
 
-/// The colours settings held before there were themes.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct OldColors {
-    dark_scheme: String,
-    light_scheme: String,
-    schemes: Vec<OldScheme>,
-}
-
-#[derive(Clone, Deserialize)]
-struct OldScheme {
-    name: String,
-    #[serde(flatten)]
-    scheme: ColorScheme,
-}
-
-impl OldColors {
-    /// Keeps the look: the pair in use becomes one theme, and each other scheme its own.
-    fn move_to(self, settings: &mut Settings) {
-        let built_in = ["Default Dark", "Default Light"];
-        let own = self.schemes.into_iter().filter(|old| !built_in.contains(&old.name.as_str()));
-        let (used, others): (Vec<_>, Vec<_>) =
-            own.partition(|old| old.name == self.dark_scheme || old.name == self.light_scheme);
-        let find = |name: &str| used.iter().find(|old| old.name == name).cloned();
-        let (dark, light) = (find(&self.dark_scheme), find(&self.light_scheme));
-        if let Some(name) = dark.as_ref().or(light.as_ref()).map(|old| old.name.clone()) {
-            let (dark, light) = (dark.map(|old| old.scheme), light.map(|old| old.scheme));
-            let id = theme::imported_id(&name);
-            settings.themes.push(Theme::with_schemes(&id, &name, dark, light));
-            settings.theme = id;
-        }
-        for OldScheme { name, scheme } in others {
-            settings.themes.push(Theme::with_scheme(&theme::imported_id(&name), &name, scheme));
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
@@ -321,20 +284,9 @@ impl Store {
     }
 
     pub fn settings(&self) -> Loaded<Settings> {
-        let old = self.old_colors();
         let mut loaded: Loaded<Settings> = self.read(SETTINGS);
-        if let Some(old) = old {
-            old.move_to(&mut loaded.value);
-        }
         loaded.value.sanitize();
         loaded
-    }
-
-    fn old_colors(&self) -> Option<OldColors> {
-        let bytes = fs::read(self.directory.join(SETTINGS)).ok()?;
-        let settings: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        let old = settings.get("themes").is_none() && settings.get("schemes").is_some();
-        old.then(|| serde_json::from_value(settings).ok()).flatten()
     }
 
     pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
@@ -472,32 +424,6 @@ mod tests {
         assert_eq!(settings.font_size, 13.0);
         assert_eq!(settings.theme, DEFAULT_THEME);
         assert_eq!(settings.themes, [own]);
-    }
-
-    #[test]
-    fn colours_from_before_there_were_themes_are_kept() {
-        let (_directory, store) = store();
-        let scheme = |name: &str, background: &str| {
-            let mut scheme = serde_json::to_value(Theme::default_theme().dark.terminal).unwrap();
-            scheme["name"] = name.into();
-            scheme["background"] = background.into();
-            scheme
-        };
-        let old = serde_json::json!({
-            "darkScheme": "Dusk",
-            "lightScheme": "Default Light",
-            "schemes": [scheme("Default Dark", "#000000"), scheme("Dusk", "#101020"), scheme("Paper", "#fefefe")],
-        });
-        fs::write(store.directory.join(SETTINGS), old.to_string()).unwrap();
-        let settings = store.settings().value;
-        let names: Vec<_> = settings.themes.iter().map(|theme| theme.name.as_str()).collect();
-        assert_eq!(names, ["Dusk", "Paper"]);
-        assert_eq!(settings.theme, settings.themes[0].id);
-        assert_eq!(settings.themes[0].dark.terminal.background, "#101020");
-        assert_eq!(settings.themes[0].light, Theme::default_theme().light);
-        assert_eq!(settings.themes[1].light.terminal.background, "#fefefe");
-        store.save_settings(&settings).unwrap();
-        assert_eq!(store.settings().value, settings);
     }
 
     #[test]
