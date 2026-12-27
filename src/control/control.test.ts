@@ -500,3 +500,15 @@ test("a profile deleted meanwhile comes back only when it was edited, and a new 
   value(await control.saveProfile({ ...server, id: "new", name: "New" }, null))
   expect(names()).toEqual(["Mine", "New"])
 })
+
+test("a tab from before ways were saved waits too when its profile changes before it is looked at", async () => {
+  const pane = (profile: string | null) => ({ name: null, root: { type: "pane" as const, profile, cwd: "/a", way: null } })
+  const { control, store } = await open({ tabs: { tabs: [pane("server"), pane("server"), pane(null)], active: 2 } })
+  const [first, second] = control.listTabs().map(({ panes }) => panes[0].id)
+  await control.sendText(first, "")
+  expect(store.getState().panes[first].state).not.toBe("ended")
+  const moved: Profile = { ...server, target: { type: "ssh", host: "moved.test", user: "", port: null, identityFiles: [], jumps: [] } }
+  control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles: [moved] } })
+  await control.sendText(second, "")
+  expect(store.getState().panes[second]).toMatchObject({ state: "ended", error: expect.stringContaining("was changed") })
+})

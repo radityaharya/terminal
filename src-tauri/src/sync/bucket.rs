@@ -264,9 +264,9 @@ fn trouble(status: StatusCode, body: &[u8]) -> Code {
         403 if says("RequestTimeTooSkewed") => Code::Clock,
         404 if says("NoSuchBucket") => Code::NoBucket,
         401 | 403 => Code::Refused,
+        408 | 429 | 500..=599 => Code::Offline,
         // The request itself was wrong, and would be again.
-        400 => Code::Failed,
-        _ => Code::Offline,
+        _ => Code::Failed,
     }
 }
 
@@ -360,8 +360,11 @@ mod tests {
         assert_eq!(code(401, "Unauthorized"), Code::Refused);
         assert_eq!(code(403, "RequestTimeTooSkewed"), Code::Clock);
         assert_eq!(code(404, "NoSuchBucket"), Code::NoBucket);
-        for status in [429, 500, 503, 302, 404] {
+        for status in [429, 500, 503] {
             assert_eq!(code(status, "Other"), Code::Offline);
+        }
+        for status in [302, 400, 404, 405] {
+            assert_eq!(code(status, "Other"), Code::Failed);
         }
     }
 }

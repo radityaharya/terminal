@@ -223,8 +223,10 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
 
   const badPort = port !== "" && !(Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535)
   const noHost = target.type === "ssh" && target.host.trim() === ""
-  const badHost = target.type === "ssh" && !isAddress(target.host.trim())
-  const badUser = target.type === "ssh" && !isAddress(target.user.trim())
+  // What was there before may stay, so the rest can still be edited.
+  const old = profile.target.type === "ssh" ? profile.target : null
+  const badHost = target.type === "ssh" && target.host !== old?.host && !isAddress(target.host.trim())
+  const badUser = target.type === "ssh" && target.user !== old?.user && !isAddress(target.user.trim())
   const submit = () => {
     setTried(true)
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort)) return

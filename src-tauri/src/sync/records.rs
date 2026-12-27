@@ -442,7 +442,7 @@ impl Changes<'_> {
                 renew(value, resolve(&name.1));
                 continue;
             }
-            let Some(old) = newer.get("value").filter(|_| !is_deleted(newer)) else { continue };
+            let Some(old) = newer.get("value").filter(|value| value.is_object() && !is_deleted(newer)) else { continue };
             let mut value = old.clone();
             renew(&mut value, resolve(&name.1));
             if value != *old {
@@ -870,5 +870,23 @@ pub mod tests {
         let document = Document::read(&json!({ "version": 1, "records": [record] })).unwrap();
         assert!(changes(&document, &was, &settings).is_empty());
         assert_eq!(apply(&document, &settings, home()), settings);
+    }
+
+    #[test]
+    fn a_way_is_not_put_in_a_value_of_another_shape() {
+        let gate = without_id(server("gate", "old"));
+        let mut web = without_id(server("web", "web"));
+        web["target"]["jumps"] = json!([{ "type": "profile", "id": "gate" }]);
+        for odd in [json!("odd"), json!(1), json!([1]), Value::Null] {
+            let record = |id: &str, value: &Value| json!({ "type": "profile", "id": id, "at": 1, "by": "x", "value": value });
+            let document = Document::read(&json!({ "version": 1, "records": [record("gate", &gate), record("web", &odd)] })).unwrap();
+            let was: View = [("gate", gate.clone()), ("web", web.clone())].into_iter().map(|(id, value)| (key("profile", id), value)).collect();
+            let mut here = was.clone();
+            here.insert("profile/gate".into(), without_id(server("gate", "new")));
+            let before = Before { document: &document, applied: &was, applying: None };
+            let found = Changes { bucket: Some(&document), before: Some(before), now: 5, by: "me" }.find(&here, &View::new(), |_| json!({}));
+            let ids: Vec<_> = found.iter().map(|record| record["id"].as_str().unwrap()).collect();
+            assert_eq!(ids, ["gate"], "{odd}");
+        }
     }
 }

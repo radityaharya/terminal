@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::engine_keys::{AI_KEY, SSH_KEY};
-use super::format::{Document, Object, hex, name_of, random, stamp};
-use super::records::{View, key, name, says};
+use super::format::{Document, Object, hex, is_deleted, name_of, random, stamp};
+use super::records::{View, key, says};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -124,55 +124,44 @@ pub struct Synced {
     pub sent: Vec<Sent>,
 }
 
-/// A change by its record's name, time and device, and what the app showed for it.
+/// A changed record, and what the app showed for it.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Sent {
-    id: String,
-    at: i64,
-    by: String,
+    record: Object,
     shown: Option<Value>,
 }
 
 impl Sent {
     pub fn new(record: &Object, here: &View) -> Self {
-        let ((kind, name), (at, by)) = (name_of(record), stamp(record));
-        let id = key(&kind, &name);
-        Self { at, by: by.into(), shown: here.get(&id).cloned(), id }
+        let (kind, name) = name_of(record);
+        Self { record: record.clone(), shown: here.get(&key(&kind, &name)).cloned() }
     }
 }
 
 impl Synced {
-    /// Whether the bucket has what a first sync sent, though nobody said so.
-    pub fn has_arrived(&self, bucket: &Document) -> bool {
-        let at = |sent: &Sent| Some(stamp(bucket.records.get(&name(&sent.id))?));
-        let all_later = || self.sent.iter().all(|sent| at(sent).is_some_and(|at| at > (sent.at, &sent.by)));
-        !self.sent.is_empty() && (self.sent.iter().any(|sent| at(sent) == Some((sent.at, &sent.by))) || all_later())
-    }
-
     /// Counts what did reach the bucket as synced, so undoing it is a new change, and what another
     /// device wrote after it is newer.
     pub fn note_arrived(&mut self, bucket: &Document) {
         let sent = std::mem::take(&mut self.sent);
-        let at = |sent: &Sent| Some(stamp(bucket.records.get(&name(&sent.id))?));
         // They were all in one write, so one of them is proof for the others.
-        let arrived = sent.iter().any(|sent| at(sent) == Some((sent.at, &sent.by)));
+        let arrived = sent.iter().any(|sent| bucket.records.get(&name_of(&sent.record)).is_some_and(|there| stamp(there) == stamp(&sent.record)));
         for sent in sent {
-            if at(&sent).is_none_or(|at| at < (sent.at, &sent.by)) {
-                continue;
-            }
-            let name = name(&sent.id);
-            let record = &bucket.records[&name];
-            let shown = match (sent.shown, self.applied.get(&sent.id)) {
+            let name = name_of(&sent.record);
+            let Some(record) = bucket.records.get(&name).filter(|there| stamp(there) >= stamp(&sent.record)) else { continue };
+            let id = key(&name.0, &name.1);
+            let shown = match (sent.shown, self.applied.get(&id)) {
                 (shown, before) if !arrived && self.document.records.contains_key(&name) => {
                     let old = self.document.records[&name].get("value");
                     without_proof(shown.as_ref(), before, old, record.get("value"))
                 }
                 (shown, _) => shown,
             };
-            self.document.records.insert(name, record.clone());
+            // After a deletion, an edit here brings the record back, and it has to be whole.
+            let whole = is_deleted(record) && !is_deleted(&sent.record);
+            self.document.records.insert(name, if whole { sent.record } else { record.clone() });
             match shown {
-                Some(shown) => self.applied.insert(sent.id, shown),
-                None => self.applied.remove(&sent.id),
+                Some(shown) => self.applied.insert(id, shown),
+                None => self.applied.remove(&id),
             };
         }
     }

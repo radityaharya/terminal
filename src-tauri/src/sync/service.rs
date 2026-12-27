@@ -533,18 +533,33 @@ impl Service {
     pub fn change_passphrase(&self, passphrase: &str) -> Outcome<()> {
         check_passphrase(passphrase)?;
         let _turn = guard(&self.turn);
+        // Unlike a sync, this isn't tried again by itself.
+        let unchanged = |code: Code| match code {
+            Code::Offline => Trouble { code, detail: Some("Not connected. The passphrase wasn’t changed.".into()) },
+            code => code.into(),
+        };
         let open = self.open()?;
-        let (header, etag) = match open.objects.get(&self.vault_name(), None)? {
+        let (header, etag) = match open.objects.get(&self.vault_name(), None).map_err(unchanged)? {
             Got::Found { body, etag } => (Header::read(&body)?, etag.ok_or(Code::Failed)?),
             _ => return Err(Code::VaultGone.into()),
         };
         if header.vault != open.vault {
             return Err(Code::VaultChanged.into());
         }
-        let next = Header::wrap(&open.vault, &open.key, passphrase)?;
-        match open.objects.put(&self.vault_name(), next.write(), Expect::Tag(&etag))? {
-            Put::Done { .. } => Ok(()),
-            Put::Conflict => Err(Code::Busy.into()),
+        let next = Header::wrap(&open.vault, &open.key, passphrase)?.write();
+        match open.objects.put(&self.vault_name(), next.clone(), Expect::Tag(&etag)) {
+            Ok(Put::Done { .. }) => Ok(()),
+            Ok(Put::Conflict) => Err(Code::Busy.into()),
+            // It may have arrived all the same.
+            Err(Code::Offline) => match open.objects.get(&self.vault_name(), None) {
+                Ok(Got::Found { body, .. }) if body == next => Ok(()),
+                Ok(_) => Err(unchanged(Code::Offline)),
+                Err(_) => {
+                    let detail = "The connection broke, so the new passphrase may or may not count already. Change it again once you’re connected.";
+                    Err(Trouble { code: Code::Offline, detail: Some(detail.into()) })
+                }
+            },
+            Err(code) => Err(code.into()),
         }
     }
 
@@ -1423,5 +1438,22 @@ mod tests {
         set(&service, 7);
         service.sync().unwrap();
         assert_eq!(service.settings().line_padding, 7);
+    }
+
+    #[test]
+    fn a_passphrase_change_without_an_answer_is_looked_up() {
+        for lost in [Lost::Write, Lost::Answer] {
+            let bucket = Arc::new(Fake::default());
+            let (a, _) = running(&bucket, &["one"]);
+            *bucket.lost.lock().unwrap() = Some(lost);
+            let answer = a.service.change_passphrase(SECOND);
+            assert_eq!(answer.is_ok(), lost == Lost::Answer);
+            if let Err(trouble) = answer {
+                assert!(trouble.detail.unwrap().contains("wasn’t changed"));
+            }
+            let Ok(Got::Found { body, .. }) = bucket.get(&a.service.vault_name(), None) else { panic!("it is missing") };
+            let now = if lost == Lost::Answer { SECOND } else { FIRST };
+            assert!(Header::read(&body).unwrap().open(now).is_ok());
+        }
     }
 }

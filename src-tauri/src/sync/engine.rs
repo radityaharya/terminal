@@ -72,7 +72,8 @@ impl Vault<'_> {
             Got::Same => state.data.clone().map(|data| (data.document, data.etag)).ok_or(Code::Failed)?,
             Got::Missing => (Document::default(), None),
         };
-        if let Some(joining) = state.joining.take().filter(|joining| state.data.is_none() && joining.has_arrived(&bucket)) {
+        // Also when that first write didn't arrive: what the user changed since is still newer.
+        if let Some(joining) = state.joining.take().filter(|_| state.data.is_none()) {
             state.data = Some(joining);
         }
         if let Some(data) = &mut state.data {
@@ -686,5 +687,63 @@ pub mod tests {
         assert_eq!(way(&a), ("web.test".into(), "gate2.test".into()));
         b.sync(&bucket, 4).unwrap();
         assert_eq!(way(&b), ("web2.test".into(), "gate2.test".into()), "the jump host that just arrived");
+    }
+
+    #[test]
+    fn edits_after_a_first_write_without_an_answer_stay() {
+        for lost in [Lost::Write, Lost::Answer] {
+            let (bucket, a, b) = (bucket(), Computer::new(&["one", "two", "three"]), Computer::new(&["one", "two", "three", "mine"]));
+            a.settings.borrow_mut().profiles[2].name = "Theirs".into();
+            a.sync(&bucket, 1).unwrap();
+            *bucket.lost.lock().unwrap() = Some(lost);
+            assert!(b.sync(&bucket, 2).is_err());
+            b.settings.borrow_mut().profiles[0].name = "Edited since".into();
+            b.settings.borrow_mut().profiles.remove(1);
+            b.sync(&bucket, 3).unwrap();
+            a.sync(&bucket, 4).unwrap();
+            for computer in [a, b] {
+                let settings = computer.settings.borrow();
+                let mut names: Vec<_> = settings.profiles.iter().map(|profile| (profile.id.as_str(), profile.name.as_str())).collect();
+                names.sort();
+                assert_eq!(names.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ["mine", "one", "three"]);
+                assert_eq!((names[1].1, names[2].1), ("Edited since", "Theirs"), "the bucket wins where nothing was edited since");
+            }
+        }
+    }
+
+    #[test]
+    fn a_profile_that_comes_back_after_a_write_without_an_answer_is_whole() {
+        for lost in [Lost::Write, Lost::Answer] {
+            // With another change that nobody touches, there is proof of what arrived.
+            for proof in [false, true] {
+                let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+                a.sync(&bucket, 1).unwrap();
+                edit(&bucket, |document| {
+                    let record = record(document, "one");
+                    record["at"] = 2.into();
+                    record.insert("later".into(), 1.into());
+                    record["value"]["ext"] = serde_json::json!({ "org.example.app": { "favorite": true } });
+                });
+                a.sync(&bucket, 3).unwrap();
+                b.sync(&bucket, 4).unwrap();
+                a.settings.borrow_mut().profiles[0].name = "First".into();
+                if proof {
+                    a.settings.borrow_mut().line_padding = 9;
+                }
+                *bucket.lost.lock().unwrap() = Some(lost);
+                assert!(a.sync(&bucket, 5).is_err());
+                b.settings.borrow_mut().profiles.clear();
+                b.sync(&bucket, 6).unwrap();
+                a.settings.borrow_mut().profiles[0].group = "Work".into();
+                a.sync(&bucket, 7).unwrap();
+                b.sync(&bucket, 8).unwrap();
+                let state = b.state.borrow();
+                let back = state.data.as_ref().unwrap().document.get("profile", "one").unwrap();
+                let value = &back["value"];
+                assert_eq!((&value["name"], &value["group"]), (&"First".into(), &"Work".into()));
+                assert_eq!(value["ext"]["org.example.app"]["favorite"], true);
+                assert_eq!((&value["resolved"]["host"], &back["later"]), (&"one.test".into(), &1.into()));
+            }
+        }
     }
 }

@@ -1202,7 +1202,7 @@ export class Control {
     const { settings } = this.store.getState()
     const restore = (node: SavedPane): LayoutNode =>
       node.type === "pane"
-        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd, null, HERE, node.way) }
+        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd, null, HERE, node.way ?? wayOf(settings, node.profile)) }
         : {
             type: "split",
             id: this.nextId("split"),
