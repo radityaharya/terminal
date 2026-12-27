@@ -152,13 +152,14 @@ type ChoiceProps<K extends keyof Settings> = {
   label: string
   detail?: string
   options: { value: Settings[K] & (string | number); label: string }[]
+  className?: string
 }
 
-function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, options }: ChoiceProps<K>) {
+function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, options, className }: ChoiceProps<K>) {
   const [value, change] = useSetting(setting)
   return (
     <Setting label={label} detail={detail}>
-      {(id) => <Choice id={id} value={value as Settings[K] & (string | number)} options={options} onChange={(next) => change(next as Settings[K])} />}
+      {(id) => <Choice id={id} value={value as Settings[K] & (string | number)} options={options} className={className} onChange={(next) => change(next as Settings[K])} />}
     </Setting>
   )
 }
@@ -206,7 +207,7 @@ function Appearance() {
         </Setting>
       ) : (
         <>
-          <ChoiceSetting setting="fontFamily" label="Font" options={families.map((value) => ({ value, label: value }))} />
+          <ChoiceSetting setting="fontFamily" label="Font" className="w-72" options={families.map((value) => ({ value, label: value }))} />
           <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
           <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
           <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />
@@ -241,7 +242,7 @@ function Terminal() {
           { value: "menu", label: "Opens a menu" },
         ]}
       />
-      <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane" min={0} max={200000} step={1000} />
+      <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane, up to 200,000" min={0} max={200000} step={1000} />
       <Toggle setting="restoreTabs" label="Restore tabs" detail="Opens your tabs and splits again at the next start" />
       <TabbyImport />
     </>
