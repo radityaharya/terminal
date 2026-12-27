@@ -19,6 +19,10 @@ use ts_rs::TS;
 
 use crate::guard;
 
+// Nothing calls it until sessions share their connection.
+#[allow(dead_code)]
+pub mod remote;
+
 /// Rates over less than this jump about; over more they no longer say what happens now.
 const SHORTEST: Duration = Duration::from_millis(400);
 const LONGEST: Duration = Duration::from_secs(10);
@@ -111,16 +115,17 @@ fn numbers(text: &str) -> Vec<u64> {
 /// Busy and all ticks. Time given to guests is already within user time.
 fn cpu_ticks(stat: &str) -> (u64, u64) {
     let fields = numbers(stat.lines().next().unwrap_or_default().trim_start_matches("cpu"));
-    let all: u64 = fields.iter().take(8).sum();
-    let idle: u64 = fields.iter().skip(3).take(2).sum();
-    (all - idle, all)
+    let sum = |fields: &[u64]| fields.iter().fold(0u64, |sum, &ticks| sum.saturating_add(ticks));
+    let all = sum(&fields[..fields.len().min(8)]);
+    let idle = sum(fields.get(3..5).unwrap_or_default());
+    (all.saturating_sub(idle), all)
 }
 
 /// Used is what isn't available to a new program, as `free` counts it.
 fn memory(meminfo: &str) -> (Space, Space) {
     let field = |name: &str| {
         let line = meminfo.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':'));
-        line.and_then(|rest| numbers(rest).first().copied()).unwrap_or_default() * 1024
+        line.and_then(|rest| numbers(rest).first().copied()).unwrap_or_default().saturating_mul(1024)
     };
     let space = |total: u64, free: u64| Space { used: total.saturating_sub(free), total };
     (space(field("MemTotal"), field("MemAvailable")), space(field("SwapTotal"), field("SwapFree")))
@@ -128,12 +133,13 @@ fn memory(meminfo: &str) -> (Space, Space) {
 
 /// Bytes read and written. Partitions and layers on top would count the same bytes again.
 fn disk_bytes(diskstats: &str, real: impl Fn(&str) -> bool) -> (u64, u64) {
-    let mut sum = (0, 0);
+    let mut sum = (0u64, 0u64);
+    let bytes = |word: &str| word.parse::<u64>().unwrap_or(0).saturating_mul(SECTOR);
     for line in diskstats.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         if words.len() > 9 && real(words[2]) {
-            sum.0 += words[5].parse().unwrap_or(0) * SECTOR;
-            sum.1 += words[9].parse().unwrap_or(0) * SECTOR;
+            sum.0 = sum.0.saturating_add(bytes(words[5]));
+            sum.1 = sum.1.saturating_add(bytes(words[9]));
         }
     }
     sum
@@ -141,12 +147,12 @@ fn disk_bytes(diskstats: &str, real: impl Fn(&str) -> bool) -> (u64, u64) {
 
 /// Bytes received and sent. Bridges and tunnels carry what a real card carries too.
 fn network_bytes(dev: &str, real: impl Fn(&str) -> bool) -> (u64, u64) {
-    let mut sum = (0, 0);
+    let mut sum = (0u64, 0u64);
     for (name, rest) in dev.lines().filter_map(|line| line.split_once(':')) {
         let fields = numbers(rest);
         if fields.len() > 8 && real(name.trim()) {
-            sum.0 += fields[0];
-            sum.1 += fields[8];
+            sum.0 = sum.0.saturating_add(fields[0]);
+            sum.1 = sum.1.saturating_add(fields[8]);
         }
     }
     sum
@@ -182,10 +188,10 @@ fn parse_process(pid: i32, stat: &str, page: u64) -> Option<Seen> {
     Some(Seen {
         pid,
         parent: fields.get(1)?.parse().ok()?,
-        name: stat[start + 1..end].to_owned(),
-        ticks: number(11)? + number(12)?,
+        name: stat.get(start + 1..end)?.to_owned(),
+        ticks: number(11)?.saturating_add(number(12)?),
         started: number(19)?,
-        memory: number(21)? * page,
+        memory: number(21)?.saturating_mul(page),
     })
 }
 
