@@ -846,4 +846,54 @@ pub mod tests {
         assert_eq!(a.settings.borrow().profiles, b.settings.borrow().profiles);
         assert_eq!(a.settings.borrow().profiles[1], Profile { name: "Theirs".into(), ..server("new", "theirs.test") });
     }
+
+    #[test]
+    fn a_second_change_that_got_lost_is_kept_after_a_first_one_that_arrived() {
+        for restarts in [false, true] {
+            // With an entry from before, and with the first one ever.
+            for known in [false, true] {
+                let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+                let restart = || {
+                    if restarts {
+                        let text = serde_json::to_string(&*a.state.borrow()).unwrap();
+                        *a.state.borrow_mut() = serde_json::from_str(&text).unwrap();
+                    }
+                };
+                let change = |text: &str| {
+                    let mut settings = a.settings.borrow_mut();
+                    settings.profiles[0].name = text.into();
+                    put_effort(&mut settings, "birch", text);
+                };
+                if known {
+                    put_effort(&mut a.settings.borrow_mut(), "birch", "old");
+                }
+                a.sync(&bucket, 1).unwrap();
+                b.sync(&bucket, 2).unwrap();
+                restart();
+                change("X");
+                *bucket.lost.lock().unwrap() = Some(Lost::Answer);
+                assert!(a.sync(&bucket, 3).is_err());
+                restart();
+                change("Y");
+                *bucket.lost.lock().unwrap() = Some(Lost::Write);
+                assert!(a.sync(&bucket, 4).is_err());
+                restart();
+                b.sync(&bucket, 5).unwrap();
+                assert_eq!(b.settings.borrow().profiles[0].name, "X");
+                assert_eq!(efforts(&b), pairs(&[("birch", "X")]));
+                b.settings.borrow_mut().profiles[0].group = "Work".into();
+                put_effort(&mut b.settings.borrow_mut(), "maple", "low");
+                b.sync(&bucket, 6).unwrap();
+                a.sync(&bucket, 7).unwrap();
+                b.sync(&bucket, 8).unwrap();
+                for computer in [&a, &b] {
+                    let settings = computer.settings.borrow();
+                    let one = &settings.profiles[0];
+                    assert_eq!((one.name.as_str(), one.group.as_str()), ("Y", "Work"), "restarts {restarts}, known {known}");
+                    drop(settings);
+                    assert_eq!(efforts(computer), pairs(&[("birch", "Y"), ("maple", "low")]), "restarts {restarts}, known {known}");
+                }
+            }
+        }
+    }
 }
