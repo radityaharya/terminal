@@ -177,7 +177,7 @@ export function placeOf({ panes }: Pick<AppState, "panes">, id: string | null | 
   const { server: name, machine, state } = pane
   const problem =
     state === "ended" ? `${name} isn’t connected.`
-    : state !== "running" ? `${name} isn’t connected yet. Log in in its terminal first.`
+    : state !== "running" ? `${name} isn’t connected yet. Finish logging in from its terminal.`
     : machine === null ? `The connection to ${name} can’t be shared, so only its terminal works.`
     : null
   return { machine: { id: machine, name }, problem, state }

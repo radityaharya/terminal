@@ -268,7 +268,7 @@ impl Connection {
 }
 
 const NOT_RUNNING: &str = "Docker isn’t running on this server. Start it there, then try again.";
-const DENIED: &str = "You may not use Docker on this server. Have your user added to its docker group, then connect again.";
+const DENIED: &str = "You may not use Docker on this server. Have your user added to its docker group, then reconnect.";
 
 impl Drop for Connection {
     fn drop(&mut self) {

@@ -7,6 +7,7 @@ import { type Tab, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
+import { minimise } from "./minimise"
 import { keepFocus, RenameField, TabEnd, TabList, useTab } from "./tabs"
 
 export function TopBar() {
@@ -183,7 +184,7 @@ function WindowButtons() {
   const window = getCurrentWindow()
   return (
     <div className="ml-1 flex gap-1">
-      <Button variant="ghost" size="icon" aria-label="Minimise" onClick={() => window.minimize()}>
+      <Button variant="ghost" size="icon" aria-label="Minimise" onClick={() => minimise()}>
         <Minus />
       </Button>
       <Button variant="ghost" size="icon" aria-label="Maximise or restore" onClick={() => window.toggleMaximize()}>
