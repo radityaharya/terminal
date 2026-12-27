@@ -13,6 +13,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 - Docker and the monitor also work on the server you're connected to
 - AI sidebar for any OpenAI-compatible API
 - Custom themes and shortcuts
+- Encrypted sync between your computers
 - Import from Tabby
 
 ## Screenshots
@@ -46,6 +47,12 @@ scripts/install
 ```
 
 This installs to `~/.local`. Run `scripts/uninstall` to remove it.
+
+## Sync
+
+Settings, Sync keeps profiles, settings, themes and shortcuts the same on your computers. They are encrypted before they leave your computer and stored in your own [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket. You need its address and an API token with Object Read & Write. SSH and AI keys only sync if you turn that on.
+
+Nobody can recover the passphrase. The format is in [docs/sync.md](docs/sync.md), so other apps can take part too.
 
 ## Shortcuts
 
