@@ -163,7 +163,7 @@ function StripTab({ tab, index, width }: { tab: Tab; index: number; width?: numb
       style={width === undefined ? undefined : { width, flexShrink: 0 }}
       className={cn(
         "group flex h-8 w-48 min-w-36 shrink items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
-        current && "bg-muted text-foreground hover:bg-muted",
+        current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
       )}
     >
       {renaming ? (

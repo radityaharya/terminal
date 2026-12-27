@@ -1,4 +1,4 @@
-import { KeyRound, Monitor, Server, SquareTerminal, X } from "lucide-react"
+import { KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
 import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
@@ -34,9 +34,14 @@ const Dot = ({ label, className }: { label: string; className: string }) => (
 
 /** The one thing worth knowing about these panes, or nothing. */
 export function Status({ panes }: { panes: Pane[] }) {
-  if (panes.some((pane) => pane.state === "ended")) return <Dot label="Ended" className="bg-peach" />
+  if (panes.some((pane) => pane.state === "ended"))
+    return (
+      <span role="img" aria-label="Ended" title="Ended" className="text-destructive-text">
+        <Unplug className="size-3.5" />
+      </span>
+    )
   if (panes.some((pane) => pane.state === "connecting")) return <Dot label="Connecting" className="border-[1.5px] border-input" />
-  if (panes.some((pane) => pane.attention)) return <Dot label="New activity" className="bg-peach" />
+  if (panes.some((pane) => pane.attention)) return <Dot label="New activity" className="bg-foreground" />
   const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
