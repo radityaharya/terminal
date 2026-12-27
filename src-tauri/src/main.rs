@@ -7,6 +7,7 @@ mod marks;
 mod monitor;
 mod session;
 mod share;
+mod single;
 mod sync;
 mod tabby;
 mod theme;
@@ -493,13 +494,21 @@ fn main() {
     // entry of that name to find the icon and to group the windows.
     gtk::glib::set_prgname(Some(&context.config().identifier));
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
+        // As a plugin, because those start before GTK, which would end a second process by itself.
+        .plugin(tauri::plugin::Builder::<_, ()>::new("single").setup(move |app, _| {
+            let handle = app.clone();
+            let again = move |(args, cwd): (Vec<String>, String)| {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+                let _ = handle.emit("opened-again", command_line(&args, cwd).flatten());
+            };
+            if single::hand_over(&app.config().identifier, &(args, cwd.display().to_string()), again)? {
+                std::process::exit(0);
             }
-            let _ = app.emit("opened-again", command_line(&args, cwd).flatten());
-        }))
+            Ok(())
+        }).build())
         .setup(|app| setup(app, opened_with))
         .invoke_handler(tauri::generate_handler![
             startup,

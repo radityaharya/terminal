@@ -22,7 +22,6 @@ serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = "=3.2.0"
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 tauri = { version = "=2.13.1", features = [] }
-tauri-plugin-single-instance = "=2.5.5"
 tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "net", "sync", "time"] }
 ts-rs = "=12.0.1"
