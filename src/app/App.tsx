@@ -8,6 +8,7 @@ import { isDark, paletteOf, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
+import { EmptyState } from "./EmptyState"
 import { KeyHintBar } from "./KeyHints"
 import { loadable } from "./loadable"
 import { Commands, Switcher } from "./Palette"
@@ -80,22 +81,24 @@ function Empty() {
   const newTab = useKeys("newTab")
   const reopen = useKeys("reopenTab")
   return (
-    <div className="m-auto flex flex-col items-center gap-4 p-5 text-center">
-      <h1 className="font-display text-sub">No open tabs</h1>
-      <div className="flex gap-2">
-        <Button autoFocus title={newTab} onClick={() => control.openTab()}>
-          New shell
-        </Button>
-        <Button variant="outline" onClick={() => control.openSwitcher()}>
-          Open a server
-        </Button>
-      </div>
-      {reopen && (
-        <p className="flex items-center gap-2 text-caption text-muted-foreground">
-          <Kbd keys={reopen} /> brings back the last tab
-        </p>
-      )}
-    </div>
+    <EmptyState
+      large
+      title="No open tabs"
+      detail={
+        reopen && (
+          <>
+            <Kbd keys={reopen} className="mr-1" /> brings back the last tab
+          </>
+        )
+      }
+    >
+      <Button autoFocus title={newTab} onClick={() => control.openTab()}>
+        New shell
+      </Button>
+      <Button variant="outline" onClick={() => control.openSwitcher()}>
+        Open a server
+      </Button>
+    </EmptyState>
   )
 }
 
