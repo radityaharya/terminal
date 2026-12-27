@@ -80,7 +80,7 @@ pub struct Model {
     efforts: Option<Vec<String>>,
 }
 
-fn base(url: &str) -> Result<Url, String> {
+pub fn base(url: &str) -> Result<Url, String> {
     let url = Url::parse(url.trim()).map_err(|_| "The server address isn’t a valid URL.")?;
     if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
         return Err("The server address must start with http:// or https://.".into());

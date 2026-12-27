@@ -38,6 +38,11 @@ effort: string | null,
 messages: unknown[], tools: unknown[], };
 
 /**
+ * Why a sync stopped, with the names docs/sync.md gives them.
+ */
+export type Code = "offline" | "refused" | "clock" | "no_bucket" | "bad_address" | "bad_code" | "wrong_passphrase" | "vault_changed" | "vault_gone" | "damaged" | "newer_version" | "too_large" | "busy" | "failed";
+
+/**
  * The terminal's own colours.
  */
 export type ColorScheme = { foreground: string, background: string, cursor: string, cursorText: string, selection: string, 

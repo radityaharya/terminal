@@ -7,6 +7,7 @@ mod marks;
 mod monitor;
 mod session;
 mod share;
+mod sync;
 mod tabby;
 mod theme;
 

@@ -203,6 +203,11 @@ impl Theme {
         check(&self.to_file()).is_ok()
     }
 
+    /// Valid, and its text can be read. For themes that come from elsewhere.
+    pub fn is_usable(&self) -> bool {
+        self.is_valid() && readable("dark", &self.dark).is_ok() && readable("light", &self.light).is_ok()
+    }
+
     fn to_file(&self) -> Value {
         let Self { id: _, name, dark, light, font } = self;
         let mut file = json!({

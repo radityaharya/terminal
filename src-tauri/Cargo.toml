@@ -10,23 +10,36 @@ publish = false
 tauri-build = { version = "=2.8.1", features = [] }
 
 [dependencies]
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false }
+base64 = "=0.23.1"
 gtk = "=0.19.0"
 keyring-core = "=1.1.1"
 nix = { version = "=0.32.0", features = ["event", "fs", "ioctl", "poll", "process", "signal", "term", "user"] }
+qrcode = { version = "=0.15.0", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls", "system-proxy"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = "=3.2.0"
-serde_json = "=1.0.157"
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 tauri = { version = "=2.13.1", features = [] }
 tauri-plugin-single-instance = "=2.5.5"
 tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "net", "sync", "time"] }
 ts-rs = "=12.0.1"
+unicode-normalization = "=0.1.26"
 zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-rust"] }
+zeroize = { version = "=1.9.2", features = ["serde"] }
 
 # Backtraces keep their line numbers, and builds are faster and smaller.
 [profile.dev]
 debug = "line-tables-only"
+
+# Without this, one passphrase takes seconds in a test.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1
