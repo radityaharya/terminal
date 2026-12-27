@@ -150,8 +150,11 @@ function NoticeBar() {
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
-      style={{ bottom: lifted }}
-      className="fixed bottom-5 left-1/2 z-50 flex max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card p-2 pl-4 text-ui shadow-float"
+      style={{ bottom: notice.place === "bottom" ? lifted : undefined }}
+      className={cn(
+        "fixed left-1/2 z-50 flex max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card pr-2 pl-4 text-ui shadow-float",
+        notice.place === "top" ? "top-1 py-1" : "bottom-5 py-2",
+      )}
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>

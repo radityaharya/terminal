@@ -237,6 +237,7 @@ function Terminal() {
       <ChoiceSetting
         setting="rightClick"
         label="Right click"
+        detail="Also in programs that use the mouse, where Shift and a right click goes to the program"
         options={[
           { value: "paste", label: "Pastes" },
           { value: "menu", label: "Opens a menu" },

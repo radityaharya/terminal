@@ -11,6 +11,14 @@ const worksInFields = (id: ActionId) => {
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && !target.closest(".terminal-host") && target.matches("input, textarea, [contenteditable]")
 
+/** What is selected in the app's own fields and texts, while one of them has the keyboard. */
+function selectedText(target: EventTarget | null): string {
+  if (target instanceof Element && target.closest(".terminal-host")) return ""
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+    return target.type === "password" ? "" : target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0)
+  return getSelection()?.toString() ?? ""
+}
+
 /** Watches every key press before the terminal sees it. Returns a function that stops. */
 export function listenForShortcuts(control: Control): () => void {
   const { store } = control
@@ -18,13 +26,19 @@ export function listenForShortcuts(control: Control): () => void {
   const handedBack = new WeakSet<Event>()
   let first: KeyboardEvent | undefined
 
+  /** Gives a key press to the terminal after all. */
+  const giveBack = (event: KeyboardEvent) => () => {
+    const again = new KeyboardEvent("keydown", event)
+    handedBack.add(again)
+    event.target?.dispatchEvent(again)
+  }
+
   const sequencer = new Sequencer({
     waiting: (pressed) => store.setState({ pressed }),
     timedOut: (action) => {
-      if (runAction(control, action) || !first) return
-      const again = new KeyboardEvent("keydown", first)
-      handedBack.add(again)
-      first.target?.dispatchEvent(again)
+      if (!first) return
+      const giveKey = giveBack(first)
+      if (!runAction(control, action, giveKey)) giveKey()
     },
   })
   sequencer.use(store.getState().settings)
@@ -42,8 +56,15 @@ export function listenForShortcuts(control: Control): () => void {
     if (step.type === "pass" || step.type === "literal") return
     let used = step.type === "taken" || !step.pass
     if (step.type === "run") {
+      const text = step.actions.some((id) => id === "copy" || id === "copyOrInterrupt") && selectedText(event.target)
+      if (text) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        void control.copyText(text).then((result) => control.report(result))
+        return
+      }
       const allowed = step.actions.filter((id) => !inField(event.target) || worksInFields(id))
-      const ran = allowed.map((id) => runAction(control, id))
+      const ran = allowed.map((id) => runAction(control, id, giveBack(event)))
       if (!ran.includes(true)) used = pressed !== null && !step.pass
     }
     if (!used) return

@@ -32,7 +32,7 @@ const settings = {
   ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
 } as unknown as Settings
 
-type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null }
+type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean }
 
 async function open(options: { tabs?: SavedTabs; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
@@ -81,8 +81,10 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
         pane.sent += text
       },
       sendIfSame: async () => false,
-      paste: async (text) => {
-        pane.sent += `<${await text}>`
+      paste: async (text, otherwise) => {
+        const ready = await text
+        if (ready) pane.sent += `<${ready}>`
+        else otherwise?.()
       },
       selection: () => (id === "pane-1" ? "chosen" : ""),
       clearSelection: nothing,
@@ -93,7 +95,7 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
       endFind: nothing,
       scroll: nothing,
       clear: nothing,
-      takesMouse: () => false,
+      takesMouse: () => false, takesOver: () => pane.takesOver ?? false,
       apply: nothing,
       focus: nothing,
       dispose: () => {
@@ -286,6 +288,26 @@ test("a finished login closes, a lost one stays with its reason", async () => {
   fake.panes.get(lost)?.hooks.session({ type: "exited", code: 255, signal: null })
   await settled()
   expect(control.listTabs().find((tab) => tab.active)?.panes[0]).toMatchObject({ id: lost, state: "ended" })
+})
+
+test("a key for pasting is the program's when it has the screen or there is no text", async () => {
+  const { control, fake, store } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  let given = 0
+  const giveKey = () => void given++
+  fake.clipboard = "maple"
+  expect(await control.pasteOrGiveKey(pane, giveKey)).toMatchObject({ ok: true })
+  expect(fake.panes.get(pane)?.sent).toBe("<maple>")
+  expect(given).toBe(0)
+  fake.clipboard = ""
+  expect(await control.pasteOrGiveKey(pane, giveKey)).toMatchObject({ ok: true })
+  expect(given).toBe(1)
+  expect(store.getState().notice).toBeNull()
+  Object.assign(fake.panes.get(pane) ?? {}, { takesOver: true })
+  expect(control.pasteOrGiveKey(pane, giveKey)).toBe(false)
+  expect(await control.paste(pane)).toMatchObject({ ok: false })
+  expect(store.getState().notice?.text).toBe("There is no text on the clipboard.")
 })
 
 test("copy, paste and the switch of tab layout go through the backend", async () => {
