@@ -1,6 +1,7 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
-import type { ColorScheme, PaneSize, Stamp } from "@/ipc/bindings"
+import type { PaneSize, Stamp, Theme } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
+import { DEFAULT_THEME, mix } from "@/theme/theme"
 import { InputQueue } from "./input"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
@@ -21,7 +22,15 @@ function ghosttyModule() {
   return compiled
 }
 
-export function themeOf(scheme: ColorScheme, dark: boolean): ITheme {
+/** A match that isn't the current one: the system's first heat step, or the same idea in a theme's own colours. */
+function matchColor(theme: Theme, dark: boolean) {
+  if (theme.id === DEFAULT_THEME) return dark ? "#555e37" : "#b5bda0"
+  const { interface: colors, terminal } = dark ? theme.dark : theme.light
+  return mix(terminal.background, colors.brandText, 0.37)
+}
+
+export function terminalColors(theme: Theme, dark: boolean): ITheme {
+  const { interface: colors, terminal: scheme } = dark ? theme.dark : theme.light
   const [black, red, green, yellow, blue, magenta, cyan, white, ...bright] = scheme.colors
   return {
     foreground: scheme.foreground,
@@ -30,10 +39,10 @@ export function themeOf(scheme: ColorScheme, dark: boolean): ITheme {
     cursorAccent: scheme.cursorText,
     selectionBackground: scheme.selection,
     selectionForeground: "",
-    searchBackground: dark ? "#555e37" : "#b5bda0",
-    searchForeground: dark ? "#f3f1ea" : "#16140f",
-    searchSelectedBackground: "#c9f25d",
-    searchSelectedForeground: "#16140f",
+    searchBackground: matchColor(theme, dark),
+    searchForeground: scheme.foreground,
+    searchSelectedBackground: colors.brand,
+    searchSelectedForeground: colors.brandForeground,
     black,
     red,
     green,
@@ -55,9 +64,9 @@ export function themeOf(scheme: ColorScheme, dark: boolean): ITheme {
 
 const quoted = (family: string) => `"${family.replaceAll('"', "")}", "JetBrains Mono", monospace`
 
-function optionsOf({ settings, scheme, dark, fontSize }: Look) {
+function optionsOf({ settings, theme, dark, fontSize }: Look) {
   return {
-    theme: themeOf(scheme, dark),
+    theme: terminalColors(theme, dark),
     fontFamily: quoted(settings.fontFamily),
     fontSize,
     fontWeight: settings.fontWeight,
@@ -94,6 +103,8 @@ class GhosttyPane implements PaneEngine {
   private ended = false
   private wantsFocus = false
   private disposed = false
+  /** The look changed while the pane was hidden. */
+  private outdated = false
 
   constructor(
     private readonly pane: string,
@@ -153,6 +164,7 @@ class GhosttyPane implements PaneEngine {
 
   attach(container: HTMLElement) {
     container.append(this.frame)
+    if (this.outdated) this.useLook()
     this.observer.observe(this.host)
     this.fitNow()
   }
@@ -319,9 +331,16 @@ class GhosttyPane implements PaneEngine {
 
   apply(look: Look) {
     this.look = look
+    // A hidden pane catches up when it is shown, so a switch costs the same with any number of tabs.
+    if (this.host.isConnected) this.useLook()
+    else this.outdated = true
+  }
+
+  private useLook() {
     const { terminal } = this
     if (!terminal) return
-    const next = optionsOf(look)
+    this.outdated = false
+    const next = optionsOf(this.look)
     const theme = JSON.stringify(next.theme) === JSON.stringify(terminal.options.theme) ? terminal.options.theme : next.theme
     terminal.options = { ...next, theme }
     this.fitNow()

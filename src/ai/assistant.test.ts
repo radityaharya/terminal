@@ -4,6 +4,7 @@ import { createAppStore } from "@/control/store"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
 import type { ChatEvent, ChatRequest, Settings, Startup } from "@/ipc/bindings"
+import { madeTheme } from "@/theme/made"
 import { Assistant, type Entry, explained, shortened } from "./assistant"
 import { TOOL_LIST, TOOLS } from "./tools"
 
@@ -31,12 +32,12 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
   /** What happened in a pane, whether or not its event has arrived yet. */
   const happened: Record<string, number> = {}
   const settings = {
-    appearance: "dark", darkScheme: "Dark", lightScheme: "Light", schemes: [{ name: "Dark" }, { name: "Light" }], fontSize: 13,
+    appearance: "dark", theme: "default", themes: [madeTheme("dusk", "Dusk")], fontSize: 13,
     tabLayout: "top", sidebar: true, shortcuts: {}, profiles: [], restoreTabs: true, copyOnSelect: true,
     ai: { baseUrl: "http://model.test/v1", model: "maple", efforts: {}, favourites: [], ...ai },
   } as unknown as Settings
   const backend: Partial<Backend> = {
-    startup: async () => ({ settings, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    startup: async () => ({ settings, defaultTheme: madeTheme("default", "Default"), tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
     busySessions: async () => [],
     saveSettings: async (next) => next,
     saveTabs: async () => {},
@@ -136,14 +137,15 @@ test("only the pane in use is read without asking", async () => {
 
 test("full control acts without asking, on tabs, settings and profiles", async () => {
   const { control, assistant, steps } = await open([
-    call(["open_tab", {}], ["change_settings", { changes: { appearance: "light" } }], ["save_profile", { name: "Box", host: "box.test", user: "dev" }], ["run_action", { action: "splitRight" }]),
+    call(["open_tab", {}], ["change_settings", { changes: { appearance: "light" } }], ["use_theme", { theme: "dusk" }], ["save_profile", { name: "Box", host: "box.test", user: "dev" }], ["run_action", { action: "splitRight" }]),
   ])
   assistant.setMode("full")
   await assistant.send("set things up")
-  expect(steps().map(({ state }) => state)).toEqual(["done", "done", "done", "done"])
+  expect(steps().map(({ state }) => state)).toEqual(["done", "done", "done", "done", "done"])
   expect(control.listTabs().map((tab) => tab.panes.length)).toEqual([1, 2])
   const { settings } = control.store.getState()
   expect(settings.appearance).toBe("light")
+  expect(settings.theme).toBe("dusk")
   expect(settings.profiles).toMatchObject([{ name: "Box", target: { type: "ssh", host: "box.test", user: "dev", port: null } }])
 })
 
@@ -230,7 +232,7 @@ test("long output keeps both ends", () => {
 test("every tool is described, and only looking is free", () => {
   expect(TOOL_LIST).toHaveLength(Object.keys(TOOLS).length)
   const free = Object.entries(TOOLS).filter(([, tool]) => !tool.asks({ pane: "pane-1" }, "pane-1")).map(([name]) => name)
-  expect(free).toEqual(["list_tabs", "read_terminal", "read_settings"])
+  expect(free).toEqual(["list_tabs", "read_terminal", "read_settings", "list_themes"])
 })
 
 const asking = [call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")]

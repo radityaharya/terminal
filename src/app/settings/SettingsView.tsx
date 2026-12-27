@@ -5,17 +5,19 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import type { SettingsSection } from "@/control/store"
+import { type SettingsSection, themeOf } from "@/control/store"
 import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { Shortcuts } from "./Shortcuts"
+import { Themes } from "./Themes"
 import type { Settings } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 
 const SECTIONS: Record<SettingsSection, string> = {
   appearance: "Appearance",
+  themes: "Themes",
   terminal: "Terminal",
   profiles: "Profiles",
   shortcuts: "Shortcuts",
@@ -34,7 +36,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [control])
-  const Content = { appearance: Appearance, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai }[section]
+  const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai }[section]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 border-b pr-7 pl-5">
@@ -74,7 +76,7 @@ export const GroupHeading = ({ children }: { children: ReactNode }) => (
 
 export const rowClass = "flex min-h-13 items-center border-b py-2 last:border-b-0"
 
-function Setting({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
+export function Setting({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
   const id = useId()
   return (
     <div className={cn(rowClass, "justify-between gap-5")}>
@@ -109,10 +111,9 @@ function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: s
   )
 }
 
-type NumberProps = { setting: KeysOf<number>; label: string; detail?: string; min: number; max: number; step?: number }
+type NumberProps = { value: number; onChange(value: number): void; label: string; detail?: string; min: number; max: number; step?: number }
 
-function NumberField({ setting, label, detail, min, max, step = 1 }: NumberProps) {
-  const [value, change] = useSetting(setting)
+export function NumberRow({ value, onChange: change, label, detail, min, max, step = 1 }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
@@ -141,6 +142,11 @@ function NumberField({ setting, label, detail, min, max, step = 1 }: NumberProps
   )
 }
 
+function NumberField({ setting, ...props }: Omit<NumberProps, "value" | "onChange"> & { setting: KeysOf<number> }) {
+  const [value, change] = useSetting(setting)
+  return <NumberRow {...props} value={value} onChange={change} />
+}
+
 type ChoiceProps<K extends keyof Settings> = {
   setting: K
   label: string
@@ -157,13 +163,19 @@ function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, optio
   )
 }
 
-const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+export const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+
+export function useFontFamilies(current: string): string[] {
+  const { data: fonts = [] } = useQuery({ queryKey: ["fonts"], queryFn: useControl().listFonts, staleTime: Number.POSITIVE_INFINITY })
+  return [...new Set([current, ...fonts])].sort((a, b) => a.localeCompare(b))
+}
 
 function Appearance() {
-  const { data: fonts = [] } = useQuery({ queryKey: ["fonts"], queryFn: useControl().listFonts, staleTime: Number.POSITIVE_INFINITY })
-  const schemes = useApp((state) => state.settings.schemes).map(({ name }) => ({ value: name, label: name }))
-  const family = useApp((state) => state.settings.fontFamily)
-  const families = [...new Set([family, ...fonts])].sort((a, b) => a.localeCompare(b))
+  const control = useControl()
+  const themes = useApp((state) => state.settings.themes)
+  const defaultTheme = useApp((state) => state.defaultTheme)
+  const theme = useApp(themeOf)
+  const families = useFontFamilies(useApp((state) => state.settings.fontFamily))
   return (
     <>
       <ChoiceSetting
@@ -176,19 +188,30 @@ function Appearance() {
       />
       <ChoiceSetting
         setting="appearance"
-        label="Theme"
+        label="Dark or light"
         options={[
           { value: "system", label: "Follow the desktop" },
           { value: "light", label: "Light" },
           { value: "dark", label: "Dark" },
         ]}
       />
-      <ChoiceSetting setting="darkScheme" label="Dark terminal colours" options={schemes} />
-      <ChoiceSetting setting="lightScheme" label="Light terminal colours" options={schemes} />
-      <ChoiceSetting setting="fontFamily" label="Font" options={families.map((value) => ({ value, label: value }))} />
-      <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
-      <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
-      <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />
+      <ChoiceSetting setting="theme" label="Theme" options={[defaultTheme, ...themes].map(({ id, name }) => ({ value: id, label: name }))} />
+      {theme.font ? (
+        <Setting label="Font" detail={`${theme.font.family}, size ${theme.font.size}. It belongs to the theme “${theme.name}”.`}>
+          {(id) => (
+            <Button id={id} variant="outline" onClick={() => control.editTheme(theme.id)}>
+              Edit theme
+            </Button>
+          )}
+        </Setting>
+      ) : (
+        <>
+          <ChoiceSetting setting="fontFamily" label="Font" options={families.map((value) => ({ value, label: value }))} />
+          <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
+          <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
+          <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />
+        </>
+      )}
       <NumberField setting="linePadding" label="Line spacing" detail="Extra pixels in each row" min={0} max={24} />
       <Toggle setting="ligatures" label="Ligatures" detail="Joins symbols such as => when the font can" />
       <NumberField setting="minimumContrast" label="Minimum contrast" detail="Adjusts text that is hard to read. 1 turns it off." min={1} max={21} step={0.5} />

@@ -1,0 +1,146 @@
+import { expect, test } from "bun:test"
+import type { EngineFactory, Look } from "@/engine/types"
+import { DEFAULT_THEME } from "@/theme/theme"
+import { madeTheme } from "@/theme/made"
+import type { Backend } from "@/ipc/backend"
+import type { Settings, Startup, Theme } from "@/ipc/bindings"
+import { Control } from "./control"
+import type { Result } from "./result"
+import { createAppStore, isDark, themeOf } from "./store"
+
+const defaultTheme = madeTheme(DEFAULT_THEME, "Default")
+const dusk = madeTheme("dusk", "Dusk", { font: { family: "Fira Code", size: 15, weight: 400, weightBold: 700 } })
+
+async function open(themes: Theme[] = [dusk]) {
+  const settings = {
+    appearance: "dark", theme: DEFAULT_THEME, themes, fontFamily: "JetBrains Mono", fontSize: 13, fontWeight: 500, fontWeightBold: 700,
+    tabLayout: "top", sidebar: true, shortcuts: {}, profiles: [], restoreTabs: false, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
+  } as unknown as Settings
+  const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0 }
+  const backend: Partial<Backend> = {
+    startup: async () => ({ settings, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    saveSettings: async (next) => {
+      fake.saved.push(next)
+      return next
+    },
+    saveTabs: async () => {},
+    importTheme: async () => {
+      if (fake.file instanceof Error) throw fake.file
+      return fake.file
+    },
+    exportTheme: async (theme) => fake.exported.push(theme) > 0,
+  }
+  const nothing = () => {}
+  const engine: EngineFactory = () => ({
+    attach: nothing, detach: nothing, start: async () => void fake.starts++, send: nothing, sendIfSame: async () => false, paste: nothing, selection: () => "",
+    clearSelection: nothing, selectAll: nothing, screen: () => "", scrollback: () => "", find: () => ({ index: 0, count: 0 }), endFind: nothing, scroll: nothing, clear: nothing,
+    takesMouse: () => false, apply: (look) => void fake.looks.push(look), focus: nothing, dispose: () => void fake.disposed++,
+  })
+  const store = createAppStore()
+  const control = new Control(store, backend as Backend, engine)
+  await control.load()
+  value(await control.sendText(control.focusedPane() ?? "", ""))
+  return { control, store, fake }
+}
+
+function value<T>(result: Result<T>): T {
+  if (!result.ok) throw new Error(result.error.message)
+  return result.value
+}
+const code = (result: Result<unknown>) => (result.ok ? "ok" : result.error.code)
+
+test("switching recolours the terminals, uses the theme's font and restarts nothing", async () => {
+  const { control, store, fake } = await open()
+  value(await control.chooseTheme("dusk"))
+  expect(control.listThemes()).toEqual([
+    { id: DEFAULT_THEME, name: "Default", builtIn: true, inUse: false },
+    { id: "dusk", name: "Dusk", builtIn: false, inUse: true },
+  ])
+  expect(fake.looks.at(-1)).toMatchObject({ theme: { id: "dusk" }, fontSize: 15, settings: { fontFamily: "Fira Code" } })
+  expect([fake.starts, fake.disposed]).toEqual([1, 0])
+  expect(store.getState().settings.fontFamily).toBe("JetBrains Mono")
+  expect(code(await control.chooseTheme("gone"))).toBe("notFound")
+  value(await control.chooseTheme(DEFAULT_THEME))
+  expect(fake.looks.at(-1)).toMatchObject({ fontSize: 13, settings: { fontFamily: "JetBrains Mono" } })
+})
+
+test("editing the built-in theme makes a copy, and it can't be deleted", async () => {
+  const { control, store, fake } = await open([])
+  value(control.editTheme(DEFAULT_THEME))
+  value(control.changeDraft({ dark: dusk.light }))
+  expect(themeOf(store.getState()).dark).toEqual(dusk.light)
+  expect(fake.saved).toHaveLength(0)
+  value(await control.saveDraft())
+  const { settings, draft } = store.getState()
+  expect(draft).toBeNull()
+  expect(settings.themes).toMatchObject([{ name: "Default copy" }])
+  expect(settings.themes[0].id).not.toBe(DEFAULT_THEME)
+  expect(settings.theme).toBe(settings.themes[0].id)
+  expect(store.getState().defaultTheme).toEqual(defaultTheme)
+  expect(code(await control.deleteTheme(DEFAULT_THEME))).toBe("invalid")
+  value(await control.deleteTheme(settings.theme))
+  expect(store.getState().settings).toMatchObject({ theme: DEFAULT_THEME, themes: [] })
+})
+
+test("a draft shows only in its editor, and waits there with its changes", async () => {
+  const { control, store, fake } = await open()
+  value(control.editTheme("dusk"))
+  control.showDraft(false)
+  expect(isDark(store.getState())).toBe(false)
+  control.showTerminal()
+  expect(store.getState().draft).toBeNull()
+  value(control.editTheme("dusk"))
+  value(control.changeDraft({ name: "Dusk, later" }))
+  control.showDraft(false)
+  control.showTerminal()
+  expect(isDark(store.getState())).toBe(true)
+  expect(themeOf(store.getState()).id).toBe(DEFAULT_THEME)
+  expect(fake.looks.at(-1)).toMatchObject({ dark: true, theme: { id: DEFAULT_THEME } })
+  expect(store.getState().notice?.text).toContain("Dusk, later")
+  // Editing something else must not lose it.
+  value(control.editTheme(DEFAULT_THEME))
+  expect(store.getState().draft?.theme.name).toBe("Dusk, later")
+  control.discardDraft()
+  expect(store.getState().settings.themes).toEqual([dusk])
+})
+
+test("a theme nobody could read, or without a name, isn't saved", async () => {
+  const { control, store, fake } = await open()
+  value(control.editTheme("dusk"))
+  value(control.changeDraft({ name: " \u200b " }))
+  expect(code(await control.saveDraft())).toBe("invalid")
+  const { interface: colors, terminal } = dusk.dark
+  value(control.changeDraft({ name: "Dusk", dark: { terminal, interface: { ...colors, foreground: colors.panel } } }))
+  expect(code(await control.saveDraft())).toBe("invalid")
+  expect(fake.saved).toHaveLength(0)
+  expect(store.getState().draft).not.toBeNull()
+})
+
+test("a changed theme from Tabby becomes the user's own", async () => {
+  const { control, store } = await open([{ ...dusk, id: "tabby:colors:Dusk" }])
+  value(control.editTheme("tabby:colors:Dusk"))
+  value(control.changeDraft({ name: "Mine" }))
+  value(await control.saveDraft())
+  const { theme, themes } = store.getState().settings
+  expect(themes).toMatchObject([{ id: theme, name: "Mine" }])
+  expect(theme).not.toStartWith("tabby:")
+})
+
+test("an imported theme is added and used, twice is once, and a bad file changes nothing", async () => {
+  const { control, store, fake } = await open()
+  expect(value(await control.importTheme())).toBeNull()
+  fake.file = new Error("The theme wasn’t added. “light” is missing.")
+  const before = store.getState().settings
+  expect(await control.importTheme()).toEqual({ ok: false, error: { code: "failed", message: "The theme wasn’t added. “light” is missing." } })
+  expect(store.getState().settings).toBe(before)
+  expect(fake.saved).toHaveLength(0)
+  fake.file = { ...dusk, id: "" }
+  expect(value(await control.importTheme())).toBe("dusk")
+  expect(store.getState().settings.themes).toHaveLength(1)
+  fake.file = { ...dusk, id: DEFAULT_THEME, font: null }
+  const id = value(await control.importTheme())
+  expect(id).not.toBe(DEFAULT_THEME)
+  expect(store.getState().settings.themes.map(({ name }) => name)).toEqual(["Dusk", "Dusk 2"])
+  value(await control.exportTheme(id ?? ""))
+  expect(fake.exported).toMatchObject([{ name: "Dusk 2" }])
+})

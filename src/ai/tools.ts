@@ -1,6 +1,7 @@
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { done, failed, type Result } from "@/control/result"
+import { themeOf } from "@/control/store"
 import type { DockerAction, DockerKind, Profile, Settings, Stamp } from "@/ipc/bindings"
 
 export type Arguments = Record<string, unknown>
@@ -53,18 +54,18 @@ const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
   tabLayout: ["top", "left"],
 }
 const CHANGEABLE = [
-  "appearance", "darkScheme", "lightScheme", "fontFamily", "fontSize", "fontWeight", "fontWeightBold", "linePadding",
+  "appearance", "fontFamily", "fontSize", "fontWeight", "fontWeightBold", "linePadding",
   "ligatures", "minimumContrast", "cursorStyle", "cursorBlink", "copyOnSelect", "rightClick", "scrollbackLines",
   "restoreTabs", "tabLayout", "sidebar",
 ] as const satisfies (keyof Settings)[]
 
-function checkedSettings(changes: Arguments, settings: Settings): Result<Partial<Settings>> {
+function checkedSettings(changes: Arguments, settings: Settings, themeFont: boolean): Result<Partial<Settings>> {
   for (const [key, value] of Object.entries(changes)) {
     if (!(CHANGEABLE as readonly string[]).includes(key)) return failed("invalid", `“${key}” can’t be changed here.`)
     const name = key as (typeof CHANGEABLE)[number]
     if (typeof value !== typeof settings[name]) return failed("invalid", `“${key}” must be a ${typeof settings[name]}.`)
     if (CHOICES[name] && !CHOICES[name].includes(String(value))) return failed("invalid", `“${key}” must be one of ${CHOICES[name].join(", ")}.`)
-    if (/Scheme$/.test(key) && !settings.schemes.some((scheme) => scheme.name === value)) return failed("notFound", `There are no colours called “${value}”.`)
+    if (themeFont && key.startsWith("font")) return failed("invalid", "The theme in use brings its own font, so this would change nothing. Use another theme, or ask the user to edit it.")
   }
   return done(changes as Partial<Settings>)
 }
@@ -383,14 +384,14 @@ export const TOOLS = {
     run: ({ control }, args) => control.openContainerShell(string(args.container), string(args.container)),
   },
   read_settings: {
-    description: "Reads the app's settings, the names of its colour schemes, and the shortcuts.",
+    description: "Reads the app's settings and the shortcuts. Themes have their own tool, list_themes.",
     parameters: {},
     asks: () => false,
     label: () => "Read the app’s settings",
     run: ({ control }) => {
       const { settings } = control.store.getState()
       const shortcuts = Object.fromEntries(ACTION_IDS.map((id) => [id, keysOf(id, settings)]))
-      return done({ ...Object.fromEntries(CHANGEABLE.map((key) => [key, settings[key]])), schemes: settings.schemes.map(({ name }) => name), shortcuts })
+      return done({ ...Object.fromEntries(CHANGEABLE.map((key) => [key, settings[key]])), shortcuts })
     },
   },
   change_settings: {
@@ -402,9 +403,25 @@ export const TOOLS = {
     detail: (args) => Object.entries((args.changes ?? {}) as object).map(([key, value]) => `${key}: ${value}`).join("\n"),
     run: async ({ control }, args) => {
       if (typeof args.changes !== "object" || !args.changes) return failed("invalid", "Give the settings to change.")
-      const checked = checkedSettings(args.changes as Arguments, control.store.getState().settings)
+      const checked = checkedSettings(args.changes as Arguments, control.store.getState().settings, themeOf(control.store.getState()).font !== null)
       return checked.ok ? control.changeSettings(checked.value) : checked
     },
+  },
+  list_themes: {
+    description: "Lists the themes, which set the colours of the app and the terminal, with their ids and which one is in use.",
+    parameters: {},
+    asks: () => false,
+    label: () => "Listed the themes",
+    run: ({ control }) => done(control.listThemes()),
+  },
+  use_theme: {
+    description: "Switches to a theme. Whether its dark or light half shows is the setting appearance.",
+    parameters: { theme: text("The theme's id from list_themes") },
+    required: ["theme"],
+    asks: always,
+    label: () => "Switch the theme",
+    detail: (args) => string(args.theme),
+    run: ({ control }, args) => control.chooseTheme(string(args.theme)),
   },
   set_shortcut: {
     description: "Sets the shortcuts of an action. A shortcut looks like Ctrl+Shift+T; keys pressed one after the other are separated by a space.",

@@ -1,6 +1,6 @@
 //! What the app saves: settings with profiles, and the window with its tabs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,58 +10,7 @@ use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use ts_rs::TS;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export, export_to = "bindings.ts")]
-pub struct ColorScheme {
-    pub name: String,
-    pub foreground: String,
-    pub background: String,
-    pub cursor: String,
-    pub cursor_text: String,
-    pub selection: String,
-    /// The sixteen ANSI colours.
-    pub colors: Vec<String>,
-}
-
-impl ColorScheme {
-    fn new(name: &str, base: [&str; 5], colors: [&str; 16]) -> Self {
-        let [foreground, background, cursor, cursor_text, selection] = base.map(String::from);
-        Self {
-            name: name.into(),
-            foreground,
-            background,
-            cursor,
-            cursor_text,
-            selection,
-            colors: colors.map(String::from).into(),
-        }
-    }
-
-    pub fn dark() -> Self {
-        Self::new(
-            "Default Dark",
-            ["#f3f1ea", "#12110e", "#c9f25d", "#12110e", "#3a382f"],
-            [
-                "#2a2822", "#ff8a5c", "#6fd08f", "#f5c460", "#9fe3e8", "#c7b8ff", "#9fe3e8",
-                "#b9b4a7", "#6b665a", "#ffb38a", "#c9f25d", "#fbd98f", "#bdedf0", "#ddd3ff",
-                "#bdedf0", "#f3f1ea",
-            ],
-        )
-    }
-
-    pub fn light() -> Self {
-        Self::new(
-            "Default Light",
-            ["#16140f", "#fbfaf7", "#486100", "#fbfaf7", "#e2ded4"],
-            [
-                "#16140f", "#b23a0c", "#2f7a45", "#8a5a00", "#1c7f88", "#7059c4", "#1c7f88",
-                "#8f897b", "#5e5a51", "#c2410c", "#486100", "#8a5a00", "#1c7f88", "#7059c4",
-                "#1c7f88", "#5e5a51",
-            ],
-        )
-    }
-}
+use crate::theme::{self, ColorScheme, DEFAULT_THEME, Theme};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -177,9 +126,10 @@ pub struct AiSettings {
 #[ts(export, export_to = "bindings.ts")]
 pub struct Settings {
     pub appearance: Appearance,
-    pub dark_scheme: String,
-    pub light_scheme: String,
-    pub schemes: Vec<ColorScheme>,
+    /// The id of the theme in use.
+    pub theme: String,
+    /// The user's own. The default theme is built in and never in here.
+    pub themes: Vec<Theme>,
     pub font_family: String,
     pub font_size: f32,
     pub font_weight: u16,
@@ -206,12 +156,10 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let (dark, light) = (ColorScheme::dark(), ColorScheme::light());
         Self {
             appearance: Appearance::System,
-            dark_scheme: dark.name.clone(),
-            light_scheme: light.name.clone(),
-            schemes: vec![dark, light],
+            theme: DEFAULT_THEME.into(),
+            themes: Vec::new(),
             font_family: "JetBrainsMono Nerd Font".into(),
             font_size: 13.0,
             font_weight: 500,
@@ -246,18 +194,47 @@ impl Settings {
         self.font_weight_bold = self.font_weight_bold.clamp(100, 900);
         self.line_padding = self.line_padding.min(24);
         self.scrollback_lines = self.scrollback_lines.min(200_000);
-        self.schemes.retain(|scheme| scheme.colors.len() == 16);
-        for built_in in [ColorScheme::light(), ColorScheme::dark()] {
-            if !self.schemes.iter().any(|scheme| scheme.name == built_in.name) {
-                self.schemes.insert(0, built_in);
-            }
+        let mut ids = HashSet::from([DEFAULT_THEME.to_string()]);
+        self.themes.retain(|theme| theme.is_valid() && ids.insert(theme.id.clone()));
+        if !ids.contains(&self.theme) {
+            self.theme = defaults.theme;
         }
-        let known = |name: &str| self.schemes.iter().any(|scheme| scheme.name == name);
-        if !known(&self.dark_scheme) {
-            self.dark_scheme = defaults.dark_scheme;
+    }
+}
+
+/// The colours settings held before there were themes.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct OldColors {
+    dark_scheme: String,
+    light_scheme: String,
+    schemes: Vec<OldScheme>,
+}
+
+#[derive(Clone, Deserialize)]
+struct OldScheme {
+    name: String,
+    #[serde(flatten)]
+    scheme: ColorScheme,
+}
+
+impl OldColors {
+    /// Keeps the look: the pair in use becomes one theme, and each other scheme its own.
+    fn move_to(self, settings: &mut Settings) {
+        let built_in = ["Default Dark", "Default Light"];
+        let own = self.schemes.into_iter().filter(|old| !built_in.contains(&old.name.as_str()));
+        let (used, others): (Vec<_>, Vec<_>) =
+            own.partition(|old| old.name == self.dark_scheme || old.name == self.light_scheme);
+        let find = |name: &str| used.iter().find(|old| old.name == name).cloned();
+        let (dark, light) = (find(&self.dark_scheme), find(&self.light_scheme));
+        if let Some(name) = dark.as_ref().or(light.as_ref()).map(|old| old.name.clone()) {
+            let (dark, light) = (dark.map(|old| old.scheme), light.map(|old| old.scheme));
+            let id = theme::imported_id(&name);
+            settings.themes.push(Theme::with_schemes(&id, &name, dark, light));
+            settings.theme = id;
         }
-        if !known(&self.light_scheme) {
-            self.light_scheme = defaults.light_scheme;
+        for OldScheme { name, scheme } in others {
+            settings.themes.push(Theme::with_scheme(&theme::imported_id(&name), &name, scheme));
         }
     }
 }
@@ -334,9 +311,20 @@ impl Store {
     }
 
     pub fn settings(&self) -> Loaded<Settings> {
+        let old = self.old_colors();
         let mut loaded: Loaded<Settings> = self.read(SETTINGS);
+        if let Some(old) = old {
+            old.move_to(&mut loaded.value);
+        }
         loaded.value.sanitize();
         loaded
+    }
+
+    fn old_colors(&self) -> Option<OldColors> {
+        let bytes = fs::read(self.directory.join(SETTINGS)).ok()?;
+        let settings: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        let old = settings.get("themes").is_none() && settings.get("schemes").is_some();
+        old.then(|| serde_json::from_value(settings).ok()).flatten()
     }
 
     pub fn save_settings(&self, settings: &Settings) -> io::Result<()> {
@@ -447,14 +435,43 @@ mod tests {
     fn sanitize_repairs_values_that_cannot_be_drawn() {
         let mut settings = Settings {
             font_size: f32::NAN,
-            dark_scheme: "gone".into(),
-            schemes: Vec::new(),
+            theme: "gone".into(),
             ..Settings::default()
         };
+        let own = Theme { id: "own".into(), ..Theme::default_theme() };
+        let mut unsafe_one = Theme { id: "unsafe".into(), ..own.clone() };
+        unsafe_one.dark.interface.panel = "url(https://example.test)".into();
+        settings.themes = vec![own.clone(), own.clone(), Theme::default_theme(), unsafe_one];
         settings.sanitize();
         assert_eq!(settings.font_size, 13.0);
-        assert_eq!(settings.dark_scheme, ColorScheme::dark().name);
-        assert_eq!(settings.schemes.len(), 2);
+        assert_eq!(settings.theme, DEFAULT_THEME);
+        assert_eq!(settings.themes, [own]);
+    }
+
+    #[test]
+    fn colours_from_before_there_were_themes_are_kept() {
+        let (_directory, store) = store();
+        let scheme = |name: &str, background: &str| {
+            let mut scheme = serde_json::to_value(Theme::default_theme().dark.terminal).unwrap();
+            scheme["name"] = name.into();
+            scheme["background"] = background.into();
+            scheme
+        };
+        let old = serde_json::json!({
+            "darkScheme": "Dusk",
+            "lightScheme": "Default Light",
+            "schemes": [scheme("Default Dark", "#000000"), scheme("Dusk", "#101020"), scheme("Paper", "#fefefe")],
+        });
+        fs::write(store.directory.join(SETTINGS), old.to_string()).unwrap();
+        let settings = store.settings().value;
+        let names: Vec<_> = settings.themes.iter().map(|theme| theme.name.as_str()).collect();
+        assert_eq!(names, ["Dusk", "Paper"]);
+        assert_eq!(settings.theme, settings.themes[0].id);
+        assert_eq!(settings.themes[0].dark.terminal.background, "#101020");
+        assert_eq!(settings.themes[0].light, Theme::default_theme().light);
+        assert_eq!(settings.themes[1].light.terminal.background, "#fefefe");
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.settings().value, settings);
     }
 
     #[test]

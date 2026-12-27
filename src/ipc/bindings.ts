@@ -37,7 +37,10 @@ effort: string | null,
  */
 messages: unknown[], tools: unknown[], };
 
-export type ColorScheme = { name: string, foreground: string, background: string, cursor: string, cursorText: string, selection: string, 
+/**
+ * The terminal's own colours.
+ */
+export type ColorScheme = { foreground: string, background: string, cursor: string, cursorText: string, selection: string, 
 /**
  * The sixteen ANSI colours.
  */
@@ -96,6 +99,11 @@ skipped: Array<string>, };
 
 export type Imported = { settings: Settings, summary: ImportSummary, };
 
+/**
+ * Named after the default theme's tokens. Washes and halos are made from these.
+ */
+export type InterfaceColors = { background: string, panel: string, card: string, muted: string, foreground: string, mutedForeground: string, border: string, input: string, primary: string, primaryForeground: string, brand: string, brandForeground: string, brandText: string, brandOnPrimary: string, ring: string, peach: string, success: string, destructive: string, destructiveText: string, };
+
 export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, identityFiles: Array<string>, };
 
 export type Model = { id: string, 
@@ -103,6 +111,8 @@ export type Model = { id: string,
  * The efforts it takes, when the server says so.
  */
 efforts: Array<string> | null, };
+
+export type Palette = { interface: InterfaceColors, terminal: ColorScheme, };
 
 export type PaneSize = { cols: number, rows: number, 
 /**
@@ -146,7 +156,15 @@ profile: string | null,
  */
 command: Array<string> | null, cwd: string | null, size: PaneSize, };
 
-export type Settings = { appearance: Appearance, darkScheme: string, lightScheme: string, schemes: Array<ColorScheme>, fontFamily: string, fontSize: number, fontWeight: number, fontWeightBold: number, 
+export type Settings = { appearance: Appearance, 
+/**
+ * The id of the theme in use.
+ */
+theme: string, 
+/**
+ * The user's own. The default theme is built in and never in here.
+ */
+themes: Array<Theme>, fontFamily: string, fontSize: number, fontWeight: number, fontWeightBold: number, 
 /**
  * Extra pixels in each row.
  */
@@ -180,7 +198,11 @@ marks: number,
  */
 front: number | null, };
 
-export type Startup = { settings: Settings, tabs: SavedTabs, firstRun: boolean, 
+export type Startup = { settings: Settings, 
+/**
+ * The theme that is built in.
+ */
+defaultTheme: Theme, tabs: SavedTabs, firstRun: boolean, 
 /**
  * Where a settings file that could not be read was kept.
  */
@@ -205,3 +227,11 @@ host: string, user: string, port: number | null, identityFiles: Array<string>,
  * Servers to go through, nearest first.
  */
 jumps: Array<Jump>, };
+
+export type Theme = { id: string, name: string, dark: Palette, light: Palette, 
+/**
+ * The terminal's font. Without one, the font in the settings is used.
+ */
+font: ThemeFont | null, };
+
+export type ThemeFont = { family: string, size: number, weight: number, weightBold: number, };

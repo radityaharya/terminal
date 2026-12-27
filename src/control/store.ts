@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { ColorScheme, Profile, Settings, Startup } from "@/ipc/bindings"
+import type { Palette, Profile, Settings, Startup, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import type { LayoutNode } from "./layout"
 
@@ -34,7 +34,7 @@ export type Tab = {
   maximized: string | null
 }
 
-export type SettingsSection = "appearance" | "terminal" | "profiles" | "shortcuts" | "ai"
+export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai"
 export type ToolId = "ai" | "docker"
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection }
 
@@ -49,12 +49,18 @@ export type Question = {
 
 export type Notice = { id: number; text: string; tone: "plain" | "error" }
 
+/** A theme being edited. The app shows it while its editor is open. */
+export type Draft = { theme: Theme; dark: boolean; changed: boolean }
+
 export type AppState = {
   loaded: boolean
   tabs: Tab[]
   activeTab: string | null
   panes: Record<string, Pane>
   settings: Settings
+  /** The theme that is built in. */
+  defaultTheme: Theme
+  draft: Draft | null
   home: string
   tabbyFound: boolean
   systemDark: boolean
@@ -79,6 +85,7 @@ export type AppState = {
 export const initialState = (startup: Startup): Partial<AppState> => ({
   loaded: true,
   settings: startup.settings,
+  defaultTheme: startup.defaultTheme,
   home: startup.home,
   tabbyFound: startup.tabbyFound,
   systemDark: startup.systemDark,
@@ -90,7 +97,9 @@ export const createAppStore = () =>
     tabs: [],
     activeTab: null,
     panes: {},
-    settings: { profiles: [], schemes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
+    settings: { profiles: [], themes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
+    defaultTheme: {} as Theme,
+    draft: null,
     home: "",
     tabbyFound: false,
     systemDark: true,
@@ -109,13 +118,24 @@ export const createAppStore = () =>
 
 export type AppStore = ReturnType<typeof createAppStore>
 
-export const isDark = (state: Pick<AppState, "settings" | "systemDark">) =>
-  state.settings.appearance === "system" ? state.systemDark : state.settings.appearance === "dark"
+type LookState = Pick<AppState, "settings" | "systemDark" | "defaultTheme" | "draft" | "view">
 
-export function schemeOf(state: Pick<AppState, "settings" | "systemDark">): ColorScheme {
-  const { settings } = state
-  const name = isDark(state) ? settings.darkScheme : settings.lightScheme
-  return settings.schemes.find((scheme) => scheme.name === name) ?? settings.schemes[0]
+/** The draft, while its editor is on screen. Leaving the editor brings the chosen theme back. */
+export const shownDraft = ({ draft, view }: Pick<AppState, "draft" | "view">): Draft | null =>
+  view.type === "settings" && view.section === "themes" ? draft : null
+
+export const isDark = (state: LookState) =>
+  shownDraft(state)?.dark ?? (state.settings.appearance === "system" ? state.systemDark : state.settings.appearance === "dark")
+
+export const themeOf = (state: LookState): Theme =>
+  shownDraft(state)?.theme ?? state.settings.themes.find((theme) => theme.id === state.settings.theme) ?? state.defaultTheme
+
+export const paletteOf = (state: LookState): Palette => themeOf(state)[isDark(state) ? "dark" : "light"]
+
+/** The settings with the theme's font, if it has one. */
+export function settingsInUse(state: LookState): Settings {
+  const { font } = themeOf(state)
+  return font ? { ...state.settings, fontFamily: font.family, fontSize: font.size, fontWeight: font.weight, fontWeightBold: font.weightBold } : state.settings
 }
 
 export const profileOf = (settings: Settings, id: string | null): Profile | undefined =>

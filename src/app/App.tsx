@@ -1,11 +1,12 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useLayoutEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, schemeOf } from "@/control/store"
+import { isDark, paletteOf, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
+import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHintBar } from "./KeyHints"
 import { loadable } from "./loadable"
@@ -23,15 +24,17 @@ const NOTICE_TIME = 6000
 export function App() {
   const loaded = useApp((state) => state.loaded)
   const dark = useApp(isDark)
-  const paper = useApp((state) => (state.loaded ? schemeOf(state).background : undefined))
+  const paper = useApp((state) => (state.loaded ? paletteOf(state).terminal.background : undefined))
+  const theme = useApp(themeOf)
   const view = useApp((state) => state.view)
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
   const toolOpen = useApp((state) => state.tool !== null)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light"
-  }, [dark])
+  // Before the frame is drawn, so page and terminal change together.
+  useLayoutEffect(() => {
+    if (loaded) paint(theme, dark)
+  }, [loaded, theme, dark])
 
   useEffect(() => {
     if (!loaded) return
