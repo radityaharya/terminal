@@ -3,9 +3,10 @@
 set -e
 id=app.terminal
 base="$HOME/.local"
+data="${XDG_DATA_HOME:-$base/share}"
 rm -f "$base/bin/terminal" \
-  "$base/share/applications/$id.desktop" \
-  "$base/share/icons/hicolor/512x512/apps/$id.png" \
-  "$base/share/icons/hicolor/scalable/apps/$id.svg"
-update-desktop-database "$base/share/applications" 2>/dev/null || true
+  "$data/applications/$id.desktop" \
+  "$data/icons/hicolor/512x512/apps/$id.png" \
+  "$data/icons/hicolor/scalable/apps/$id.svg"
+update-desktop-database "$data/applications" 2>/dev/null || true
 echo "Removed Terminal. Your settings are still in ${XDG_CONFIG_HOME:-$HOME/.config}/$id"
