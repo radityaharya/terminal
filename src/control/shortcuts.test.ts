@@ -32,6 +32,15 @@ test("no two default shortcuts are the same", () => {
   expect(all.length).toBe(new Set(all).size)
 })
 
+test("Ctrl+V pastes, also with older settings, unless it is in use there or was taken away", () => {
+  const keys = (shortcuts: Settings["shortcuts"]) => keysOf("pasteOrGiveKey", settings(shortcuts))
+  expect(keys({})).toEqual(["Ctrl+V"])
+  expect(keys({ paste: ["Ctrl+Shift+V", "Shift+Insert"], copyOrInterrupt: ["Ctrl+C"] })).toEqual(["Ctrl+V"])
+  expect(keys({ splitDown: ["Ctrl+V"] })).toEqual([])
+  expect(keys({ newTab: ["Ctrl+V C"] })).toEqual([])
+  expect(keys({ pasteOrGiveKey: [] })).toEqual([])
+})
+
 test("a sequence waits for its second key", () => {
   const { keys, log } = sequencer(after("Ctrl+A"))
   expect(keys.press("Ctrl+A")).toEqual({ type: "taken" })

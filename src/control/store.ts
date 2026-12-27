@@ -52,7 +52,7 @@ export type Question = {
   answer(accepted: boolean): void
 }
 
-export type Notice = { id: number; text: string; tone: "plain" | "error" }
+export type Notice = { id: number; text: string; tone: "plain" | "error"; place: "bottom" | "top" }
 
 /** A theme being edited. The app shows it while its editor is open. */
 export type Draft = { theme: Theme; dark: boolean; changed: boolean }

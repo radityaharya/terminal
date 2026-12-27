@@ -11,6 +11,11 @@ const ACKNOWLEDGE_AT = 32 * 1024
 /** What the terminal itself sends: answers to a program's questions, focus changes and the mouse. */
 const TERMINAL_REPLY = /^\x1b(?:[\]P][?>\d]|\[[?>IO<M]|\[[\d;]+[Rntc]$)/
 
+/** A drag this long was meant to select something. */
+const DRAG_LENGTH = 8
+/** A program that copies by itself, maybe on a server, has this long to do it. */
+const COPY_TIME = 1000
+
 const encoder = new TextEncoder()
 let compiled: Promise<WebAssembly.Module> | undefined
 
@@ -107,6 +112,11 @@ class GhosttyPane implements PaneEngine {
   private disposed = false
   /** The look changed while the pane was hidden. */
   private outdated = false
+  /** Who gets the right button that is held in a program that takes the mouse. */
+  private rightButton: "app" | "program" | null = null
+  /** How often the program copied something. */
+  private copies = 0
+  private toldOfShift = false
 
   constructor(
     private readonly pane: string,
@@ -120,6 +130,8 @@ class GhosttyPane implements PaneEngine {
     this.track.className = "terminal-track"
     this.track.append(document.createElement("div"))
     this.frame.append(this.host, this.track)
+    this.frame.addEventListener("mousedown", this.onButton, true)
+    this.frame.addEventListener("mouseup", this.onButton, true)
     this.ready = this.open()
     this.ready.catch(() => {})
   }
@@ -150,7 +162,10 @@ class GhosttyPane implements PaneEngine {
     terminal.onFontMetricsChange(() => this.queueFit())
     terminal.onTitleChange((title) => this.hooks.title(title))
     terminal.onBell(() => this.hooks.bell())
-    terminal.onClipboardWrite((text) => this.hooks.clipboard(text))
+    terminal.onClipboardWrite((text) => {
+      this.copies++
+      this.hooks.clipboard(text)
+    })
     terminal.onSelectionCommit(() => {
       const text = terminal.getSelection()
       if (text) this.hooks.selected(text)
@@ -162,6 +177,42 @@ class GhosttyPane implements PaneEngine {
     this.host.addEventListener("focusin", () => this.hooks.focused())
     this.fitNow()
     if (this.wantsFocus) terminal.focus()
+  }
+
+  /**
+   * In a program that takes the mouse, a right click is still the app's, and with Shift the program's.
+   * The engine has that the other way round, so it never sees the first and gets the second without Shift.
+   */
+  private readonly onButton = (event: MouseEvent) => {
+    if (!event.isTrusted || !this.host.contains(event.target as Node)) return
+    const pressed = event.type === "mousedown"
+    if (event.button === 0 && pressed && !event.shiftKey && this.takesMouse()) this.watchDrag(event)
+    if (event.button !== 2) return
+    if (pressed) this.rightButton = this.takesMouse() ? (event.shiftKey ? "program" : "app") : null
+    if (!this.rightButton) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (this.rightButton === "app") return
+    const { button, buttons, clientX, clientY, ctrlKey, altKey, metaKey } = event
+    event.target?.dispatchEvent(
+      new MouseEvent(event.type, { bubbles: true, cancelable: true, composed: true, view: window, button, buttons, clientX, clientY, ctrlKey, altKey, metaKey }),
+    )
+  }
+
+  private watchDrag(start: MouseEvent) {
+    if (this.toldOfShift) return
+    const before = this.copies
+    const released = (end: MouseEvent) => {
+      if (end.button !== 0) return
+      window.removeEventListener("mouseup", released, true)
+      if (Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) < DRAG_LENGTH) return
+      setTimeout(() => {
+        if (this.disposed || this.toldOfShift || this.copies !== before) return
+        this.toldOfShift = true
+        this.hooks.dragged()
+      }, COPY_TIME)
+    }
+    window.addEventListener("mouseup", released, true)
   }
 
   attach(container: HTMLElement) {
@@ -264,9 +315,11 @@ class GhosttyPane implements PaneEngine {
     return !this.disposed && this.backend.writeIfSame(this.pane, text, stamp)
   }
 
-  paste(text: string | Promise<string>) {
+  paste(text: string | Promise<string>, otherwise?: () => void) {
     return this.input.hold(text, (ready) => {
-      if (ready && !this.disposed) this.terminal?.paste(ready)
+      if (this.disposed) return
+      if (ready) this.terminal?.paste(ready)
+      else otherwise?.()
     })
   }
 
@@ -329,6 +382,10 @@ class GhosttyPane implements PaneEngine {
 
   takesMouse() {
     return this.terminal?.hasMouseTracking() ?? false
+  }
+
+  takesOver() {
+    return this.takesMouse() || this.terminal?.buffer.active.type === "alternate"
   }
 
   apply(look: Look) {

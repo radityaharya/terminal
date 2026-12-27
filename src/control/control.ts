@@ -553,10 +553,29 @@ export class Control {
     return this.attempt(() => this.backend.writeClipboard(text))
   }
 
-  async paste(pane: string, text?: string): Promise<Result> {
+  /** Pastes `text`, or what is on the clipboard. When there is nothing, `otherwise` runs, or else it is said. */
+  async paste(pane: string, text?: string, otherwise?: () => void): Promise<Result> {
     const engine = this.engines.get(pane)
     if (!engine) return failed("notFound", "There is no such pane.")
-    return this.attempt(() => engine.paste(text ?? inTime(this.backend.readClipboard(), CLIPBOARD_TIME, "The clipboard didn’t answer, so nothing was pasted.")))
+    let empty = false
+    const none = () => {
+      empty = true
+      otherwise?.()
+    }
+    const pasted = await this.attempt(() =>
+      engine.paste(text ?? inTime(this.backend.readClipboard(), CLIPBOARD_TIME, "The clipboard didn’t answer, so nothing was pasted."), none),
+    )
+    if (!pasted.ok || !empty || otherwise) return pasted
+    const reason = "There is no text on the clipboard."
+    this.notify(reason, "plain", "top")
+    return failed("invalid", reason)
+  }
+
+  /** For a key that programs use too: a program that has the screen or the mouse gets it, and one that
+   * finds no text to paste. `giveKey` hands it over. Returns false when it never was for pasting. */
+  pasteOrGiveKey(pane: string, giveKey?: () => void): Promise<Result> | false {
+    if (this.engines.get(pane)?.takesOver()) return false
+    return this.paste(pane, undefined, giveKey)
   }
 
   takesMouse(pane: string): boolean {
@@ -583,6 +602,7 @@ export class Control {
         if (this.store.getState().settings.copyOnSelect) void this.copyText(text).then((result) => this.report(result))
       },
       clipboard: (text) => void this.copyText(text).then((result) => this.report(result)),
+      dragged: () => this.notify("This program uses the mouse. Hold Shift and drag to copy.", "plain", "top"),
       link: (url) => void this.openLink(url).then((result) => this.report(result)),
       focused: () => this.notePaneFocus(pane),
       typed: (text) => this.noteTyping(pane, text),
@@ -1041,8 +1061,9 @@ export class Control {
     })
   }
 
-  notify(text: string, tone: Notice["tone"] = "plain") {
-    this.store.setState({ notice: { id: ++this.counter, text, tone } })
+  /** At the top it covers no text of the terminal. */
+  notify(text: string, tone: Notice["tone"] = "plain", place: Notice["place"] = "bottom") {
+    this.store.setState({ notice: { id: ++this.counter, text, tone, place } })
   }
 
   dismissNotice() {

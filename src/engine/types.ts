@@ -15,6 +15,8 @@ export type PaneHooks = {
   bell(): void
   selected(text: string): void
   clipboard(text: string): void
+  /** The user dragged in a program that takes the mouse, and nothing was copied. */
+  dragged(): void
   link(url: string): void
   focused(): void
   /** The user typed or pasted this. */
@@ -34,8 +36,8 @@ export interface PaneEngine {
   send(text: string): void
   /** Sends only if the pane is still what it was at the stamp, and says whether it did. */
   sendIfSame(text: string, stamp: Stamp | null): Promise<boolean>
-  /** What is typed after this waits until the text is there and sent. */
-  paste(text: string | Promise<string>): Promise<void>
+  /** What is typed after this waits until the text is there and sent. Without text, `otherwise` runs in its place. */
+  paste(text: string | Promise<string>, otherwise?: () => void): Promise<void>
   selection(): string
   clearSelection(): void
   selectAll(): void
@@ -48,6 +50,8 @@ export interface PaneEngine {
   clear(): void
   /** True when a program such as vim takes the mouse. */
   takesMouse(): boolean
+  /** True when a program has the whole screen or the mouse. */
+  takesOver(): boolean
   apply(look: Look): void
   focus(): void
   dispose(): void

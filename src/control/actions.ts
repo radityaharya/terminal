@@ -11,14 +11,15 @@ export type Action = {
   label: string
   group: "Tabs" | "Panes" | "Terminal" | "Typing" | "App"
   keys: string[]
-  run(control: Control): Outcome
+  /** `giveKey` hands the pressed key to the program after all, also later. There is none without a key. */
+  run(control: Control, giveKey?: () => void): Outcome
 }
 
 const pane =
-  (run: (control: Control, pane: string) => Outcome) =>
-  (control: Control): Outcome => {
+  (run: (control: Control, pane: string, giveKey?: () => void) => Outcome) =>
+  (control: Control, giveKey?: () => void): Outcome => {
     const focused = control.focusedPane()
-    return focused ? run(control, focused) : undefined
+    return focused ? run(control, focused, giveKey) : undefined
   }
 
 const activeTab = (control: Control) => control.store.getState().activeTab
@@ -96,6 +97,12 @@ export const ACTIONS = {
     }),
   },
   paste: { label: "Paste", group: "Terminal", keys: ["Ctrl+Shift+V"], run: pane((control, id) => control.paste(id)) },
+  pasteOrGiveKey: {
+    label: "Paste, or send the key to the program",
+    group: "Terminal",
+    keys: ["Ctrl+V"],
+    run: pane((control, id, giveKey) => control.pasteOrGiveKey(id, giveKey)),
+  },
   selectAll: { label: "Select all", group: "Terminal", keys: ["Ctrl+Shift+A"], run: pane((control, id) => control.selectAll(id)) },
   clear: { label: "Clear", group: "Terminal", keys: [], run: pane((control, id) => control.clear(id)) },
   zoomIn: { label: "Zoom in", group: "Terminal", keys: ["Ctrl+=", "Ctrl+Shift+="], run: (control) => control.zoom(1) },
@@ -170,11 +177,20 @@ export const TWO_STEP_KEYS: Partial<Record<ActionId, string>> = {
 }
 export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 
-export const keysOf = (id: ActionId, settings: Settings): string[] => settings.shortcuts[id] ?? ACTIONS[id].keys
+/** These only mean something as a key, so no list offers them. */
+export const KEY_ONLY: ActionId[] = ["copyOrInterrupt", "pasteOrGiveKey"]
+
+export function keysOf(id: ActionId, settings: Settings): string[] {
+  const own = settings.shortcuts[id]
+  if (own || id !== "pasteOrGiveKey") return own ?? ACTIONS[id].keys
+  // Newer than many settings files, so it leaves a key alone that is in use there.
+  const used = Object.values(settings.shortcuts).flat()
+  return ACTIONS[id].keys.filter((keys) => !used.some((other) => other === keys || other.startsWith(`${keys} `)))
+}
 
 /** Runs an action. Returns false when the key press belongs to the program. */
-export function runAction(control: Control, id: ActionId): boolean {
-  const outcome = (ACTIONS[id] as Action).run(control)
+export function runAction(control: Control, id: ActionId, giveKey?: () => void): boolean {
+  const outcome = (ACTIONS[id] as Action).run(control, giveKey)
   if (outcome === false) return false
   if (outcome) void Promise.resolve(outcome).then((result) => control.report(result))
   return true

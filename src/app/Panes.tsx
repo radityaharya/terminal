@@ -85,9 +85,10 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
 
   // Caught before the terminal, which would open the web view's own menu.
   const onContextMenu = (event: MouseEvent) => {
-    if (control.takesMouse(id) && !event.shiftKey) return
     event.preventDefault()
     event.stopPropagation()
+    // This one is the program's, which has it already.
+    if (control.takesMouse(id) && event.shiftKey) return
     control.focusPane(id)
     if (control.store.getState().settings.rightClick === "menu") setMenu({ x: event.clientX, y: event.clientY })
     else void control.paste(id).then((result) => control.report(result))

@@ -80,7 +80,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
         return true
       },
       screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
-      clear: nothing, takesMouse: () => false, apply: nothing, focus: nothing, dispose: nothing,
+      clear: nothing, takesMouse: () => false, takesOver: () => false, apply: nothing, focus: nothing, dispose: nothing,
     }
   }
   const control = new Control(createAppStore(), backend as Backend, engine)
