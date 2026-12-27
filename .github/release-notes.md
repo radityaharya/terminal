@@ -1,6 +1,4 @@
-This version adds encrypted sync. Profiles, settings, themes and shortcuts stay the same on your computers, through your own Cloudflare R2 bucket. SSH and AI keys only sync if you turn that on. Sync is off until you set it up in Settings, Sync.
-
-If a profile's server was changed on another computer, a restored tab waits for you instead of connecting.
+This version fixes a bug in sync, which 0.2.0 added. The first effort you chose for an AI model could be lost if the connection broke while another computer set one too. If you use sync, update all your computers.
 
 For Linux on 64-bit Intel and AMD computers:
 
