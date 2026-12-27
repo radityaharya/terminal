@@ -245,7 +245,7 @@ test("restored tabs start only when they are used", async () => {
 
 test("a command from outside gets its own tab beside the restored ones, and is not saved", async () => {
   const tabs: SavedTabs = { tabs: [{ name: "old", root: { type: "pane", profile: null, cwd: "/old" } }], active: 0 }
-  const { control, fake } = await open({ tabs, openedWith: { command: ["/usr/bin/htop", "-d", "5"], cwd: "/work" } })
+  const { control, fake } = await open({ tabs, openedWith: { command: ["/usr/bin/htop", "-d", "5"], profile: null, cwd: "/work" } })
   const [old, added] = control.listTabs()
   expect(old).toMatchObject({ title: "old", active: false })
   expect(added).toMatchObject({ title: "htop", active: true })
@@ -254,6 +254,16 @@ test("a command from outside gets its own tab beside the restored ones, and is n
   await control.quit()
   expect(JSON.stringify(fake.saved.tabs.at(-1))).not.toContain("htop")
   expect(control.openTab({ profile: "server", command: ["ls"] }).ok).toBe(false)
+})
+
+test("a saved server can be asked for from outside, and one that is gone still leaves a tab", async () => {
+  const asked = (profile: string) => ({ openedWith: { command: null, profile, cwd: "/work" } })
+  const { control } = await open(asked("server"))
+  expect(control.listTabs()).toHaveLength(1)
+  expect(control.listTabs()[0].panes[0]).toMatchObject({ profile: "server" })
+  const gone = await open(asked("gone"))
+  expect(gone.control.listTabs()).toHaveLength(1)
+  expect(gone.control.listTabs()[0].panes[0].profile).toBeNull()
 })
 
 test("events tell when commands run and how they ended", async () => {

@@ -47,9 +47,13 @@ export type ColorScheme = { foreground: string, background: string, cursor: stri
 colors: Array<string>, };
 
 /**
- * What `terminal COMMAND` was asked to run, and where.
+ * What `terminal` was asked to open, and where: a command, a saved profile, or a shell.
  */
-export type CommandLine = { command: Array<string>, cwd: string, };
+export type CommandLine = { command: Array<string> | null, 
+/**
+ * The ID of a saved profile.
+ */
+profile: string | null, cwd: string, };
 
 /**
  * What a running container has used. Its share of the processor takes two of these.

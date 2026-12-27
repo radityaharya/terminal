@@ -169,6 +169,15 @@ export class Control {
 
   /* Tabs */
 
+  /** Opens what `terminal` was started with. It always leaves a tab, even when the profile is gone. */
+  openFromOutside(asked: OpenTabOptions) {
+    // The folder belongs to this machine, so it means nothing to a saved profile.
+    const opened = this.openTab(asked.profile ? { profile: asked.profile } : asked)
+    if (opened.ok) return
+    this.notify("That server or profile isn’t saved here any more.", "error")
+    if (this.store.getState().tabs.length === 0) this.openTab()
+  }
+
   openTab({ profile = null, command = null, cwd = null, focus = true, title, machine = HERE }: OpenTabOptions = {}): Result<{ tab: string; pane: string }> {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
@@ -1084,7 +1093,7 @@ export class Control {
     } else if (!startup.openedWith) {
       this.openTab()
     }
-    if (startup.openedWith) this.openTab(startup.openedWith)
+    if (startup.openedWith) this.openFromOutside(startup.openedWith)
   }
 
   async quit(): Promise<Result> {

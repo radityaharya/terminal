@@ -12,7 +12,7 @@ mod tabby;
 mod theme;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
@@ -77,28 +77,38 @@ impl From<PaneSize> for Size {
     }
 }
 
-/// What `terminal COMMAND` was asked to run, and where.
+/// What `terminal` was asked to open, and where: a command, a saved profile, or a shell.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 struct CommandLine {
-    command: Vec<String>,
+    command: Option<Vec<String>>,
+    /// The ID of a saved profile.
+    profile: Option<String>,
     cwd: String,
 }
 
 const USAGE: &str = "\
-terminal              open a window, or a tab in the open one
-terminal COMMAND ...  run a command in a tab; -e or -- may come first";
+terminal               open a window, or a tab in the open one
+terminal --profile ID  open a saved profile in a tab
+terminal COMMAND ...   run a command in a tab; -e or -- may come first";
 
-/// The command in these arguments, if any, or None for an option that doesn't exist.
+/// What these arguments ask for, if anything, or None for an option that doesn't exist.
+/// Started from a folder other than home, a plain shell opens there. The desktop may start programs in /.
 fn command_line(args: &[String], cwd: String) -> Option<Option<CommandLine>> {
     let command = match args.get(1).map(String::as_str) {
-        None => return Some(None),
+        None => &[],
+        Some("--profile") => {
+            let [_, _, id] = args else { return None };
+            return Some(Some(CommandLine { command: None, profile: Some(id.clone()), cwd }));
+        }
         Some("-e" | "--") => &args[2..],
         Some(option) if option.starts_with('-') => return None,
         Some(_) => &args[1..],
     };
-    Some((!command.is_empty()).then(|| CommandLine { command: command.to_vec(), cwd }))
+    let command = (!command.is_empty()).then(|| command.to_vec());
+    let elsewhere = Path::new(&cwd) != config::home() && cwd != "/";
+    Some((command.is_some() || elsewhere).then_some(CommandLine { command, profile: None, cwd }))
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -521,13 +531,26 @@ mod tests {
     fn a_command_is_taken_as_it_is_and_unknown_options_are_refused() {
         let read = |words: &[&str]| {
             let args: Vec<_> = ["terminal"].iter().chain(words).map(|word| word.to_string()).collect();
-            command_line(&args, "/work".into()).map(|line| line.map(|line| line.command))
+            command_line(&args, config::home().display().to_string()).map(|line| line.map(|line| line.command))
         };
         assert_eq!(read(&[]), Some(None));
         assert_eq!(read(&["-e"]), Some(None));
         for start in [&["sh", "-c", "a b"][..], &["-e", "sh", "-c", "a b"], &["--", "sh", "-c", "a b"]] {
-            assert_eq!(read(start), Some(Some(vec!["sh".into(), "-c".into(), "a b".into()])));
+            assert_eq!(read(start), Some(Some(Some(vec!["sh".into(), "-c".into(), "a b".into()]))));
         }
         assert_eq!(read(&["--wrong"]), None);
+    }
+
+    #[test]
+    fn a_profile_or_another_folder_can_be_asked_for() {
+        let read = |words: &[&str]| {
+            let args: Vec<_> = ["terminal"].iter().chain(words).map(|word| word.to_string()).collect();
+            command_line(&args, "/work".into())
+        };
+        let line = |profile: Option<&str>| CommandLine { command: None, profile: profile.map(Into::into), cwd: "/work".into() };
+        assert_eq!(read(&["--profile", "tabby:a b"]), Some(Some(line(Some("tabby:a b")))));
+        assert_eq!(read(&["--profile"]), None);
+        assert_eq!(read(&["--profile", "a", "b"]), None);
+        assert_eq!(read(&[]), Some(Some(line(None))));
     }
 }

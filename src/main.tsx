@@ -22,7 +22,7 @@ void listen("close-requested", () => void control.quit().then((result) => contro
 void listen<boolean>("system-theme", ({ payload }) => control.setSystemDark(payload))
 void listen<CommandLine | null>("opened-again", ({ payload }) => {
   control.showTerminal()
-  control.openTab(payload ?? {})
+  control.openFromOutside(payload ?? {})
 })
 
 // The web view's own menu offers page actions that make no sense here.
