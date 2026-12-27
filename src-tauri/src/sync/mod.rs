@@ -3,6 +3,7 @@
 
 mod bucket;
 mod format;
+mod keys;
 mod records;
 mod way;
 
