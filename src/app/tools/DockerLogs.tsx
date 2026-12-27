@@ -6,6 +6,8 @@ import { isUp, LogBook } from "./docker"
 import { SearchField } from "./DockerTool"
 
 const LINE = 18
+/** Room between the last line and the panel's edge. */
+export const END = 12
 const KEPT = 10_000
 const TAIL = 1000
 
@@ -43,7 +45,7 @@ export function DockerLogs({ container }: { container: DockerContainer }) {
     return wanted ? lines.filter((line) => line.toLowerCase().includes(wanted)) : lines
   }, [version, wanted])
   const longest = useMemo(() => lines.reduce((most, line) => Math.max(most, line.length), 0), [lines])
-  const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, overscan: 10 })
+  const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, paddingEnd: END, overscan: 10 })
   const shown = virtual.getVirtualItems()
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every new line and every search may move the end.
@@ -65,7 +67,7 @@ export function DockerLogs({ container }: { container: DockerContainer }) {
         onScroll={({ currentTarget: at }) => {
           following.current = at.scrollHeight - at.scrollTop - at.clientHeight < LINE
         }}
-        className="min-h-0 flex-1 overflow-auto px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="corner-scrollbar min-h-0 flex-1 overflow-auto px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div style={{ height: virtual.getTotalSize(), width: `max(100%, ${longest}ch)` }} className="relative">
           {/* Moved as one, so that lines follow each other as text and are copied as lines. */}

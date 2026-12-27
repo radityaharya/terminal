@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, rowsOf } from "./docker"
-import { DockerLogs } from "./DockerLogs"
+import { DockerLogs, END } from "./DockerLogs"
 import { ToolHeader } from "./ToolRail"
 
 const KINDS: { kind: Listed; name: string; none: string }[] = [
@@ -123,7 +123,7 @@ const Loading = () => (
 
 export function SearchField({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children?: ReactNode }) {
   return (
-    <div className="shrink-0 p-2">
+    <div className="shrink-0 border-b p-2">
       <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <input
@@ -154,6 +154,7 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
     getScrollElement: () => list.current,
     estimateSize: (index) => (rows[index].type === "project" ? HEADING : ROW),
     getItemKey: (index) => rows[index].key,
+    paddingEnd: END,
     overscan: 6,
   })
   // Sizes are remembered by place, and a new list has other rows in those places.
@@ -163,7 +164,7 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
     return <p className="m-auto p-5 text-center text-ui text-muted-foreground">{query.trim() ? `Nothing matches “${query.trim()}”.` : none}</p>
   }
   return (
-    <div ref={list} data-rows aria-label={`${kind}s`} className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={list} data-rows aria-label={`${kind}s`} className="corner-scrollbar min-h-0 flex-1 overflow-y-auto">
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start, size }) => (
           <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
