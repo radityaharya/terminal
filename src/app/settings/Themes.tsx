@@ -30,6 +30,7 @@ function List() {
       title: `Delete ${theme.name}?`,
       detail: theme.id === used ? "The default theme’s theme takes its place." : "The theme in use stays as it is.",
       confirm: "Delete theme",
+      safe: true,
     })
     if (confirmed) report(await control.deleteTheme(theme.id))
   }
@@ -49,7 +50,7 @@ function List() {
           return (
             <div key={theme.id} data-row className="flex h-10 items-center gap-2 border-b">
               <span className="flex shrink-0 gap-1">
-                {[colors.background, colors.foreground, colors.brand, terminal.colors[1], terminal.colors[4]].map((color, index) => (
+                {[colors.panel, colors.background, colors.brand, terminal.colors[1], terminal.colors[4]].map((color, index) => (
                   <Swatch key={index} color={color} />
                 ))}
               </span>
