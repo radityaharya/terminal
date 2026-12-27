@@ -101,6 +101,7 @@ export class Control {
   private readonly startedAt = new Map<string, number>()
   private readonly commandStartedAt = new Map<string, number>()
   private readonly unfinished = new Set<string>()
+  private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
   private readonly closed: SavedTab[] = []
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private lastSaved = ""
@@ -994,9 +995,13 @@ export class Control {
 
   /* Monitor */
 
-  /** One look at the computer. Rates count from the look before it. */
-  systemSample(): Promise<Result<SystemSample>> {
-    return this.attempt(() => this.backend.systemSample())
+  /** One look at a machine. Rates count from the look before it. Whoever asks while one is on its way gets that one. */
+  systemSample({ id }: Machine): Promise<Result<SystemSample>> {
+    const running = this.samples.get(id)
+    if (running) return running
+    const sample = this.attempt(() => this.backend.systemSample(id)).finally(() => this.samples.delete(id))
+    this.samples.set(id, sample)
+    return sample
   }
 
   dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {
@@ -1004,13 +1009,13 @@ export class Control {
   }
 
   /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */
-  async endProcess({ pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
-    if (!canEnd) return failed("refused", "It belongs to another user or to this app, so it can’t be ended from here.")
+  async endProcess(machine: Machine, { pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
+    if (!canEnd) return failed("refused", `It belongs to another user or to ${machine.id === null ? "this app" : "this connection"}, so it can’t be ended from here.`)
     const detail = force
       ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
       : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
-    if (!(await this.ask({ title: force ? "Force this process to end?" : "End this process?", detail, confirm: force ? "Force to end" : "End process", safe: true }))) return failed("refused", "Nothing was ended.")
-    return this.attempt(() => this.backend.endProcess(pid, started, force))
+    if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process", safe: true }))) return failed("refused", "Nothing was ended.")
+    return this.attempt(() => this.backend.endProcess(machine.id, pid, started, force))
   }
 
   startRenaming(tab: string | null) {

@@ -49,7 +49,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
         { pid: 8, started: 80, name: "root-thing", cpu: 4, memory: 1, canEnd: false },
       ],
     }) as unknown as SystemSample,
-    endProcess: async (pid, started, force) => void ended.push(`${pid} ${started} ${force}`),
+    endProcess: async (machine, pid, started, force) => void ended.push(`${machine ? `${machine} ` : ""}${pid} ${started} ${force}`),
     stampSession: async (id) => ({ session: 1, inputs: happened[id], marks: 0, front: null }),
     startAiReply: async (_id, request, receive) => {
       requests.push(structuredClone(request))
@@ -364,6 +364,28 @@ test("ending a process asks in the app too, and never touches another one", asyn
   await assistant.send("one that has gone")
   expect(control.store.getState().question).toBeNull()
   expect(ended).toEqual(["7 70 false"])
+})
+
+test("the monitor's tools act on the machine of the pane they name, wherever the focus goes", async () => {
+  const end = call(["end_process", { pane: "far", pid: 7, started: 70 }])
+  const { control, assistant, ended, requests, pane, steps } = await open([call(["read_monitor", { pane: "far" }]), say("ok"), end, say("ok"), end, say("ok")])
+  assistant.setMode("full")
+  const far = { ...control.store.getState().panes[pane], id: "far", server: "maple", machine: "server-3", state: "running" as const }
+  control.store.setState(({ panes }) => ({ panes: { ...panes, far } }))
+  await assistant.send("look there")
+  expect(JSON.stringify(requests[1])).toContain("maple")
+  const sending = assistant.send("end it")
+  await settled()
+  expect(control.store.getState().question?.title).toBe("End this process on maple?")
+  control.focusPane(pane)
+  control.store.getState().question?.answer(true)
+  await sending
+  expect(ended).toEqual(["server-3 7 70 false"])
+  expect(steps().map(({ label }) => label)).toEqual(["Read what maple is doing", "End a process on maple"])
+  control.store.setState(({ panes }) => ({ panes: { ...panes, far: { ...far, state: "ended" } } }))
+  await assistant.send("and now it is gone")
+  expect(JSON.stringify(requests.at(-1))).toContain("maple isn’t connected")
+  expect(ended).toHaveLength(1)
 })
 
 test("removing a Docker item asks in the app too, even in full control", async () => {

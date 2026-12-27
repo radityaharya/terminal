@@ -2,7 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { HERE } from "@/control/store"
+import type { Machine } from "@/control/store"
 import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
@@ -12,6 +12,7 @@ import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
 import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow } from "./monitor"
+import { heading, OnMachine } from "./OnMachine"
 import { ToolHeader } from "./ToolRail"
 
 const EVERY = 2000
@@ -23,7 +24,7 @@ const LINE = { width: 64, height: 24 }
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
 
 /** Asks for a sample every two seconds while the tool is open. */
-function useSamples(withContainers: boolean) {
+function useSamples(machine: Machine, withContainers: boolean) {
   const control = useControl()
   const [seen, setSeen] = useState<Seen | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -34,7 +35,7 @@ function useSamples(withContainers: boolean) {
     let frame = 0
     let before: ContainerUsage[] | null = null
     const look = async () => {
-      const [sample, usage] = await Promise.all([control.systemSample(), withContainers ? control.dockerUsage(HERE) : null])
+      const [sample, usage] = await Promise.all([control.systemSample(machine), withContainers ? control.dockerUsage(machine) : null])
       if (!on) return
       if (!sample.ok) return setProblem(sample.error.message)
       const now = usage?.ok ? usage.value : null
@@ -54,16 +55,23 @@ function useSamples(withContainers: boolean) {
       clearTimeout(timer)
       cancelAnimationFrame(frame)
     }
-  }, [control, attempt, withContainers])
+  }, [control, machine, attempt, withContainers])
   return { seen, problem, retry: () => setAttempt(attempt + 1) }
 }
 
+type List = "processes" | "containers"
+
+/** What the machine of the pane in use is doing. Another machine starts with empty charts, but keeps the list and its order. */
 export default function MonitorTool() {
-  const control = useControl()
-  const [list, setList] = useState<"processes" | "containers">("processes")
+  const [list, setList] = useState<List>("processes")
   const [sort, setSort] = useState<Sort>("cpu")
+  return <OnMachine title="Monitor">{(machine) => <Monitor key={machine.id} {...{ machine, list, setList, sort, setSort }} />}</OnMachine>
+}
+
+function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void }) {
+  const control = useControl()
   const [query, setQuery] = useState("")
-  const { seen, problem, retry } = useSamples(list === "containers")
+  const { seen, problem, retry } = useSamples(machine, list === "containers")
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
@@ -71,7 +79,7 @@ export default function MonitorTool() {
   return (
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <ToolHeader title="Monitor" detail={`This computer · ${problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"}`} />
+      <ToolHeader title="Monitor" detail={`${heading(machine)} · ${problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"}`} />
       {problem ? (
         <div role="alert" className="m-auto">
           <EmptyState title={problem}>
@@ -81,7 +89,7 @@ export default function MonitorTool() {
       ) : !seen ? (
         <p role="status" className="m-auto flex items-center gap-2 text-caption text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin" />
-          Reading this computer
+          Reading {machine.name}
         </p>
       ) : (
         <>
@@ -94,7 +102,7 @@ export default function MonitorTool() {
             ))}
           </nav>
           <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} />
-          <Usage key={list} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+          <Usage key={list} machine={machine} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
         </>
       )}
     </div>
@@ -137,7 +145,7 @@ function Figure({ name, value, detail, title = detail, values, top }: { name: st
   )
 }
 
-function Usage({ rows: given, sort, onSort, query }: { rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
+function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
   const list = useRef<HTMLDivElement>(null)
   const rows = typeof given === "string" ? null : given
   const [held, setHeld] = useState(false)
@@ -165,7 +173,7 @@ function Usage({ rows: given, sort, onSort, query }: { rows: UsageRow[] | string
           <div style={{ height: virtual.getTotalSize() }} className="relative">
             {virtual.getVirtualItems().map(({ index, key, start }) => (
               <div key={key} data-row style={{ transform: `translateY(${start}px)` }} className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover">
-                <UsageLine row={shown[index]} />
+                <UsageLine machine={machine} row={shown[index]} />
               </div>
             ))}
           </div>
@@ -182,7 +190,7 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
   </Button>
 )
 
-function UsageLine({ row: { name, cpu, memory, process } }: { row: UsageRow }) {
+function UsageLine({ machine, row: { name, cpu, memory, process } }: { machine: Machine; row: UsageRow }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
@@ -190,16 +198,16 @@ function UsageLine({ row: { name, cpu, memory, process } }: { row: UsageRow }) {
       </span>
       <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
       <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
-      {process?.canEnd ? <EndMenu process={process} /> : <span className="w-8 shrink-0" />}
+      {process?.canEnd ? <EndMenu machine={machine} process={process} /> : <span className="w-8 shrink-0" />}
     </>
   )
 }
 
 /** Only for the user's own processes. The process is the one shown when the menu opened. */
-function EndMenu({ process }: { process: Process }) {
+function EndMenu({ machine, process }: { machine: Machine; process: Process }) {
   const control = useControl()
   const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
-  const end = (force: boolean) => menu && void control.endProcess(menu.process, force).then((result) => control.report(result))
+  const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
   return (
     <>
       <Button

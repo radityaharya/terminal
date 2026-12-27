@@ -1,11 +1,11 @@
-//! What this computer is doing, for the tools sidebar. Nothing runs here by itself: each
+//! What this computer or a pane's server is doing, for the tools sidebar. Nothing runs here by itself: each
 //! sample is asked for, and rates are worked out against the one before.
 
 use std::collections::HashMap;
 use std::fs;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -18,10 +18,9 @@ use tauri::async_runtime::spawn_blocking;
 use ts_rs::TS;
 
 use crate::guard;
+use crate::share::{Connection, Shares};
 
-// Nothing calls it until sessions share their connection.
-#[allow(dead_code)]
-pub mod remote;
+mod remote;
 
 /// Rates over less than this jump about; over more they no longer say what happens now.
 const SHORTEST: Duration = Duration::from_millis(400);
@@ -29,8 +28,24 @@ const LONGEST: Duration = Duration::from_secs(10);
 /// Always this size in /proc/diskstats, whatever the disk's own sectors are.
 const SECTOR: u64 = 512;
 
+/// For all that one sample or one signal asks of a server.
+const ANSWER: Duration = Duration::from_secs(20);
+
+/// The last reading of each machine, so no rate is ever worked out from two of them.
 #[derive(Default)]
-pub struct Monitor(std::sync::Arc<Mutex<Option<Counters>>>);
+pub struct Monitor {
+    here: Arc<Mutex<Option<Counters>>>,
+    servers: Mutex<HashMap<String, Arc<Mutex<Option<remote::Reading>>>>>,
+}
+
+impl Monitor {
+    /// Also forgets the servers whose connection has closed.
+    fn server(&self, id: &str, open: impl Fn(&str) -> bool) -> Arc<Mutex<Option<remote::Reading>>> {
+        let mut servers = guard(&self.servers);
+        servers.retain(|id, _| open(id));
+        servers.entry(id.to_owned()).or_default().clone()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -281,15 +296,43 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
 }
 
 #[tauri::command]
-pub async fn system_sample(monitor: State<'_, Monitor>) -> Result<SystemSample, String> {
-    let last = monitor.0.clone();
-    spawn_blocking(move || sample(&mut guard(&last))).await.map_err(|error| error.to_string())
+pub async fn system_sample(shares: State<'_, Shares>, monitor: State<'_, Monitor>, machine: Option<String>) -> Result<SystemSample, String> {
+    let Some(id) = machine else {
+        let last = monitor.here.clone();
+        return spawn_blocking(move || sample(&mut guard(&last))).await.map_err(|error| error.to_string());
+    };
+    let last = monitor.server(&id, |id| shares.find(id).is_ok());
+    let connection = shares.find(&id)?;
+    let read = move || {
+        let mut last = guard(&last);
+        let until = Instant::now() + ANSWER;
+        // One byte more than it may hold, so an answer that is too long is known from one that just fits.
+        remote::sample(&mut last, |line| connection.run(line, remote::LIMIT as u64 + 1, until.saturating_duration_since(Instant::now())).map(|done| done.out))
+    };
+    spawn_blocking(read).await.map_err(|error| error.to_string())?
 }
 
-/// Asks a process to end, or with `force` ends it. The handle is taken before the checks, so
-/// what is checked is what gets the signal, even if the pid is given to another meanwhile.
+/// Asks a process to end, or with `force` ends it, on the machine it was seen on and no other.
 #[tauri::command]
-pub fn end_process(pid: i32, started: u64, force: bool) -> Result<(), String> {
+pub async fn end_process(shares: State<'_, Shares>, machine: Option<String>, pid: i32, started: u64, force: bool) -> Result<(), String> {
+    let server = machine.map(|id| shares.find(&id)).transpose()?;
+    let end = move || match server {
+        None => end_here(pid, started, force),
+        Some(server) => end_there(&server, pid, started, force),
+    };
+    spawn_blocking(end).await.map_err(|error| error.to_string())?
+}
+
+fn end_there(server: &Connection, pid: i32, started: u64, force: bool) -> Result<(), String> {
+    remote::end_process(pid, started, force, |line| {
+        // The signal may have been sent before the answer was lost.
+        server.run(line, 64 * 1024, ANSWER).map(|done| done.out).map_err(|error| format!("{error} The process may have ended all the same."))
+    })
+}
+
+/// The handle is taken before the checks, so what is checked is what gets the signal, even if
+/// the pid is given to another meanwhile.
+fn end_here(pid: i32, started: u64, force: bool) -> Result<(), String> {
     const GONE: &str = "It has already ended.";
     // SAFETY: takes no pointers, and a result that isn't negative is a descriptor of ours.
     let handle = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
@@ -357,14 +400,24 @@ mod tests {
         let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let pid = child.id() as i32;
         let started = parse_process(pid, &read(&format!("/proc/{pid}/stat")), 1).unwrap().started;
-        assert!(end_process(pid, started + 1, false).is_err());
+        assert!(end_here(pid, started + 1, false).is_err());
         assert!(child.try_wait().unwrap().is_none());
-        end_process(pid, started, false).unwrap();
+        end_here(pid, started, false).unwrap();
         assert!(!child.wait().unwrap().success());
-        assert!(end_process(1, 0, true).is_err());
+        assert!(end_here(1, 0, true).is_err());
         let own = std::process::id() as i32;
         let started = parse_process(own, &read("/proc/self/stat"), 1).unwrap().started;
-        assert!(end_process(own, started, true).is_err());
+        assert!(end_here(own, started, true).is_err());
+    }
+
+    #[test]
+    fn each_server_keeps_its_own_reading_until_its_connection_closes() {
+        let monitor = Monitor::default();
+        let one = monitor.server("server-1", |_| true);
+        let two = monitor.server("server-2", |_| true);
+        assert!(!Arc::ptr_eq(&one, &two) && Arc::ptr_eq(&one, &monitor.server("server-1", |_| true)));
+        monitor.server("server-2", |id| id == "server-2");
+        assert!(!Arc::ptr_eq(&one, &monitor.server("server-1", |_| true)));
     }
 
     #[test]

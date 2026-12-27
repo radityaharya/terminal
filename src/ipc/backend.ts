@@ -43,8 +43,8 @@ export interface Backend {
   followDocker(id: string, machine: string | null, container: string | null, tail: number, receive: (event: DockerEvent) => void): Promise<void>
   unfollowDocker(id: string): Promise<void>
   dockerUsage(machine: string | null): Promise<ContainerUsage[]>
-  systemSample(): Promise<SystemSample>
-  endProcess(pid: number, started: number, force: boolean): Promise<void>
+  systemSample(machine: string | null): Promise<SystemSample>
+  endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   quit(): Promise<void>
 }
 
@@ -91,7 +91,7 @@ export const tauriBackend: Backend = {
   followDocker: (id, machine, container, tail, receive) => invoke("follow_docker", { id, machine, container, tail, channel: new Channel<DockerEvent>(receive) }),
   unfollowDocker: (id) => invoke("unfollow_docker", { id }),
   dockerUsage: (machine) => invoke("docker_usage", { machine }),
-  systemSample: () => invoke("system_sample"),
-  endProcess: (pid, started, force) => invoke("end_process", { pid, started, force }),
+  systemSample: (machine) => invoke("system_sample", { machine }),
+  endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   quit: () => invoke("quit"),
 }

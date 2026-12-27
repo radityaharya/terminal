@@ -342,3 +342,21 @@ test("Docker stays on the machine it was started on, and never falls back to thi
   store.setState(({ panes }) => ({ panes: { ...panes, [pane]: { ...panes[pane], state: "ended" } } }))
   expect(control.placeOf(pane).problem).toContain("isn’t connected")
 })
+
+test("one look at a machine at a time, and none stands in for another", async () => {
+  const { control, backend } = await open()
+  const asked: (string | null)[] = []
+  const answers: ((cpu: number) => void)[] = []
+  backend.systemSample = (machine) => {
+    asked.push(machine)
+    return new Promise((resolve) => answers.push((cpu) => resolve({ cpu } as never)))
+  }
+  const far = { id: "server-7", name: "maple" }
+  const looks = [control.systemSample(far), control.systemSample(far), control.systemSample({ id: null, name: "this computer" })]
+  expect(asked).toEqual(["server-7", null])
+  answers[0](1)
+  answers[1](2)
+  expect((await Promise.all(looks)).map((look) => value(look).cpu)).toEqual([1, 1, 2])
+  void control.systemSample(far)
+  expect(asked).toHaveLength(3)
+})
