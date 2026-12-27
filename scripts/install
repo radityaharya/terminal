@@ -25,6 +25,9 @@ fi
 # `install` replaces the file, so a running copy keeps working until it is closed.
 if [ -f "$program" ] && ! cmp -s src-tauri/target/release/terminal "$program"; then
   cp -p "$program" "$program.previous"
+  # A newer version may save settings in a form the one before can't read.
+  settings="$HOME/.config/$id/settings"
+  if [ -f "$settings.json" ]; then cp -p "$settings.json" "$settings.previous.json"; fi
 fi
 install -Dm755 src-tauri/target/release/terminal "$program"
 install -Dm644 src-tauri/icons/icon.png "$icons/512x512/apps/$id.png"
