@@ -166,7 +166,7 @@ function PaneFooter({ pane }: { pane: Pane }) {
         Close
       </Button>
       <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
-        {remote ? "Reconnect" : "Restart"}
+        {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
         <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
       </Button>
     </div>

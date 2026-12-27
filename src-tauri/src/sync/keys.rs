@@ -1,18 +1,19 @@
 //! SSH key files: which ones there are, and checking and saving those that arrive.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{self, Read, Seek, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use aws_lc_rs::digest;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use nix::sys::memfd::{MFdFlags, memfd_create};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::way::output;
+use super::way::output_for;
 
 const MAX_KEY: u64 = 64 << 10;
 
@@ -56,17 +57,23 @@ fn field<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
 
 /// OpenSSH's own format has the public key outside the encrypted part.
 fn outer_public(text: &str) -> Option<String> {
+    Some(outer(text)?.1)
+}
+
+/// Whether it is encrypted, and the public key.
+fn outer(text: &str) -> Option<(bool, String)> {
     let body = text.trim().strip_prefix("-----BEGIN OPENSSH PRIVATE KEY-----")?;
     let body: String = body.strip_suffix("-----END OPENSSH PRIVATE KEY-----")?.split_whitespace().collect();
     let bytes = Zeroizing::new(STANDARD.decode(body).ok()?);
     let mut rest = bytes.strip_prefix(b"openssh-key-v1\0")?;
-    for _ in 0..3 {
+    let locked = field(&mut rest)? != b"none";
+    for _ in 0..2 {
         field(&mut rest)?;
     }
     let (_, mut rest) = rest.split_first_chunk::<4>()?;
     let blob = field(&mut rest)?;
     let kind = String::from_utf8(field(&mut &blob[..])?.to_vec()).ok()?;
-    Some(format!("{kind} {}", STANDARD.encode(blob)))
+    Some((locked, format!("{kind} {}", STANDARD.encode(blob))))
 }
 
 fn is_private(text: &str) -> bool {
@@ -74,9 +81,22 @@ fn is_private(text: &str) -> bool {
     first.starts_with("-----BEGIN ") && first.ends_with("PRIVATE KEY-----")
 }
 
-/// The public key of a private one that has no passphrase.
-fn derived(path: &Path) -> Option<String> {
-    output(Command::new("ssh-keygen").args(["-y", "-P", "", "-f"]).arg(path))
+/// The public key of a private one that has no passphrase. ssh-keygen gets it from memory: a file
+/// could be left behind, and it refuses the user's own when others may read it.
+fn derived(text: &str) -> Option<String> {
+    let mut file = fs::File::from(memfd_create(c"key", MFdFlags::MFD_CLOEXEC).ok()?);
+    file.set_permissions(fs::Permissions::from_mode(0o600)).ok()?;
+    file.write_all(text.as_bytes()).ok()?;
+    file.rewind().ok()?;
+    output_for(Command::new("ssh-keygen").args(["-y", "-P", "", "-f", "/dev/stdin"]), file.into())
+}
+
+/// Whether a private key has a passphrase, as the file itself says. None when it can't be read.
+fn is_locked(text: &str) -> Option<bool> {
+    if !text.contains("BEGIN OPENSSH PRIVATE KEY") {
+        return Some(text.contains("BEGIN ENCRYPTED PRIVATE KEY") || text.contains("Proc-Type: 4,ENCRYPTED"));
+    }
+    Some(outer(text)?.0)
 }
 
 pub fn text(path: &Path) -> io::Result<Zeroizing<String>> {
@@ -91,8 +111,8 @@ pub fn text(path: &Path) -> io::Result<Zeroizing<String>> {
 
 pub fn read(path: &Path) -> Option<KeyFile> {
     let text = text(path).ok()?;
-    let open = derived(path);
-    let encrypted = open.is_none();
+    let encrypted = is_locked(&text)?;
+    let open = if encrypted { None } else { derived(&text) };
     let beside = || fs::read_to_string(format!("{}.pub", path.display())).ok();
     let (public, fingerprint) = public_key(&open.or_else(|| outer_public(&text)).or_else(beside)?)?;
     Some(KeyFile { path: path.into(), public, fingerprint, encrypted })
@@ -142,13 +162,10 @@ pub fn check(fingerprint: &str, value: &Value) -> Option<Arrived> {
     if print != fingerprint {
         return None;
     }
-    // ssh-keygen only reads files. This one is the user's only, and gone afterwards.
-    let mut file = tempfile::NamedTempFile::new().ok()?;
-    file.write_all(text.as_bytes()).ok()?;
-    let inner = derived(file.path());
-    let encrypted = inner.is_none();
+    let encrypted = is_locked(&text)?;
     // What is outside the encrypted part can be compared without the passphrase.
-    if let Some(inner) = inner.or_else(|| outer_public(&text))
+    let inner = if encrypted { outer_public(&text) } else { Some(derived(&text)?) };
+    if let Some(inner) = inner
         && public_key(&inner)?.1 != fingerprint
     {
         return None;
@@ -193,7 +210,6 @@ pub fn save(folder: &Path, wish: &str, key: &Arrived) -> io::Result<PathBuf> {
 mod tests {
     use super::super::format::tests::vectors;
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn made(folder: &Path, name: &str, passphrase: &str) -> KeyFile {
         let path = folder.join(name);
@@ -217,6 +233,17 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (plain, locked) = (made(folder.path(), "a", ""), made(folder.path(), "b", "made up"));
         assert!(!plain.encrypted && locked.encrypted);
+        fs::set_permissions(&plain.path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(read(&plain.path).unwrap(), plain, "readable by others is not a passphrase");
+        for (passphrase, encrypted) in [("", false), ("made up", true)] {
+            let path = folder.path().join(format!("pem{encrypted}"));
+            let args = ["-q", "-t", "rsa", "-b", "2048", "-m", "PEM", "-N", passphrase, "-f"];
+            assert!(Command::new("ssh-keygen").args(args).arg(&path).status().unwrap().success());
+            assert_eq!(read(&path).unwrap().encrypted, encrypted);
+            for path in [path.clone(), path.with_extension("pub")] {
+                fs::remove_file(path).unwrap();
+            }
+        }
         fs::write(folder.path().join("config"), "Host x\n").unwrap();
         fs::copy(&plain.path, folder.path().join("copy")).unwrap();
         assert_eq!(list(folder.path(), [locked.path.clone()]), [plain.clone(), locked.clone()]);

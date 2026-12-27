@@ -409,12 +409,12 @@ function ShownCode() {
 
 const kindOf = (kind: string) => kind.replace(/^ssh-|-nistp\d+$/g, "").replace("ecdsa-sha2", "ecdsa").toUpperCase()
 
-const KeyLine = ({ name, kind, encrypted, fingerprint, children }: { name: string; kind: string; encrypted: boolean; fingerprint: string; children: ReactNode }) => (
+const KeyLine = ({ name, kind, encrypted, fingerprint, note, children }: { name: string; kind: string; encrypted: boolean; fingerprint: string; note?: string | false; children: ReactNode }) => (
   <div className={cn(rowClass, "justify-between gap-5")}>
     <div className="min-w-0">
       <p className="truncate text-ui">{name}</p>
       <p className="truncate text-caption text-muted-foreground" title={fingerprint}>
-        {kindOf(kind)}, {encrypted ? "has a passphrase" : "no passphrase"}, <span className="font-mono text-[11px]">{fingerprint}</span>
+        {kindOf(kind)}, {encrypted ? "has a passphrase" : "no passphrase"}, {note && `${note}, `}<span className="font-mono text-[11px]">{fingerprint}</span>
       </p>
     </div>
     {children}
@@ -433,6 +433,7 @@ function Keys({ status }: { status: SyncStatus }) {
   const bucket = useQuery({ queryKey: ["sync-bucket-keys", status.lastSync], enabled: status.keys && !status.syncing, placeholderData: keepPreviousData, queryFn: () => asked((sync) => sync.bucketKeys()) })
   const here = local.data ?? []
   const elsewhere = (bucket.data ?? []).filter((key) => !here.some((own) => own.fingerprint === key.fingerprint))
+  const inBucket = (fingerprint: string) => (bucket.data ?? []).some((key) => key.fingerprint === fingerprint)
   const choose = (ask: (sync: SyncBackend) => Promise<void>) => void control.withSync(ask).then((result) => control.report(result))
   const save = async (fingerprint: string) => {
     const result = await control.withSync((sync) => sync.saveKey(fingerprint))
@@ -453,6 +454,11 @@ function Keys({ status }: { status: SyncStatus }) {
       >
         {(id) => <Switch id={id} checked={status.keys} onCheckedChange={(on) => choose((sync) => sync.chooseKeys(on))} />}
       </Setting>
+      {status.leaving > 0 && (
+        <p role="status" className="py-3 text-ui text-muted-foreground">
+          {status.leaving === 1 ? "One key you turned off is" : `${status.leaving} keys you turned off are`} deleted from the bucket with the next sync.
+        </p>
+      )}
       {status.keys && (
         <>
           <Setting label="AI key" detail="The key for your AI server. It’s only ever sent to that server.">
@@ -462,7 +468,7 @@ function Keys({ status }: { status: SyncStatus }) {
           <p className="pb-2 text-caption text-muted-foreground">Turning a key off deletes it from the bucket. Other devices keep the copy they have.</p>
           {local.data && here.length === 0 && <p className="py-2 text-ui text-muted-foreground">There are no private keys in ~/.ssh or in your profiles.</p>}
           {here.map((key) => (
-            <KeyLine key={key.fingerprint} name={key.path} {...key}>
+            <KeyLine key={key.fingerprint} name={key.path} {...key} note={!status.picked.includes(key.fingerprint) && inBucket(key.fingerprint) && "still in the bucket"}>
               <Switch aria-label={`Sync ${key.path}`} checked={status.picked.includes(key.fingerprint)} onCheckedChange={(on) => choose((sync) => sync.chooseKey(key.fingerprint, on))} />
             </KeyLine>
           ))}

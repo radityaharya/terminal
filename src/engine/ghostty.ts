@@ -107,7 +107,8 @@ class GhosttyPane implements PaneEngine {
     if (!this.disposed) await this.backend.writeSession(this.pane, data, reply)
   })
   private running = false
-  private ended = false
+  /** Nothing runs, so Enter asks for a start. */
+  private ended = true
   private wantsFocus = false
   private disposed = false
   /** The look changed while the pane was hidden. */

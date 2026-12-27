@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::format::{Document, Name, Object, changed, is_deleted};
+use super::format::{Document, Name, Object, changed, is_deleted, stamp};
 use crate::config::{Jump, Profile, Settings, Target};
 use crate::theme::{DEFAULT_THEME, Theme};
 
@@ -20,7 +20,7 @@ const SETTINGS: [&str; 20] = [
 /// The synced part of the settings, one value for each record.
 pub type View = BTreeMap<String, Value>;
 
-fn key(kind: &str, id: &str) -> String {
+pub fn key(kind: &str, id: &str) -> String {
     format!("{kind}/{id}")
 }
 
@@ -35,10 +35,10 @@ fn plain(value: f32) -> Value {
 }
 
 fn tilde(path: &str, home: &Path) -> String {
-    match Path::new(path).strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.into(),
+    match path.strip_prefix(&*home.to_string_lossy()) {
+        Some("") => "~".into(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.into(),
     }
 }
 
@@ -102,9 +102,9 @@ pub fn view(settings: &Settings, home: &Path) -> View {
     view
 }
 
-/// Like what can be typed: one word that ssh can't take for an option.
+/// One word that ssh can't take for an option, and no shell in the user's ssh config for a command.
 pub fn is_address(text: &str) -> bool {
-    !text.starts_with('-') && !text.chars().any(|char| char.is_control() || char.is_whitespace())
+    !text.starts_with('-') && !text.chars().any(|char| char.is_control() || char.is_whitespace() || "'\"`$;&<>|(){}".contains(char))
 }
 
 fn is_text(text: &str) -> bool {
@@ -112,7 +112,7 @@ fn is_text(text: &str) -> bool {
 }
 
 /// The profile in a record, if it passes the checks a typed one would.
-fn read_profile(id: &str, value: &Value) -> Option<Profile> {
+fn read_profile(id: &str, value: &Value, home: &Path) -> Option<Profile> {
     let mut value = value.clone();
     let ssh = value["target"]["type"] == "ssh";
     let fields = value.as_object_mut()?;
@@ -125,7 +125,13 @@ fn read_profile(id: &str, value: &Value) -> Option<Profile> {
     if !(color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|digit| digit.is_ascii_hexdigit())) {
         fields.insert("color".into(), "".into());
     }
-    let profile: Profile = serde_json::from_value(value).ok()?;
+    let mut profile: Profile = serde_json::from_value(value).ok()?;
+    if let Target::Local { args, .. } = &mut profile.target {
+        // Unlike the other paths, nothing expands these when the program starts.
+        for arg in args.iter_mut().filter(|arg| arg.starts_with("~/")) {
+            arg.replace_range(..1, &home.to_string_lossy());
+        }
+    }
     let files = |files: &[String]| files.iter().all(|file| is_text(file));
     let server = |host: &str, user: &str, port: Option<u16>| !host.is_empty() && is_address(host) && is_address(user) && port != Some(0);
     let valid = match &profile.target {
@@ -185,7 +191,7 @@ fn put(settings: &mut Value, name: &str, value: Value) {
 }
 
 /// The settings with what the records say. What this app can't use stays as it was here.
-pub fn apply(document: &Document, settings: &Settings) -> Settings {
+pub fn apply(document: &Document, settings: &Settings, home: &Path) -> Settings {
     let mut all = json!(settings);
     for name in SETTINGS {
         if let Some(value) = document.value("setting", name).and_then(|value| value.get("value"))
@@ -203,7 +209,13 @@ pub fn apply(document: &Document, settings: &Settings) -> Settings {
         let Some(value) = record.get("value").filter(|_| !is_deleted(record)) else { continue };
         match kind.as_str() {
             "profile" => {
-                if let Some(profile) = read_profile(id, value) {
+                if let Some(mut profile) = read_profile(id, value, home) {
+                    // The same place stays written as the user wrote it here.
+                    if let Some(own) = next.profiles.iter().find(|own| own.id == *id)
+                        && portable(&own.target, home) == portable(&profile.target, home)
+                    {
+                        profile.target = own.target.clone();
+                    }
                     replace(&mut next.profiles, profile, |profile| &profile.id);
                 }
             }
@@ -320,24 +332,36 @@ impl Changes<'_> {
             if here == was || cut_off {
                 continue;
             }
-            // Another device made the same change, or this one did and was cut off before it noted so.
-            let there = in_bucket.is_some_and(|record| match here {
+            let last = before.document.records.get(&name);
+            let newer = in_bucket.filter(|record| last.is_none_or(|last| stamp(record) >= stamp(last)));
+            // Another device made the same change.
+            let there = newer.is_some_and(|record| match here {
                 Some(here) => !is_deleted(record) && record.get("value").is_some_and(|value| says(value, here)),
                 None => is_deleted(record),
             });
             if there {
                 continue;
             }
-            let last = before.document.records.get(&name);
+            // What another device changed in it meanwhile stays, beside what changed here.
+            let base = newer.filter(|record| !is_deleted(record)).or(last);
             let value = here.map(|here| {
-                let old = last.and_then(|record| record.get("value"));
-                let next = match (old, was) {
-                    (Some(old), Some(was)) => overlay(old, was, here),
-                    _ => here.clone(),
-                };
-                with_way(next, &name, was.map(|was| (&was["target"], &here["target"])), &resolve)
+                let old = base.and_then(|record| record.get("value"));
+                let mut next = old.map_or_else(|| here.clone(), |old| overlay(old, was.unwrap_or(&json!({})), here));
+                let targets = was.map(|was| (&was["target"], &here["target"]));
+                if let Some((was, here)) = targets
+                    && was != here
+                    && let (Some(target), Some(here)) = (next["target"].as_object_mut(), here.as_object())
+                {
+                    // Half of each would be a server that nobody entered.
+                    for (field, value) in here {
+                        if !target.get(field).is_some_and(|own| says(own, value)) {
+                            target.insert(field.clone(), value.clone());
+                        }
+                    }
+                }
+                with_way(next, &name, targets, &resolve)
             });
-            found.push(changed(last, &name, value, self.now, self.by));
+            found.push(changed(base, &name, value, self.now, self.by));
         }
         found
     }
@@ -366,7 +390,7 @@ pub struct Preview {
 
 /// What joining would do.
 pub fn preview(document: &Document, settings: &Settings, home: &Path) -> Preview {
-    let (before, after) = (view(settings, home), view(&apply(document, settings), home));
+    let (before, after) = (view(settings, home), view(&apply(document, settings, home), home));
     let mut preview = Preview::default();
     for (id, value) in &after {
         let name = name(id);
@@ -443,7 +467,6 @@ pub fn rebase(onto: &Settings, before: &Settings, after: &Settings) -> Settings 
 #[cfg(test)]
 pub mod tests {
     use super::super::format::tests::vectors;
-    use super::super::format::stamp;
     use super::*;
 
     const HOME: &str = "/home/someone";
@@ -453,7 +476,7 @@ pub mod tests {
             "name": id, "group": "", "icon": "server", "color": "", "fixedTitle": false,
             "target": { "type": "ssh", "host": host, "user": "", "port": null, "identityFiles": [], "jumps": [] },
         });
-        read_profile(id, &value).unwrap()
+        read_profile(id, &value, home()).unwrap()
     }
 
     fn home() -> &'static Path {
@@ -474,19 +497,19 @@ pub mod tests {
     #[test]
     fn records_become_settings_and_nothing_counts_as_changed() {
         let document = sample();
-        let settings = apply(&document, &Settings::default());
+        let settings = apply(&document, &Settings::default(), home());
         assert_eq!(settings.profiles.len(), 3);
         assert_eq!(settings.font_size, 13.1);
         assert_eq!(settings.shortcuts["newTab"], ["Ctrl+T"]);
         assert_eq!(view(&settings, home())["setting/fontSize"], json!({ "value": 13.1 }));
         assert!(changes(&document, &settings, &settings).is_empty());
-        assert_eq!(apply(&document, &settings), settings);
+        assert_eq!(apply(&document, &settings, home()), settings);
     }
 
     #[test]
     fn a_change_keeps_everything_the_app_does_not_know() {
         let document = sample();
-        let was = apply(&document, &Settings::default());
+        let was = apply(&document, &Settings::default(), home());
         let mut now = was.clone();
         now.profiles.iter_mut().find(|profile| profile.id == "custom:web:2").unwrap().name = "Renamed".into();
         let found = changes(&document, &was, &now);
@@ -503,7 +526,7 @@ pub mod tests {
         let record = document.records.get_mut(&("profile".into(), "custom:web:2".into())).unwrap();
         record["value"]["target"]["fromLater"] = json!(1);
         record["value"]["target"]["jumps"][0]["fromLater"] = json!(2);
-        let was = apply(&document, &Settings::default());
+        let was = apply(&document, &Settings::default(), home());
         let mut now = was.clone();
         let web = now.profiles.iter_mut().find(|profile| profile.id == "custom:web:2").unwrap();
         let Target::Ssh { port, .. } = &mut web.target else { unreachable!() };
@@ -527,7 +550,7 @@ pub mod tests {
             record("shortcut", "newTab", json!({ "keys": ["a"] })),
             record("profile", "odd", json!({ "name": "Odd", "target": { "type": "carrier-pigeon" } })),
         ] })).unwrap();
-        let settings = apply(&document, &Settings::default());
+        let settings = apply(&document, &Settings::default(), home());
         assert_eq!((settings.font_size, settings.font_weight), (48.0, 500));
         assert_eq!(settings.theme, DEFAULT_THEME);
         assert!(settings.profiles.is_empty() && settings.themes.is_empty() && settings.shortcuts.is_empty());
@@ -539,19 +562,19 @@ pub mod tests {
 
     #[test]
     fn hosts_and_users_that_could_be_options_are_not_used() {
-        for (host, user) in [("-oProxyCommand=x", ""), ("a b", ""), ("a\nb", ""), ("", ""), ("a", "-l"), ("a", "b c")] {
+        for (host, user) in [("-oProxyCommand=x", ""), ("a b", ""), ("a\nb", ""), ("", ""), ("a", "-l"), ("a", "b c"), ("$(x)", ""), ("a;b", ""), ("a", "`x`")] {
             let mut value = without_id(server("a", "a.test"));
             value["target"]["host"] = host.into();
             value["target"]["user"] = user.into();
-            assert!(read_profile("a", &value).is_none(), "{host:?} {user:?}");
+            assert!(read_profile("a", &value, home()).is_none(), "{host:?} {user:?}");
             let mut value = without_id(server("a", "a.test"));
             value["target"]["jumps"] = json!([{ "type": "address", "host": host, "user": user, "port": null }]);
-            assert!(read_profile("a", &value).is_none(), "{host:?} {user:?} as a jump host");
+            assert!(read_profile("a", &value, home()).is_none(), "{host:?} {user:?} as a jump host");
         }
         let mut value = without_id(server("a", "a.test"));
         value["icon"] = "rocket".into();
         value["color"] = "url(x)".into();
-        assert_eq!(read_profile("a", &value).unwrap(), server("a", "a.test"));
+        assert_eq!(read_profile("a", &value, home()).unwrap(), server("a", "a.test"));
     }
 
     #[test]
@@ -567,12 +590,23 @@ pub mod tests {
             cwd: "~".into(),
         };
         assert_eq!(portable(&target, home()), expected);
+        assert_eq!(tilde(&format!("{HOME}/a/"), home()), "~/a/");
+        // On another computer they lead to its own home, and here everything stays as it was typed.
+        let profile = Profile { target, ..server("a", "a.test") };
+        let settings = Settings { profiles: vec![profile], ..Settings::default() };
+        let value = view(&settings, home())["profile/a"].clone();
+        let there = read_profile("a", &value, Path::new("/home/other")).unwrap();
+        let Target::Local { args, .. } = there.target else { unreachable!() };
+        assert_eq!(args[0], "/home/other/notes");
+        let record = json!({ "type": "profile", "id": "a", "at": 1, "by": "x", "value": value });
+        let document = Document::read(&json!({ "version": 1, "records": [record] })).unwrap();
+        assert_eq!(apply(&document, &settings, home()), settings);
     }
 
     #[test]
     fn deleting_and_resetting_delete_the_record() {
         let document = sample();
-        let was = apply(&document, &Settings::default());
+        let was = apply(&document, &Settings::default(), home());
         let mut now = was.clone();
         now.profiles.retain(|profile| profile.id != "local-notes");
         now.shortcuts.clear();
@@ -601,7 +635,7 @@ pub mod tests {
     #[test]
     fn a_setting_that_is_new_in_this_version_takes_the_buckets_value() {
         let document = sample();
-        let was = apply(&document, &Settings::default());
+        let was = apply(&document, &Settings::default(), home());
         let mut applied = view(&was, home());
         applied.remove("setting/fontSize");
         let before = Before { document: &document, applied: &applied, applying: None };

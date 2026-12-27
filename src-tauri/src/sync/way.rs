@@ -125,9 +125,13 @@ fn read(text: &str) -> Option<Seen> {
 
 /// The output of a program that ends well and in time.
 pub fn output(command: &mut Command) -> Option<String> {
+    output_for(command, Stdio::null())
+}
+
+pub fn output_for(command: &mut Command, input: Stdio) -> Option<String> {
     let mut out = tempfile::tempfile().ok()?;
     let mut child =
-        command.current_dir(home()).stdin(Stdio::null()).stdout(out.try_clone().ok()?).stderr(Stdio::null()).spawn().ok()?;
+        command.current_dir(home()).stdin(input).stdout(out.try_clone().ok()?).stderr(Stdio::null()).spawn().ok()?;
     let end = Instant::now() + PATIENCE;
     let status = loop {
         match child.try_wait().ok()? {

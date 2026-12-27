@@ -164,9 +164,11 @@ fn tabby_config(app: &AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Startup {
     let (current, loaded) = state.saved.load();
-    let sync = sync.inner().clone();
-    // The keyring may be slow, and the window doesn't wait for it.
-    std::thread::spawn(move || sync.begin(loaded.found));
+    if sync.begin(loaded.found) {
+        let sync = sync.inner().clone();
+        // The keyring may be slow, and the window doesn't wait for it.
+        std::thread::spawn(move || sync.recover());
+    }
     Startup {
         current,
         default_theme: Theme::default_theme(),

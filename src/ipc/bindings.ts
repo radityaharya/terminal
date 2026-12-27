@@ -181,7 +181,11 @@ export type ProfileIcon = "terminal" | "server" | "key" | "monitor";
 
 export type RightClick = "paste" | "menu";
 
-export type SavedPane = { "type": "pane", profile: string | null, cwd: string | null, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+export type SavedPane = { "type": "pane", profile: string | null, cwd: string | null, 
+/**
+ * Where the profile led when the user last started it.
+ */
+way: string | null, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
 
 export type SavedTab = { 
 /**
@@ -301,7 +305,11 @@ lastSync: number | null, trouble: Trouble | null, keys: boolean,
 /**
  * The fingerprints of the ssh keys that are synced from here.
  */
-picked: Array<string>, aiKey: boolean, };
+picked: Array<string>, aiKey: boolean, 
+/**
+ * Keys that were turned off and may still be in the bucket.
+ */
+leaving: number, };
 
 export type SystemSample = { 
 /**

@@ -35,12 +35,12 @@ const settings = {
 
 type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean }
 
-async function open(options: { tabs?: SavedTabs; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
+async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
   const startup: Startup = {
-    current: { revision: 1, settings },
+    current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
     defaultTheme: madeTheme("default", "Default"),
     tabs: options.tabs ?? { tabs: [], active: 0 },
     firstRun: false,
@@ -234,7 +234,7 @@ test("a closed tab comes back with its name, splits and folders", async () => {
 })
 
 test("restored tabs start only when they are used", async () => {
-  const saved = (cwd: string) => ({ name: null, root: { type: "pane" as const, profile: "deleted", cwd } })
+  const saved = (cwd: string) => ({ name: null, root: { type: "pane" as const, profile: "deleted", cwd, way: null } })
   const { control } = await open({ tabs: { tabs: [saved("/a"), saved("/b")], active: 1 } })
   const [first, second] = control.listTabs()
   expect(second.active).toBe(true)
@@ -245,7 +245,7 @@ test("restored tabs start only when they are used", async () => {
 })
 
 test("a command from outside gets its own tab beside the restored ones, and is not saved", async () => {
-  const tabs: SavedTabs = { tabs: [{ name: "old", root: { type: "pane", profile: null, cwd: "/old" } }], active: 0 }
+  const tabs: SavedTabs = { tabs: [{ name: "old", root: { type: "pane", profile: null, cwd: "/old", way: null } }], active: 0 }
   const { control, fake } = await open({ tabs, openedWith: { command: ["/usr/bin/htop", "-d", "5"], profile: null, cwd: "/work" } })
   const [old, added] = control.listTabs()
   expect(old).toMatchObject({ title: "old", active: false })
@@ -427,4 +427,52 @@ test("a change that couldn't be saved doesn't stay on the screen", async () => {
   }
   expect((await control.changeSettings({ fontSize: 20 })).ok).toBe(false)
   expect(store.getState().settings.fontSize).toBe(13)
+})
+
+test("quick changes are saved one after the other", async () => {
+  const { control, store, backend } = await open()
+  const asked: (() => void)[] = []
+  const order: number[] = []
+  backend.saveSettings = async (_, next) => {
+    order.push(next.fontSize)
+    await new Promise<void>((resolve) => asked.push(resolve))
+    return { revision: 1 + order.length, settings: next }
+  }
+  const saves = [control.changeSettings({ fontSize: 14 }), control.changeSettings({ fontSize: 15 })]
+  await settled()
+  expect(order).toEqual([14])
+  asked[0]()
+  await saves[0]
+  await settled()
+  asked[1]()
+  await saves[1]
+  expect([order, store.getState().settings.fontSize]).toEqual([[14, 15], 15])
+})
+
+test("a restored tab whose profile was changed elsewhere waits for the user", async () => {
+  const led = (host: string): Profile => ({ ...server, target: { type: "ssh", host, user: "", port: null, identityFiles: [], jumps: [{ type: "profile", id: "gate" }] } })
+  const gate = (host: string): Profile => ({ ...server, id: "gate", target: { type: "ssh", host, user: "", port: null, identityFiles: [], jumps: [] } })
+  const first = await open({ profiles: [led("a.test"), gate("gate.test")] })
+  const { pane } = value(first.control.openTab({ profile: "server" }))
+  await first.control.sendText(pane, "")
+  await first.control.quit()
+  const root = first.fake.saved.tabs.at(-1)?.tabs.at(-1)?.root
+  if (!root) throw new Error("no tab was saved")
+  const again = async (profiles: Profile[]) => {
+    const opened = await open({ profiles, tabs: { tabs: [{ name: null, root }], active: 0 } })
+    const pane = opened.control.focusedPane() ?? ""
+    const sent = await opened.control.sendText(pane, "")
+    return { ...opened, pane, sent }
+  }
+  expect((await again([led("a.test"), gate("gate.test")])).sent.ok).toBe(true)
+  for (const profiles of [[led("b.test"), gate("gate.test")], [led("a.test"), gate("other.test")]]) {
+    const { control, fake, pane, sent } = await again(profiles)
+    expect([code(sent), fake.panes.get(pane)?.running ?? false]).toEqual(["refused", false])
+    value(await control.restartPane(pane))
+    expect(fake.panes.get(pane)?.running).toBe(true)
+  }
+  // What the user changes here is no surprise at the next start.
+  const own = await open({ profiles: [led("a.test"), gate("gate.test")], tabs: { tabs: [{ name: null, root }], active: 0 } })
+  await own.control.changeSettings({ profiles: [led("b.test"), gate("gate.test")] })
+  value(await own.control.sendText(own.control.focusedPane() ?? "", ""))
 })

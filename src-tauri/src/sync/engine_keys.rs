@@ -87,7 +87,7 @@ impl Vault<'_> {
         after.wishes.clear();
         after.fresh = false;
         let set = |merged: &mut Document, name: Name, value: Option<Value>| {
-            let last = merged.records.get(&name).or_else(|| known.records.get(&name)).cloned();
+            let last = merged.records.get(&name).into_iter().chain(known.records.get(&name)).max_by_key(|record| stamp(record)).cloned();
             merged.records.insert(name.clone(), changed(last.as_ref(), &name, value, now, &state.device));
         };
         for (id, wish) in &choices.wishes {
@@ -101,17 +101,26 @@ impl Vault<'_> {
                     }
                 }
                 Wish::Add | Wish::Replace if name.0 == AI_KEY && (there.is_none() || *wish == Wish::Replace) => {
-                    if let Some(key) = host.ai_key(&name.1)? {
-                        let mut value = there.and_then(|record| record.get("value")).cloned().unwrap_or(json!({}));
-                        value["key"] = key.as_str().into();
-                        set(&mut merged, name, Some(value));
+                    let old = there.map_or(Some(json!({})), |record| record.get("value").cloned());
+                    // A value of another shape isn't this version's to change.
+                    if let Some(Value::Object(mut value)) = old
+                        && let Some(key) = host.ai_key(&name.1)?
+                    {
+                        value.insert("key".into(), key.as_str().into());
+                        set(&mut merged, name, Some(value.into()));
                     }
                 }
                 _ => {}
             }
         }
+        // Whether it is deleted. An older deletion than what is known here is as good as none.
+        let state_of = |merged: &Document, kind: &str, id: &str| {
+            let record = merged.get(kind, id)?;
+            let older = known.get(kind, id).is_some_and(|known| stamp(known) > stamp(record));
+            if older && is_deleted(record) { None } else { Some(is_deleted(record)) }
+        };
         for id in &choices.picked {
-            match merged.get(SSH_KEY, id).map(is_deleted) {
+            match state_of(&merged, SSH_KEY, id) {
                 Some(false) => {}
                 // Another device took it out.
                 Some(true) => drop(after.picked.remove(id)),
@@ -123,7 +132,7 @@ impl Vault<'_> {
             }
         }
         if let Some(origin) = &origin {
-            match (merged.get(AI_KEY, origin).map(is_deleted), &ai_key) {
+            match (state_of(&merged, AI_KEY, origin), &ai_key) {
                 (None, Some(key)) => set(&mut merged, (AI_KEY.into(), origin.clone()), Some(json!({ "key": key.as_str() }))),
                 (Some(true), _) if live(AI_KEY, origin) => after.ai_key = false,
                 _ => {}
@@ -141,7 +150,7 @@ impl Vault<'_> {
         if choices.ai_key {
             for ((_, origin), record) in merged.records.iter().filter(|(name, _)| name.0 == AI_KEY) {
                 // Once each, so a key the user removed here doesn't come back by itself.
-                let new = known.get(AI_KEY, origin).is_none_or(|known| stamp(known) != stamp(record));
+                let new = known.get(AI_KEY, origin).is_none_or(|known| stamp(known) < stamp(record));
                 let mine = record.get("by").and_then(Value::as_str) == Some(&state.device);
                 if new && !mine && let Some(key) = record.get("value").and_then(|value| read_ai_key(origin, value)) {
                     host.save_ai_key(origin, key)?;
@@ -310,5 +319,57 @@ mod tests {
             assert!(!read(origin, "made-up"), "{origin}");
         }
         assert!(!read(AI, "") && !read(AI, "a\nb") && !read(AI, &"a".repeat(LONGEST_AI_KEY + 1)));
+    }
+
+    #[test]
+    fn an_older_copy_changes_nothing_here() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        for computer in [&a, &b] {
+            computer.choices.borrow_mut().choose_ai_key(true, Some(AI), []);
+        }
+        *a.ai.borrow_mut() = Some("made-up-1".into());
+        a.pick("one", true);
+        a.sync(&bucket, 1).unwrap();
+        a.pick("one", false);
+        a.sync(&bucket, 2).unwrap();
+        let old = bucket.body("keys");
+        a.pick("one", true);
+        *a.ai.borrow_mut() = Some("made-up-2".into());
+        a.choices.borrow_mut().wish(AI_KEY, AI, Wish::Replace);
+        a.sync(&bucket, 3).unwrap();
+        b.sync(&bucket, 4).unwrap();
+        bucket.replace("keys", old);
+        b.sync(&bucket, 5).unwrap();
+        a.sync(&bucket, 6).unwrap();
+        for computer in [&a, &b] {
+            assert_eq!(computer.ai.borrow().as_deref(), Some("made-up-2"));
+        }
+        assert!(a.choices.borrow().picked.contains("one") && document(&bucket).value(SSH_KEY, "one").is_some());
+    }
+
+    #[test]
+    fn an_ai_key_of_another_shape_is_left_alone() {
+        let (bucket, a) = (bucket(), Computer::new(&[]));
+        let odd = json!({ "version": 1, "records": [{ "type": AI_KEY, "id": AI, "at": 1, "by": "x", "value": "odd" }] });
+        let odd = Document::read(&odd).unwrap();
+        bucket.put(&format!("test-x/{ID}/keys"), seal(&odd, ID, &Key::default(), Kind::Keys).unwrap(), Expect::Nothing).unwrap();
+        *a.ai.borrow_mut() = Some("made-up".into());
+        a.choices.borrow_mut().choose_ai_key(true, Some(AI), []);
+        a.choices.borrow_mut().wish(AI_KEY, AI, Wish::Replace);
+        a.sync(&bucket, 2).unwrap();
+        assert_eq!(document(&bucket), odd);
+    }
+
+    #[test]
+    fn a_key_leaves_the_bucket_also_when_key_sync_was_turned_off_since() {
+        let (bucket, a) = (bucket(), Computer::new(&["one"]));
+        a.pick("one", true);
+        a.sync(&bucket, 1).unwrap();
+        a.pick("one", false);
+        a.choices.borrow_mut().turn_on(false);
+        assert_eq!(a.choices.borrow().leaving(), 1);
+        a.sync(&bucket, 2).unwrap();
+        assert!(is_deleted(document(&bucket).get(SSH_KEY, "one").unwrap()));
+        assert_eq!(a.choices.borrow().leaving(), 0);
     }
 }

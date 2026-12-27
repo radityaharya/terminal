@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -58,7 +59,7 @@ impl From<io::Error> for Trouble {
 
 type Outcome<T> = Result<T, Trouble>;
 
-#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 pub struct SyncStatus {
@@ -73,6 +74,15 @@ pub struct SyncStatus {
     /// The fingerprints of the ssh keys that are synced from here.
     pub picked: Vec<String>,
     pub ai_key: bool,
+    /// Keys that were turned off and may still be in the bucket.
+    pub leaving: usize,
+}
+
+impl SyncStatus {
+    fn may_try(&self) -> bool {
+        let trouble = self.trouble.as_ref().map(|trouble| trouble.code);
+        self.on && matches!(trouble, None | Some(Code::Offline | Code::Busy))
+    }
 }
 
 /// What comes next while sync is set up.
@@ -155,6 +165,8 @@ pub struct Service {
     open: Mutex<Option<Arc<Open>>>,
     setup: Mutex<Option<Setup>>,
     condition: Mutex<(bool, Option<Trouble>)>,
+    shown: Mutex<SyncStatus>,
+    begun: AtomicBool,
     plan: Mutex<Plan>,
     woken: Condvar,
 }
@@ -183,27 +195,54 @@ impl Service {
             open: Mutex::default(),
             setup: Mutex::default(),
             condition: Mutex::default(),
+            shown: Mutex::default(),
+            begun: AtomicBool::new(false),
             plan: Mutex::default(),
             woken: Condvar::new(),
         }
     }
 
-    /// Reads what the last run left. `intact` says whether the settings could be read.
-    pub fn begin(&self, intact: bool) {
-        let loaded = self.parts.saved.store.sync();
-        let mut state = loaded.value;
-        if loaded.set_aside.is_some() && let Ok(Some((vault, _))) = secrets::vault(&*self.parts.secrets) {
-            // The keyring still knows the vault. Only the records are lost, so this device joins again.
-            let credentials = secrets::credentials(&*self.parts.secrets).ok().flatten();
-            state = State { address: credentials.map(|saved| saved.address.text()).unwrap_or_default(), ..State::joined(&vault) };
+    /// Reads what the last run left. `intact` says whether the settings could be read. It has to
+    /// be over before the settings can change, or lost ones would look deleted at the next start.
+    /// True when `recover` is needed, which may take longer.
+    pub fn begin(&self, intact: bool) -> bool {
+        if self.begun.swap(true, Ordering::Relaxed) {
+            return false;
         }
+        let store = &self.parts.saved.store;
+        let loaded = store.sync();
+        let mut state = loaded.value;
         if !intact && state.data.is_some() {
-            // Without this, everything would look deleted.
             state.join_again();
+            if store.save_sync(&state).is_err() {
+                let _ = store.forget_sync();
+            }
         }
         *guard(&self.state) = state;
         self.tell();
         self.due_in(AFTER_START);
+        !loaded.found && store.sync_was_broken()
+    }
+
+    /// The records are lost, but the keyring still knows the vault, so this device joins again.
+    pub fn recover(&self) {
+        let _turn = guard(&self.turn);
+        if guard(&self.state).vault.is_some() {
+            return;
+        }
+        let secrets = &*self.parts.secrets;
+        let (Ok(vault), Ok(credentials)) = (secrets::vault(secrets), secrets::credentials(secrets)) else { return };
+        let store = &self.parts.saved.store;
+        if let (Some((vault, _)), Some(credentials)) = (vault, credentials) {
+            let state = State { address: credentials.address.text(), ..State::joined(&vault) };
+            if store.save_sync(&state).is_err() {
+                return;
+            }
+            *guard(&self.state) = state;
+            self.tell();
+            self.due_in(AFTER_START);
+        }
+        store.forget_broken_sync();
     }
 
     /* When */
@@ -221,7 +260,7 @@ impl Service {
     /// The user looks at the app again.
     pub fn focused(&self) {
         let recent = guard(&self.plan).last.is_some_and(|last| last.elapsed() < AFTER_FOCUS);
-        if !recent && self.may_try() {
+        if !recent && self.status().may_try() {
             self.due_in(Duration::ZERO);
         }
     }
@@ -234,8 +273,7 @@ impl Service {
 
     /// Other trouble needs the user first.
     fn may_try(&self) -> bool {
-        let trouble = guard(&self.condition).1.as_ref().map(|trouble| trouble.code);
-        guard(&self.state).vault.is_some() && matches!(trouble, None | Some(Code::Offline | Code::Busy))
+        self.look().may_try()
     }
 
     /// Runs for as long as the app does, on a thread of its own.
@@ -268,7 +306,12 @@ impl Service {
 
     /* What the interface shows */
 
+    /// As it was last told. It never waits, because the window asks for it.
     pub fn status(&self) -> SyncStatus {
+        guard(&self.shown).clone()
+    }
+
+    fn look(&self) -> SyncStatus {
         let (syncing, trouble) = guard(&self.condition).clone();
         let state = guard(&self.state);
         SyncStatus {
@@ -280,11 +323,14 @@ impl Service {
             keys: state.choices.keys,
             picked: state.choices.picked.iter().cloned().collect(),
             ai_key: state.choices.ai_key,
+            leaving: state.choices.leaving(),
         }
     }
 
     fn tell(&self) {
-        (self.parts.tell)(News::Status(self.status()));
+        let status = self.look();
+        guard(&self.shown).clone_from(&status);
+        (self.parts.tell)(News::Status(status));
     }
 
     fn condition(&self, syncing: bool, trouble: Option<Trouble>) {
@@ -313,19 +359,21 @@ impl Service {
     }
 
     fn sync_all(&self) -> Outcome<()> {
+        self.finish_starting_over()?;
         let open = self.open()?;
         let vault = self.vault(&open);
         let mut state = guard(&self.state).clone();
         vault.sync_data(self, &mut state, &self.parts.home, now())?;
-        if self.choices().keys {
+        let choices = self.choices();
+        if choices.keys || choices.leaving() > 0 {
             vault.sync_keys(self, &mut state, now())?;
             self.save(&state)?;
         }
-        if let Some(old) = state.replaced.clone() {
+        while let Some(old) = state.replaced.first().cloned() {
             for kind in [Kind::Data, Kind::Keys] {
                 open.objects.delete(&format!("{}{old}/{}", self.parts.prefix, kind.name()))?;
             }
-            state.replaced = None;
+            state.replaced.remove(&old);
             self.save(&state)?;
         }
         Ok(())
@@ -443,7 +491,10 @@ impl Service {
         secrets::save_credentials(&*self.parts.secrets, &setup.credentials)?;
         secrets::save_vault(&*self.parts.secrets, &header.vault, key)?;
         let state = State { address: setup.credentials.address.text(), ..State::joined(&header.vault) };
-        self.parts.saved.store.save_sync(&state)?;
+        if let Err(error) = self.parts.saved.store.save_sync(&state) {
+            let _ = secrets::forget(&*self.parts.secrets);
+            return Err(error.into());
+        }
         *guard(&self.open) = Some(Arc::new(Open { objects: setup.objects.clone(), vault: header.vault.clone(), key: key.clone() }));
         *guard(&self.state) = state;
         *pending = None;
@@ -494,53 +545,95 @@ impl Service {
     /// Forgets the bucket on this computer. Everything else stays, here and there.
     pub fn turn_off(&self) -> Outcome<()> {
         let _turn = guard(&self.turn);
+        // The secrets first: once sync shows as off, nobody would look for them.
+        secrets::forget(&*self.parts.secrets).map_err(|reason| format!("Sync is still on. {reason}"))?;
         *guard(&self.open) = None;
         *guard(&self.setup) = None;
-        *guard(&self.state) = State::default();
         self.parts.saved.store.forget_sync()?;
-        let forgotten = secrets::forget(&*self.parts.secrets);
+        *guard(&self.state) = State::default();
         self.condition(false, None);
-        forgotten.map_err(|reason| format!("Sync is off, but its secrets are still in the system keyring. {reason}").into())
+        Ok(())
     }
 
     /// A new vault with what is on this computer. Every other device has to join again.
     pub fn start_over(&self, passphrase: &str) -> Outcome<()> {
         check_passphrase(passphrase)?;
         let _turn = guard(&self.turn);
-        let credentials = secrets::credentials(&*self.parts.secrets)?.ok_or_else(missing_secrets)?;
+        // An earlier try may have reached the bucket, and its key is about to be replaced.
+        match self.finish_starting_over() {
+            Err(trouble) if trouble.code != Code::Damaged => return Err(trouble),
+            _ => {}
+        }
+        let secrets = &*self.parts.secrets;
+        let credentials = secrets::credentials(secrets)?.ok_or_else(missing_secrets)?;
         let objects = (self.parts.connect)(credentials)?;
-        let before = guard(&self.state).clone();
-        // The old file may be unreadable, which is one reason to start over.
-        let (old, etag) = match objects.get(&self.vault_name(), None)? {
+        let mut state = guard(&self.state).clone();
+        let etag = match objects.get(&self.vault_name(), None)? {
             Got::Found { body, etag } => {
-                let there = Header::read(&body).ok().map(|header| header.vault);
-                (there.or(before.vault.clone()), Some(etag.ok_or(Code::Failed)?))
+                match Header::read(&body) {
+                    Ok(header) => drop(state.replaced.insert(header.vault)),
+                    // Being unreadable is one reason to start over. Being newer is not.
+                    Err(Code::Damaged) => {}
+                    Err(code) => return Err(code.into()),
+                }
+                Some(etag.ok_or(Code::Failed)?)
             }
-            _ => (before.vault.clone(), None),
+            _ => None,
         };
+        state.replaced.extend(state.vault.clone());
         let (vault, key): (String, Key) = (hex(&random::<16>()), Zeroizing::new(random()));
         let header = Header::wrap(&vault, &key, passphrase)?;
+        // All that finishing needs is saved first, in case this is cut off anywhere from here.
+        secrets::save_next_vault(secrets, &vault, &key)?;
+        state.next = Some(vault);
+        self.save(&state)?;
         let expect = etag.as_deref().map_or(Expect::Nothing, Expect::Tag);
         if let Put::Conflict = objects.put(&self.vault_name(), header.write(), expect)? {
+            self.finish_starting_over()?;
             return Err(Code::Busy.into());
         }
-        secrets::save_vault(&*self.parts.secrets, &vault, &key)?;
-        let state = State {
-            address: before.address,
-            choices: self.choices().again(),
-            replaced: old,
-            // With all that only other apps know, and what was deleted.
-            data: before.data.map(|data| Synced { etag: None, ..data }),
-            ..State::joined(&vault)
-        };
-        *guard(&self.open) = Some(Arc::new(Open { objects, vault, key }));
-        self.parts.saved.store.save_sync(&state)?;
-        *guard(&self.state) = state;
+        self.finish_starting_over()?;
         // Whatever goes wrong now is tried again like any other sync.
         let _ = self.sync_now();
         guard(&self.plan).due.get_or_insert(Instant::now() + AFTER_OFFLINE);
         self.woken.notify_all();
         Ok(())
+    }
+
+    /// Goes over to the new vault if the bucket has it, and otherwise stays with the old one.
+    fn finish_starting_over(&self) -> Outcome<()> {
+        let before = guard(&self.state).clone();
+        let Some(next) = before.next.clone() else { return Ok(()) };
+        let secrets = &*self.parts.secrets;
+        let credentials = secrets::credentials(secrets)?.ok_or_else(missing_secrets)?;
+        let objects = (self.parts.connect)(credentials)?;
+        let there = match objects.get(&self.vault_name(), None)? {
+            Got::Found { body, .. } => Some(Header::read(&body)?.vault),
+            _ => None,
+        };
+        let key = secrets::next_vault(secrets)?.filter(|(vault, _)| *vault == next && there.as_ref() == Some(vault));
+        let Some((vault, key)) = key else {
+            // The bucket still has another one, whose objects have to stay.
+            let mut replaced = before.replaced.clone();
+            replaced.retain(|vault| Some(vault) != there.as_ref() && Some(vault) != before.vault.as_ref());
+            self.save(&State { next: None, replaced, ..before })?;
+            return Ok(secrets::forget_next_vault(secrets)?);
+        };
+        secrets::save_vault(secrets, &vault, &key)?;
+        let mut replaced = before.replaced;
+        replaced.remove(&vault);
+        let state = State {
+            address: before.address,
+            choices: before.choices.again(),
+            replaced,
+            // With all that only other apps know, and what was deleted.
+            data: before.data.map(|data| Synced { etag: None, ..data }),
+            ..State::joined(&vault)
+        };
+        self.parts.saved.store.save_sync(&state)?;
+        *guard(&self.state) = state;
+        *guard(&self.open) = Some(Arc::new(Open { objects, vault, key }));
+        Ok(secrets::forget_next_vault(secrets)?)
     }
 
     /* Keys */
@@ -669,7 +762,7 @@ impl Device for Service {
     }
 
     fn bring_in(&self, before: &Settings, after: &Settings) -> Result<(), Code> {
-        let current = self.parts.saved.update(|now| Ok::<_, io::Error>(rebase(now, before, after)));
+        let current = self.parts.saved.update(|now| Ok::<_, io::Error>(rebase(after, before, now)));
         (self.parts.tell)(News::Settings(current.map_err(|_| Code::Failed)?));
         Ok(())
     }
@@ -720,12 +813,10 @@ impl KeyHost for Service {
 mod tests {
     use std::path::Path;
     use std::process::Command;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
     use serde_json::json;
 
     use super::super::bucket::Bucket;
-    use super::super::engine::tests::Fake;
+    use super::super::engine::tests::{Fake, Lost};
     use super::super::records::tests::server;
     use super::super::secrets::tests::Memory;
     use super::*;
@@ -768,6 +859,19 @@ mod tests {
         fn delete(&self, name: &str) -> Result<(), Code> {
             self.check()?;
             self.objects.delete(name)
+        }
+    }
+
+    /// A keyring that several runs of the app share.
+    struct Shared(Arc<Memory>);
+
+    impl Secrets for Shared {
+        fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+            self.0.get(service, name)
+        }
+
+        fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String> {
+            self.0.set(service, name, secret)
         }
     }
 
@@ -1022,7 +1126,9 @@ mod tests {
             let Parts { secrets, .. } = service.parts;
             let next = Computer::service(folder.path(), &line, "test-x/", secrets);
             let (_, loaded) = next.parts.saved.load();
-            next.begin(loaded.found);
+            if next.begin(loaded.found) {
+                next.recover();
+            }
             next
         };
         let service = restart(service);
@@ -1081,5 +1187,129 @@ mod tests {
         let Ok(Got::Found { body, .. }) = bucket.get(&name, None) else { panic!("it is missing") };
         let document = unseal(&body, &open.vault, &open.key, Kind::Data).unwrap();
         assert_eq!(document.get("from-later", "x"), Some(&record));
+    }
+
+    /// A computer that syncs, and what a new run of its app needs.
+    fn running(bucket: &Arc<Fake>, profiles: &[&str]) -> (Computer, impl Fn() -> Service) {
+        let objects: Arc<dyn Objects> = bucket.clone();
+        let mut computer = Computer::new(&objects, "test-x/", profiles);
+        let keyring = Arc::new(Memory::default());
+        computer.service.parts.secrets = Box::new(Shared(keyring.clone()));
+        computer.service.connect_with_code(&sample_code()).unwrap();
+        computer.service.unlock(FIRST).unwrap();
+        computer.service.confirm().unwrap();
+        computer.sync();
+        let (folder, line) = (computer.folder.path().to_path_buf(), computer.line.clone());
+        let restart = move || {
+            let service = Computer::service(&folder, &line, "test-x/", Box::new(Shared(keyring.clone())));
+            let (_, loaded) = service.parts.saved.load();
+            if service.begin(loaded.found) {
+                service.recover();
+            }
+            service
+        };
+        (computer, restart)
+    }
+
+    #[test]
+    fn lost_settings_never_look_deleted_however_the_next_starts_go() {
+        let bucket = Arc::new(Fake::default());
+        let (a, restart) = running(&bucket, &["one", "two"]);
+        std::fs::write(a.folder.path().join("config/settings.json"), "{ broken").unwrap();
+        a.line.cut.store(true, Ordering::Relaxed);
+        let service = restart();
+        assert!(service.sync().is_err());
+        service.parts.saved.update(|now| Ok::<_, io::Error>(Settings { line_padding: 9, ..now.clone() })).unwrap();
+        a.line.cut.store(false, Ordering::Relaxed);
+        let service = restart();
+        service.sync().unwrap();
+        assert_eq!(service.settings().profiles.len(), 2);
+    }
+
+    #[test]
+    fn a_broken_state_is_recovered_also_at_a_later_start() {
+        let bucket = Arc::new(Fake::default());
+        let (a, restart) = running(&bucket, &["one"]);
+        std::fs::write(a.folder.path().join("config/sync.json"), "{ broken").unwrap();
+        // Ends before it could ask the keyring.
+        let cut_off = Computer::service(a.folder.path(), &a.line, "test-x/", Box::new(Memory::default()));
+        assert!(cut_off.begin(true));
+        assert!(restart().status().on);
+        assert!(restart().status().on && !a.folder.path().join("config/sync.broken.json").exists());
+    }
+
+    #[test]
+    fn starting_over_survives_being_cut_off() {
+        for lost in [Lost::Write, Lost::Answer] {
+            let bucket = Arc::new(Fake::default());
+            let (a, restart) = running(&bucket, &["one"]);
+            let old = a.vault();
+            let other = json!({ "type": "from-later", "id": "x", "at": 1, "by": "y", "value": 1 });
+            {
+                let mut state = guard(&a.service.state);
+                let data = state.data.as_mut().unwrap();
+                data.document.merge([other.as_object().unwrap().clone()]);
+                data.etag = None;
+            }
+            *bucket.lost.lock().unwrap() = Some(lost);
+            assert_eq!(a.service.start_over(SECOND).unwrap_err().code, Code::Offline);
+            let service = restart();
+            service.sync().unwrap();
+            let open = service.open().unwrap();
+            assert_eq!(open.vault == old, lost == Lost::Write);
+            let Ok(Got::Found { body, .. }) = bucket.get(&format!("test-x/{}/data", open.vault), None) else { panic!("it is missing") };
+            assert!(unseal(&body, &open.vault, &open.key, Kind::Data).unwrap().get("from-later", "x").is_some());
+            let old = bucket.get(&format!("test-x/{old}/data"), None);
+            assert_eq!(matches!(old, Ok(Got::Missing)), lost == Lost::Answer);
+            assert!(secrets::next_vault(&*service.parts.secrets).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn starting_over_leaves_a_newer_vault_alone() {
+        let bucket = Arc::new(Fake::default());
+        let (a, _) = running(&bucket, &["one"]);
+        let newer = br#"{"format":"terminal-sync","version":2}"#.to_vec();
+        bucket.files.lock().unwrap().insert("test-x/vault.json".into(), (newer.clone(), 7));
+        assert_eq!(a.service.start_over(SECOND).unwrap_err().code, Code::NewerVersion);
+        assert_eq!(bucket.files.lock().unwrap()["test-x/vault.json"], (newer, 7));
+    }
+
+    #[test]
+    fn sync_only_shows_as_off_once_its_secrets_are_gone() {
+        struct Stuck(Arc<Memory>);
+        impl Secrets for Stuck {
+            fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+                self.0.get(service, name)
+            }
+
+            fn set(&self, _: &str, _: &str, _: Option<&str>) -> Result<(), String> {
+                Err("It is locked.".into())
+            }
+        }
+        let bucket = Arc::new(Fake::default());
+        let (mut a, _) = running(&bucket, &["one"]);
+        a.service.parts.secrets = Box::new(Stuck(Arc::default()));
+        assert!(a.service.turn_off().is_err() && a.service.status().on);
+        a.service.parts.secrets = Box::new(Memory::default());
+        a.service.turn_off().unwrap();
+        assert!(!a.service.status().on);
+    }
+
+    #[test]
+    fn starting_over_twice_keeps_the_key_of_the_first_try() {
+        let bucket = Arc::new(Fake::default());
+        let (a, _) = running(&bucket, &["one"]);
+        let first = a.vault();
+        *bucket.lost.lock().unwrap() = Some(Lost::Answer);
+        assert!(a.service.start_over(SECOND).is_err());
+        *bucket.lost.lock().unwrap() = Some(Lost::Write);
+        assert!(a.service.start_over(FIRST).is_err());
+        a.sync();
+        let open = a.service.open().unwrap();
+        assert_ne!(open.vault, first);
+        let Ok(Got::Found { body, .. }) = bucket.get("test-x/vault.json", None) else { panic!("it is missing") };
+        assert_eq!(Header::read(&body).unwrap().vault, open.vault);
+        assert_eq!(bucket.files.lock().unwrap().len(), 2, "only the new vault and its data");
     }
 }

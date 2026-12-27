@@ -8,7 +8,7 @@ import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, s
 import { done, failed, messageOf, type Result } from "./result"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View } from "./store"
+import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
 export type PaneInfo = {
@@ -113,6 +113,8 @@ export class Control {
   /** The settings as Rust last had them. */
   private latest: Current | null = null
   private saves = 0
+  /** Ends with the last save, because each one builds on the one before. */
+  private saving: Promise<unknown> = Promise.resolve()
 
   constructor(
     readonly store: AppStore,
@@ -401,11 +403,11 @@ export class Control {
     const current = this.store.getState().panes[pane]
     if (!current) return failed("notFound", "There is no such pane.")
     if (current.state !== "ended") return failed("invalid", "The program is still running.")
-    this.patchPane(pane, { state: "waiting" })
+    this.patchPane(pane, { state: "waiting", way: null })
     return this.start(pane)
   }
 
-  private addPane(profile: string | null, cwd: string | null, command: string[] | null = null, machine = HERE): string {
+  private addPane(profile: string | null, cwd: string | null, command: string[] | null = null, machine = HERE, way: string | null = null): string {
     const id = this.nextId("pane")
     const own = profileOf(this.store.getState().settings, profile)
     const pane: Pane = {
@@ -415,6 +417,7 @@ export class Control {
       server: own?.target.type === "ssh" ? own.name : machine.id && machine.name,
       machine: machine.id,
       cwd,
+      way,
       title: "",
       state: "waiting",
       connected: false,
@@ -470,6 +473,17 @@ export class Control {
     if (pane.state !== "waiting") return done()
     const profile = profileOf(this.store.getState().settings, pane.profile)
     const remote = profile?.target.type === "ssh"
+    const way = wayOf(this.store.getState().settings, pane.profile)
+    if (profile && pane.way !== null && pane.way !== way) {
+      const message = `${profile.name} was changed since you last used it here. Check it, then start it yourself.`
+      this.patchPane(id, { error: message })
+      this.setState(id, "ended")
+      return failed("refused", message)
+    }
+    if (pane.way !== way) {
+      this.patchPane(id, { way })
+      this.scheduleSave()
+    }
     // A new login is a new connection. A command stays with the one it was opened for.
     if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
     this.startedAt.set(id, Date.now())
@@ -695,12 +709,22 @@ export class Control {
     const before = this.store.getState().settings
     this.useSettings({ ...before, ...change })
     const wanted = this.store.getState().settings
+    this.keepWays(before, wanted)
     this.saves++
-    const saved = await this.attempt(() => this.backend.saveSettings(before, wanted))
+    const saving = this.saving.then(() => this.attempt(() => this.backend.saveSettings(before, wanted)))
+    this.saving = saving
+    const saved = await saving
     this.saves--
     // After a failure, what is really saved shows again.
     this.settingsArrived(saved.ok ? saved.value : this.latest)
     return saved.ok ? done() : saved
+  }
+
+  /** Panes follow what the user changes in a profile, unlike what arrives for it. */
+  private keepWays(before: Settings, after: Settings) {
+    for (const { id, profile, way } of Object.values(this.store.getState().panes))
+      if (way !== null && way === wayOf(before, profile)) this.patchPane(id, { way: wayOf(after, profile) })
+    this.scheduleSave()
   }
 
   /** Settings from Rust: the answer to a change, or what a sync brought in. */
@@ -1148,6 +1172,7 @@ export class Control {
     if (!(await this.mayDiscard())) return failed("refused", "The window was kept open.")
     const { panes } = this.store.getState()
     if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")
+    await this.saving
     await this.saveNow()
     return this.attempt(() => this.backend.quit())
   }
@@ -1156,7 +1181,7 @@ export class Control {
     const { settings } = this.store.getState()
     const restore = (node: SavedPane): LayoutNode =>
       node.type === "pane"
-        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd) }
+        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd, null, HERE, node.way) }
         : {
             type: "split",
             id: this.nextId("split"),
@@ -1176,7 +1201,7 @@ export class Control {
     const { panes } = this.store.getState()
     const save = (node: LayoutNode): SavedPane =>
       node.type === "pane"
-        ? { type: "pane", profile: panes[node.id].profile, cwd: panes[node.id].cwd }
+        ? { type: "pane", profile: panes[node.id].profile, cwd: panes[node.id].cwd, way: panes[node.id].way }
         : { type: "split", direction: node.direction, ratio: node.ratio, first: save(node.first), second: save(node.second) }
     return { name: tab.name, root: save(tab.root) }
   }

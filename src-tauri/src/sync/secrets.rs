@@ -12,6 +12,7 @@ use super::format::{Key, is_hex_id};
 pub const SERVICE: &str = "app.terminal.sync";
 const CREDENTIALS: &str = "bucket";
 const VAULT_KEY: &str = "vault-key";
+const NEXT_KEY: &str = "next-vault-key";
 
 /// Named secrets. Tests have their own, so they never touch the user's keyring.
 pub trait Secrets: Send + Sync {
@@ -64,7 +65,16 @@ pub fn save_credentials(secrets: &dyn Secrets, credentials: &Credentials) -> Res
 
 /// The vault it belongs to, and the key.
 pub fn vault(secrets: &dyn Secrets) -> Result<Option<(String, Key)>, String> {
-    let Some(text) = secrets.get(SERVICE, VAULT_KEY)? else { return Ok(None) };
+    read_vault(secrets, VAULT_KEY)
+}
+
+/// The same for the vault that is to replace it.
+pub fn next_vault(secrets: &dyn Secrets) -> Result<Option<(String, Key)>, String> {
+    read_vault(secrets, NEXT_KEY)
+}
+
+fn read_vault(secrets: &dyn Secrets, name: &str) -> Result<Option<(String, Key)>, String> {
+    let Some(text) = secrets.get(SERVICE, name)? else { return Ok(None) };
     let read = || {
         let (vault, encoded) = text.split_once(':')?;
         let bytes = Zeroizing::new(STANDARD.decode(encoded).ok()?);
@@ -75,14 +85,26 @@ pub fn vault(secrets: &dyn Secrets) -> Result<Option<(String, Key)>, String> {
 }
 
 pub fn save_vault(secrets: &dyn Secrets, vault: &str, key: &Key) -> Result<(), String> {
-    let encoded = Zeroizing::new(STANDARD.encode(**key));
-    secrets.set(SERVICE, VAULT_KEY, Some(&Zeroizing::new(format!("{vault}:{}", *encoded))))
+    write_vault(secrets, VAULT_KEY, vault, key)
 }
 
-/// Both are tried, so one that fails doesn't leave the other behind.
+pub fn save_next_vault(secrets: &dyn Secrets, vault: &str, key: &Key) -> Result<(), String> {
+    write_vault(secrets, NEXT_KEY, vault, key)
+}
+
+pub fn forget_next_vault(secrets: &dyn Secrets) -> Result<(), String> {
+    secrets.set(SERVICE, NEXT_KEY, None)
+}
+
+fn write_vault(secrets: &dyn Secrets, name: &str, vault: &str, key: &Key) -> Result<(), String> {
+    let encoded = Zeroizing::new(STANDARD.encode(**key));
+    secrets.set(SERVICE, name, Some(&Zeroizing::new(format!("{vault}:{}", *encoded))))
+}
+
+/// All are tried, so one that fails doesn't leave the other behind.
 pub fn forget(secrets: &dyn Secrets) -> Result<(), String> {
-    let (credentials, key) = (secrets.set(SERVICE, CREDENTIALS, None), secrets.set(SERVICE, VAULT_KEY, None));
-    credentials.and(key)
+    let done = [CREDENTIALS, VAULT_KEY, NEXT_KEY].map(|name| secrets.set(SERVICE, name, None));
+    done.into_iter().collect()
 }
 
 #[cfg(test)]

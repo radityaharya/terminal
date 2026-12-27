@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::engine_keys::{AI_KEY, SSH_KEY};
-use super::format::{Document, hex, random};
-use super::records::View;
+use super::format::{Document, Object, hex, name_of, random, stamp};
+use super::records::{View, key, name};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,8 +25,10 @@ pub struct State {
     pub keys_etag: Option<String>,
     /// The records of `keys` without their values.
     pub known_keys: Document,
-    /// The vault this one replaced, until its objects are deleted.
-    pub replaced: Option<String>,
+    /// Vaults that this one replaced, until their objects are deleted.
+    pub replaced: BTreeSet<String>,
+    /// The new vault while starting over. Its key is in the keyring beside the one in use.
+    pub next: Option<String>,
     /// In milliseconds since 1970.
     pub last_sync: Option<i64>,
 }
@@ -52,7 +55,7 @@ impl Choices {
         self.wishes.insert(format!("{kind}/{id}"), wish);
     }
 
-    /// Off, only what still has to be deleted is kept, for when it is on again.
+    /// Off, only what still has to be deleted is kept, and that is still done.
     pub fn turn_on(&mut self, on: bool) {
         let wishes = std::mem::take(&mut self.wishes);
         *self = Self { keys: on, turn: self.turn, fresh: on, ..Self::default() };
@@ -80,6 +83,11 @@ impl Choices {
             let servers = known.into_iter().chain(origin.map(String::from));
             servers.for_each(|origin| self.wish(AI_KEY, &origin, Wish::Delete));
         }
+    }
+
+    /// Keys that the bucket may still have, though the user turned them off.
+    pub fn leaving(&self) -> usize {
+        self.wishes.values().filter(|wish| **wish == Wish::Delete).count()
     }
 
     /// The same choices for a new vault, which has nothing yet.
@@ -110,6 +118,40 @@ pub struct Synced {
     pub applied: View,
     /// Set while the settings are saved, in case that is cut off.
     pub applying: Option<View>,
+    /// What was on its way to the bucket when nothing more was heard.
+    pub sent: Vec<Sent>,
+}
+
+/// A change by its record's name, time and device, and what the app showed for it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Sent {
+    id: String,
+    at: i64,
+    by: String,
+    shown: Option<Value>,
+}
+
+impl Sent {
+    pub fn new(record: &Object, here: &View) -> Self {
+        let ((kind, name), (at, by)) = (name_of(record), stamp(record));
+        let id = key(&kind, &name);
+        Self { at, by: by.into(), shown: here.get(&id).cloned(), id }
+    }
+}
+
+impl Synced {
+    /// Counts what did reach the bucket as synced, so undoing it is a new change.
+    pub fn note_arrived(&mut self, bucket: &Document) {
+        for Sent { id, at, by, shown } in std::mem::take(&mut self.sent) {
+            let name = name(&id);
+            let Some(record) = bucket.records.get(&name).filter(|record| stamp(record) == (at, by.as_str())) else { continue };
+            self.document.records.insert(name, record.clone());
+            match shown {
+                Some(shown) => self.applied.insert(id, shown),
+                None => self.applied.remove(&id),
+            };
+        }
+    }
 }
 
 impl Default for State {
@@ -122,7 +164,8 @@ impl Default for State {
             choices: Choices::default(),
             keys_etag: None,
             known_keys: Document::default(),
-            replaced: None,
+            replaced: BTreeSet::new(),
+            next: None,
             last_sync: None,
         }
     }
@@ -139,10 +182,12 @@ impl State {
         self.device = hex(&random::<16>());
     }
 
-    /// Notes the records of `keys`, without the keys themselves.
+    /// Notes the records of `keys`, without the keys themselves. A later time that is known stays.
     pub fn remember_keys(&mut self, document: &Document, etag: Option<String>) {
+        let before = std::mem::take(&mut self.known_keys);
         let mut known = Document::default();
         for (name, record) in &document.records {
+            let record = before.records.get(name).filter(|known| stamp(known) > stamp(record)).unwrap_or(record);
             let mut record = record.clone();
             record.retain(|field, _| matches!(field.as_str(), "type" | "id" | "at" | "by" | "deleted"));
             // A record needs a value or a deletion to be read again.

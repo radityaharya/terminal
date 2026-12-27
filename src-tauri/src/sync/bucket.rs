@@ -263,8 +263,9 @@ fn trouble(status: StatusCode, body: &[u8]) -> Code {
     match status.as_u16() {
         403 if says("RequestTimeTooSkewed") => Code::Clock,
         404 if says("NoSuchBucket") => Code::NoBucket,
-        // R2 answers 400 to an access key id it can't even read.
-        400 | 401 | 403 => Code::Refused,
+        401 | 403 => Code::Refused,
+        // The request itself was wrong, and would be again.
+        400 => Code::Failed,
         _ => Code::Offline,
     }
 }

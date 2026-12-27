@@ -229,7 +229,13 @@ pub enum Direction {
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
 pub enum SavedPane {
-    Pane { profile: Option<String>, cwd: Option<String> },
+    Pane {
+        profile: Option<String>,
+        cwd: Option<String>,
+        /// Where the profile led when the user last started it.
+        #[serde(default)]
+        way: Option<String>,
+    },
     Split { direction: Direction, ratio: f64, first: Box<SavedPane>, second: Box<SavedPane> },
 }
 
@@ -273,6 +279,7 @@ const SETTINGS: &str = "settings.json";
 const TABS: &str = "tabs.json";
 const WINDOW: &str = "window.json";
 const SYNC: &str = "sync.json";
+const SYNC_BROKEN: &str = "sync.broken.json";
 
 pub struct Loaded<T> {
     pub value: T,
@@ -325,10 +332,22 @@ impl Store {
     }
 
     pub fn forget_sync(&self) -> io::Result<()> {
-        match fs::remove_file(self.directory.join(SYNC)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
+        for name in [SYNC, SYNC_BROKEN] {
+            match fs::remove_file(self.directory.join(name)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
+        Ok(())
+    }
+
+    /// Whether there was a sync state that couldn't be read, now or at an earlier start.
+    pub fn sync_was_broken(&self) -> bool {
+        self.directory.join(SYNC_BROKEN).exists()
+    }
+
+    pub fn forget_broken_sync(&self) {
+        let _ = fs::remove_file(self.directory.join(SYNC_BROKEN));
     }
 
     fn read<T: DeserializeOwned + Default>(&self, name: &str) -> Loaded<T> {
@@ -495,7 +514,7 @@ mod tests {
     #[test]
     fn a_nested_layout_survives_a_round_trip() {
         let (_directory, store) = store();
-        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()) });
+        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()), way: None });
         let root = SavedPane::Split {
             direction: Direction::Row,
             ratio: 0.4,

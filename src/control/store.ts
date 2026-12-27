@@ -15,6 +15,8 @@ export type Pane = {
   machine: string | null
   title: string
   cwd: string | null
+  /** Where its profile led when the user last started it. */
+  way: string | null
   state: PaneState
   /** Whether an ssh login was accepted since the last start. */
   connected: boolean
@@ -105,7 +107,7 @@ export const createAppStore = () =>
     activeTab: null,
     panes: {},
     settings: { profiles: [], themes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
-    sync: { on: false, address: "", syncing: false, lastSync: null, trouble: null, keys: false, picked: [], aiKey: false },
+    sync: { on: false, address: "", syncing: false, lastSync: null, trouble: null, keys: false, picked: [], aiKey: false, leaving: 0 },
     defaultTheme: {} as Theme,
     draft: null,
     home: "",
@@ -167,6 +169,23 @@ export function routeOf(settings: Settings, id: string | null): string[] {
   }
   visit(profileOf(settings, id), [])
   return [...names.values()]
+}
+
+/** Everything that decides what a profile runs or connects to, as text to compare. */
+export function wayOf(settings: Settings, id: string | null): string | null {
+  const targets = new Map<string, Profile["target"] | null>()
+  const visit = (id: string) => {
+    if (targets.has(id)) return
+    const target = profileOf(settings, id)?.target ?? null
+    targets.set(id, target)
+    if (target?.type === "ssh") for (const jump of target.jumps) if (jump.type === "profile") visit(jump.id)
+  }
+  if (!profileOf(settings, id) || id === null) return null
+  visit(id)
+  // Rust and the settings view may put the fields in another order.
+  return JSON.stringify([...targets], (_, value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value,
+  )
 }
 
 /** A computer that Docker is used on. `id` is the connection to it, and null for this computer. */
