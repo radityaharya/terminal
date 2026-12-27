@@ -112,7 +112,7 @@ export const ACTIONS = {
   deletePreviousWord: { label: "Delete previous word", group: "Typing", keys: ["Ctrl+Backspace"], run: type("\x17") },
   deleteNextWord: { label: "Delete next word", group: "Typing", keys: ["Ctrl+Delete"], run: type("\x1bd") },
   deleteLine: { label: "Delete the line", group: "Typing", keys: [], run: type("\x1bw") },
-  openSwitcher: { label: "Open a profile or tab", group: "App", keys: ["Ctrl+Shift+E"], run: (control) => control.openSwitcher() },
+  openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: (control) => control.openSwitcher() },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: (control) => control.openCommands() },
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
   toggleDocker: { label: "Open or close Docker", group: "App", keys: ["Ctrl+Shift+O"], run: (control) => control.toggleTool("docker") },

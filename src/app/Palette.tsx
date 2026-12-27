@@ -19,6 +19,8 @@ type Item = {
   keys?: string
   /** Extra words to match. */
   terms?: string
+  /** Ctrl Enter opens it beside the pane in use. */
+  splits?: boolean
   run(split: boolean): void
 }
 
@@ -56,7 +58,7 @@ export function Switcher() {
       else control.openTab({ profile })
     }
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], run: open(null) },
+      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], splits: true, run: open(null) },
     ]
     if (tabbyFound && settings.profiles.length === 0)
       list.push({
@@ -90,12 +92,13 @@ export function Switcher() {
           label: profile.name,
           detail: describeTarget(profile),
           icon: <ProfileGlyph icon={profile.icon} color={profile.color} />,
+          splits: true,
           run: open(profile.id),
         })
     return list
   }, [control, tabs, panes, settings, tabbyFound])
 
-  return <Palette label="Open a tab or server" placeholder="Search tabs and servers" items={items} hint="Ctrl Enter opens it in a split" />
+  return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} hint="Ctrl Enter opens it in a split" />
 }
 
 export function Commands() {
@@ -204,7 +207,7 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
                   onPointerMove={() => index !== current && setSelected(index)}
                   onClick={(event) => item.run(event.ctrlKey)}
                   onKeyDown={onKeyDown}
-                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-muted")}
+                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
                   <span className={cn("min-w-0 shrink-0 truncate", item.detail ? "w-[38%]" : "flex-1 shrink")} title={item.label}>
@@ -217,7 +220,12 @@ function Palette({ label, placeholder, items, hint }: { label: string; placehold
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui text-muted-foreground">Nothing matches “{query}”.</p>}
           </div>
-          {hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{hint}</p>}
+          {/* Keeps its room beside items it doesn't apply to, so the list stays still. */}
+          {hint && shown.length > 0 && (
+            <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">
+              <span className={cn(!shown[current]?.splits && "invisible")}>{hint}</span>
+            </p>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

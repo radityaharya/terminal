@@ -55,7 +55,6 @@ function DividerHandle({ tab, divider, area }: { tab: string; divider: Divider; 
       role="separator"
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-label="Resize panes"
-      aria-valuenow={Math.round(split.ratio * 100)}
       style={style}
       onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
       onPointerMove={onPointerMove}
