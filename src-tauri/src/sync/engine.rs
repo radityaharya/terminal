@@ -72,6 +72,9 @@ impl Vault<'_> {
             Got::Same => state.data.clone().map(|data| (data.document, data.etag)).ok_or(Code::Failed)?,
             Got::Missing => (Document::default(), None),
         };
+        if let Some(joining) = state.joining.take().filter(|joining| state.data.is_none() && joining.has_arrived(&bucket)) {
+            state.data = Some(joining);
+        }
         if let Some(data) = &mut state.data {
             data.note_arrived(&bucket);
         }
@@ -101,18 +104,29 @@ impl Vault<'_> {
         let mut tag = etag.clone();
         if etag.is_none() || merged != bucket {
             let sealed = seal(&merged, self.id, self.key, Kind::Data)?;
-            if let Some(data) = &mut state.data {
-                // The answer may get lost, or the app may end before it comes.
-                data.sent = found.iter().map(|record| Sent::new(record, &here)).collect();
-                device.save(state)?;
+            // The answer may get lost, or the app may end before it comes.
+            let sent = found.iter().map(|record| Sent::new(record, &here)).collect();
+            match &mut state.data {
+                Some(data) => data.sent = sent,
+                None => state.joining = Some(Synced { document: merged.clone(), applied: here.clone(), sent, ..Synced::default() }),
             }
+            device.save(state)?;
             match self.objects.put(&name, sealed, etag.as_deref().map_or(Expect::Nothing, Expect::Tag))? {
-                Put::Conflict => return Ok(false),
+                Put::Conflict => {
+                    // This one surely didn't arrive.
+                    state.joining = None;
+                    if let Some(data) = &mut state.data {
+                        data.sent.clear();
+                    }
+                    device.save(state)?;
+                    return Ok(false);
+                }
                 Put::Done { etag } => tag = etag,
             }
         }
 
         // The bucket has all that was here, so what differs from it later is a new change.
+        state.joining = None;
         state.data = Some(Synced { document: merged, etag: tag, applied: here, applying: Some(shown.clone()), sent: Vec::new() });
         device.save(state)?;
         if next != settings {
@@ -428,6 +442,98 @@ pub mod tests {
         for computer in [a, b] {
             let settings = computer.settings.borrow();
             assert_eq!((settings.profiles[0].name.as_str(), settings.profiles[0].group.as_str()), ("Mine", "Work"));
+        }
+    }
+
+    #[test]
+    fn a_newer_change_beats_one_whose_answer_got_lost() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        a.settings.borrow_mut().line_padding = 12;
+        a.settings.borrow_mut().profiles[0].name = "Mine".into();
+        *bucket.lost.lock().unwrap() = Some(Lost::Answer);
+        assert!(a.sync(&bucket, 3).is_err());
+        b.sync(&bucket, 4).unwrap();
+        assert_eq!(b.settings.borrow().line_padding, 12);
+        b.settings.borrow_mut().line_padding = 5;
+        b.settings.borrow_mut().profiles[0].name = "Theirs".into();
+        b.sync(&bucket, 5).unwrap();
+        // Also when the next try fails too.
+        a.settings.borrow_mut().font_size += 1.0;
+        *bucket.lost.lock().unwrap() = Some(Lost::Write);
+        assert!(a.sync(&bucket, 6).is_err());
+        a.sync(&bucket, 7).unwrap();
+        b.sync(&bucket, 8).unwrap();
+        for computer in [a, b] {
+            let settings = computer.settings.borrow();
+            assert_eq!((settings.line_padding, settings.profiles[0].name.as_str()), (5, "Theirs"));
+        }
+    }
+
+    #[test]
+    fn a_change_that_never_arrived_is_kept_beside_a_newer_one() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        a.settings.borrow_mut().profiles[0].name = "Mine".into();
+        *bucket.lost.lock().unwrap() = Some(Lost::Write);
+        assert!(a.sync(&bucket, 3).is_err());
+        b.settings.borrow_mut().profiles[0].group = "Work".into();
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        b.sync(&bucket, 6).unwrap();
+        for computer in [a, b] {
+            let settings = computer.settings.borrow();
+            assert_eq!((settings.profiles[0].name.as_str(), settings.profiles[0].group.as_str()), ("Mine", "Work"));
+        }
+    }
+
+    #[test]
+    fn what_happens_after_a_first_sync_without_an_answer_counts() {
+        let (bucket, a) = (bucket(), Computer::new(&["one", "two"]));
+        *bucket.lost.lock().unwrap() = Some(Lost::Answer);
+        assert!(a.sync(&bucket, 1).is_err());
+        a.settings.borrow_mut().profiles[0].name = "New".into();
+        a.settings.borrow_mut().profiles.remove(1);
+        a.sync(&bucket, 2).unwrap();
+        a.sync(&bucket, 3).unwrap();
+        assert_eq!((a.ids().len(), a.settings.borrow().profiles[0].name.as_str()), (1, "New"));
+    }
+
+    #[test]
+    fn an_edit_is_later_than_a_deletion_it_has_seen() {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        b.settings.borrow_mut().profiles.clear();
+        b.sync(&bucket, 9000).unwrap();
+        a.settings.borrow_mut().profiles[0].name = "Edited".into();
+        a.sync(&bucket, 3).unwrap();
+        b.sync(&bucket, 4).unwrap();
+        for computer in [a, b] {
+            assert_eq!(computer.settings.borrow().profiles[0].name, "Edited");
+        }
+    }
+
+    #[test]
+    fn what_is_taken_out_of_a_map_or_list_stays_out() {
+        let (bucket, a, b) = (bucket(), Computer::new(&[]), Computer::new(&[]));
+        let list = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        a.settings.borrow_mut().ai.efforts.insert("maple".into(), "high".into());
+        a.settings.borrow_mut().ai.favourites = list(&["a", "b"]);
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        a.settings.borrow_mut().ai.efforts.clear();
+        a.settings.borrow_mut().ai.favourites = list(&["a"]);
+        b.settings.borrow_mut().ai.favourites = list(&["b", "c"]);
+        b.sync(&bucket, 3).unwrap();
+        a.sync(&bucket, 4).unwrap();
+        b.sync(&bucket, 5).unwrap();
+        for computer in [a, b] {
+            let settings = computer.settings.borrow();
+            assert!(settings.ai.efforts.is_empty());
+            assert_eq!(settings.ai.favourites, list(&["a"]));
         }
     }
 }

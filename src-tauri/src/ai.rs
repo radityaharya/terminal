@@ -154,17 +154,17 @@ pub async fn save_ai_key(sync: State<'_, Arc<Service>>, base_url: String, key: S
     let base = base(&base_url)?;
     let sync = sync.inner().clone();
     in_background(move || {
-        with_entry(&base, |entry| {
-            if !key.trim().is_empty() {
-                return entry.set_password(key.trim());
-            }
-            match entry.delete_credential() {
-                Err(KeyringError::NoEntry) => Ok(()),
-                other => other,
-            }
-        })?;
-        sync.ai_key_saved(&base.origin().ascii_serialization(), key.trim().is_empty());
-        Ok(())
+        sync.own_ai_key(&base.origin().ascii_serialization(), key.trim().is_empty(), || {
+            with_entry(&base, |entry| {
+                if !key.trim().is_empty() {
+                    return entry.set_password(key.trim());
+                }
+                match entry.delete_credential() {
+                    Err(KeyringError::NoEntry) => Ok(()),
+                    other => other,
+                }
+            })
+        })
     })
     .await
 }

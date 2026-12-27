@@ -261,10 +261,12 @@ fn overlay(old: &Value, before: &Value, after: &Value) -> Value {
         }
         (Value::Array(old), Value::Array(before), Value::Array(after)) if old.len() == before.len() => {
             let same_length = before.len() == after.len();
+            // Another device may have changed the list too, and then the places don't belong together.
+            let same = |at: &usize| says(&old[*at], &before[*at]);
             let item = |(index, value): (usize, &Value)| match before.iter().position(|item| item == value) {
-                Some(at) => old[at].clone(),
-                None if same_length => overlay(&old[index], &before[index], value),
-                None => value.clone(),
+                Some(at) if same(&at) => old[at].clone(),
+                None if same_length && same(&index) => overlay(&old[index], &before[index], value),
+                _ => value.clone(),
             };
             after.iter().enumerate().map(item).collect()
         }
@@ -273,7 +275,7 @@ fn overlay(old: &Value, before: &Value, after: &Value) -> Value {
 }
 
 /// Whether a record's value already says all of this.
-fn says(value: &Value, wanted: &Value) -> bool {
+pub fn says(value: &Value, wanted: &Value) -> bool {
     match (value, wanted) {
         (Value::Object(value), Value::Object(wanted)) => {
             wanted.iter().all(|(key, wanted)| value.get(key).is_some_and(|value| says(value, wanted)))
@@ -314,17 +316,21 @@ impl Changes<'_> {
             let (here, was) = (view.get(id), applied.get(id));
             let name = name(id);
             let in_bucket = self.bucket.and_then(|bucket| bucket.records.get(&name));
+            let last = self.before.as_ref().and_then(|before| before.document.records.get(&name));
+            // Later than all that was seen of it, whichever of them the value is based on.
+            let seen = in_bucket.into_iter().chain(last).map(|record| stamp(record).0).max();
+            let now = seen.map_or(self.now, |seen| self.now.max(seen.saturating_add(1)));
             // A setting nobody synced yet, perhaps because this version is the first to have it, joins too.
             let known = self.before.as_ref().filter(|_| name.0 != "setting" || was.is_some());
             let Some(before) = known else {
-                let last = in_bucket.or_else(|| self.before.as_ref()?.document.records.get(&name));
+                let last = in_bucket.or(last);
                 let live = last.is_some_and(|record| !is_deleted(record));
                 if live || (name.0 == "setting" && here == defaults.get(id)) {
                     continue;
                 }
                 if let Some(here) = here {
                     let value = with_way(here.clone(), &name, None, &resolve);
-                    found.push(changed(last, &name, Some(value), self.now, self.by));
+                    found.push(changed(last, &name, Some(value), now, self.by));
                 }
                 continue;
             };
@@ -332,16 +338,7 @@ impl Changes<'_> {
             if here == was || cut_off {
                 continue;
             }
-            let last = before.document.records.get(&name);
             let newer = in_bucket.filter(|record| last.is_none_or(|last| stamp(record) >= stamp(last)));
-            // Another device made the same change.
-            let there = newer.is_some_and(|record| match here {
-                Some(here) => !is_deleted(record) && record.get("value").is_some_and(|value| says(value, here)),
-                None => is_deleted(record),
-            });
-            if there {
-                continue;
-            }
             // What another device changed in it meanwhile stays, beside what changed here.
             let base = newer.filter(|record| !is_deleted(record)).or(last);
             let value = here.map(|here| {
@@ -359,9 +356,19 @@ impl Changes<'_> {
                         }
                     }
                 }
-                with_way(next, &name, targets, &resolve)
+                (next, targets)
             });
-            found.push(changed(base, &name, value, self.now, self.by));
+            // Another device made the same change.
+            let there = newer.is_some_and(|record| match (&value, record.get("value")) {
+                (Some((next, _)), Some(there)) => !is_deleted(record) && says(there, next) && says(next, there),
+                (None, _) => is_deleted(record),
+                _ => false,
+            });
+            if there {
+                continue;
+            }
+            let value = value.map(|(next, targets)| with_way(next, &name, targets, &resolve));
+            found.push(changed(base, &name, value, now, self.by));
         }
         found
     }

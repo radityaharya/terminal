@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::engine_keys::{AI_KEY, SSH_KEY};
 use super::format::{Document, Object, hex, name_of, random, stamp};
-use super::records::{View, key, name};
+use super::records::{View, key, name, says};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -27,6 +27,8 @@ pub struct State {
     pub known_keys: Document,
     /// Vaults that this one replaced, until their objects are deleted.
     pub replaced: BTreeSet<String>,
+    /// What a first sync sent, while nothing was heard of it. It becomes `data` if it did arrive.
+    pub joining: Option<Synced>,
     /// The new vault while starting over. Its key is in the keyring beside the one in use.
     pub next: Option<String>,
     /// In milliseconds since 1970.
@@ -140,17 +142,54 @@ impl Sent {
 }
 
 impl Synced {
-    /// Counts what did reach the bucket as synced, so undoing it is a new change.
+    /// Whether the bucket has what a first sync sent, though nobody said so.
+    pub fn has_arrived(&self, bucket: &Document) -> bool {
+        let at = |sent: &Sent| Some(stamp(bucket.records.get(&name(&sent.id))?));
+        let all_later = || self.sent.iter().all(|sent| at(sent).is_some_and(|at| at > (sent.at, &sent.by)));
+        !self.sent.is_empty() && (self.sent.iter().any(|sent| at(sent) == Some((sent.at, &sent.by))) || all_later())
+    }
+
+    /// Counts what did reach the bucket as synced, so undoing it is a new change, and what another
+    /// device wrote after it is newer.
     pub fn note_arrived(&mut self, bucket: &Document) {
-        for Sent { id, at, by, shown } in std::mem::take(&mut self.sent) {
+        for Sent { id, at, by, mut shown } in std::mem::take(&mut self.sent) {
             let name = name(&id);
-            let Some(record) = bucket.records.get(&name).filter(|record| stamp(record) == (at, by.as_str())) else { continue };
+            let Some(record) = bucket.records.get(&name).filter(|record| stamp(record) >= (at, by.as_str())) else { continue };
+            // It may also have been written without knowing of this one. Then a field of a profile or
+            // theme that is still as it was before has yet to be changed.
+            if stamp(record) != (at, by.as_str())
+                && matches!(name.0.as_str(), "profile" | "theme")
+                && let (Some(Value::Object(shown)), Some(before)) = (&mut shown, self.applied.get(&id))
+            {
+                for (field, value) in shown {
+                    let there = record.get("value").and_then(|value| value.get(field));
+                    if let (Some(there), Some(before)) = (there, before.get(field))
+                        && says(there, before)
+                    {
+                        value.clone_from(before);
+                    }
+                }
+            }
             self.document.records.insert(name, record.clone());
             match shown {
                 Some(shown) => self.applied.insert(id, shown),
                 None => self.applied.remove(&id),
             };
         }
+    }
+
+    /// The last run may have ended while it saved the settings. `here` tells which of them it did,
+    /// as long as the user changed nothing since. True when there was something to find out.
+    pub fn note_applied(&mut self, here: &View) -> bool {
+        let Some(applying) = self.applying.take() else { return false };
+        let ids: BTreeSet<String> = applying.keys().chain(self.applied.keys()).cloned().collect();
+        for id in ids.into_iter().filter(|id| here.get(id) == applying.get(id)) {
+            match applying.get(&id) {
+                Some(value) => self.applied.insert(id, value.clone()),
+                None => self.applied.remove(&id),
+            };
+        }
+        true
     }
 }
 
@@ -165,6 +204,7 @@ impl Default for State {
             keys_etag: None,
             known_keys: Document::default(),
             replaced: BTreeSet::new(),
+            joining: None,
             next: None,
             last_sync: None,
         }
@@ -179,6 +219,7 @@ impl State {
     /// The app's own data was lost, so the next sync joins instead of deleting everything.
     pub fn join_again(&mut self) {
         self.data = None;
+        self.joining = None;
         self.device = hex(&random::<16>());
     }
 

@@ -1,5 +1,6 @@
 //! Sync as the app runs it: when, with which secrets, and how it is set up and turned off.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,6 +168,9 @@ pub struct Service {
     condition: Mutex<(bool, Option<Trouble>)>,
     shown: Mutex<SyncStatus>,
     begun: AtomicBool,
+    /// The AI servers whose key the user saved or removed since the last sync of keys began.
+    /// Whoever writes such a key holds this.
+    own_ai_keys: Mutex<BTreeSet<String>>,
     plan: Mutex<Plan>,
     woken: Condvar,
 }
@@ -197,6 +201,7 @@ impl Service {
             condition: Mutex::default(),
             shown: Mutex::default(),
             begun: AtomicBool::new(false),
+            own_ai_keys: Mutex::default(),
             plan: Mutex::default(),
             woken: Condvar::new(),
         }
@@ -212,11 +217,16 @@ impl Service {
         let store = &self.parts.saved.store;
         let loaded = store.sync();
         let mut state = loaded.value;
-        if !intact && state.data.is_some() {
+        if !intact && (state.data.is_some() || state.joining.is_some()) {
             state.join_again();
             if store.save_sync(&state).is_err() {
                 let _ = store.forget_sync();
             }
+        } else if let Some(data) = &mut state.data
+            && data.note_applied(&view(&self.parts.saved.settings(), &self.parts.home))
+        {
+            // Failing changes nothing yet, and the next sync saves it as well.
+            let _ = store.save_sync(&state);
         }
         *guard(&self.state) = state;
         self.tell();
@@ -622,16 +632,20 @@ impl Service {
         secrets::save_vault(secrets, &vault, &key)?;
         let mut replaced = before.replaced;
         replaced.remove(&vault);
-        let state = State {
-            address: before.address,
-            choices: before.choices.again(),
-            replaced,
-            // With all that only other apps know, and what was deleted.
-            data: before.data.map(|data| Synced { etag: None, ..data }),
-            ..State::joined(&vault)
-        };
-        self.parts.saved.store.save_sync(&state)?;
-        *guard(&self.state) = state;
+        {
+            let mut now = guard(&self.state);
+            let state = State {
+                address: before.address,
+                // The user may have changed them since this began.
+                choices: now.choices.clone().again(),
+                replaced,
+                // With all that only other apps know, and what was deleted.
+                data: before.data.map(|data| Synced { etag: None, ..data }),
+                ..State::joined(&vault)
+            };
+            self.parts.saved.store.save_sync(&state)?;
+            *now = state;
+        }
         *guard(&self.open) = Some(Arc::new(Open { objects, vault, key }));
         Ok(secrets::forget_next_vault(secrets)?)
     }
@@ -673,8 +687,16 @@ impl Service {
         })
     }
 
-    /// The user saved or removed the key for a server here.
-    pub fn ai_key_saved(&self, origin: &str, removed: bool) {
+    /// The user saves or removes the key for a server here. A sync can't put another one in between.
+    pub fn own_ai_key(&self, origin: &str, removed: bool, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let mut own = guard(&self.own_ai_keys);
+        write()?;
+        own.insert(origin.into());
+        self.ai_key_saved(origin, removed);
+        Ok(())
+    }
+
+    fn ai_key_saved(&self, origin: &str, removed: bool) {
         let on = {
             let choices = &guard(&self.state).choices;
             choices.keys && choices.ai_key
@@ -764,6 +786,12 @@ impl Device for Service {
     fn bring_in(&self, before: &Settings, after: &Settings) -> Result<(), Code> {
         let current = self.parts.saved.update(|now| Ok::<_, io::Error>(rebase(after, before, now)));
         (self.parts.tell)(News::Settings(current.map_err(|_| Code::Failed)?));
+        // Even if this can't be saved any more, what the user does from now on is a new change.
+        if let Some(data) = &mut guard(&self.state).data
+            && let Some(applying) = data.applying.take()
+        {
+            data.applied = applying;
+        }
         Ok(())
     }
 
@@ -795,7 +823,15 @@ impl KeyHost for Service {
         self.parts.secrets.get(crate::ai::SERVICE, origin).map_err(|_| Code::Failed)
     }
 
+    fn watch_ai_keys(&self) {
+        guard(&self.own_ai_keys).clear();
+    }
+
     fn save_ai_key(&self, origin: &str, key: &str) -> Result<(), Code> {
+        let own = guard(&self.own_ai_keys);
+        if own.contains(origin) {
+            return Ok(());
+        }
         self.parts.secrets.set(crate::ai::SERVICE, origin, Some(key)).map_err(|_| Code::Failed)
     }
 
@@ -1311,5 +1347,79 @@ mod tests {
         let Ok(Got::Found { body, .. }) = bucket.get("test-x/vault.json", None) else { panic!("it is missing") };
         assert_eq!(Header::read(&body).unwrap().vault, open.vault);
         assert_eq!(bucket.files.lock().unwrap().len(), 2, "only the new vault and its data");
+    }
+
+    #[test]
+    fn key_sync_stays_off_when_it_is_turned_off_while_starting_over() {
+        /// The user turns it off just as the new vault's key is saved.
+        struct Meddling(Arc<Memory>, Arc<std::sync::OnceLock<std::sync::Weak<Service>>>);
+        impl Secrets for Meddling {
+            fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+                self.0.get(service, name)
+            }
+
+            fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String> {
+                if name == "vault-key" && let Some(service) = self.1.get().and_then(|service| service.upgrade()) {
+                    service.choose_keys(false).unwrap();
+                }
+                self.0.set(service, name, secret)
+            }
+        }
+        let bucket = Arc::new(Fake::default());
+        let (mut a, _) = running(&bucket, &["one"]);
+        a.service.choose_keys(true).unwrap();
+        a.service.choose_key("SHA256:made-up", true).unwrap();
+        let (memory, user) = (Arc::new(Memory::default()), Arc::default());
+        let credentials = secrets::credentials(&*a.service.parts.secrets).unwrap().unwrap();
+        secrets::save_credentials(&*memory, &credentials).unwrap();
+        a.service.parts.secrets = Box::new(Meddling(memory, Arc::clone(&user)));
+        let service = Arc::new(a.service);
+        assert!(user.set(Arc::downgrade(&service)).is_ok());
+        service.start_over(SECOND).unwrap();
+        let choices = service.choices();
+        assert!(!choices.keys && choices.picked.is_empty() && choices.wishes.is_empty(), "{choices:?}");
+    }
+
+    #[test]
+    fn an_ai_key_saved_or_removed_during_a_sync_stays_so() {
+        let bucket = Arc::new(Fake::default());
+        let (a, _) = running(&bucket, &[]);
+        let (ours, other) = ("https://ai.example.com", "https://other.example.com");
+        let get = |origin| a.service.ai_key(origin).unwrap().map(|key| key.to_string());
+        let put = |key| a.service.parts.secrets.set(crate::ai::SERVICE, ours, key);
+        a.service.watch_ai_keys();
+        a.service.own_ai_key(ours, false, || put(Some("mine"))).unwrap();
+        a.service.save_ai_key(ours, "theirs").unwrap();
+        a.service.save_ai_key(other, "theirs").unwrap();
+        assert_eq!((get(ours), get(other)), (Some("mine".into()), Some("theirs".into())));
+        a.service.own_ai_key(ours, true, || put(None)).unwrap();
+        a.service.save_ai_key(ours, "theirs").unwrap();
+        assert_eq!(get(ours), None);
+        a.service.watch_ai_keys();
+        a.service.save_ai_key(ours, "theirs").unwrap();
+        assert_eq!(get(ours), Some("theirs".into()));
+    }
+
+    #[test]
+    fn undoing_what_a_cut_off_sync_brought_is_a_change() {
+        let bucket = Arc::new(Fake::default());
+        let (a, restart) = running(&bucket, &["one"]);
+        let set = |service: &Service, padding| {
+            service.parts.saved.update(|now| Ok::<_, io::Error>(Settings { line_padding: padding, ..now.clone() })).unwrap();
+        };
+        set(&a.service, 7);
+        a.sync();
+        let old = guard(&a.service.state).data.clone().unwrap().applied;
+        set(&a.service, 5);
+        a.sync();
+        // As it was just before the end: the settings are saved, and the state doesn't know yet.
+        let mut state = guard(&a.service.state).clone();
+        let data = state.data.as_mut().unwrap();
+        data.applying = Some(std::mem::replace(&mut data.applied, old));
+        a.service.parts.saved.store.save_sync(&state).unwrap();
+        let service = restart();
+        set(&service, 7);
+        service.sync().unwrap();
+        assert_eq!(service.settings().line_padding, 7);
     }
 }

@@ -23,6 +23,8 @@ pub trait KeyHost {
     /// The AI server in use.
     fn ai_origin(&self) -> Option<String>;
     fn ai_key(&self, origin: &str) -> Result<Option<Zeroizing<String>>, Code>;
+    /// From here on, `save_ai_key` leaves the keys alone that the user saves or removes.
+    fn watch_ai_keys(&self);
     fn save_ai_key(&self, origin: &str, key: &str) -> Result<(), Code>;
     /// Notes what became of the choices, unless the user made another one meanwhile.
     fn settle(&self, before: &Choices, after: Choices) -> Result<(), Code>;
@@ -47,6 +49,7 @@ impl Vault<'_> {
     }
 
     pub fn sync_keys(&self, host: &dyn KeyHost, state: &mut State, now: i64) -> Result<(), Code> {
+        host.watch_ai_keys();
         for attempt in 0..ATTEMPTS {
             wait(attempt);
             self.check()?;
@@ -199,6 +202,8 @@ mod tests {
         fn ai_key(&self, _: &str) -> Result<Option<Zeroizing<String>>, Code> {
             Ok(self.ai.borrow().clone().map(Zeroizing::new))
         }
+
+        fn watch_ai_keys(&self) {}
 
         fn save_ai_key(&self, _: &str, key: &str) -> Result<(), Code> {
             *self.ai.borrow_mut() = Some(key.into());
