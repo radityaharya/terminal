@@ -79,7 +79,7 @@ pub fn keep_caret_still() {
 }
 
 /// Runs on GTK's thread and waits for the answer without blocking it.
-async fn on_main<T: Send + 'static>(
+pub async fn on_main<T: Send + 'static>(
     app: &AppHandle,
     run: impl FnOnce(oneshot::Sender<T>) + Send + 'static,
 ) -> Result<T, String> {

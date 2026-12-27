@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the release and installs it for this user only, under ~/.local.
-# With --no-build it installs the release that is already there.
+# With --no-build it installs the release that is already there, and with --undo the version before it.
+# Settings, profiles and tabs are in ~/.config and aren't touched.
 set -e
 cd "$(dirname "$0")/.."
 id=app.terminal
@@ -9,12 +10,25 @@ program="$base/bin/terminal"
 entry="$base/share/applications/$id.desktop"
 icons="$base/share/icons/hicolor"
 
+if [ "$1" = --undo ]; then
+  [ -f "$program.previous" ] || { echo "There is no earlier version to go back to." >&2; exit 1; }
+  mv "$program.previous" "$program"
+  echo "The earlier version is back. It opens at the next start."
+  exit
+fi
+
 if [ "$1" != --no-build ]; then
   bun install --frozen-lockfile
   bunx tauri build --no-bundle
 fi
 
 # `install` replaces the file, so a running copy keeps working until it is closed.
+if [ -f "$program" ] && ! cmp -s src-tauri/target/release/terminal "$program"; then
+  cp -p "$program" "$program.previous"
+  # A newer version may save settings in a form the one before can't read.
+  settings="$HOME/.config/$id/settings"
+  if [ -f "$settings.json" ]; then cp -p "$settings.json" "$settings.previous.json"; fi
+fi
 install -Dm755 src-tauri/target/release/terminal "$program"
 install -Dm644 src-tauri/icons/icon.png "$icons/512x512/apps/$id.png"
 install -Dm644 src-tauri/icons/icon.svg "$icons/scalable/apps/$id.svg"

@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, ContainerUsage, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup, SystemSample } from "./bindings"
+import type { ChatEvent, ChatRequest, ContainerUsage, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup, SystemSample, Theme } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -22,6 +22,10 @@ export interface Backend {
   saveTabs(tabs: SavedTabs): Promise<void>
   importTabby(): Promise<Imported>
   monospaceFonts(): Promise<string[]>
+  /** The theme in a file the user picks, checked and without an id. Null when they pick none. */
+  importTheme(): Promise<Theme | null>
+  /** False when the user picks no place for it. */
+  exportTheme(theme: Theme): Promise<boolean>
   readClipboard(): Promise<string>
   writeClipboard(text: string): Promise<void>
   openLink(url: string): Promise<void>
@@ -70,6 +74,8 @@ export const tauriBackend: Backend = {
   saveTabs: (tabs) => invoke("save_tabs", { tabs }),
   importTabby: () => invoke("import_tabby"),
   monospaceFonts: () => invoke("monospace_fonts"),
+  importTheme: () => invoke("import_theme"),
+  exportTheme: (theme) => invoke("export_theme", { theme }),
   readClipboard: () => invoke("read_clipboard"),
   writeClipboard: (text) => invoke("write_clipboard", { text }),
   openLink: (url) => invoke("open_link", { url }),

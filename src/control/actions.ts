@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import type { Settings } from "@/ipc/bindings"
+import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
 import type { Result } from "./result"
 
@@ -121,6 +122,9 @@ export const ACTIONS = {
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
   openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: (control) => control.openSettings() },
+  editTheme: { label: "Edit the theme", group: "App", keys: [], run: (control) => control.editTheme(control.store.getState().settings.theme) },
+  importTheme: { label: "Import a theme", group: "App", keys: [], run: (control) => control.importTheme() },
+  restoreTheme: { label: "Go back to the default theme’s theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },
   toggleFullscreen: {
     label: "Full screen",
     group: "App",

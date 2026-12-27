@@ -1,9 +1,9 @@
-import type { ColorScheme, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
+import type { SessionEvent, Settings, Stamp, Theme } from "@/ipc/bindings"
 
 export type FindResult = { index: number; count: number }
 export type Scroll = { lines: number } | { pages: number } | "top" | "bottom"
 
-export type Look = { settings: Settings; scheme: ColorScheme; dark: boolean; fontSize: number }
+export type Look = { settings: Settings; theme: Theme; dark: boolean; fontSize: number }
 
 /** A profile, or a command with its arguments, or else the login shell. */
 export type Program = { profile: string | null; command: string[] | null; cwd: string | null }

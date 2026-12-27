@@ -8,6 +8,7 @@ mod marks;
 mod monitor;
 mod session;
 mod tabby;
+mod theme;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use config::{SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
 use session::{Activity, Output, Session, Size, Stamp};
 use tabby::ImportSummary;
+use theme::Theme;
 
 /// First byte of every message on a session's channel.
 const DATA: u8 = 0;
@@ -99,6 +101,8 @@ fn command_line(args: &[String], cwd: String) -> Option<Option<CommandLine>> {
 #[ts(export, export_to = "bindings.ts")]
 struct Startup {
     settings: Settings,
+    /// The theme that is built in.
+    default_theme: Theme,
     tabs: SavedTabs,
     first_run: bool,
     /// Where a settings file that could not be read was kept.
@@ -146,6 +150,7 @@ fn startup(app: AppHandle, state: State<App>) -> Startup {
     *guard(&state.settings) = loaded.value.clone();
     Startup {
         settings: loaded.value,
+        default_theme: Theme::default_theme(),
         tabs: state.store.tabs(),
         first_run: loaded.first_run,
         set_aside: loaded.set_aside.map(|path| path.display().to_string()),
@@ -464,6 +469,8 @@ fn main() {
             desktop::read_clipboard,
             desktop::write_clipboard,
             desktop::open_link,
+            theme::import_theme,
+            theme::export_theme,
         ]);
     if let Err(error) = builder.run(context) {
         eprintln!("Terminal couldn’t start: {error}");

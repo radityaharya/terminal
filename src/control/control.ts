@@ -1,6 +1,7 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { ContainerUsage, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SystemSample, Theme } from "@/ipc/bindings"
+import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
@@ -15,11 +16,14 @@ import {
   paneTitle,
   profileOf,
   type Question,
-  schemeOf,
   type SettingsSection,
+  settingsInUse,
+  shownDraft,
   type Tab,
   tabTitle,
+  themeOf,
   type ToolId,
+  type View,
 } from "./store"
 
 export type PaneInfo = {
@@ -34,6 +38,7 @@ export type PaneInfo = {
   lastExitCode: number | null
 }
 export type TabInfo = { id: string; title: string; active: boolean; panes: PaneInfo[] }
+export type ThemeInfo = { id: string; name: string; builtIn: boolean; inUse: boolean }
 export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?: boolean }
 /** `title` shows until the program sets its own, and isn't saved. */
 export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string }
@@ -690,9 +695,10 @@ export class Control {
   }
 
   zoom(step: number | "reset"): Result {
-    const { zoom, settings } = this.store.getState()
+    const { zoom } = this.store.getState()
+    const { fontSize } = settingsInUse(this.store.getState())
     const wanted = step === "reset" ? 0 : zoom + step
-    this.store.setState({ zoom: Math.min(MAX_FONT - settings.fontSize, Math.max(MIN_FONT - settings.fontSize, wanted)) })
+    this.store.setState({ zoom: Math.min(MAX_FONT - fontSize, Math.max(MIN_FONT - fontSize, wanted)) })
     this.applyLook()
     return done()
   }
@@ -704,12 +710,8 @@ export class Control {
 
   private look(): Look {
     const state = this.store.getState()
-    return {
-      settings: state.settings,
-      scheme: schemeOf(state),
-      dark: isDark(state),
-      fontSize: state.settings.fontSize + state.zoom,
-    }
+    const settings = settingsInUse(state)
+    return { settings, theme: themeOf(state), dark: isDark(state), fontSize: Math.min(MAX_FONT, Math.max(MIN_FONT, settings.fontSize + state.zoom)) }
   }
 
   private applyLook() {
@@ -717,7 +719,121 @@ export class Control {
     for (const engine of this.engines.values()) engine.apply(look)
   }
 
+  /* Themes */
+
+  listThemes(): ThemeInfo[] {
+    const { settings, defaultTheme } = this.store.getState()
+    return [defaultTheme, ...settings.themes].map(({ id, name }) => ({ id, name, builtIn: id === DEFAULT_THEME, inUse: id === settings.theme }))
+  }
+
+  private theme(id: string): Theme | undefined {
+    const { settings, defaultTheme } = this.store.getState()
+    return id === DEFAULT_THEME ? defaultTheme : settings.themes.find((theme) => theme.id === id)
+  }
+
+  async chooseTheme(id: string): Promise<Result> {
+    return this.theme(id) ? this.changeSettings({ theme: id }) : failed("notFound", "There is no such theme.")
+  }
+
+  /** Opens a theme in the editor. The built-in one can't change, so a copy of it opens. */
+  editTheme(id: string): Result {
+    const state = this.store.getState()
+    const theme = this.theme(id)
+    if (!theme) return failed("notFound", "There is no such theme.")
+    // Unsaved changes to another theme come first.
+    if (!state.draft?.changed) {
+      const names = this.listThemes().map(({ name }) => name)
+      const copy = id === DEFAULT_THEME ? { ...theme, id: crypto.randomUUID(), name: freeName(`${theme.name} copy`, names) } : theme
+      this.store.setState({ draft: { theme: copy, dark: isDark(state), changed: false } })
+    }
+    this.openSettings("themes")
+    return done()
+  }
+
+  changeDraft(change: Partial<Omit<Theme, "id">>): Result {
+    const { draft } = this.store.getState()
+    if (!draft) return failed("notFound", "No theme is being edited.")
+    this.store.setState({ draft: { ...draft, theme: { ...draft.theme, ...change }, changed: true } })
+    this.applyLook()
+    return done()
+  }
+
+  /** Which half of the draft is edited and shown. */
+  showDraft(dark: boolean) {
+    const { draft } = this.store.getState()
+    if (draft) this.store.setState({ draft: { ...draft, dark } })
+    this.applyLook()
+  }
+
+  discardDraft() {
+    this.store.setState({ draft: null })
+    this.applyLook()
+  }
+
+  /** Keeps the edited theme and uses it. */
+  async saveDraft(): Promise<Result> {
+    const { draft, settings } = this.store.getState()
+    if (!draft) return failed("notFound", "No theme is being edited.")
+    const name = plainName(draft.theme.name).trim()
+    if (!name) return failed("invalid", "The theme needs a name.")
+    const problem = problemsOf(draft.theme).find(({ blocks }) => blocks)
+    if (problem) return failed("invalid", problem.text)
+    const { id } = draft.theme
+    // A changed theme from Tabby is the user's own from now on, so importing again can't undo the changes.
+    const theme = { ...draft.theme, name, id: id.startsWith("tabby:") ? crypto.randomUUID() : id }
+    const known = settings.themes.some((other) => other.id === id)
+    const saved = await this.changeSettings({ theme: theme.id, themes: known ? settings.themes.map((other) => (other.id === id ? theme : other)) : [...settings.themes, theme] })
+    if (!saved.ok) return saved
+    if (!this.theme(theme.id)) return failed("failed", "The theme couldn’t be saved, because a value in it isn’t allowed.")
+    // Something may have changed while it was being written.
+    if (this.store.getState().draft === draft) this.discardDraft()
+    return done()
+  }
+
+  async deleteTheme(id: string): Promise<Result> {
+    if (id === DEFAULT_THEME) return failed("invalid", "The built-in theme can’t be deleted.")
+    const { themes, theme } = this.store.getState().settings
+    if (!this.theme(id)) return failed("notFound", "There is no such theme.")
+    return this.changeSettings({ themes: themes.filter((other) => other.id !== id), theme: theme === id ? DEFAULT_THEME : theme })
+  }
+
+  /** Adds the theme from a file the user picks, and uses it. Null when they pick none. */
+  async importTheme(): Promise<Result<string | null>> {
+    const read = await this.attempt(() => this.backend.importTheme())
+    if (!read.ok) return read
+    if (!read.value) return done(null)
+    const { settings, defaultTheme } = this.store.getState()
+    const all = [defaultTheme, ...settings.themes]
+    const same = all.find((theme) => theme.name === read.value?.name && sameLook(theme, read.value))
+    const theme = same ?? { ...read.value, id: crypto.randomUUID(), name: freeName(read.value.name, all.map(({ name }) => name)) }
+    const saved = await this.changeSettings({ theme: theme.id, ...(!same && { themes: [...settings.themes, theme] }) })
+    if (!saved.ok) return saved
+    this.notify(same ? `You already have “${theme.name}”. It’s in use now.` : `“${theme.name}” was added and is in use now.`)
+    return done(theme.id)
+  }
+
+  async exportTheme(id: string): Promise<Result<boolean>> {
+    const theme = this.theme(id)
+    if (!theme) return failed("notFound", "There is no such theme.")
+    const written = await this.attempt(() => this.backend.exportTheme(theme))
+    if (written.ok && written.value) this.notify(`“${theme.name}” was exported.`)
+    return written
+  }
+
   /* Views */
+
+  /** The editor's draft only shows inside its editor, so the look can change with the view. */
+  private setView(view: View) {
+    const before = shownDraft(this.store.getState())
+    this.store.setState({ view })
+    const { draft } = this.store.getState()
+    if (!draft) return
+    if (before && !shownDraft({ draft, view })) {
+      if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
+      else this.store.setState({ draft: null })
+    }
+    this.applyLook()
+  }
 
   /** An arrow function, so it can be handed to a query as it is. */
   readonly listFonts = () => this.backend.monospaceFonts()
@@ -742,19 +858,19 @@ export class Control {
   }
 
   openSwitcher() {
-    this.store.setState({ view: { type: "switcher" } })
+    this.setView({ type: "switcher" })
   }
 
   openCommands() {
-    this.store.setState({ view: { type: "commands" } })
+    this.setView({ type: "commands" })
   }
 
   openSettings(section: SettingsSection = "appearance") {
-    this.store.setState({ view: { type: "settings", section } })
+    this.setView({ type: "settings", section })
   }
 
   showTerminal() {
-    this.store.setState({ view: { type: "terminal" } })
+    this.setView({ type: "terminal" })
     this.focusEngine(this.focusedPane())
   }
 
