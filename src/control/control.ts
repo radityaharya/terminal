@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp } from "@/ipc/bindings"
+import type { ContainerUsage, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SystemSample } from "@/ipc/bindings"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
@@ -859,6 +859,27 @@ export class Control {
   openContainerShell(id: string, name: string): Result<{ tab: string; pane: string }> {
     if (!/^[\w][\w.-]*$/.test(id)) return failed("invalid", "That isn’t a container.")
     return this.openTab({ command: ["docker", "exec", "-it", id, "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"], title: name })
+  }
+
+  /* Monitor */
+
+  /** One look at the computer. Rates count from the look before it. */
+  systemSample(): Promise<Result<SystemSample>> {
+    return this.attempt(() => this.backend.systemSample())
+  }
+
+  dockerUsage(): Promise<Result<ContainerUsage[]>> {
+    return this.attempt(() => this.backend.dockerUsage())
+  }
+
+  /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */
+  async endProcess({ pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
+    if (!canEnd) return failed("refused", "It belongs to another user or to this app, so it can’t be ended from here.")
+    const detail = force
+      ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
+      : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
+    if (!(await this.ask({ title: force ? "Force this process to end?" : "End this process?", detail, confirm: force ? "Force to end" : "End process", safe: true }))) return failed("refused", "Nothing was ended.")
+    return this.attempt(() => this.backend.endProcess(pid, started, force))
   }
 
   startRenaming(tab: string | null) {

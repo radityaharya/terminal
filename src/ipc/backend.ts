@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup } from "./bindings"
+import type { ChatEvent, ChatRequest, ContainerUsage, DockerAction, DockerEvent, DockerKind, DockerState, Imported, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, Stamp, Startup, SystemSample } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -37,6 +37,9 @@ export interface Backend {
   /** Follows a container's log, or without one Docker's changes, until `unfollowDocker`. */
   followDocker(id: string, container: string | null, tail: number, receive: (event: DockerEvent) => void): Promise<void>
   unfollowDocker(id: string): Promise<void>
+  dockerUsage(): Promise<ContainerUsage[]>
+  systemSample(): Promise<SystemSample>
+  endProcess(pid: number, started: number, force: boolean): Promise<void>
   quit(): Promise<void>
 }
 
@@ -80,5 +83,8 @@ export const tauriBackend: Backend = {
   dockerLogs: (container, tail) => invoke("docker_logs", { container, tail }),
   followDocker: (id, container, tail, receive) => invoke("follow_docker", { id, container, tail, channel: new Channel<DockerEvent>(receive) }),
   unfollowDocker: (id) => invoke("unfollow_docker", { id }),
+  dockerUsage: () => invoke("docker_usage"),
+  systemSample: () => invoke("system_sample"),
+  endProcess: (pid, started, force) => invoke("end_process", { pid, started, force }),
   quit: () => invoke("quit"),
 }

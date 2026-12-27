@@ -3,7 +3,7 @@ import { Control } from "@/control/control"
 import { createAppStore } from "@/control/store"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { ChatEvent, ChatRequest, Settings, Startup } from "@/ipc/bindings"
+import type { ChatEvent, ChatRequest, Settings, Startup, SystemSample } from "@/ipc/bindings"
 import { Assistant, type Entry, explained, shortened } from "./assistant"
 import { TOOL_LIST, TOOLS } from "./tools"
 
@@ -26,6 +26,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
   const requests: ChatRequest[] = []
   const stopped: string[] = []
   const docker: string[] = []
+  const ended: string[] = []
   const sent: Record<string, string> = {}
   const hooks: Record<string, PaneHooks> = {}
   /** What happened in a pane, whether or not its event has arrived yet. */
@@ -41,6 +42,13 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     saveSettings: async (next) => next,
     saveTabs: async () => {},
     dockerAct: async (kind, action, id) => void docker.push(`${action} ${kind} ${id}`),
+    systemSample: async () => ({
+      cpu: 5, cores: 4, processes: [
+        { pid: 7, started: 70, name: "birch", cpu: 1, memory: 9, canEnd: true },
+        { pid: 8, started: 80, name: "root-thing", cpu: 4, memory: 1, canEnd: false },
+      ],
+    }) as unknown as SystemSample,
+    endProcess: async (pid, started, force) => void ended.push(`${pid} ${started} ${force}`),
     stampSession: async (id) => ({ session: 1, inputs: happened[id], marks: 0, front: null }),
     startAiReply: async (_id, request, receive) => {
       requests.push(structuredClone(request))
@@ -80,7 +88,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
   const pane = control.focusedPane() ?? ""
   await control.sendText(pane, "")
   const steps = () => assistant.store.getState().entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step")
-  return { control, assistant, requests, stopped, docker, sent, hooks, happened, pane, steps }
+  return { control, assistant, requests, stopped, docker, ended, sent, hooks, happened, pane, steps }
 }
 const toolAnswers = (request: ChatRequest) =>
   (request.messages as { role: string; content: string }[]).filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content))
@@ -331,6 +339,29 @@ test("a reply that was cut short says so", async () => {
   assistant.stop()
   await sending
   expect(assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
+})
+
+test("ending a process asks in the app too, and never touches another one", async () => {
+  const end = (pid: number, started: number) => call(["end_process", { pid, started }])
+  const { control, assistant, ended, requests } = await open([
+    call(["read_monitor", { count: 1 }]), say("ok"), end(7, 70), say("no"), end(7, 70), say("yes"), end(8, 80), say("theirs"), end(7, 71), say("gone"),
+  ])
+  assistant.setMode("full")
+  await assistant.send("look")
+  expect(JSON.stringify(requests[1])).toContain("root-thing")
+  expect(JSON.stringify(requests[1])).not.toContain("birch")
+  for (const yes of [false, true]) {
+    const sending = assistant.send("go")
+    await settled()
+    expect(control.store.getState().question?.detail).toContain("birch, process 7")
+    expect(ended).toEqual([])
+    control.store.getState().question?.answer(yes)
+    await sending
+  }
+  await assistant.send("the other user's")
+  await assistant.send("one that has gone")
+  expect(control.store.getState().question).toBeNull()
+  expect(ended).toEqual(["7 70 false"])
 })
 
 test("removing a Docker item asks in the app too, even in full control", async () => {

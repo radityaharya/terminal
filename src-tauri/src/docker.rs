@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::{Client, Method, Response};
 use serde::{Deserialize, Serialize};
@@ -96,6 +96,23 @@ pub struct DockerState {
     images: Vec<DockerImage>,
     volumes: Vec<DockerVolume>,
     networks: Vec<DockerNetwork>,
+}
+
+/// What a running container has used. Its share of the processor takes two of these.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ContainerUsage {
+    id: String,
+    name: String,
+    /// Nanoseconds of one core since it started.
+    #[ts(type = "number")]
+    cpu_time: u64,
+    /// When this was read, in milliseconds.
+    #[ts(type = "number")]
+    at: u64,
+    #[ts(type = "number")]
+    memory: u64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, TS)]
@@ -270,6 +287,41 @@ pub async fn docker_state() -> Result<DockerState, String> {
     let volumes = list("/volumes").await?;
     let networks = list("/networks").await?;
     Ok(read_state(&containers, &images, &volumes, &networks))
+}
+
+/// Without the files it only keeps in memory while there is room, as `docker stats` counts.
+fn usage_of(id: String, name: String, at: u64, stats: &Value) -> ContainerUsage {
+    let memory = &stats["memory_stats"];
+    let files = memory["stats"]["inactive_file"].as_u64().unwrap_or_default();
+    ContainerUsage {
+        id,
+        name,
+        cpu_time: stats["cpu_stats"]["cpu_usage"]["total_usage"].as_u64().unwrap_or_default(),
+        at,
+        memory: memory["usage"].as_u64().unwrap_or_default().saturating_sub(files),
+    }
+}
+
+/// What every running container uses now.
+#[tauri::command]
+pub async fn docker_usage() -> Result<Vec<ContainerUsage>, String> {
+    let containers = list("/containers/json").await?;
+    let asked: Vec<_> = items(&containers)
+        .map(|item| {
+            let (id, name) = (text(&item["Id"]), name_of(item));
+            spawn(async move {
+                let stats = list(&format!("/containers/{id}/stats?stream=false&one-shot=true")).await.ok()?;
+                let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+                Some(usage_of(id, name, at, &stats))
+            })
+        })
+        .collect();
+    let mut usage = Vec::new();
+    for one in asked {
+        // One that stopped just now has nothing to tell.
+        usage.extend(one.await.ok().flatten());
+    }
+    Ok(usage)
 }
 
 /// Ids and names go into a path, so nothing that could change that path is let through.
@@ -616,6 +668,14 @@ mod tests {
         assert_eq!((lines.len(), lines[0].as_str(), skipped), (BATCH_LINES, "5", 5));
         batch.add(vec![vec![b'x'; BATCH_BYTES]; 3]);
         assert_eq!((batch.lines.len(), batch.skipped), (1, 2));
+    }
+
+    #[test]
+    fn memory_leaves_out_files_kept_while_there_is_room() {
+        let stats = json!({"cpu_stats": {"cpu_usage": {"total_usage": 5}}, "memory_stats": {"usage": 100, "stats": {"inactive_file": 30}}});
+        let usage = usage_of("a".into(), "web".into(), 7, &stats);
+        assert_eq!((usage.cpu_time, usage.memory, usage.at), (5, 70, 7));
+        assert_eq!(usage_of("a".into(), "web".into(), 7, &json!({})).memory, 0);
     }
 
     #[test]

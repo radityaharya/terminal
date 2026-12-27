@@ -48,9 +48,24 @@ colors: Array<string>, };
  */
 export type CommandLine = { command: Array<string>, cwd: string, };
 
+/**
+ * What a running container has used. Its share of the processor takes two of these.
+ */
+export type ContainerUsage = { id: string, name: string, 
+/**
+ * Nanoseconds of one core since it started.
+ */
+cpuTime: number, 
+/**
+ * When this was read, in milliseconds.
+ */
+at: number, memory: number, };
+
 export type CursorStyle = "bar" | "block" | "underline";
 
 export type Direction = "row" | "column";
+
+export type Disk = { mount: string, space: Space, };
 
 export type DockerAction = "start" | "stop" | "restart" | "remove";
 
@@ -110,6 +125,16 @@ export type PaneSize = { cols: number, rows: number,
  */
 width: number, height: number, };
 
+export type Process = { pid: number, 
+/**
+ * When it started, in ticks since boot. With the pid it names this process and no later one.
+ */
+started: number, name: string, cpu: number, memory: number, 
+/**
+ * The user may end it: it is theirs, and not a part of this app.
+ */
+canEnd: boolean, };
+
 export type Profile = { id: string, name: string, group: string, icon: ProfileIcon, 
 /**
  * `#rrggbb`, or empty for none.
@@ -161,6 +186,8 @@ sidebar: boolean,
  */
 shortcuts: { [key in string]: Array<string> }, profiles: Array<Profile>, ai: AiSettings, };
 
+export type Space = { used: number, total: number, };
+
 /**
  * What a pane was when someone looked at it. Input meant for that moment is only
  * written while this still holds.
@@ -189,6 +216,16 @@ setAside: string | null,
  * Whether Tabby has a config file to import.
  */
 tabbyFound: boolean, home: string, systemDark: boolean, openedWith: CommandLine | null, };
+
+export type SystemSample = { 
+/**
+ * Percent of all cores together, as everywhere in here.
+ */
+cpu: number, cores: number, memory: Space, swap: Space, disks: Array<Disk>, 
+/**
+ * Bytes per second, over all disks and all network cards.
+ */
+diskRead: number, diskWritten: number, received: number, sent: number, processes: Array<Process>, };
 
 export type TabLayout = "top" | "left";
 

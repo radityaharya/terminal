@@ -373,6 +373,34 @@ export const TOOLS = {
       return control.dockerAct(args.kind as DockerKind, args.action as DockerAction, string(args.id))
     },
   },
+  read_monitor: {
+    description: "Reads what this computer is doing: processor, memory, disks, network and its busiest processes. Shares of the processor are percent of all cores together, sizes are bytes and rates are bytes per second.",
+    parameters: { sort: oneOf(["cpu", "memory"], "What the processes are sorted by. Default: cpu"), count: integer("How many processes, 1 to 100. Default: 15") },
+    asks: always,
+    label: () => "Read what this computer is doing",
+    run: async ({ control }, args) => {
+      const read = await control.systemSample()
+      if (!read.ok) return read
+      const { processes, ...figures } = read.value
+      const sort = args.sort === "memory" ? "memory" : "cpu"
+      const count = Math.min(100, Math.max(1, Number(args.count) || 15))
+      return done({ ...figures, processes: processes.toSorted((a, b) => b[sort] - a[sort]).slice(0, count) })
+    },
+  },
+  end_process: {
+    description: "Ends one of the user's own processes. The app asks the user again first. Take pid and started from read_monitor.",
+    parameters: { pid: integer("Its pid"), started: integer("Its started value"), force: flag("End it at once, without letting it finish. Default: false") },
+    required: ["pid", "started"],
+    asks: always,
+    label: (args) => (args.force === true ? "Force a process to end" : "End a process"),
+    detail: (args) => `Process ${Number(args.pid)}`,
+    run: async ({ control }, args) => {
+      const read = await control.systemSample()
+      if (!read.ok) return read
+      const process = read.value.processes.find(({ pid, started }) => pid === args.pid && started === args.started)
+      return process ? control.endProcess(process, args.force === true) : failed("notFound", "There is no such process now.")
+    },
+  },
   open_container_shell: {
     description: "Opens a shell inside a running container, in a new tab.",
     parameters: { container: text("The container's name or id") },

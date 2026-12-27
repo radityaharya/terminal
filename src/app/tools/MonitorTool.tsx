@@ -1,0 +1,227 @@
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
+import { useControl } from "../context"
+import { EmptyState } from "../EmptyState"
+import { type MenuPoint, PointMenu } from "../PointMenu"
+import { sizeOf } from "./docker"
+import { END } from "./DockerLogs"
+import { SearchField } from "./DockerTool"
+import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow } from "./monitor"
+import { ToolHeader } from "./ToolRail"
+
+const EVERY = 2000
+const SOON = 500
+const ROW = 36
+const LINE = { width: 96, height: 24 }
+
+/** `containers` is a text when Docker can't tell. */
+type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
+
+/** Asks for a sample every two seconds, and only while the window is really being drawn. */
+function useSamples(withContainers: boolean) {
+  const control = useControl()
+  const [seen, setSeen] = useState<Seen | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let on = true
+    let timer: ReturnType<typeof setTimeout>
+    let frame = 0
+    let before: ContainerUsage[] | null = null
+    const look = async () => {
+      const [sample, usage] = await Promise.all([control.systemSample(), withContainers ? control.dockerUsage() : null])
+      if (!on) return
+      if (!sample.ok) return setProblem(sample.error.message)
+      const now = usage?.ok ? usage.value : null
+      // A container's share takes two looks, so the first one shows nothing yet and the second comes sooner.
+      const first = now !== null && before === null
+      const containers = usage && !usage.ok ? usage.error.message : now && before && containerRows(now, before, sample.value.cores)
+      before = now
+      setSeen((last) => ({ sample: sample.value, containers, history: remember(last?.history ?? noHistory, sample.value) }))
+      // A minimised window gets no frames, so the next sample waits until someone can see it.
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(() => void look())
+      }, first ? SOON : EVERY)
+    }
+    setProblem(null)
+    void look()
+    return () => {
+      on = false
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+    }
+  }, [control, attempt, withContainers])
+  return { seen, problem, retry: () => setAttempt(attempt + 1) }
+}
+
+export default function MonitorTool() {
+  const control = useControl()
+  const [list, setList] = useState<"processes" | "containers">("processes")
+  const [sort, setSort] = useState<Sort>("cpu")
+  const [query, setQuery] = useState("")
+  const { seen, problem, retry } = useSamples(list === "containers")
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
+  }
+  return (
+    // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
+    <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
+      <ToolHeader title="Monitor" detail={problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"} />
+      {problem ? (
+        <div role="alert" className="m-auto">
+          <EmptyState title={problem}>
+            <Button onClick={retry}>Try again</Button>
+          </EmptyState>
+        </div>
+      ) : !seen ? (
+        <p role="status" className="m-auto flex items-center gap-2 text-caption text-muted-foreground">
+          <LoaderCircle className="size-3.5 animate-spin" />
+          Reading this computer
+        </p>
+      ) : (
+        <>
+          <Figures {...seen} />
+          <nav aria-label="Monitor lists" className="flex shrink-0 gap-1 border-t px-2 pt-2">
+            {(["processes", "containers"] as const).map((id) => (
+              <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
+                {id === "processes" ? "Processes" : "Containers"}
+              </Button>
+            ))}
+          </nav>
+          <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} />
+          <Usage key={list} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function Figures({ sample, history }: Seen) {
+  const { memory, swap, disks } = sample
+  const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
+  const of = ({ used, total }: { used: number; total: number }) => `${sizeOf(used)} of ${sizeOf(total)}`
+  return (
+    <dl className="shrink-0 py-2">
+      <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
+      <Figure name="Memory" value={percent(share(memory))} detail={`${of(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
+      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
+      <Figure
+        name="Disk"
+        value={rate(sample.diskRead + sample.diskWritten)}
+        detail={fullest && `${fullest.mount} is ${percent(share(fullest.space))} full`}
+        title={disks.map(({ mount, space }) => `${mount}: ${of(space)}`).join("\n")}
+        values={history.disk}
+        top={1_000_000}
+      />
+    </dl>
+  )
+}
+
+function Figure({ name, value, detail, title = detail, values, top }: { name: string; value: string; detail?: string; title?: string; values: number[]; top: number }) {
+  return (
+    <div data-figure={name} title={title} className="flex h-10 items-center gap-3 px-4">
+      <dt className="flex min-w-0 flex-1 flex-col">
+        <span className="text-label">{name}</span>
+        {detail && <span className="truncate text-caption text-muted-foreground">{detail}</span>}
+      </dt>
+      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-24 shrink-0 overflow-visible">
+        <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg>
+      <dd className="w-20 shrink-0 text-right font-mono text-meta">{value}</dd>
+    </div>
+  )
+}
+
+function Usage({ rows: given, sort, onSort, query }: { rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
+  const list = useRef<HTMLDivElement>(null)
+  const rows = typeof given === "string" ? null : given
+  const [held, setHeld] = useState(false)
+  const places = useRef<string[]>([])
+  // Rows hold still under the mouse, so a click lands on what was aimed at.
+  const shown = useMemo(() => arrange(rows ?? [], sort, query, held ? places.current : null), [rows, sort, query, held])
+  useEffect(() => {
+    places.current = shown.map(({ key }) => key)
+  }, [shown])
+  const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => ROW, getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6 })
+
+  const note = typeof given === "string" ? given : rows === null ? "Reading containers" : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
+  return (
+    <>
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-12 pl-4 text-caption text-muted-foreground">
+        <span className="flex-1">Name</span>
+        <SortButton name="CPU" on={sort === "cpu"} onClick={() => onSort("cpu")} />
+        <SortButton name="Memory" on={sort === "memory"} onClick={() => onSort("memory")} />
+      </div>
+      {shown.length === 0 ? (
+        <EmptyState title={note} />
+      ) : (
+        <div ref={list} data-rows onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
+          <div style={{ height: virtual.getTotalSize() }} className="relative">
+            {virtual.getVirtualItems().map(({ index, key, start }) => (
+              <div key={key} data-row style={{ transform: `translateY(${start}px)` }} className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover">
+                <UsageLine row={shown[index]} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(): void }) => (
+  <Button variant="ghost" size="mini" aria-pressed={on} title={`Sort by ${name === "CPU" ? name : "memory"}`} onClick={onClick} className="w-18 justify-end bg-transparent px-0 text-caption">
+    {on && <ArrowDown />}
+    {name}
+  </Button>
+)
+
+function UsageLine({ row: { name, cpu, memory, process } }: { row: UsageRow }) {
+  return (
+    <>
+      <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
+        {name}
+      </span>
+      <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
+      <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
+      {process?.canEnd ? <EndMenu process={process} /> : <span className="w-8 shrink-0" />}
+    </>
+  )
+}
+
+/** Only for the user's own processes. The process is the one shown when the menu opened. */
+function EndMenu({ process }: { process: Process }) {
+  const control = useControl()
+  const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
+  const end = (force: boolean) => menu && void control.endProcess(menu.process, force).then((result) => control.report(result))
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`More for ${process.name}, process ${process.pid}`}
+        title="More"
+        onClick={({ currentTarget }) => {
+          const { right, bottom } = currentTarget.getBoundingClientRect()
+          setMenu({ x: right, y: bottom + 4, process })
+        }}
+      >
+        <Ellipsis />
+      </Button>
+      <PointMenu
+        point={menu}
+        align="end"
+        onClose={() => setMenu(null)}
+        items={[
+          { label: "End process", run: () => end(false) },
+          { label: "Force to end", run: () => end(true) },
+        ]}
+      />
+    </>
+  )
+}

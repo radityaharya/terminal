@@ -35,7 +35,7 @@ export type Tab = {
 }
 
 export type SettingsSection = "appearance" | "terminal" | "profiles" | "shortcuts" | "ai"
-export type ToolId = "ai" | "docker"
+export type ToolId = "ai" | "docker" | "monitor"
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection }
 
 export type Question = {

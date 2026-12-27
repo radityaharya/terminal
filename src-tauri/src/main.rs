@@ -5,6 +5,7 @@ mod desktop;
 mod docker;
 mod launch;
 mod marks;
+mod monitor;
 mod session;
 mod tabby;
 
@@ -371,6 +372,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let window = store.window();
     app.manage(ai::Replies::default());
     app.manage(docker::Follows::default());
+    app.manage(monitor::Monitor::default());
     app.manage(App {
         store,
         settings: Mutex::default(),
@@ -453,6 +455,9 @@ fn main() {
             docker::docker_state,
             docker::docker_act,
             docker::docker_logs,
+            docker::docker_usage,
+            monitor::system_sample,
+            monitor::end_process,
             docker::follow_docker,
             docker::unfollow_docker,
             desktop::monospace_fonts,
