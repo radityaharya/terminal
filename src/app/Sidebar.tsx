@@ -5,10 +5,12 @@ import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
 import { paneTitle, type Tab } from "@/control/store"
 import type { Profile } from "@/ipc/bindings"
+import { TERMINAL, WIDTHS } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { groupProfiles } from "./profiles"
+import { Resizer, roomFor, useWidth } from "./Resizer"
 import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useTab } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
@@ -21,7 +23,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
   const waiting = useApp((state) => state.pressed !== null)
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   return (
-    <nav aria-label="Sessions" onMouseDown={keepFocus} className={cn("flex w-sidebar shrink-0 flex-col gap-1 p-2", givesWay && "max-[1000px]:hidden")}>
+    <Frame givesWay={givesWay}>
       <button
         type="button"
         onClick={() => control.openSwitcher()}
@@ -65,6 +67,33 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
           <RowHint action="openSettings" />
         </button>
       </div>
+    </Frame>
+  )
+}
+
+/** On its own, so a drag of its edge draws nothing inside it again. The terminal, and an open tool, keep their least width. */
+function Frame({ givesWay, children }: { givesWay: boolean; children: ReactNode }) {
+  const width = useWidth("sidebarWidth")
+  return (
+    <nav
+      aria-label="Sessions"
+      onMouseDown={keepFocus}
+      style={{ width: `clamp(${WIDTHS.sidebarWidth.min}px, ${width}px, 100vw - ${givesWay ? TERMINAL + 48 + WIDTHS.toolWidth.min + 8 : TERMINAL + 48}px)` }}
+      className={cn("relative flex shrink-0 flex-col gap-1 p-2", givesWay && "max-[1000px]:hidden")}
+    >
+      {children}
+      <Resizer
+        part="sidebarWidth"
+        label="Resize the sidebar"
+        grows="right"
+        take={(handle) => {
+          const shown = (handle.parentElement as HTMLElement).getBoundingClientRect().width
+          return { shown, room: roomFor(shown, TERMINAL) }
+        }}
+        // Mostly over the terminal's sheet, as the list's scrollbar is on this side.
+        className="top-bar -right-1.5 bottom-2"
+        line="inset-y-4 left-0.5"
+      />
     </nav>
   )
 }
@@ -99,7 +128,7 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
     <div data-tab={tab.id} className="flex flex-col gap-1">
       <div
         className={cn(
-          "group flex h-8 items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
+          "group flex h-8 items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
           current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
         )}
       >
@@ -137,7 +166,7 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
       )}
     >
       <span className="flex-1 truncate">{title}</span>
-      <span className="grid size-mini place-items-center">
+      <span className="grid size-mini place-items-center empty:hidden">
         <Status panes={[pane]} />
       </span>
     </button>

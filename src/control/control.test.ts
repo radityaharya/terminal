@@ -7,6 +7,7 @@ import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import type { Result } from "./result"
 import { createAppStore } from "./store"
+import { widthOf } from "./widths"
 
 const server: Profile = {
   id: "server",
@@ -359,4 +360,16 @@ test("one look at a machine at a time, and none stands in for another", async ()
   expect((await Promise.all(looks)).map((look) => value(look).cpu)).toEqual([1, 1, 2])
   void control.systemSample(far)
   expect(asked).toHaveLength(3)
+})
+
+test("a dragged width shows at once, and is saved only when it is let go", async () => {
+  const { control, store, fake } = await open()
+  const before = fake.saved.settings.length
+  control.resize({ part: "toolWidth", width: 500 })
+  expect(widthOf(store.getState(), "toolWidth")).toBe(500)
+  expect(fake.saved.settings).toHaveLength(before)
+  value(await control.changeSettings({ toolWidth: 500 }))
+  control.resize(null)
+  expect(fake.saved.settings.at(-1)?.toolWidth).toBe(500)
+  expect(widthOf(store.getState(), "toolWidth")).toBe(500)
 })

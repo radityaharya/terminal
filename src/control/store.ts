@@ -2,6 +2,7 @@ import { create } from "zustand"
 import type { Palette, Profile, Settings, Startup, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import type { LayoutNode } from "./layout"
+import type { Resizing } from "./widths"
 
 export type Pane = {
   id: string
@@ -73,6 +74,7 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  resizing: Resizing | null
   /** Docker items something is being done to, by `busyKey`. */
   dockerBusy: string[]
   /** The pane being searched. */
@@ -111,6 +113,7 @@ export const createAppStore = () =>
     view: { type: "terminal" },
     tool: null,
     toolExpanded: false,
+    resizing: null,
     dockerBusy: [],
     finding: null,
     renaming: null,

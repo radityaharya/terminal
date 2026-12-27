@@ -147,6 +147,10 @@ pub struct Settings {
     pub tab_layout: TabLayout,
     /// Whether the sidebar shows when tabs are on the left.
     pub sidebar: bool,
+    /// In pixels, as the user dragged them. A smaller window shows less, but keeps these.
+    pub tab_width: u16,
+    pub sidebar_width: u16,
+    pub tool_width: u16,
     /// Only the actions the user changed; the rest keep the app's defaults.
     /// Keys pressed one after the other are separated by spaces.
     pub shortcuts: BTreeMap<String, Vec<String>>,
@@ -175,6 +179,9 @@ impl Default for Settings {
             restore_tabs: true,
             tab_layout: TabLayout::Top,
             sidebar: true,
+            tab_width: 192,
+            sidebar_width: 224,
+            tool_width: 352,
             shortcuts: BTreeMap::new(),
             profiles: Vec::new(),
             ai: AiSettings::default(),
@@ -193,6 +200,9 @@ impl Settings {
         self.font_weight = self.font_weight.clamp(100, 900);
         self.font_weight_bold = self.font_weight_bold.clamp(100, 900);
         self.line_padding = self.line_padding.min(24);
+        self.tab_width = self.tab_width.clamp(96, 400);
+        self.sidebar_width = self.sidebar_width.clamp(180, 480);
+        self.tool_width = self.tool_width.clamp(320, 4000);
         self.scrollback_lines = self.scrollback_lines.min(200_000);
         let mut ids = HashSet::from([DEFAULT_THEME.to_string()]);
         self.themes.retain(|theme| theme.is_valid() && ids.insert(theme.id.clone()));
@@ -420,6 +430,22 @@ mod tests {
         let settings = store.settings().value;
         assert_eq!(settings.font_size, 20.0);
         assert_eq!(settings.scrollback_lines, Settings::default().scrollback_lines);
+    }
+
+    #[test]
+    fn widths_are_kept_inside_their_limits_and_no_older_file_needs_them() {
+        let (_directory, store) = store();
+        let widths = |text: &str| {
+            fs::write(store.directory.join(SETTINGS), text).unwrap();
+            let loaded = store.settings();
+            assert!(loaded.set_aside.is_none());
+            (loaded.value.tab_width, loaded.value.sidebar_width, loaded.value.tool_width)
+        };
+        assert_eq!(widths(r#"{"fontSize": 20}"#), (192, 224, 352));
+        assert_eq!(widths(r#"{"tabWidth": 300, "sidebarWidth": 400, "toolWidth": 700}"#), (300, 400, 700));
+        assert_eq!(widths(r#"{"tabWidth": 1, "sidebarWidth": 9000, "toolWidth": 1}"#), (96, 480, 320));
+        // As the version before these widths would read a file that has them.
+        assert_eq!(widths(r#"{"somethingNewer": 5}"#), (192, 224, 352));
     }
 
     #[test]

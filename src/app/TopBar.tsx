@@ -4,10 +4,12 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState, type Wh
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { type Tab, tabTitle } from "@/control/store"
+import { chosenFor, leastTab, pageOf, TAB_GAP } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
+import { Resizer, type Taken, useWidth } from "./Resizer"
 import { keepFocus, RenameField, TabEnd, TabList, useTab } from "./tabs"
 
 export function TopBar() {
@@ -70,8 +72,6 @@ function CurrentTitle() {
   )
 }
 
-const TAB_GAP = 4
-const MIN_TAB = 144
 /** One notch of a mouse wheel, which moves by one tab. */
 const NOTCH = 50
 
@@ -86,17 +86,17 @@ function TabStrip() {
   const wheeled = useRef(0)
   const [overflow, setOverflow] = useState<Overflow | null>(null)
   const { length } = tabs
+  const chosen = useWidth("tabWidth")
 
   const measure = useCallback(() => {
     const element = strip.current
     if (!element) return
-    const room = element.getBoundingClientRect().width + TAB_GAP
-    const fitting = Math.max(1, Math.floor(room / (MIN_TAB + TAB_GAP)))
-    const step = room / fitting
-    const before = Math.min(Math.round(element.scrollLeft / step), length - fitting)
-    const next = length > fitting ? { width: step - TAB_GAP, before, after: length - fitting - before } : null
+    // It ends in a gap of its own, so each tab has one.
+    const page = pageOf(length, element.getBoundingClientRect().width, chosen)
+    const before = page ? Math.min(Math.round(element.scrollLeft / (page.width + TAB_GAP)), length - page.fitting) : 0
+    const next = page && { width: page.width, before, after: length - page.fitting - before }
     setOverflow((last) => (last?.width === next?.width && last?.before === next?.before && last?.after === next?.after ? last : next))
-  }, [length])
+  }, [length, chosen])
   useLayoutEffect(() => {
     measure()
     if (!strip.current) return
@@ -130,10 +130,10 @@ function TabStrip() {
       {overflow && <HiddenTabs count={overflow.before} side="before" onClick={() => move(-page, true)} />}
       {/* Not overflow-auto: the web view would redraw the window for seconds after each
           scroll, to fade a scrollbar that isn't there. */}
-      <div ref={strip} onScroll={measure} onWheel={onWheel} className="min-w-0 overflow-x-hidden">
-        <TabList axis="x" className="flex items-center gap-1">
+      <div ref={strip} data-strip onScroll={measure} onWheel={onWheel} className="-mr-1 min-w-0 scroll-pr-1 overflow-x-hidden">
+        <TabList axis="x" className={cn("flex items-center gap-1 pr-1", overflow && "w-max")}>
           {tabs.map((tab, index) => (
-            <StripTab key={tab.id} tab={tab} index={index} width={width} />
+            <StripTab key={tab.id} tab={tab} index={index} width={width} chosen={chosen} />
           ))}
         </TabList>
       </div>
@@ -148,22 +148,32 @@ function TabStrip() {
 function HiddenTabs({ count, side, onClick }: { count: number; side: "before" | "after"; onClick(): void }) {
   const label = `${count} more ${count === 1 ? "tab" : "tabs"} on the ${side === "before" ? "left" : "right"}`
   return (
-    <Button variant="ghost" size="row" disabled={count === 0} aria-label={label} title={label} onClick={onClick} className="gap-1 px-2 font-mono text-key">
+    <Button variant="ghost" size="row" disabled={count === 0} aria-label={label} title={label} onClick={onClick} className="min-w-12 gap-1 px-2 font-mono text-key">
       {side === "before" && <ChevronLeft />}
-      <span className="min-w-4 text-center">{count}</span>
+      {count}
       {side === "after" && <ChevronRight />}
     </Button>
   )
 }
 
-function StripTab({ tab, index, width }: { tab: Tab; index: number; width?: number }) {
+/** The edge follows the pointer, though every tab before it grows as well. */
+function takeEdge(handle: HTMLElement, chosen: number, paged: boolean): Taken {
+  const tab = (handle.parentElement as HTMLElement).getBoundingClientRect()
+  const start = (handle.closest("[data-strip]") as HTMLElement).getBoundingClientRect().left
+  const share = Math.max(1, Math.round((tab.right - start) / (tab.width + TAB_GAP)))
+  return { shown: tab.width, share, choose: (wanted) => chosenFor(wanted, tab.width, chosen, paged) }
+}
+
+/** `width` is set once some tabs are hidden. */
+function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; width?: number; chosen: number }) {
   const { title, current, renaming, panes, glyph, button } = useTab(tab)
+  const active = useApp((state) => state.activeTab === tab.id)
   return (
     <div
       data-tab={tab.id}
-      style={width === undefined ? undefined : { width, flexShrink: 0 }}
+      style={width === undefined ? { width: chosen, minWidth: leastTab(chosen) } : { width, flexShrink: 0 }}
       className={cn(
-        "group flex h-8 w-48 min-w-36 shrink items-center rounded-sm pr-1 text-label text-muted-foreground transition-colors hover:bg-hover",
+        "group relative flex h-8 shrink items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
         current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
       )}
     >
@@ -176,6 +186,15 @@ function StripTab({ tab, index, width }: { tab: Tab; index: number; width?: numb
         </button>
       )}
       <TabEnd tab={tab.id} title={title} index={index} panes={panes} />
+      <Resizer
+        part="tabWidth"
+        label="Resize tabs"
+        grows="right"
+        tabIndex={active ? 0 : -1}
+        take={(handle) => takeEdge(handle, chosen, width !== undefined)}
+        className="inset-y-0 -right-1"
+        line="inset-y-1 left-1.5"
+      />
     </div>
   )
 }

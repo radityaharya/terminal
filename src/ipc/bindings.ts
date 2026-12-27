@@ -203,6 +203,10 @@ linePadding: number, ligatures: boolean, minimumContrast: number, cursorStyle: C
  */
 sidebar: boolean, 
 /**
+ * In pixels, as the user dragged them. A smaller window shows less, but keeps these.
+ */
+tabWidth: number, sidebarWidth: number, toolWidth: number, 
+/**
  * Only the actions the user changed; the rest keep the app's defaults.
  * Keys pressed one after the other are separated by spaces.
  */

@@ -8,6 +8,7 @@ import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, s
 import { done, failed, messageOf, type Result } from "./result"
 import { isSequence } from "./shortcuts"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View } from "./store"
+import type { Resizing } from "./widths"
 
 export type PaneInfo = {
   id: string
@@ -846,6 +847,11 @@ export class Control {
 
   /** An arrow function, so it can be handed to a query as it is. */
   readonly listFonts = () => this.backend.monospaceFonts()
+
+  /** Shows a width while its edge is dragged. `changeSettings` keeps it. */
+  resize(resizing: Resizing | null) {
+    this.store.setState({ resizing })
+  }
 
   toggleTabLayout(): Promise<Result> {
     const { tabLayout } = this.store.getState().settings

@@ -167,20 +167,24 @@ export function useTab(tab: Tab) {
   }
 }
 
-/** The end of a tab: its status, or the close button while hovered, or its key hint. The space never changes. */
+/** The end of a tab: its status, or the close button while hovered, or its key hint. Without any of them the title has the room. */
 export function TabEnd({ tab, title, index, panes }: { tab: string; title: string; index: number; panes: Pane[] }) {
   const control = useControl()
+  const status = Status({ panes })
   return (
-    <span className="relative grid size-mini shrink-0 place-items-center">
-      <span className="grid place-items-center group-focus-within:invisible group-hover:invisible">
-        <Status panes={panes} />
-      </span>
+    <span
+      className={cn(
+        "relative grid h-mini shrink-0 place-items-center",
+        status ? "mr-1 w-mini" : "w-0 group-focus-within:mr-1 group-focus-within:w-mini group-hover:mr-1 group-hover:w-mini has-[[data-hint]]:mr-1 has-[[data-hint]]:w-mini",
+      )}
+    >
+      <span className="grid place-items-center group-focus-within:invisible group-hover:invisible">{status}</span>
       <Button
         data-close
         variant="ghost"
         size="mini"
         aria-label={`Close ${title}`}
-        className="absolute inset-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        className="invisible absolute inset-y-0 right-0 group-focus-within:visible group-hover:visible"
         onClick={() => void control.closeTab(tab)}
       >
         <X />

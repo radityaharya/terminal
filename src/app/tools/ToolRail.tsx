@@ -3,10 +3,11 @@ import type { ComponentType, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneToAskAbout, type ToolId } from "@/control/store"
-import { cn } from "@/lib/utils"
+import { TERMINAL, WIDTHS } from "@/control/widths"
 import { useApp, useControl, useKeys } from "../context"
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
+import { Resizer, roomFor, useWidth } from "../Resizer"
 import { keepFocus } from "../tabs"
 
 const AiTool = loadable("The AI sidebar", () => import("./AiTool"))
@@ -87,13 +88,34 @@ export function ToolSheet() {
   if (!tool) return null
   const { name, View } = TOOLS[tool]
   return (
-    <aside
-      data-tool={tool}
-      aria-label={name}
-      className={cn("flex shrink-0 flex-col overflow-hidden rounded-xl border bg-background", expanded ? "w-3/5" : "w-tool")}
-    >
-      <View />
-    </aside>
+    <Sized expanded={expanded}>
+      <aside data-tool={tool} aria-label={name} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+        <View />
+      </aside>
+    </Sized>
+  )
+}
+
+/** On its own, so a drag of its edge draws nothing inside it again. The rail and the gaps take 48px. */
+function Sized({ expanded, children }: { expanded: boolean; children: ReactNode }) {
+  const width = useWidth("toolWidth")
+  return (
+    <div style={{ width: expanded ? "60%" : `clamp(${WIDTHS.toolWidth.min}px, ${width}px, 100% - ${TERMINAL + 48}px)` }} className="relative flex shrink-0">
+      {children}
+      {!expanded && (
+        <Resizer
+          part="toolWidth"
+          label="Resize the tool"
+          grows="left"
+          take={(handle) => {
+            const shown = (handle.parentElement as HTMLElement).getBoundingClientRect().width
+            return { shown, room: roomFor(shown, TERMINAL) }
+          }}
+          className="inset-y-0 -left-1.5"
+          line="inset-y-4 left-1.5"
+        />
+      )}
+    </div>
   )
 }
 

@@ -187,10 +187,20 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
 }
 
 const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(): void }) => (
-  <Button variant="ghost" size="mini" aria-pressed={on} title={`Sort by ${name === "CPU" ? name : "memory"}`} onClick={onClick} className="w-18 justify-end bg-transparent px-0 text-caption">
-    {on && <ArrowDown />}
-    {name}
-  </Button>
+  <span className="flex w-18 justify-end">
+    {/* Its name ends where the numbers do; the room around it reaches past them. */}
+    <Button
+      variant="ghost"
+      size="mini"
+      aria-pressed={on}
+      title={`Sort by ${name === "CPU" ? name : "memory"}`}
+      onClick={onClick}
+      className="-mr-1 w-auto gap-1 px-1 text-caption aria-pressed:bg-transparent aria-pressed:hover:bg-hover"
+    >
+      {on && <ArrowDown />}
+      {name}
+    </Button>
+  </span>
 )
 
 function UsageLine({ machine, row: { name, cpu, memory, process } }: { machine: Machine; row: UsageRow }) {
