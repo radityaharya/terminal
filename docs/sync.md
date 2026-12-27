@@ -134,7 +134,7 @@ For each of `data` and, if on, `keys`:
 
 ### Changing a record that another device changed too
 
-Step 3 must never send back a whole old copy, or marking a server as a favorite would undo its new address. For each record that was changed here, take the newer of the bucket's record and the one of the last sync:
+Step 3 must never send back a whole old copy, or renaming a server would undo its new address. For each record that was changed here, take the newer of the bucket's record and the one of the last sync:
 
 - Only the fields that differ here from the last sync are changed in it, at every level of its objects. All others stay as they are there. If both devices changed the same field, this device's value is used
 - A list counts as one field. An app may merge lists more finely
@@ -154,7 +154,11 @@ A connection can break after a write arrived, or before. So before each write of
 - Otherwise another device wrote later, and nothing proves either case. Then it goes field by field: where the bucket still has the value from before the change, the change is made again. Any other value there is newer and stays
 - What the user changed here after the write is a new change in every case
 
-One limit is accepted: if another device put exactly the old value back and nothing proves the arrival, the change is made again.
+These limits are accepted when nothing proves the arrival:
+
+- If another device put exactly the old value back, the change is made again
+- If another device deleted the record, the deletion stays and the edit that was sent is lost. A new edit by the user brings the record back
+- If the change sent was a deletion and another device changed the record, the record stays. The user can delete it again
 
 ### What arrives is untrusted
 
