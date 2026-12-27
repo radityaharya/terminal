@@ -21,6 +21,8 @@ export type PaneHooks = {
   focused(): void
   /** The user typed or pasted this. */
   typed(text: string): void
+  /** The user pressed Enter. If that fills in a password, this resolves to whether it was still wanted. */
+  fill(): Promise<boolean> | null
   /** Enter was pressed after the program ended. */
   restart(): void
   failed(message: string): void

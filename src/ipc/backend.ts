@@ -40,6 +40,10 @@ export interface Backend {
   stampSession(pane: string): Promise<Stamp | null>
   /** Writes only if nothing was typed, started or ended there since the stamp. */
   writeIfSame(pane: string, text: string, stamp: Stamp | null): Promise<boolean>
+  /** Answers sudo's prompt with the saved password, and says whether it was still waiting for that. */
+  fillSudoPassword(pane: string, number: number): Promise<boolean>
+  /** An empty password removes the saved one. False when that prompt is over. */
+  saveSudoPassword(pane: string, number: number, password: string): Promise<boolean>
   acknowledgeSession(pane: string, bytes: number): Promise<void>
   resizeSession(pane: string, size: PaneSize): Promise<void>
   closeSession(pane: string): Promise<void>
@@ -95,6 +99,8 @@ export const tauriBackend: Backend = {
   writeSession: (pane, data, reply) => invoke("write_session", data, { headers: { pane, ...(reply && { reply: "1" }) } }),
   stampSession: (pane) => invoke("stamp_session", { pane }),
   writeIfSame: (pane, text, stamp) => invoke("write_if_same", { pane, text, stamp }),
+  fillSudoPassword: (pane, number) => invoke("fill_sudo_password", { pane, number }),
+  saveSudoPassword: (pane, number, password) => invoke("save_sudo_password", { pane, number, password }),
   acknowledgeSession: (pane, bytes) => invoke("acknowledge_session", { pane, bytes }),
   resizeSession: (pane, size) => invoke("resize_session", { pane, size }),
   closeSession: (pane) => invoke("close_session", { pane }),

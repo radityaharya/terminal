@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { Palette, Profile, Settings, Startup, SyncStatus, Theme } from "@/ipc/bindings"
+import type { Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
@@ -29,6 +29,8 @@ export type Pane = {
   lastCode: number | null
   /** The last command failed and nothing was typed since. */
   justFailed: boolean
+  /** The password sudo is waiting for. */
+  sudo: SudoPrompt | null
   /** Rang, or finished a command, while nobody was looking. */
   attention: boolean
 }

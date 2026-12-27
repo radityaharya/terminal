@@ -8,6 +8,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 
 - Tabs on top or in a sidebar, and split panes
 - Saved SSH servers with jump hosts, using your existing `~/.ssh/config` and keys
+- Fills in your sudo password when you press Enter, also on servers
 - Docker panel: containers, images, volumes, logs and shells
 - System monitor: CPU, memory, disk, network and processes
 - Docker and the monitor also work on the server you're connected to

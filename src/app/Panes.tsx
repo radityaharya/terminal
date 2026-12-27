@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { FindBar } from "./FindBar"
 import { type MenuPoint, PointMenu } from "./PointMenu"
+import { SudoBar } from "./SudoBar"
 
 const percent = (value: number) => `${value * 100}%`
 const place = ({ left, top, width, height }: Rect) => ({
@@ -105,6 +106,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
       </div>
       {finding && <FindBar pane={id} />}
       {pane && <PaneFooter pane={pane} />}
+      {pane?.sudo && <SudoBar key={pane.sudo.number} pane={id} sudo={pane.sudo} />}
       <PointMenu
         point={menu}
         onClose={() => {

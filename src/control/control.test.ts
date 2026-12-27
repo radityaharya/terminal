@@ -38,7 +38,7 @@ type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: bo
 async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
-  const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false }
+  const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[] }
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
     defaultTheme: madeTheme("default", "Default"),
@@ -61,6 +61,14 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     readClipboard: async () => fake.clipboard,
     writeClipboard: async (text) => {
       fake.clipboard = text
+    },
+    fillSudoPassword: async (_, number) => {
+      fake.filled.push(number)
+      return true
+    },
+    saveSudoPassword: async (_, __, password) => {
+      fake.passwords.push(password)
+      return true
     },
     quit: async () => {
       fake.quit = true
@@ -511,4 +519,41 @@ test("a tab from before ways were saved waits too when its profile changes befor
   control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles: [moved] } })
   await control.sendText(second, "")
   expect(store.getState().panes[second]).toMatchObject({ state: "ended", error: expect.stringContaining("was changed") })
+})
+
+test("only the user's own Enter fills in a saved sudo password", async () => {
+  const { control, store, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  value(await control.sendText(pane, "sudo ls"))
+  const hooks = fake.panes.get(pane)!.hooks
+  const ask = (number: number, saved: boolean, refused = false) =>
+    hooks.session({ type: "sudo", prompt: { number, user: "ada", server: null, saved, refused } })
+
+  expect(hooks.fill()).toBeNull()
+  ask(1, false)
+  expect(hooks.fill()).toBeNull()
+  ask(2, true, true)
+  expect(hooks.fill()).toBeNull()
+  ask(3, true)
+  value(await control.sendKeys(pane, ["Enter"]))
+  value(await control.sendText(pane, "\r"))
+  expect(fake.filled).toEqual([])
+  hooks.typed("x")
+  expect(store.getState().panes[pane].sudo).toBeNull()
+  expect(hooks.fill()).toBeNull()
+  ask(4, true)
+  expect(await hooks.fill()).toBe(true)
+  expect(hooks.fill()).toBeNull()
+  expect(fake.filled).toEqual([4])
+
+  ask(5, false)
+  value(await control.saveSudoPassword(pane, 5, "made up"))
+  expect(fake.passwords).toEqual(["made up"])
+  expect(fake.filled).toEqual([4, 5])
+  ask(6, true)
+  value(await control.saveSudoPassword(pane, 6, ""))
+  expect(store.getState().panes[pane].sudo?.saved).toBe(false)
+  expect(fake.filled).toEqual([4, 5])
+  hooks.session({ type: "exited", code: 1, signal: null })
+  expect(store.getState().panes[pane].sudo).toBeNull()
 })

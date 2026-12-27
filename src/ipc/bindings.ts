@@ -195,7 +195,7 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
-export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "exited", code: number | null, signal: number | null, };
+export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
 /**
@@ -283,6 +283,31 @@ setAside: string | null,
  * Whether Tabby has a config file to import.
  */
 tabbyFound: boolean, home: string, systemDark: boolean, openedWith: CommandLine | null, };
+
+/**
+ * A prompt as the interface shows it.
+ */
+export type SudoPrompt = { 
+/**
+ * Tells it from later ones, so an answer never goes to the wrong one.
+ */
+number: number, 
+/**
+ * Empty when neither sudo nor the profile says.
+ */
+user: string, 
+/**
+ * The server's name. Null for this computer.
+ */
+server: string | null, 
+/**
+ * There is a password for it in the keyring.
+ */
+saved: boolean, 
+/**
+ * That password was just tried and is wrong.
+ */
+refused: boolean, };
 
 /**
  * What the first sync would do, in numbers.

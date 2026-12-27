@@ -8,7 +8,7 @@ mod engine_keys;
 mod format;
 mod keys;
 mod records;
-mod secrets;
+pub mod secrets;
 pub mod service;
 pub mod state;
 mod way;

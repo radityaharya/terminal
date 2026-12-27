@@ -29,7 +29,7 @@ fn explained(error: Error) -> String {
         Error::PlatformFailure(error) | Error::NoStorageAccess(error) => format!(": {error}"),
         _ => String::new(),
     };
-    format!("The system keyring didn’t work{reason}. Sync needs a Secret Service, such as GNOME Keyring or KWallet, that is unlocked.")
+    format!("The system keyring didn’t work{reason}. It needs a Secret Service, such as GNOME Keyring or KWallet, that is unlocked.")
 }
 
 impl Secrets for System {

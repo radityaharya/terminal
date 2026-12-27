@@ -301,6 +301,15 @@ class GhosttyPane implements PaneEngine {
       if (data === "\r") this.hooks.restart()
       return
     }
+    const filled = data === "\r" ? this.hooks.fill() : null
+    if (filled) {
+      // What is typed after it waits. The Enter still counts when nothing took the password.
+      void this.input.hold(
+        filled.then((done) => (done ? "" : data)),
+        (enter) => enter && this.send(enter),
+      ).catch((error) => this.hooks.failed(error instanceof Error ? error.message : String(error)))
+      return
+    }
     const reply = TERMINAL_REPLY.test(data)
     if (!reply) this.hooks.typed(data)
     this.input.add(encoder.encode(data), reply)

@@ -428,6 +428,7 @@ export class Control {
       commandRunning: false,
       lastCode: null,
       justFailed: false,
+      sudo: null,
       attention: false,
     }
     this.store.setState(({ panes }) => ({ panes: { ...panes, [id]: pane } }))
@@ -489,7 +490,7 @@ export class Control {
     if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
     this.startedAt.set(id, Date.now())
     this.commandStartedAt.delete(id)
-    this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false })
+    this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
       await this.engine(id).start(pane)
@@ -634,6 +635,7 @@ export class Control {
       link: (url) => void this.openLink(url).then((result) => this.report(result)),
       focused: () => this.notePaneFocus(pane),
       typed: (text) => this.noteTyping(pane, text),
+      fill: () => this.fillPassword(pane),
       restart: () => void this.restartPane(pane),
       failed: (message) => this.notify(message, "error"),
     }
@@ -641,6 +643,7 @@ export class Control {
 
   private noteTyping(pane: string, text: string) {
     this.dismissFailure(pane)
+    if (this.store.getState().panes[pane]?.sudo) this.patchPane(pane, { sudo: null })
     if (ENDS_LINE.test(text)) this.unfinished.delete(pane)
     else this.unfinished.add(pane)
     this.events.emit({ type: "typed", pane })
@@ -679,6 +682,9 @@ export class Control {
         this.events.emit({ type: "workingDirectoryChanged", pane, path: event.path })
         this.scheduleSave()
         break
+      case "sudo":
+        this.patchPane(pane, { sudo: event.prompt })
+        break
       case "exited":
         this.sessionExited(pane, event.code, event.signal)
         break
@@ -688,7 +694,7 @@ export class Control {
   private sessionExited(id: string, code: number | null, signal: number | null) {
     const pane = this.store.getState().panes[id]
     if (!pane) return
-    this.patchPane(id, { exit: { code, signal }, commandRunning: false })
+    this.patchPane(id, { exit: { code, signal }, commandRunning: false, sudo: null })
     this.setState(id, "ended")
     this.events.emit({ type: "exited", pane: id, code, signal })
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
@@ -1039,6 +1045,32 @@ export class Control {
 
   listAiModels(): Promise<Result<Model[]>> {
     return this.attempt(() => this.backend.listAiModels(this.store.getState().settings.ai.baseUrl))
+  }
+
+  /* Passwords for sudo. Only the user's own Enter or click fills one in: text and keys sent by anything else don't. */
+
+  private fillPassword(pane: string): Promise<boolean> | null {
+    const sudo = this.store.getState().panes[pane]?.sudo
+    if (!sudo?.saved || sudo.refused) return null
+    this.patchPane(pane, { sudo: null })
+    return this.backend.fillSudoPassword(pane, sudo.number)
+  }
+
+  /** For the button that does the same as Enter. */
+  async useSavedPassword(pane: string): Promise<Result> {
+    const filled = await this.attempt(async () => this.fillPassword(pane))
+    if (!filled.ok) return filled
+    return filled.value ? done() : failed("refused", "sudo isn’t asking for this password any more.")
+  }
+
+  /** Saves the password a prompt asks for and fills it in. An empty one removes it. */
+  async saveSudoPassword(pane: string, number: number, password: string): Promise<Result> {
+    const saved = await this.attempt(() => this.backend.saveSudoPassword(pane, number, password))
+    if (!saved.ok) return saved
+    if (!saved.value) return failed("refused", "sudo stopped asking, so nothing was changed.")
+    const sudo = this.store.getState().panes[pane]?.sudo
+    if (sudo?.number === number) this.patchPane(pane, { sudo: { ...sudo, saved: password !== "", refused: false } })
+    return password ? this.useSavedPassword(pane) : done()
   }
 
   /* Sync */

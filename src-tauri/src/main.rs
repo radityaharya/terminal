@@ -8,6 +8,7 @@ mod monitor;
 mod session;
 mod share;
 mod single;
+mod sudo;
 mod sync;
 mod tabby;
 mod theme;
@@ -20,11 +21,13 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use ts_rs::TS;
+use zeroize::Zeroizing;
 
 use config::{Current, Saved, SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
 use session::{Activity, Output, Session, Size, Stamp};
 use share::Shares;
+use sudo::{Asking, Place, SudoPrompt, Watcher};
 use sync::service::Service;
 use tabby::ImportSummary;
 use theme::Theme;
@@ -44,6 +47,8 @@ enum SessionEvent {
     CommandStarted,
     CommandFinished { code: Option<i32> },
     WorkingDirectory { path: String },
+    /// Null once it is over.
+    Sudo { prompt: Option<SudoPrompt> },
     Exited { code: Option<i32>, signal: Option<i32> },
 }
 
@@ -189,7 +194,7 @@ fn open_session(
     request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    let (local, mut launch) = {
+    let (local, place, mut launch) = {
         let profiles = &state.saved.settings().profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
         let command = command.map(|(program, args)| Target::Local {
@@ -206,7 +211,17 @@ fn open_session(
         };
         let cwd = request.cwd.map(PathBuf::from);
         let local = !matches!(target, Some(Target::Ssh { .. }));
-        (local && request.machine.is_none(), launch::launch(target, profiles, cwd, &state.zsh)?)
+        // A command may lead into a container, which has users of its own.
+        let place = match target {
+            _ if request.command.is_some() || request.machine.is_some() => None,
+            Some(Target::Ssh { host, user, port, identity_files, jumps }) => {
+                let own = launch::Hop { host, user, port: *port, identity_files };
+                let name = profiles.iter().find(|profile| Some(&profile.id) == request.profile.as_ref()).map_or(host, |profile| &profile.name);
+                Some(Place::server(&own, &launch::route(jumps, profiles, target)?, name))
+            }
+            _ => Some(Place::here()),
+        };
+        (local && request.machine.is_none(), place, launch::launch(target, profiles, cwd, &state.zsh)?)
     };
     // Held by the session, so a connection ends with the last pane that uses it.
     let mut connection = None;
@@ -233,6 +248,13 @@ fn open_session(
                 && channel.send(InvokeResponseBody::Raw(message)).is_ok()
         }
     };
+    let asking = place.map(|place| {
+        let send_event = send_event.clone();
+        Asking::new(place, move |prompt| {
+            send_event(SessionEvent::Sudo { prompt });
+        })
+    });
+    let (listening, mut watcher) = (asking.clone(), Watcher::default());
     if open {
         // ssh reports a login only for a connection it makes itself.
         send_event(SessionEvent::Connected { machine: machine.clone() });
@@ -244,6 +266,7 @@ fn open_session(
         }
         Output::Data(data) => {
             let marks = scanner.scan(&data);
+            let prompt = listening.as_ref().map(|asking| (asking, watcher.read(&data)));
             for mark in &marks {
                 match mark {
                     Mark::CommandStarted => reported.command(true),
@@ -274,6 +297,9 @@ fn open_session(
                     }
                 };
             }
+            if let Some((asking, prompt)) = prompt {
+                asking.heard(pid, prompt);
+            }
             open
         }
     };
@@ -281,6 +307,7 @@ fn open_session(
         format!("Couldn’t start {}: {error}", launch.program.to_string_lossy())
     })?;
     session.activity = activity;
+    session.asking = asking;
     if let Some(connection) = waiting {
         connection.started(session.group());
     }
@@ -318,6 +345,25 @@ fn write_if_same(state: State<App>, pane: &str, text: &str, stamp: Option<Stamp>
     sessions
         .get(pane)
         .is_some_and(|session| session.write_if_same(text.as_bytes(), stamp.as_ref()))
+}
+
+fn asking_of(state: &App, pane: &str) -> Option<Asking> {
+    state.sessions().get(pane)?.asking.clone()
+}
+
+/// Answers sudo's prompt with the saved password; false means it isn't waiting for that any more.
+#[tauri::command(async)]
+fn fill_sudo_password(state: State<App>, pane: &str, number: u32) -> Result<bool, String> {
+    let Some(asking) = asking_of(&state, pane) else { return Ok(false) };
+    let Some(password) = asking.password(number)? else { return Ok(false) };
+    Ok(state.sessions().get(pane).is_some_and(|session| session.fill(number, &password)))
+}
+
+/// Saves the password sudo is asking for. An empty one removes it.
+#[tauri::command(async)]
+fn save_sudo_password(state: State<App>, pane: &str, number: u32, password: String) -> Result<bool, String> {
+    let password = Zeroizing::new(password);
+    asking_of(&state, pane).map_or(Ok(false), |asking| asking.save(number, &password))
 }
 
 #[tauri::command]
@@ -518,6 +564,8 @@ fn main() {
             write_session,
             stamp_session,
             write_if_same,
+            fill_sudo_password,
+            save_sudo_password,
             acknowledge_session,
             resize_session,
             close_session,

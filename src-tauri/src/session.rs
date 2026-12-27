@@ -27,6 +27,9 @@ use nix::sys::stat::Mode;
 use nix::unistd::{Pid, tcgetpgrp};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use zeroize::Zeroizing;
+
+use crate::sudo::Asking;
 
 const READ_SIZE: usize = 64 * 1024;
 /// Enough to keep the engine busy, which is fastest for plain output.
@@ -135,6 +138,8 @@ pub struct Session {
     pid: Pid,
     id: u32,
     pub activity: Activity,
+    /// None where a password is never offered.
+    pub asking: Option<Asking>,
 }
 
 impl Session {
@@ -181,7 +186,7 @@ impl Session {
             .name("pty".into())
             .spawn(move || driver.run(emit))?;
         let id = SESSIONS.fetch_add(1, Ordering::Relaxed);
-        Ok(Self { shared, wake, master, pid, id, activity: Activity::default() })
+        Ok(Self { shared, wake, master, pid, id, activity: Activity::default(), asking: None })
     }
 
     pub fn write(&self, data: &[u8]) {
@@ -229,6 +234,22 @@ impl Session {
         shared.input.extend(data);
         shared.inputs = shared.inputs.wrapping_add(1);
         self.notify();
+        if let Some(asking) = &self.asking {
+            asking.typed();
+        }
+    }
+
+    /// Answers sudo's prompt with the saved password. False when it doesn't wait for one any more.
+    pub fn fill(&self, number: u32, password: &str) -> bool {
+        let waits = self.asking.as_ref().is_some_and(|asking| asking.take(number, self.pid));
+        if waits {
+            let line = Zeroizing::new(format!("{password}\r"));
+            let mut shared = lock(&self.shared);
+            shared.input.extend(line.as_bytes());
+            shared.inputs = shared.inputs.wrapping_add(1);
+            self.notify();
+        }
+        waits
     }
 
     /// The terminal engine has parsed this many bytes.
