@@ -87,7 +87,7 @@ export default function DockerTool() {
     <div className="contents" onKeyDown={({ key }) => key === "Escape" && control.showTerminal()}>
       <ToolHeader title="Docker" detail={`${heading(name)} · Not connected`} />
       <div role="alert" className="m-auto">
-        <EmptyState title={problem}>{state === "ended" && pane && <Button onClick={() => void control.restartPane(pane)}>Connect again</Button>}</EmptyState>
+        <EmptyState title={problem}>{state === "ended" && pane && <Button onClick={() => void control.restartPane(pane)}>Reconnect</Button>}</EmptyState>
       </div>
     </div>
   )
