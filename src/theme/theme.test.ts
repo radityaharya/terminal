@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { hexOf, hsvOf } from "@/lib/color"
-import { freeName, isPlainFont, mix, plainName, problemsOf, tokensOf } from "./theme"
+import { contrastOf, currentMatch, freeName, isPlainFont, mix, plainName, problemsOf, tokensOf } from "./theme"
 import { madeTheme } from "./made"
 
 test("colours survive the picker's own way of writing them", () => {
@@ -27,6 +27,18 @@ test("text that can't be read is named, and blocks saving only when it is really
   expect(problemsOf(faint).find(({ text }) => text.startsWith("“Text” on “Page”"))).toMatchObject({ dark: true, blocks: false })
   faint.dark.interface.foreground = "#171613"
   expect(problemsOf(faint)[0]).toMatchObject({ dark: true, blocks: true })
+})
+
+test("the find match in use stands out in any theme", () => {
+  const { dark, light } = madeTheme("own", "Own")
+  expect(currentMatch(dark, true)).toEqual([dark.interface.brand, dark.interface.brandForeground])
+  expect(contrastOf(currentMatch(light, false)[0], light.terminal.background)).toBeGreaterThanOrEqual(3)
+  const pale = structuredClone(light)
+  Object.assign(pale.interface, { brand: "#c9f25d", brandForeground: "#16140f", brandText: "#486100", panel: "#fbfaf7" })
+  Object.assign(pale.terminal, { background: "#fbfaf7", foreground: "#16140f" })
+  expect(currentMatch(pale, false)).toEqual(["#486100", "#fbfaf7"])
+  pale.interface.brandText = "#c9f25d"
+  expect(currentMatch(pale, false)).toEqual(["#16140f", "#fbfaf7"])
 })
 
 test("names stay free, short and visible", () => {

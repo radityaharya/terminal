@@ -1,7 +1,7 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
 import type { PaneSize, Stamp, Theme } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
-import { DEFAULT_THEME, mix } from "@/theme/theme"
+import { currentMatch, DEFAULT_THEME, mix } from "@/theme/theme"
 import { InputQueue } from "./input"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
@@ -30,7 +30,9 @@ function matchColor(theme: Theme, dark: boolean) {
 }
 
 export function terminalColors(theme: Theme, dark: boolean): ITheme {
-  const { interface: colors, terminal: scheme } = dark ? theme.dark : theme.light
+  const palette = dark ? theme.dark : theme.light
+  const { terminal: scheme } = palette
+  const [matchFill, matchText] = currentMatch(palette, dark)
   const [black, red, green, yellow, blue, magenta, cyan, white, ...bright] = scheme.colors
   return {
     foreground: scheme.foreground,
@@ -41,8 +43,8 @@ export function terminalColors(theme: Theme, dark: boolean): ITheme {
     selectionForeground: "",
     searchBackground: matchColor(theme, dark),
     searchForeground: scheme.foreground,
-    searchSelectedBackground: colors.brand,
-    searchSelectedForeground: colors.brandForeground,
+    searchSelectedBackground: matchFill,
+    searchSelectedForeground: matchText,
     black,
     red,
     green,
