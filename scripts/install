@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the release and installs it for this user only, under ~/.local.
-# With --no-build it installs the release that is already there, and with --undo the version before it.
-# Settings, profiles and tabs are in ~/.config and aren't touched.
+# With --no-build it installs the release that is already there, and with --undo it goes back
+# to the version before, with the settings and profiles from just before that install. The newer settings
+# are kept beside them. An install itself only copies the settings in ~/.config, and never changes them.
 set -e
 cd "$(dirname "$0")/.."
 id=app.terminal
@@ -9,11 +10,27 @@ base="$HOME/.local"
 program="$base/bin/terminal"
 entry="$base/share/applications/$id.desktop"
 icons="$base/share/icons/hicolor"
+settings="$HOME/.config/$id/settings"
 
 if [ "$1" = --undo ]; then
   [ -f "$program.previous" ] || { echo "There is no earlier version to go back to." >&2; exit 1; }
+  # A running copy could write its settings again. After an install its file shows as deleted.
+  real="$(readlink -f "$program")"
+  for process in /proc/[0-9]*; do
+    case "$(readlink "$process/exe" 2>/dev/null)" in
+      "$real" | "$real (deleted)") echo "Terminal is running. Close it, then try again. Nothing was changed." >&2; exit 1 ;;
+    esac
+  done
+  kept=
+  if [ -f "$settings.previous.json" ]; then
+    if [ -f "$settings.json" ]; then
+      kept="$settings.newer-$(date +%Y%m%d-%H%M%S).json"
+      mv "$settings.json" "$kept"
+    fi
+    mv "$settings.previous.json" "$settings.json"
+  fi
   mv "$program.previous" "$program"
-  echo "The earlier version is back. It opens at the next start."
+  echo "The earlier version is back${kept:+, with its settings. The newer settings are in $kept}."
   exit
 fi
 
@@ -26,7 +43,6 @@ fi
 if [ -f "$program" ] && ! cmp -s src-tauri/target/release/terminal "$program"; then
   cp -p "$program" "$program.previous"
   # A newer version may save settings in a form the one before can't read.
-  settings="$HOME/.config/$id/settings"
   if [ -f "$settings.json" ]; then cp -p "$settings.json" "$settings.previous.json"; fi
 fi
 install -Dm755 src-tauri/target/release/terminal "$program"

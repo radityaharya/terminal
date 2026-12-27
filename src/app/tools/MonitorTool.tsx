@@ -16,12 +16,12 @@ import { ToolHeader } from "./ToolRail"
 const EVERY = 2000
 const SOON = 500
 const ROW = 36
-const LINE = { width: 96, height: 24 }
+const LINE = { width: 64, height: 24 }
 
 /** `containers` is a text when Docker can't tell. */
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
 
-/** Asks for a sample every two seconds, and only while the window is really being drawn. */
+/** Asks for a sample every two seconds while the tool is open. */
 function useSamples(withContainers: boolean) {
   const control = useControl()
   const [seen, setSeen] = useState<Seen | null>(null)
@@ -42,7 +42,6 @@ function useSamples(withContainers: boolean) {
       const containers = usage && !usage.ok ? usage.error.message : now && before && containerRows(now, before, sample.value.cores)
       before = now
       setSeen((last) => ({ sample: sample.value, containers, history: remember(last?.history ?? noHistory, sample.value) }))
-      // A minimised window gets no frames, so the next sample waits until someone can see it.
       timer = setTimeout(() => {
         frame = requestAnimationFrame(() => void look())
       }, first ? SOON : EVERY)
@@ -129,10 +128,10 @@ function Figure({ name, value, detail, title = detail, values, top }: { name: st
         <span className="text-label">{name}</span>
         {detail && <span className="truncate text-caption text-muted-foreground">{detail}</span>}
       </dt>
-      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-24 shrink-0 overflow-visible">
+      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible">
         <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
-      <dd className="w-20 shrink-0 text-right font-mono text-meta">{value}</dd>
+      <dd className="w-18 shrink-0 text-right font-mono text-meta">{value}</dd>
     </div>
   )
 }
@@ -152,10 +151,11 @@ function Usage({ rows: given, sort, onSort, query }: { rows: UsageRow[] | string
   const note = typeof given === "string" ? given : rows === null ? "Reading containers" : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
   return (
     <>
-      <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-12 pl-4 text-caption text-muted-foreground">
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-4 text-caption text-muted-foreground">
         <span className="flex-1">Name</span>
         <SortButton name="CPU" on={sort === "cpu"} onClick={() => onSort("cpu")} />
         <SortButton name="Memory" on={sort === "memory"} onClick={() => onSort("memory")} />
+        <span className="w-8 shrink-0" />
       </div>
       {shown.length === 0 ? (
         <EmptyState title={note} />
