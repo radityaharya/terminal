@@ -176,9 +176,10 @@ fn options(hop: &Hop, report: &str, proxy: Option<&str>) -> Vec<String> {
     args
 }
 
-/// One word for a POSIX shell, which is what ssh hands a ProxyCommand to.
+/// One word for the shell ssh hands a ProxyCommand to, which is the user's own. A quote is closed
+/// and written in double quotes, because fish reads `\'` inside single quotes its own way.
 pub fn quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
+    format!("'{}'", word.replace('\'', r#"'"'"'"#))
 }
 
 /// zsh reads this before the user's own files, which it then loads unchanged.
@@ -273,6 +274,20 @@ mod tests {
         assert!(hosts(&profiles[0], &profiles).unwrap_err().contains("circle"));
         assert!(hosts(&server("d", &["a"]), &profiles).unwrap_err().contains("circle"));
         assert!(hosts(&profiles[2], &profiles).unwrap_err().contains("deleted"));
+    }
+
+    #[test]
+    fn fish_splits_a_nested_proxy_as_sh_does() {
+        let profiles = [server("a", &[]), server("b", &["a"]), server("c", &["b"])];
+        let launch = launch(Some(&profiles[2].target), &profiles, None, Path::new("/zsh")).unwrap();
+        let args: Vec<_> = launch.args.into_iter().map(|arg| arg.into_string().unwrap()).collect();
+        let line = args.iter().find_map(|arg| arg.strip_prefix("ProxyCommand=")).unwrap();
+        let split = |shell: &str| {
+            let script = format!("printf '%s\\n' {line}");
+            std::process::Command::new(shell).args(["-c", &script]).output().ok().map(|done| done.stdout)
+        };
+        let Some(fish) = split("fish") else { return eprintln!("fish isn't installed") };
+        assert_eq!(String::from_utf8_lossy(&fish), String::from_utf8_lossy(&split("sh").unwrap()));
     }
 
     #[test]

@@ -166,9 +166,14 @@ function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, optio
 
 export const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
 
+/** Comes with the app, so it is there on every computer. */
+const BUNDLED_FONT = "JetBrains Mono"
+
+const useInstalledFonts = () => useQuery({ queryKey: ["fonts"], queryFn: useControl().listFonts, staleTime: Number.POSITIVE_INFINITY }).data ?? []
+
 export function useFontFamilies(current: string): string[] {
-  const { data: fonts = [] } = useQuery({ queryKey: ["fonts"], queryFn: useControl().listFonts, staleTime: Number.POSITIVE_INFINITY })
-  return [...new Set([current, ...fonts])].sort((a, b) => a.localeCompare(b))
+  const fonts = useInstalledFonts()
+  return [...new Set([current, BUNDLED_FONT, ...fonts])].sort((a, b) => a.localeCompare(b))
 }
 
 function Appearance() {
@@ -176,7 +181,10 @@ function Appearance() {
   const themes = useApp((state) => state.settings.themes)
   const defaultTheme = useApp((state) => state.defaultTheme)
   const theme = useApp(themeOf)
-  const families = useFontFamilies(useApp((state) => state.settings.fontFamily))
+  const font = useApp((state) => state.settings.fontFamily)
+  const families = useFontFamilies(font)
+  const installed = useInstalledFonts()
+  const absent = installed.length > 0 && ![BUNDLED_FONT, "monospace", ...installed].includes(font)
   return (
     <>
       <ChoiceSetting
@@ -207,7 +215,7 @@ function Appearance() {
         </Setting>
       ) : (
         <>
-          <ChoiceSetting setting="fontFamily" label="Font" className="w-72" options={families.map((value) => ({ value, label: value }))} />
+          <ChoiceSetting setting="fontFamily" label="Font" detail={absent ? `Not among your monospace fonts. If it isn’t installed, ${BUNDLED_FONT} is used.` : undefined} className="w-72" options={families.map((value) => ({ value, label: value }))} />
           <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
           <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
           <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />

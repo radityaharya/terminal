@@ -91,7 +91,8 @@ struct CommandLine {
 const USAGE: &str = "\
 terminal               open a window, or a tab in the open one
 terminal --profile ID  open a saved profile in a tab
-terminal COMMAND ...   run a command in a tab; -e or -- may come first";
+terminal COMMAND ...   run a command in a tab; -e or -- may come first
+terminal --version     say which version this is";
 
 /// What these arguments ask for, if anything, or None for an option that doesn't exist.
 /// Started from a folder other than home, a plain shell opens there. The desktop may start programs in /.
@@ -249,6 +250,10 @@ fn open_session(
             message.push(DATA);
             message.extend(data);
             let mut open = channel.send(InvokeResponseBody::Raw(message)).is_ok();
+            // A shell's next prompt is output too, whether or not it sets a title.
+            if local && let Some(path) = session::moved(pid, &mut directory) {
+                open &= send_event(SessionEvent::WorkingDirectory { path: path.display().to_string() });
+            }
             for mark in marks {
                 open &= match mark {
                     Mark::Connected => {
@@ -261,18 +266,6 @@ fn open_session(
                     Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
                     Mark::CommandFinished(code) => {
                         send_event(SessionEvent::CommandFinished { code })
-                    }
-                    Mark::Title => {
-                        let now = session::working_directory(pid).filter(|_| local);
-                        if now.is_none() || now == directory {
-                            true
-                        } else {
-                            directory = now;
-                            let path = directory.as_ref().map(|path| path.display().to_string());
-                            send_event(SessionEvent::WorkingDirectory {
-                                path: path.unwrap_or_default(),
-                            })
-                        }
                     }
                 };
             }
@@ -464,6 +457,10 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
 fn main() {
     let args: Vec<String> =
         std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()).collect();
+    if args.get(1).is_some_and(|arg| arg == "--version") {
+        println!("terminal {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let cwd = std::env::current_dir().unwrap_or_else(|_| config::home());
     let Some(opened_with) = command_line(&args, cwd.display().to_string()) else {
         println!("{USAGE}");

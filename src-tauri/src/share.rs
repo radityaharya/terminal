@@ -3,11 +3,11 @@
 //! control socket. When the user's ssh config shares connections already, theirs is used and never ended.
 
 use std::collections::HashMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File};
 use std::io::{ErrorKind, Read};
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use nix::unistd::{Pid, Uid};
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
 use tokio::net::UnixListener;
 
@@ -124,7 +124,7 @@ fn value<'a>(config: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Runs a proxy in the user's shell, as ssh does.
-const DEAF: &str = r#"2>/dev/tty sh -c 'trap "" HUP; exec "${SHELL:-/bin/sh}" -c "exec $1"' sh"#;
+const DEAF: &str = r#"sh -c 'trap "" HUP; exec "${SHELL:-/bin/sh}" -c "exec $1"' sh"#;
 
 /// An ssh that shares its connection drops what its proxy says, such as why a jump host was refused.
 /// This is the same proxy, saying it in the terminal. It also stays when its pane is hung up, as the
@@ -140,7 +140,8 @@ fn heard(config: &str) -> Option<String> {
         }
         _ => return None,
     };
-    Some(format!("ProxyCommand={DEAF} {}", quote(&proxy)))
+    // The redirection comes last, as fish refuses one before a command.
+    Some(format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote(&proxy)))
 }
 
 /// What the config says about sharing: the socket, and whether ssh may make it.
@@ -346,13 +347,12 @@ pub struct Shares {
 
 impl Shares {
     pub fn new() -> Self {
-        let base = std::env::var_os("XDG_RUNTIME_DIR").map(|runtime| PathBuf::from(runtime).join("terminal-ssh"));
-        let folder = base.and_then(|base| {
-            let made = own_folder(&base).inspect_err(|error| eprintln!("Connections can’t be shared: {error}")).ok()?;
+        let base = runtime_base(std::env::var_os("XDG_RUNTIME_DIR"));
+        let made = own_folder(&base).inspect_err(|error| eprintln!("Connections can’t be shared: {error}"));
+        let folder = made.ok().inspect(|made| {
             let own = made.0.clone();
             // What an app that crashed has left.
             thread::spawn(move || sweep_others(&base, &own));
-            Some(made)
         });
         Self { folder, known: Mutex::default(), next: AtomicU32::new(1) }
     }
@@ -400,10 +400,24 @@ impl Shares {
     }
 }
 
+/// Where the control sockets go. Some systems set no XDG_RUNTIME_DIR, so then it is in /tmp,
+/// whatever TMPDIR says: a socket's path may only be short.
+fn runtime_base(runtime: Option<OsString>) -> PathBuf {
+    match runtime.filter(|runtime| !runtime.is_empty()) {
+        Some(runtime) => PathBuf::from(runtime).join("terminal-ssh"),
+        None => Path::new("/tmp").join(format!("terminal-ssh-{}", Uid::current())),
+    }
+}
+
 fn own_folder(base: &Path) -> std::io::Result<(PathBuf, File)> {
     match DirBuilder::new().mode(0o700).create(base) {
         Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
         _ => {}
+    }
+    // In a shared temporary folder, someone else could have made it first.
+    let found = fs::symlink_metadata(base)?;
+    if !found.is_dir() || found.uid() != Uid::current().as_raw() || found.mode() & 0o077 != 0 {
+        return Err(std::io::Error::other(format!("{} isn’t a private folder of yours", base.display())));
     }
     let folder = tempfile::Builder::new().prefix("").rand_bytes(6).permissions(PermissionsExt::from_mode(0o700)).tempdir_in(base)?.keep();
     // Held as long as the app runs, so another one knows this folder is in use.
@@ -447,12 +461,28 @@ mod tests {
     }
 
     #[test]
+    fn sockets_go_only_in_a_private_folder() {
+        assert_eq!(runtime_base(Some("/run/user/7".into())), Path::new("/run/user/7/terminal-ssh"));
+        for unset in [None, Some("".into())] {
+            assert!(runtime_base(unset).starts_with("/tmp"));
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let base = folder.path().join("base");
+        assert!(own_folder(&base).is_ok());
+        fs::set_permissions(&base, PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(own_folder(&base).is_err());
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(folder.path(), &link).unwrap();
+        assert!(own_folder(&link).is_err());
+    }
+
+    #[test]
     fn a_proxy_is_heard_in_the_terminal() {
         assert_eq!(heard("user me\nproxycommand none\n"), None);
-        assert_eq!(heard("proxycommand nc -x p %h %p\n").unwrap(), format!("ProxyCommand={DEAF} 'nc -x p %h %p'"));
-        assert_eq!(heard("proxyjump gate\n").unwrap(), format!("ProxyCommand={DEAF} {}", quote("ssh -W '[%h]:%p' -- 'ssh://gate'")));
+        assert_eq!(heard("proxycommand nc -x p %h %p\n").unwrap(), format!("ProxyCommand={DEAF} 'nc -x p %h %p' 2>/dev/tty"));
+        assert_eq!(heard("proxyjump gate\n").unwrap(), format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote("ssh -W '[%h]:%p' -- 'ssh://gate'")));
         let two = heard("proxyjump me@gate:2201,mid\n").unwrap();
-        assert_eq!(two, format!("ProxyCommand={DEAF} {}", quote("ssh -J 'me@gate:2201' -W '[%h]:%p' -- 'ssh://mid'")));
+        assert_eq!(two, format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote("ssh -J 'me@gate:2201' -W '[%h]:%p' -- 'ssh://mid'")));
     }
 
     #[test]
@@ -463,16 +493,17 @@ mod tests {
 
     #[test]
     fn only_folders_nobody_holds_are_swept() {
-        let base = tempfile::tempdir().unwrap();
-        let (live, lock) = own_folder(base.path()).unwrap();
-        let (own, _own) = own_folder(base.path()).unwrap();
-        sweep_others(base.path(), &own);
+        let folder = tempfile::tempdir().unwrap();
+        let base = folder.path().join("base");
+        let (live, lock) = own_folder(&base).unwrap();
+        let (own, _own) = own_folder(&base).unwrap();
+        sweep_others(&base, &own);
         assert!(live.exists() && own.exists());
         drop(lock);
         // Another test may be starting a program, which holds a copy of the lock for a moment.
         let deadline = Instant::now() + SOON;
         while live.exists() && Instant::now() < deadline {
-            sweep_others(base.path(), &own);
+            sweep_others(&base, &own);
             thread::sleep(Duration::from_millis(20));
         }
         assert!(!live.exists() && own.exists());

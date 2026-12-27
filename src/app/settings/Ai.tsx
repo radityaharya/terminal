@@ -60,7 +60,7 @@ export function Ai() {
       >
         <Input
           id="ai-address"
-          placeholder="http://127.0.0.1:8317/v1"
+          placeholder="http://127.0.0.1:11434/v1"
           value={address ?? ai.baseUrl}
           aria-invalid={!valid}
           onChange={(event) => setAddress(event.target.value)}

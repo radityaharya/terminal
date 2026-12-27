@@ -104,7 +104,9 @@ fn with_entry<T>(
 ) -> Result<T, String> {
     let entry = Keyring::new()
         .and_then(|store| store.build(SERVICE, &base.origin().ascii_serialization(), None));
-    entry.and_then(run).map_err(|error| format!("The system keyring didn’t work: {error}"))
+    entry.and_then(run).map_err(|error| {
+        format!("The system keyring didn’t work: {error}. It needs a Secret Service, such as GNOME Keyring or KWallet, that is unlocked.")
+    })
 }
 
 fn read_key(base: &Url) -> Result<Option<String>, String> {
@@ -120,6 +122,23 @@ async fn in_background<T: Send + 'static>(
     run: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     spawn_blocking(run).await.map_err(|error| error.to_string())?
+}
+
+/// The key to send, and why there is none if the keyring couldn't say. Many servers need no key,
+/// so they work without a keyring too.
+fn usable(read: Result<Option<String>, String>) -> (Option<String>, Option<String>) {
+    match read {
+        Ok(key) => (key, None),
+        Err(trouble) => (None, Some(trouble)),
+    }
+}
+
+/// A server that wanted a key is told apart from one that simply refused.
+fn explained(mut error: ChatError, trouble: Option<&String>) -> ChatError {
+    if let (Some(401 | 403), Some(trouble)) = (error.status, trouble) {
+        error.message = format!("{} {trouble}", error.message);
+    }
+    error
 }
 
 #[tauri::command]
@@ -229,7 +248,7 @@ fn parse_models(body: &Value) -> Option<Vec<Model>> {
 pub async fn list_ai_models(base_url: String) -> Result<Vec<Model>, ChatError> {
     let base = base(&base_url).map_err(ChatError::new)?;
     let keyed = base.clone();
-    let key = in_background(move || read_key(&keyed)).await.map_err(ChatError::new)?;
+    let (key, trouble) = usable(in_background(move || read_key(&keyed)).await);
     let client = client().map_err(ChatError::new)?;
     let mut last = ChatError::new("The server has no model list.");
     // CLIProxyAPI adds each model's reasoning levels when asked this way. Others ignore it.
@@ -239,7 +258,7 @@ pub async fn list_ai_models(base_url: String) -> Result<Vec<Model>, ChatError> {
         let request = authorized(client.get(url).timeout(LIST_TIMEOUT), key.as_ref());
         let response = request.send().await.map_err(|error| unreachable(&base, &error))?;
         if !response.status().is_success() {
-            last = refusal(response).await;
+            last = explained(refusal(response).await, trouble.as_ref());
             continue;
         }
         let body = limited(response).await.unwrap_or_default();
@@ -328,13 +347,13 @@ fn read_chunk(data: &str, reason: &mut Option<String>) -> Result<Vec<ChatEvent>,
 async fn reply(request: ChatRequest, send: impl Fn(ChatEvent) -> bool) -> Result<(), ChatError> {
     let base = base(&request.base_url).map_err(ChatError::new)?;
     let keyed = base.clone();
-    let key = in_background(move || read_key(&keyed)).await.map_err(ChatError::new)?;
+    let (key, trouble) = usable(in_background(move || read_key(&keyed)).await);
     let client = client().map_err(ChatError::new)?;
     let post = client.post(endpoint(&base, "chat/completions")).json(&body(&request));
     let sent = authorized(post, key.as_ref()).send().await;
     let mut response = sent.map_err(|error| unreachable(&base, &error))?;
     if !response.status().is_success() {
-        return Err(refusal(response).await);
+        return Err(explained(refusal(response).await, trouble.as_ref()));
     }
     let mut events = Events::default();
     let mut reason = None;
@@ -398,6 +417,16 @@ mod tests {
         for url in ["", "localhost", "file:///etc/passwd", "https://me:secret@example.test/v1"] {
             assert!(base(url).is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn a_keyring_that_fails_only_shows_when_a_key_was_wanted() {
+        let (key, trouble) = usable(Err("No keyring.".into()));
+        assert_eq!(key, None);
+        let refused = |status| ChatError { status: Some(status), ..ChatError::new("No.") };
+        assert_eq!(explained(refused(401), trouble.as_ref()).message, "No. No keyring.");
+        assert_eq!(explained(refused(500), trouble.as_ref()).message, "No.");
+        assert_eq!(explained(refused(401), None).message, "No.");
     }
 
     #[test]

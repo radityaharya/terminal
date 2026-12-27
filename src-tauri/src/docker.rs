@@ -176,10 +176,19 @@ impl Place {
     }
 }
 
-/// `DOCKER_HOST` when it names a socket.
+/// `DOCKER_HOST` when it names a socket. A rootless Docker has its own in the user's runtime folder.
 fn socket() -> PathBuf {
     let host = std::env::var("DOCKER_HOST").unwrap_or_default();
-    host.strip_prefix("unix://").map_or_else(|| SOCKET.into(), PathBuf::from)
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    socket_for(&host, Path::new(SOCKET), runtime.as_deref())
+}
+
+fn socket_for(host: &str, system: &Path, runtime: Option<&Path>) -> PathBuf {
+    if let Some(path) = host.strip_prefix("unix://") {
+        return path.into();
+    }
+    let rootless = runtime.map(|runtime| runtime.join("docker.sock")).filter(|path| path.exists());
+    rootless.filter(|_| !system.exists()).unwrap_or_else(|| system.into())
 }
 
 fn client(socket: &Path) -> Result<Client, String> {
@@ -191,9 +200,14 @@ fn unreachable(socket: &Path) -> String {
         Err(std::io::ErrorKind::PermissionDenied) => {
             "You may not use Docker. Add your user to the docker group, then log in again.".into()
         }
+        Err(std::io::ErrorKind::NotFound) if !installed() => "Docker isn’t installed on this computer.".into(),
         Err(_) => "Docker isn’t running. Start it, then try again.".into(),
         Ok(_) => "The connection to Docker broke off.".into(),
     }
+}
+
+fn installed() -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("docker").is_file()))
 }
 
 async fn call(place: &Place, method: Method, path: &str, timeout: Option<Duration>) -> Result<Response, String> {
@@ -696,6 +710,20 @@ mod tests {
         bytes.extend((text.len() as u32).to_be_bytes());
         bytes.extend(text.as_bytes());
         bytes
+    }
+
+    #[test]
+    fn a_rootless_socket_is_used_only_without_the_system_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let system = folder.path().join("system.sock");
+        let rootless = folder.path().join("docker.sock");
+        let found = || socket_for("", &system, Some(folder.path()));
+        assert_eq!(found(), system);
+        std::fs::write(&rootless, "").unwrap();
+        assert_eq!(found(), rootless);
+        std::fs::write(&system, "").unwrap();
+        assert_eq!(found(), system);
+        assert_eq!(socket_for("unix:///a.sock", &system, None), Path::new("/a.sock"));
     }
 
     #[test]

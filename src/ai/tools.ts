@@ -333,17 +333,13 @@ export const TOOLS = {
     },
   },
   delete_profile: {
-    description: "Deletes a saved profile.",
+    description: "Deletes a saved profile. The app asks the user again first.",
     parameters: { id: text("The profile's id") },
     required: ["id"],
     asks: always,
     label: () => "Delete a profile",
     detail: (args) => string(args.id),
-    run: ({ control }, args) => {
-      const { profiles } = control.store.getState().settings
-      const left = profiles.filter((profile) => profile.id !== args.id)
-      return left.length === profiles.length ? failed("notFound", "There is no such profile.") : control.changeSettings({ profiles: left })
-    },
+    run: ({ control }, args) => control.deleteProfile(string(args.id)),
   },
   list_docker: {
     description: "Lists Docker containers, images, volumes and networks of one machine, with their ids, states, compose projects and what uses them.",

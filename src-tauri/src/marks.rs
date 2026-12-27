@@ -15,8 +15,6 @@ pub enum Mark {
     Hop(usize),
     CommandStarted,
     CommandFinished(Option<i32>),
-    /// The title changed, which shells do at each prompt.
-    Title,
 }
 
 #[derive(Default)]
@@ -81,7 +79,6 @@ fn parse(body: &[u8]) -> Option<Mark> {
     }
     let (code, rest) = body.split_once(';')?;
     match code {
-        "0" | "2" => Some(Mark::Title),
         "133" => {
             let mut parts = rest.split(';');
             match parts.next()? {
@@ -106,7 +103,7 @@ mod tests {
         );
         assert_eq!(
             marks,
-            [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Title, Mark::Hop(1), Mark::Connected]
+            [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Hop(1), Mark::Connected]
         );
     }
 

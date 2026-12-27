@@ -279,6 +279,13 @@ pub fn working_directory(pid: Pid) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
 }
 
+/// The directory, when it isn't the one last seen.
+pub fn moved(pid: Pid, seen: &mut Option<PathBuf>) -> Option<PathBuf> {
+    let now = working_directory(pid).filter(|now| seen.as_ref() != Some(now))?;
+    *seen = Some(now.clone());
+    Some(now)
+}
+
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -644,6 +651,18 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         drop(session);
         wait_until("the program outlived its session", || !alive(pid));
+    }
+
+    #[test]
+    fn a_change_of_directory_is_seen_once_without_a_title() {
+        let (session, receiver) = shell("cd /; echo one; read line; cd /usr; echo two; read line");
+        let mut seen = None;
+        read_until(&session, &receiver, "one");
+        assert_eq!(moved(session.pid, &mut seen), Some("/".into()));
+        assert_eq!(moved(session.pid, &mut seen), None);
+        session.write(b"\n");
+        read_until(&session, &receiver, "two");
+        assert_eq!(moved(session.pid, &mut seen), Some("/usr".into()));
     }
 
     #[test]

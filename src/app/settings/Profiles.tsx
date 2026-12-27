@@ -34,15 +34,6 @@ export function Profiles() {
   const save = (next: Profile[]) => void control.changeSettings({ profiles: next }).then((result) => control.report(result))
   const add = () =>
     setEditing({ id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH })
-  const remove = async (profile: Profile) => {
-    const confirmed = await control.ask({
-      title: `Delete ${profile.name}?`,
-      detail: "Open tabs keep running. The server itself isn’t touched.",
-      confirm: "Delete profile",
-      safe: true,
-    })
-    if (confirmed) save(control.store.getState().settings.profiles.filter((other) => other.id !== profile.id))
-  }
 
   return (
     <>
@@ -67,7 +58,7 @@ export function Profiles() {
               <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing(profile)}>
                 <Pencil />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void remove(profile)}>
+              <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void control.deleteProfile(profile.id).then((result) => control.report(result))}>
                 <Trash2 />
               </Button>
             </div>
