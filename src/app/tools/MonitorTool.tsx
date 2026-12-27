@@ -7,6 +7,7 @@ import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
+import { untilShown } from "../minimise"
 import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
@@ -44,8 +45,10 @@ function useSamples(machine: Machine, withContainers: boolean) {
       const containers = usage && !usage.ok ? usage.error.message : now && before && containerRows(now, before, sample.value.cores)
       before = now
       setSeen((last) => ({ sample: sample.value, containers, history: remember(last?.history ?? noHistory, sample.value) }))
-      timer = setTimeout(() => {
-        frame = requestAnimationFrame(() => void look())
+      // Nothing is read while the window is minimised or the web view draws no frames.
+      timer = setTimeout(async () => {
+        await untilShown()
+        if (on) frame = requestAnimationFrame(() => void look())
       }, first ? SOON : EVERY)
     }
     setProblem(null)
