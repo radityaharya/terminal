@@ -70,16 +70,16 @@ export function Shortcuts() {
           )}
           <div className="group flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
-            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {keysOf(id, settings).map((keys) => (
-              <span key={keys} className="flex items-center">
+              <span key={keys} className="group/keys relative flex items-center">
                 <Kbd keys={keys} />
                 <Button
                   variant="ghost"
                   size="mini"
                   aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
                   title="Remove"
-                  className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                  className="absolute inset-0 m-auto w-full min-w-mini bg-card opacity-0 group-hover/keys:opacity-100 hover:bg-muted focus-visible:opacity-100"
                   onClick={() => save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })}
                 >
                   <X />
