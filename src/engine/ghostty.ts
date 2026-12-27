@@ -1,6 +1,7 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
 import type { ColorScheme, PaneSize, Stamp } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
+import { InputQueue } from "./input"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
 /** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
@@ -86,9 +87,9 @@ class GhosttyPane implements PaneEngine {
   private found: FindResult = { index: -1, count: 0 }
   private fitFrame = 0
   private unacknowledged = 0
-  private outgoing: Uint8Array[] = []
-  private onlyReplies = true
-  private sending: Promise<void> | null = null
+  private readonly input = new InputQueue(async (data, reply) => {
+    if (!this.disposed) await this.backend.writeSession(this.pane, data, reply)
+  })
   private running = false
   private ended = false
   private wantsFocus = false
@@ -131,7 +132,7 @@ class GhosttyPane implements PaneEngine {
     terminal.loadAddon(this.search)
     terminal.open(this.host)
     terminal.onData((data) => this.receiveInput(data))
-    terminal.onBinary((data) => this.queue(Uint8Array.from(data, (char) => char.charCodeAt(0))))
+    terminal.onBinary((data) => this.input.add(Uint8Array.from(data, (char) => char.charCodeAt(0))))
     terminal.onResize(() => this.sendSize())
     terminal.onFontMetricsChange(() => this.queueFit())
     terminal.onTitleChange((title) => this.hooks.title(title))
@@ -192,7 +193,7 @@ class GhosttyPane implements PaneEngine {
     await this.ready
     if (this.disposed) return
     this.unacknowledged = 0
-    this.outgoing = []
+    this.input.clear()
     this.ended = false
     if (this.running) await this.backend.closeSession(this.pane)
     this.running = true
@@ -236,48 +237,23 @@ class GhosttyPane implements PaneEngine {
     }
     const reply = TERMINAL_REPLY.test(data)
     if (!reply) this.hooks.typed(data)
-    this.queue(encoder.encode(data), reply)
-  }
-
-  /** One write at a time keeps the order; keys typed meanwhile go together. */
-  private queue(data: Uint8Array, reply = false) {
-    this.outgoing.push(data)
-    this.onlyReplies &&= reply
-    if (!this.sending) this.sending = this.flush()
-  }
-
-  private async flush() {
-    while (this.outgoing.length > 0 && !this.disposed) {
-      const parts = this.outgoing
-      const reply = this.onlyReplies
-      this.outgoing = []
-      this.onlyReplies = true
-      const only = parts.length === 1 ? parts[0] : new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
-      if (parts.length > 1) {
-        let at = 0
-        for (const part of parts) {
-          only.set(part, at)
-          at += part.length
-        }
-      }
-      // A failed write means the program just ended, which arrives as its own event.
-      await this.backend.writeSession(this.pane, only, reply).catch(() => {})
-    }
-    this.sending = null
+    this.input.add(encoder.encode(data), reply)
   }
 
   send(text: string) {
-    this.queue(encoder.encode(text))
+    this.input.add(encoder.encode(text))
   }
 
   async sendIfSame(text: string, stamp: Stamp | null) {
     // What the user typed before this has to count, so it goes first.
-    while (this.sending) await this.sending
+    await this.input.empty()
     return !this.disposed && this.backend.writeIfSame(this.pane, text, stamp)
   }
 
-  paste(text: string) {
-    this.terminal?.paste(text)
+  paste(text: string | Promise<string>) {
+    return this.input.hold(text, (ready) => {
+      if (ready && !this.disposed) this.terminal?.paste(ready)
+    })
   }
 
   selection() {

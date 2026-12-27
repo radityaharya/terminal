@@ -63,7 +63,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
       setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
     }
     return {
-      attach: nothing, detach: nothing, start: async () => {}, paste: nothing, selection: () => "", clearSelection: nothing, selectAll: nothing,
+      attach: nothing, detach: nothing, start: async () => {}, paste: async () => {}, selection: () => "", clearSelection: nothing, selectAll: nothing,
       send,
       sendIfSame: async (text, stamp) => {
         if (stamp?.inputs !== happened[id]) return false

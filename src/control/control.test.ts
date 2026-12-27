@@ -80,8 +80,8 @@ async function open(options: { tabs?: SavedTabs; startError?: string; openedWith
         pane.sent += text
       },
       sendIfSame: async () => false,
-      paste: (text) => {
-        pane.sent += `<${text}>`
+      paste: async (text) => {
+        pane.sent += `<${await text}>`
       },
       selection: () => (id === "pane-1" ? "chosen" : ""),
       clearSelection: nothing,

@@ -34,7 +34,8 @@ export interface PaneEngine {
   send(text: string): void
   /** Sends only if the pane is still what it was at the stamp, and says whether it did. */
   sendIfSame(text: string, stamp: Stamp | null): Promise<boolean>
-  paste(text: string): void
+  /** What is typed after this waits until the text is there and sent. */
+  paste(text: string | Promise<string>): Promise<void>
   selection(): string
   clearSelection(): void
   selectAll(): void

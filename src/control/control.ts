@@ -60,6 +60,17 @@ const REMOVALS: Record<DockerKind, (name: string) => { title: string; detail: st
   project: (name) => ({ title: "Take down this project?", detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
 }
 
+/** Typing waits for a paste, so a program that never hands over its clipboard may not hold it for long. */
+const CLIPBOARD_TIME = 3000
+
+function inTime<T>(work: Promise<T>, time: number, late: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(late)), time)
+  })
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer))
+}
+
 export const isFailure = (code: number | null): code is number => code !== null && code !== 0 && code !== INTERRUPTED
 
 /** Escape sequences for keys that `sendKeys` names. */
@@ -544,7 +555,7 @@ export class Control {
   async paste(pane: string, text?: string): Promise<Result> {
     const engine = this.engines.get(pane)
     if (!engine) return failed("notFound", "There is no such pane.")
-    return this.attempt(async () => engine.paste(text ?? (await this.backend.readClipboard())))
+    return this.attempt(() => engine.paste(text ?? inTime(this.backend.readClipboard(), CLIPBOARD_TIME, "The clipboard didn’t answer, so nothing was pasted.")))
   }
 
   takesMouse(pane: string): boolean {
