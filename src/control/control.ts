@@ -765,9 +765,23 @@ export class Control {
     this.applyLook()
   }
 
-  discardDraft() {
+  private endDraft() {
     this.store.setState({ draft: null })
     this.applyLook()
+  }
+
+  /** Whether nothing would be lost with the draft, or the user lets it go. */
+  private async mayDiscard(): Promise<boolean> {
+    const { draft } = this.store.getState()
+    if (!draft?.changed) return true
+    return this.ask({ title: "Discard your changes?", detail: `Your changes to “${draft.theme.name}” aren’t saved and can’t be brought back.`, confirm: "Discard changes", safe: true })
+  }
+
+  /** Closes the editor without saving. */
+  async discardDraft(): Promise<Result> {
+    if (!(await this.mayDiscard())) return failed("refused", "The changes were kept.")
+    this.endDraft()
+    return done()
   }
 
   /** Keeps the edited theme and uses it. */
@@ -786,7 +800,7 @@ export class Control {
     if (!saved.ok) return saved
     if (!this.theme(theme.id)) return failed("failed", "The theme couldn’t be saved, because a value in it isn’t allowed.")
     // Something may have changed while it was being written.
-    if (this.store.getState().draft === draft) this.discardDraft()
+    if (this.store.getState().draft === draft) this.endDraft()
     return done()
   }
 
@@ -1047,6 +1061,7 @@ export class Control {
   }
 
   async quit(): Promise<Result> {
+    if (!(await this.mayDiscard())) return failed("refused", "The window was kept open.")
     const { panes } = this.store.getState()
     if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")
     await this.saveNow()

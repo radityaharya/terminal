@@ -16,7 +16,7 @@ async function open(themes: Theme[] = [dusk]) {
     appearance: "dark", theme: DEFAULT_THEME, themes, fontFamily: "JetBrains Mono", fontSize: 13, fontWeight: 500, fontWeightBold: 700,
     tabLayout: "top", sidebar: true, shortcuts: {}, profiles: [], restoreTabs: false, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
   } as unknown as Settings
-  const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0 }
+  const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0, quits: 0 }
   const backend: Partial<Backend> = {
     startup: async () => ({ settings, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
     saveSettings: async (next) => {
@@ -24,6 +24,8 @@ async function open(themes: Theme[] = [dusk]) {
       return next
     },
     saveTabs: async () => {},
+    busySessions: async () => [],
+    quit: async () => void fake.quits++,
     importTheme: async () => {
       if (fake.file instanceof Error) throw fake.file
       return fake.file
@@ -100,8 +102,34 @@ test("a draft shows only in its editor, and waits there with its changes", async
   // Editing something else must not lose it.
   value(control.editTheme(DEFAULT_THEME))
   expect(store.getState().draft?.theme.name).toBe("Dusk, later")
-  control.discardDraft()
   expect(store.getState().settings.themes).toEqual([dusk])
+})
+
+test("only a changed draft asks before it is dropped, and switching themes keeps it", async () => {
+  const { control, store, fake } = await open()
+  const answer = async (leaving: Promise<Result<unknown>>, accepted: boolean) => {
+    expect(store.getState().question).toMatchObject({ title: "Discard your changes?", safe: true })
+    store.getState().question?.answer(accepted)
+    return code(await leaving)
+  }
+  value(control.editTheme("dusk"))
+  value(await control.discardDraft())
+  expect(store.getState().draft).toBeNull()
+  value(control.editTheme("dusk"))
+  value(await control.quit())
+  expect(fake.quits).toBe(1)
+
+  value(control.changeDraft({ name: "Kept" }))
+  value(await control.chooseTheme("dusk"))
+  value(await control.chooseTheme(DEFAULT_THEME))
+  expect(await answer(control.discardDraft(), false)).toBe("refused")
+  expect(await answer(control.quit(), false)).toBe("refused")
+  expect(store.getState().draft?.theme.name).toBe("Kept")
+  expect(fake.quits).toBe(1)
+  expect(await answer(control.quit(), true)).toBe("ok")
+  expect(fake.quits).toBe(2)
+  expect(await answer(control.discardDraft(), true)).toBe("ok")
+  expect(store.getState().draft).toBeNull()
 })
 
 test("a theme nobody could read, or without a name, isn't saved", async () => {

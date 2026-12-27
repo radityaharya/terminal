@@ -132,7 +132,7 @@ export function problemsOf(theme: Theme): Problem[] {
     .map(({ dark, ratio, wanted, what, vital }) => ({
       dark,
       blocks: vital && ratio < READABLE,
-      text: `${what} is hard to read in ${dark ? "dark" : "light"}: ${(Math.floor(ratio * 10) / 10).toFixed(1)} of ${wanted}.`,
+      text: `${what} is hard to read in ${dark ? "dark" : "light"}: contrast ${(Math.floor(ratio * 10) / 10).toFixed(1)}, needs ${wanted}.`,
     }))
 }
 

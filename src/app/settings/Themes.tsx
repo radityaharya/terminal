@@ -28,7 +28,7 @@ function List() {
   const remove = async (theme: Theme) => {
     const confirmed = await control.ask({
       title: `Delete ${theme.name}?`,
-      detail: theme.id === used ? "The default theme’s theme takes its place." : "The theme in use stays as it is.",
+      detail: theme.id === used ? "The built-in theme takes its place." : "The theme in use stays as it is.",
       confirm: "Delete theme",
       safe: true,
     })
@@ -37,7 +37,7 @@ function List() {
   return (
     <>
       <Toolbar>
-        <p className="text-ui text-muted-foreground">Colours for the app and the terminal, in dark and light.</p>
+        <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">Colours for the app and the terminal, in dark and light.</p>
         <Button variant="outline" onClick={() => void control.importTheme().then(report)}>
           <Import /> Import theme
         </Button>
@@ -92,7 +92,9 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
   const palette = theme[mode]
   const top = useRef<HTMLDivElement>(null)
   const problems = useMemo(() => problemsOf(theme), [theme])
-  const blocked = problems.some(({ blocks }) => blocks)
+  const blocking = problems.find(({ blocks }) => blocks)
+  const others = problems.filter((problem) => problem !== blocking)
+  const reason = theme.name.trim() ? blocking && `${blocking.text} Change it to save the theme.` : "The theme needs a name."
   const change = (part: Partial<Palette>) => control.changeDraft({ [mode]: { ...palette, ...part } })
   const { terminal } = palette
 
@@ -104,7 +106,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
     <>
       {/* Past the padding above it, where rows would show while they scroll. */}
       <div ref={top} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2">
-        <Button variant="ghost" size="icon" aria-label="Back to all themes" title="Back, without saving" className="-ml-2" onClick={() => control.discardDraft()}>
+        <Button variant="ghost" size="icon" aria-label="Back to all themes" title="Back, without saving" className="-ml-2" onClick={() => void control.discardDraft()}>
           <ArrowLeft />
         </Button>
         <Input
@@ -123,11 +125,11 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
           ))}
         </div>
         {/* Wide enough for both words, so the first edit moves nothing. */}
-        <Button variant="outline" className="w-20 px-0" onClick={() => control.discardDraft()}>
+        <Button variant="outline" className="w-20 px-0" onClick={() => void control.discardDraft()}>
           {changed ? "Discard" : "Cancel"}
         </Button>
         <Button
-          disabled={blocked || !theme.name.trim()}
+          disabled={reason !== undefined}
           onClick={() =>
             void control.saveDraft().then((result) => {
               if (!result.ok) control.notify(result.error.message, "error")
@@ -136,16 +138,20 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         >
           Save
         </Button>
+        {/* In the bar, so it is in view wherever the page is scrolled to. */}
+        <p role="status" className="basis-full text-caption text-destructive-text empty:hidden">
+          {reason}
+        </p>
       </div>
       <div role="status">
-        {problems.length > 0 && (
+        {others.length > 0 && (
           <ul className="flex flex-col gap-1 pt-3 text-caption text-muted-foreground">
-            {problems.slice(0, MAX_PROBLEMS).map(({ text, blocks }) => (
+            {others.slice(0, MAX_PROBLEMS).map(({ text, blocks }) => (
               <li key={text} className={blocks ? "text-destructive-text" : undefined}>
                 {text} {blocks && "Change it to save the theme."}
               </li>
             ))}
-            {problems.length > MAX_PROBLEMS && <li>And {problems.length - MAX_PROBLEMS} more.</li>}
+            {others.length > MAX_PROBLEMS && <li>And {others.length - MAX_PROBLEMS} more.</li>}
           </ul>
         )}
       </div>
@@ -170,6 +176,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
       </section>
       <section aria-label="Terminal palette">
         <GroupHeading>The 16 colours programs use</GroupHeading>
+        <Sample palette={palette} />
         <div className={gridClass}>
           {ANSI_COLORS.map((label, index) => (
             <ColorField

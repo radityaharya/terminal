@@ -124,7 +124,7 @@ export const ACTIONS = {
   openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: (control) => control.openSettings() },
   editTheme: { label: "Edit the theme", group: "App", keys: [], run: (control) => control.editTheme(control.store.getState().settings.theme) },
   importTheme: { label: "Import a theme", group: "App", keys: [], run: (control) => control.importTheme() },
-  restoreTheme: { label: "Go back to the default theme’s theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },
+  restoreTheme: { label: "Go back to the built-in theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },
   toggleFullscreen: {
     label: "Full screen",
     group: "App",
