@@ -112,7 +112,8 @@ export function Commands() {
   const defaultTheme = useApp((state) => state.defaultTheme)
   const items = useMemo(
     () => [
-      ...ACTION_IDS.filter((id) => id !== "openCommands" && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
+      // Copy, or interrupt only means something as a key: without a selection the key goes to the program.
+      ...ACTION_IDS.filter((id) => id !== "openCommands" && id !== "copyOrInterrupt" && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
