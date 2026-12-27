@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { useEffect, useLayoutEffect } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
@@ -134,6 +134,13 @@ function QuestionDialog() {
 function NoticeBar() {
   const control = useControl()
   const notice = useApp((state) => state.notice)
+  const pressed = useApp((state) => state.pressed)
+  const [lifted, setLifted] = useState<number>()
+  // The key hints share this place, and are as tall as the window makes them.
+  useLayoutEffect(() => {
+    const hints = pressed && notice && document.querySelector("[data-hint-bar]")
+    setLifted(hints ? innerHeight - hints.getBoundingClientRect().top + 20 : undefined)
+  }, [pressed, notice])
   useEffect(() => {
     if (!notice || notice.tone === "error") return
     const timer = setTimeout(() => control.dismissNotice(), NOTICE_TIME)
@@ -143,6 +150,7 @@ function NoticeBar() {
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
+      style={{ bottom: lifted }}
       className="fixed bottom-5 left-1/2 z-50 flex max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card p-2 pl-4 text-ui shadow-float"
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
