@@ -116,11 +116,12 @@ impl Vault<'_> {
                 _ => {}
             }
         }
-        // Whether it is deleted. An older deletion than what is known here is as good as none.
+        // Whether it is deleted. What is older than the one known here counts as lost, except for an ssh
+        // key that is there: it is the same key, and that copy may have a passphrase.
         let state_of = |merged: &Document, kind: &str, id: &str| {
             let record = merged.get(kind, id)?;
             let older = known.get(kind, id).is_some_and(|known| stamp(known) > stamp(record));
-            if older && is_deleted(record) { None } else { Some(is_deleted(record)) }
+            if older && (is_deleted(record) || kind == AI_KEY) { None } else { Some(is_deleted(record)) }
         };
         for id in &choices.picked {
             match state_of(&merged, SSH_KEY, id) {
@@ -376,5 +377,20 @@ mod tests {
         a.sync(&bucket, 2).unwrap();
         assert!(is_deleted(document(&bucket).get(SSH_KEY, "one").unwrap()));
         assert_eq!(a.choices.borrow().leaving(), 0);
+    }
+
+    #[test]
+    fn an_older_ai_key_in_the_bucket_counts_as_lost() {
+        let (bucket, a) = (bucket(), Computer::new(&[]));
+        *a.ai.borrow_mut() = Some("made-up-1".into());
+        a.choices.borrow_mut().choose_ai_key(true, Some(AI), []);
+        a.sync(&bucket, 1).unwrap();
+        let old = bucket.body("keys");
+        *a.ai.borrow_mut() = Some("made-up-2".into());
+        a.choices.borrow_mut().wish(AI_KEY, AI, Wish::Replace);
+        a.sync(&bucket, 2).unwrap();
+        bucket.replace("keys", old);
+        a.sync(&bucket, 3).unwrap();
+        assert_eq!(document(&bucket).value(AI_KEY, AI).unwrap()["key"], "made-up-2");
     }
 }

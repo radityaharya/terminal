@@ -476,3 +476,27 @@ test("a restored tab whose profile was changed elsewhere waits for the user", as
   await own.control.changeSettings({ profiles: [led("b.test"), gate("gate.test")] })
   value(await own.control.sendText(own.control.focusedPane() ?? "", ""))
 })
+
+test("saving a profile changes only what was edited, also when a sync changed it meanwhile", async () => {
+  const { control, store, fake } = await open()
+  const arrives = (profiles: Profile[]) => control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles } })
+  const moved: Profile = { ...server, target: { type: "ssh", host: "moved.test", user: "", port: null, identityFiles: [], jumps: [] } }
+  arrives([moved])
+  value(await control.saveProfile({ ...server, name: "Mine" }, server))
+  expect(store.getState().settings.profiles).toEqual([{ ...moved, name: "Mine" }])
+  const saves = fake.saved.settings.length
+  value(await control.saveProfile({ ...server }, server))
+  expect(fake.saved.settings).toHaveLength(saves)
+})
+
+test("a profile deleted meanwhile comes back only when it was edited, and a new one is added", async () => {
+  const { control, store } = await open()
+  const names = () => store.getState().settings.profiles.map(({ name }) => name)
+  control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles: [] } })
+  expect(code(await control.saveProfile({ ...server }, server))).toBe("notFound")
+  expect(names()).toEqual([])
+  control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles: [] } })
+  value(await control.saveProfile({ ...server, name: "Mine" }, server))
+  value(await control.saveProfile({ ...server, id: "new", name: "New" }, null))
+  expect(names()).toEqual(["Mine", "New"])
+})

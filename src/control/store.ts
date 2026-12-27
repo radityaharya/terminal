@@ -57,7 +57,8 @@ export type Question = {
 export type Notice = { id: number; text: string; tone: "plain" | "error"; place: "bottom" | "top" }
 
 /** A theme being edited. The app shows it while its editor is open. */
-export type Draft = { theme: Theme; dark: boolean; changed: boolean }
+/** `before` is the theme as it was opened, and null for a new one. */
+export type Draft = { theme: Theme; before: Theme | null; dark: boolean; changed: boolean }
 
 export type AppState = {
   loaded: boolean

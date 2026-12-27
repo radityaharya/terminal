@@ -8,7 +8,7 @@ test("addresses are read and written the same way", () => {
     const address = parseAddress(text)
     expect(address && formatAddress(address)).toBe(text)
   }
-  for (const text of ["", "a b", "me@", "host:0", "host:99999", "host:x", "me@you@host"]) expect(parseAddress(text)).toBeNull()
+  for (const text of ["", "a b", "me@", "host:0", "host:99999", "host:x", "me@you@host", "-oX=y", "-l@host", "a;b", "$(x)", "`x`@host"]) expect(parseAddress(text)).toBeNull()
 })
 
 test("a route lists every server once, nearest first", () => {

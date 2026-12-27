@@ -8,7 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
-import { describeTarget, formatAddress, groupProfiles, parseAddress } from "../profiles"
+import { describeTarget, formatAddress, groupProfiles, isAddress, parseAddress } from "../profiles"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { GroupHeading, Toolbar } from "./SettingsView"
@@ -29,11 +29,11 @@ export function Profiles() {
   const settings = useApp((state) => state.settings)
   const { profiles } = settings
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
-  const [editing, setEditing] = useState<Profile | null>(null)
+  /** `before` is null for a new one. */
+  const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
 
-  const save = (next: Profile[]) => void control.changeSettings({ profiles: next }).then((result) => control.report(result))
   const add = () =>
-    setEditing({ id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH })
+    setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH }, before: null })
 
   return (
     <>
@@ -55,7 +55,7 @@ export function Profiles() {
                 {profile.name}
               </span>
               <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">{[describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")}</span>
-              <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing(profile)}>
+              <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
               <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void control.deleteProfile(profile.id).then((result) => control.report(result))}>
@@ -67,15 +67,14 @@ export function Profiles() {
       ))}
       {editing && (
         <ProfileDialog
-          key={editing.id}
-          profile={editing}
+          key={editing.profile.id}
+          profile={editing.profile}
           groups={groups.map(([name]) => name)}
           onCancel={() => setEditing(null)}
           onSave={(profile) => {
-            // A sync may have changed the rest of it while the dialog was open.
-            const changed = Object.fromEntries(Object.entries(profile).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(editing[field as keyof Profile])))
-            const known = profiles.some((other) => other.id === profile.id)
-            save(known ? profiles.map((other) => (other.id === profile.id ? { ...other, ...changed } : other)) : [...profiles, profile])
+            void control.saveProfile(profile, editing.before).then((result) => {
+              if (!result.ok) control.notify(result.error.message, "error")
+            })
             setEditing(null)
           }}
         />
@@ -224,9 +223,11 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
 
   const badPort = port !== "" && !(Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535)
   const noHost = target.type === "ssh" && target.host.trim() === ""
+  const badHost = target.type === "ssh" && !isAddress(target.host.trim())
+  const badUser = target.type === "ssh" && !isAddress(target.user.trim())
   const submit = () => {
     setTried(true)
-    if (noHost || (target.type === "ssh" && badPort)) return
+    if (noHost || badHost || badUser || (target.type === "ssh" && badPort)) return
     const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
     onSave({
       ...draft,
@@ -269,13 +270,13 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
             <Field label="Name">{(id) => <Input id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" detail={tried && noHost ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
-                    <Input id={id} value={target.host} aria-invalid={tried && noHost} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
+                    <Input id={id} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
                 </Field>
-                <Field label="User" detail="Empty uses ~/.ssh/config">
-                  {(id) => <Input id={id} value={target.user} onChange={(event) => change({ target: { ...target, user: event.target.value } })} />}
+                <Field label="User" detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
+                  {(id) => <Input id={id} value={target.user} aria-invalid={tried && badUser} onChange={(event) => change({ target: { ...target, user: event.target.value } })} />}
                 </Field>
                 <Field label="Port" detail={badPort ? "Between 1 and 65535" : undefined}>
                   {(id) => <Input id={id} inputMode="numeric" placeholder="22" value={port} aria-invalid={badPort} onChange={(event) => setPort(event.target.value.trim())} />}

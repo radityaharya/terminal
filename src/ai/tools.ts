@@ -1,3 +1,4 @@
+import { isAddress } from "@/app/profiles"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { done, failed, type Result } from "@/control/result"
@@ -92,6 +93,7 @@ function profileFrom(args: Arguments, control: Control): Result<Profile> {
         ? { type: "local", program: string(args.program), args: Array.isArray(args.args) ? args.args.map(String) : [], cwd: string(args.cwd) || (local?.cwd ?? "") }
         : old?.target
   if (!target || (target.type === "ssh" && !target.host)) return failed("invalid", "Give a host for a server, or a program.")
+  if (target.type === "ssh" && !(isAddress(target.host) && isAddress(target.user))) return failed("invalid", "The host or user has characters that aren’t allowed.")
   return done({
     id: old?.id ?? crypto.randomUUID(),
     name,

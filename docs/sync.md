@@ -97,7 +97,7 @@ It must never be stored. Nobody can recover it, and the app must say so before t
 ```
 
 - `type` and `id` together name a record, and must be unique in the document
-- `at`: when it was changed, in milliseconds since 1970. A device that changes a record uses the later of its clock and the record's last `at` plus 1. So a change made after seeing another one always wins, also with a wrong clock
+- `at`: when the device's sync found the change, in milliseconds since 1970. It uses the later of its clock and 1 more than the highest `at` it has seen for the record, in the bucket or at its last sync. So a change always wins over what it was merged with, also with a wrong clock
 - `by`: the id of the device that changed it, 16 random bytes in hex, made each time a device joins
 - A deleted record has `deleted: true` and no `value`. It must stay in the document forever, or a device that was away would bring it back
 
@@ -119,7 +119,7 @@ For each of `data` and, if on, `keys`:
 
 1. Get `vault.json`. If its `vault` isn't the known one, stop with `vault_changed`. If it is gone, stop with `vault_gone`
 2. Get the object with `If-None-Match`. Missing means an empty document
-3. Find what changed here since the last sync, by comparing with the records saved then. Give those a new `at` and `by`
+3. Find what changed here since the last sync, by comparing with the records saved then. Make those changes to the bucket's records, as below, and give them a new `at` and `by`
 4. Merge record by record: the higher `at` wins, then the higher `by` as text. If both are equal, the bucket's one stays
 5. Apply the result to the app
 6. If the result differs from the bucket's document, put it with `If-Match` and the ETag from step 2, or `If-None-Match: *` if it was missing. On 412, go back to step 1, at most 5 times, with a short random wait
@@ -128,18 +128,44 @@ For each of `data` and, if on, `keys`:
 - If an object can't be decrypted or read, stop with `damaged` and never overwrite it
 - Changes made in the app during a sync must not be lost: they are found by the next one
 - What is kept between syncs is the records, ETags and device id. For `keys` that is only type, id, `at`, `by` and `deleted`, never a value
-- So for `keys`, step 4 merges the bucket's records with this device's own changes and the deletions it knows. If the bucket lost a key that the user picked here and that is still here, it is added again. Any other lost key is forgotten
+- So for `keys`, step 4 merges the bucket's records with this device's own changes and the deletions it knows. If the bucket lost a key that the user picked here and that is still here, it is added again. Any other lost key is forgotten. A record in the bucket that is older than the one known here counts as lost, and what is remembered of a record never gets an older `at`
+- Turning key sync off keeps the known deletions. A deletion that the bucket doesn't have yet is still carried out
 - If the app's own data was missing or unreadable, forget the saved records and join again. Otherwise everything would look deleted
+
+### Changing a record that another device changed too
+
+Step 3 must never send back a whole old copy, or marking a server as a favorite would undo its new address. For each record that was changed here, take the newer of the bucket's record and the one of the last sync:
+
+- Only the fields that differ here from the last sync are changed in it, at every level of its objects. All others stay as they are there. If both devices changed the same field, this device's value is used
+- A list counts as one field. An app may merge lists more finely
+- `target` and `resolved` belong together. If `target` was changed here, both come from here, or the result could be a server that nobody entered. Unknown fields in them stay
+- If the bucket's record already says the same, nothing is changed
+- If it was deleted in the bucket and edited here, the edit wins and the record is back, whole. A deletion is easily repeated, a lost edit is not
+- If it was deleted here, it is deleted, also when another device edited it
+
+The section `changes` of the test values has these cases.
+
+### A write without an answer
+
+A connection can break after a write arrived, or before. So before each write of `data` a device saves what it sends: each changed record's type, id, `at`, `by` and value. It forgets that after an answer, also after a 412. If there was no answer, the next sync first finds out what happened:
+
+- If the bucket has one of these records with the same `at` and `by`, the whole write arrived. All of it counts as synced, and what differs in the bucket now is newer
+- If the bucket's record is older than the one sent, that change didn't arrive and is made again
+- Otherwise another device wrote later, and nothing proves either case. Then it goes field by field: where the bucket still has the value from before the change, the change is made again. Any other value there is newer and stays
+- What the user changed here after the write is a new change in every case
+
+One limit is accepted: if another device put exactly the old value back and nothing proves the arrival, the change is made again.
 
 ### What arrives is untrusted
 
 - Nothing that arrives may run, connect or open by itself. The user starts it
-- Names and addresses are checked like typed ones. A host or user that starts with `-`, or has spaces or control characters, must never reach a command line
+- Names and addresses are checked like typed ones. A host or user that starts with `-`, or has spaces, control characters or any of ``'"`$;&<>|(){}``, must not be used or written
+- Whether a key has a passphrase is read from the key itself, not only from `encrypted`
 - A document with two records of the same type and id is `damaged`
 
 ### Joining
 
-The first sync of a device has no saved records:
+The first sync of a device has no saved records. It is joining until that sync has finished, also after a 412. If its first write got no answer, the rules above apply, so what the user changed since isn't undone:
 
 - The bucket wins where both have a record
 - What only this device has is added. A setting that still has its default value is not
@@ -150,6 +176,7 @@ The first sync of a device has no saved records:
 
 - Make: put `vault.json` with `If-None-Match: *`. On 412 there is a vault already, so join it instead
 - Start over: put a new `vault.json` with a new vault id, vault key and salt, using `If-Match`, then write this device's data, then delete the objects of the old vault. It needs a clear confirmation: every other device has to join again, and keys that are only in the bucket are lost
+- Before it replaces `vault.json`, a device saves what it needs to finish or give up after being cut off: the new vault key and both vault ids. A vault of a newer version must not be replaced
 - Turning sync off on a device removes its credentials, vault key and saved records. Its profiles, settings and key files stay, and so does the bucket
 
 ## Records in `data`
@@ -172,10 +199,13 @@ The first sync of a device has no saved records:
 
 - `icon`: `terminal`, `server`, `key` or `monitor`. `color`: `#rrggbb` or empty
 - `target` is what the user entered. `host` can be a name that only this user's `~/.ssh/config` knows, an empty `user` and a null `port` mean "as ssh decides", and `jumps` go nearest first. The other type is `{ "type": "local", "program", "args", "cwd" }`
-- Paths in the home folder are written with `~/`, everywhere in the document
+- Paths in the home folder are written with `~/`, everywhere in the document, also when a whole argument in `args` is one. A reader expands `~/` in `program`, `args`, `cwd` and `identityFiles`
 - `resolved` is where that really leads, for apps without that `~/.ssh/config`: address, user, port, the fingerprints of the keys ssh would try and that exist, and the whole way there, nearest first, with the jump hosts of jump hosts. It has no `jumps` of its own inside a jump
 - `resolved` is null for `local`, and when it can't be known, for example with a `ProxyCommand`
-- Only a change of `target` makes a new `resolved`. A difference in `resolved` alone is not a change, or two computers with different ssh settings would never agree
+- `resolved.jumps` is always there, and may only be empty when `target.jumps` is. A reader must treat a `resolved` that breaks this as null, or it would connect past a jump host
+- An app that changes `target.jumps` keeps the entries of the hops that stay as they were, with their `identityFiles` and unknown fields
+- When a device's user changes the `target` of a profile that others jump through, that device also makes a new `resolved` for those others, or they would still lead to the old address. Their `target` stays. If another device changed the `target` of one of them meanwhile, the bucket's `resolved` stays for it
+- Nothing else but a change of its own `target` makes a new `resolved`. A difference in `resolved` alone is not a change, or two computers with different ssh settings would never agree
 - An app that changes the address, user, port or jump hosts writes both `target` and `resolved`
 
 ### `setting`
@@ -193,7 +223,7 @@ Setting something back to its default is a change like any other, not a deletion
 
 ## Records in `keys`
 
-Off by default on every device. The user picks each key that goes in.
+Off by default on every device. The user picks each key that goes in. Saving or importing a key from the bucket doesn't count as picking it.
 
 ### `ssh-key`
 
@@ -207,6 +237,7 @@ The id is the public key's fingerprint, `SHA256:` and unpadded base64, as `ssh-k
 - A reader must check that `privateKey` is a private key, that `publicKey` has the record's fingerprint, and, when the key has no passphrase, that both belong together
 - `path` is only a wish. A reader that saves files must only accept `~/.ssh/<name>` where the name has only letters, digits, `.`, `_` and `-`, doesn't start with `.` or `-`, doesn't end with `.pub`, and isn't `config`, `environment`, `rc`, or a name starting with `authorized_keys` or `known_hosts`
 - A file that is already there must never be replaced. A different key gets another name
+- Adding a key must never replace a record of the same fingerprint that isn't deleted. The other copy may have a passphrase that this one doesn't
 - Deleting the record means "no longer in the bucket". Devices keep the copy they have
 - A device brings in each key once. If the user removes it there, it doesn't come back by itself
 
@@ -230,5 +261,6 @@ The id is the AI server's origin, such as `https://ai.example.com`. The value is
 | `newer_version` | A higher version | Update this app |
 | `too_large` | Over 4 MiB | There is too much to sync |
 | `busy` | Five 412 in a row | Another device is syncing. Trying again soon |
+| `failed` | Any other answer, such as 400 | Something went wrong. Nothing was changed |
 
 Only `offline` and `busy` are tried again by themselves. A new token must be possible without joining again.

@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use super::Code;
 use super::bucket::{Expect, Got, Objects, Put};
-use super::format::{Document, Header, Key, Kind, random, seal, unseal};
-use super::records::{Before, Changes, apply, view};
+use super::format::{Document, Header, Key, Kind, Object, random, seal, unseal};
+use super::records::{Before, Changes, apply, sent_part, view};
 use super::state::{Sent, State, Synced};
 use super::way::resolve;
-use crate::config::Settings;
+use crate::config::{Profile, Settings};
 
 pub const ATTEMPTS: usize = 5;
 
@@ -81,25 +81,36 @@ impl Vault<'_> {
 
         let settings = device.settings();
         let here = view(&settings, home);
-        let before = state.data.as_ref().map(|data| Before {
-            document: &data.document,
-            applied: &data.applied,
-            applying: data.applying.as_ref(),
-        });
-        let found = Changes { bucket: Some(&bucket), before, now, by: &state.device }
-            .find(&here, &view(&Settings::default(), home), |id| resolve(id, &settings.profiles));
-
-        let mut merged = bucket.clone();
-        if let Some(data) = &state.data {
-            // The bucket may have lost some, or be an older copy.
-            merged.merge(data.document.records.values().cloned());
-            if etag.is_none() {
-                merged.rest = data.document.rest.clone();
+        let defaults = view(&Settings::default(), home);
+        let find = |profiles: Option<&[Profile]>| {
+            let before = state.data.as_ref().map(|data| Before {
+                document: &data.document,
+                applied: &data.applied,
+                applying: data.applying.as_ref(),
+            });
+            let way = |id: &str| profiles.map_or(serde_json::Value::Null, |profiles| resolve(id, profiles));
+            Changes { bucket: Some(&bucket), before, now, by: &state.device }.find(&here, &defaults, way)
+        };
+        let merge = |found: &[Object]| {
+            let mut merged = bucket.clone();
+            if let Some(data) = &state.data {
+                // The bucket may have lost some, or be an older copy.
+                merged.merge(data.document.records.values().cloned());
+                if etag.is_none() {
+                    merged.rest = data.document.rest.clone();
+                }
             }
-        }
-        merged.merge(found.iter().cloned());
+            merged.merge(found.iter().cloned());
+            merged
+        };
+        // A way may lead through a jump host that only just arrived.
+        let arrived = apply(&merge(&find(None)), &settings, home);
+        let found = find(Some(&arrived.profiles));
+        let merged = merge(&found);
         let next = apply(&merged, &settings, home);
-        let shown = view(&next, home);
+        let applied = state.data.as_ref().map(|data| &data.applied);
+        let shown = sent_part(view(&next, home), applied);
+        let here = sent_part(here, applied);
 
         let mut tag = etag.clone();
         if etag.is_none() || merged != bucket {
@@ -579,5 +590,101 @@ pub mod tests {
         for computer in [a, b] {
             assert_eq!(computer.settings.borrow().profiles[0].name, old);
         }
+    }
+
+    fn edit(bucket: &Fake, change: impl FnOnce(&mut Document)) {
+        let mut document = unseal(&bucket.body("data"), ID, &Key::default(), Kind::Data).unwrap();
+        change(&mut document);
+        bucket.replace("data", seal(&document, ID, &Key::default(), Kind::Data).unwrap());
+    }
+
+    fn record<'a>(document: &'a mut Document, id: &str) -> &'a mut serde_json::Map<String, serde_json::Value> {
+        document.records.get_mut(&("profile".to_string(), id.to_string())).unwrap()
+    }
+
+    #[test]
+    fn an_entry_removed_elsewhere_stays_removed_when_another_one_changes() {
+        let (bucket, a, b) = (bucket(), Computer::new(&[]), Computer::new(&[]));
+        let set = |computer: &Computer, model: &str, effort: &str| drop(computer.settings.borrow_mut().ai.efforts.insert(model.into(), effort.into()));
+        set(&a, "maple", "high");
+        set(&a, "oak", "high");
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        a.settings.borrow_mut().ai.efforts.remove("maple");
+        set(&b, "oak", "low");
+        a.sync(&bucket, 3).unwrap();
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        for computer in [a, b] {
+            assert_eq!(computer.settings.borrow().ai.efforts, [("oak".to_string(), "low".to_string())].into());
+        }
+    }
+
+    #[test]
+    fn a_lost_change_is_made_again_also_where_the_app_shows_something_else() {
+        use crate::config::{ProfileIcon, Target};
+        let changes: [fn(&mut Settings); 3] = [
+            |settings| settings.profiles[0].icon = ProfileIcon::Key,
+            |settings| {
+                let Target::Ssh { host, .. } = &mut settings.profiles[0].target else { unreachable!() };
+                *host = "new.test".into();
+            },
+            |settings| settings.profiles.clear(),
+        ];
+        for (index, change) in changes.into_iter().enumerate() {
+            let (bucket, a) = (bucket(), Computer::new(&["one"]));
+            a.sync(&bucket, 1).unwrap();
+            edit(&bucket, |document| {
+                let record = record(document, "one");
+                record["at"] = 2.into();
+                record["value"]["icon"] = "rocket".into();
+                record["value"]["target"].as_object_mut().unwrap().remove("jumps");
+            });
+            a.sync(&bucket, 3).unwrap();
+            change(&mut a.settings.borrow_mut());
+            let wanted = a.settings.borrow().profiles.clone();
+            *bucket.lost.lock().unwrap() = Some(Lost::Write);
+            assert!(a.sync(&bucket, 4).is_err());
+            edit(&bucket, |document| {
+                let record = record(document, "one");
+                record["at"] = 9.into();
+                if index < 2 {
+                    record["value"]["group"] = "Work".into();
+                }
+            });
+            a.sync(&bucket, 10).unwrap();
+            let profiles = a.settings.borrow().profiles.clone();
+            assert_eq!(profiles.len(), wanted.len(), "case {index}");
+            if let (Some(own), Some(wanted)) = (profiles.first(), wanted.first()) {
+                assert_eq!((own.icon, &own.target, own.group.as_str()), (wanted.icon, &wanted.target, "Work"), "case {index}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_moved_jump_host_gives_new_ways_with_what_arrived_too() {
+        use crate::config::{Jump, Target};
+        let (bucket, a, b) = (bucket(), Computer::new(&["gate", "web"]), Computer::new(&[]));
+        let target = |computer: &Computer, id: &str, change: &dyn Fn(&mut String, &mut Vec<Jump>)| {
+            let mut settings = computer.settings.borrow_mut();
+            let profile = settings.profiles.iter_mut().find(|profile| profile.id == id).unwrap();
+            let Target::Ssh { host, jumps, .. } = &mut profile.target else { unreachable!() };
+            change(host, jumps);
+        };
+        target(&a, "web", &|_, jumps| jumps.push(Jump::Profile { id: "gate".into() }));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        let way = |computer: &Computer| {
+            let state = computer.state.borrow();
+            let value = state.data.as_ref().unwrap().document.value("profile", "web").unwrap()["resolved"].clone();
+            (value["host"].as_str().unwrap().to_string(), value["jumps"][0]["host"].as_str().unwrap().to_string())
+        };
+        assert_eq!(way(&b), ("web.test".into(), "gate.test".into()));
+        target(&a, "gate", &|host, _| *host = "gate2.test".into());
+        target(&b, "web", &|host, _| *host = "web2.test".into());
+        a.sync(&bucket, 3).unwrap();
+        assert_eq!(way(&a), ("web.test".into(), "gate2.test".into()));
+        b.sync(&bucket, 4).unwrap();
+        assert_eq!(way(&b), ("web2.test".into(), "gate2.test".into()), "the jump host that just arrived");
     }
 }

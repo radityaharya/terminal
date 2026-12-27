@@ -120,7 +120,8 @@ fn read(text: &str) -> Option<Seen> {
             _ => {}
         }
     }
-    (!seen.host.is_empty() && !seen.user.is_empty() && seen.port != 0).then_some(seen)
+    let named = |text: &str| !text.is_empty() && is_address(text);
+    (named(&seen.host) && named(&seen.user) && seen.port != 0).then_some(seen)
 }
 
 /// The output of a program that ends well and in time.
@@ -200,6 +201,16 @@ mod tests {
         let behind = through("b", "web", "g");
         let profiles = [server("g", "gate"), behind.clone()];
         assert_eq!(hosts(&behind, &profiles).unwrap(), ["admin@outer:22", "admin@gate.test:22", "admin@10.0.0.5:22"]);
+    }
+
+    #[test]
+    fn a_way_through_jump_hosts_always_says_so() {
+        let behind = through("b", "same", "g");
+        let profiles = [server("g", "same"), behind.clone()];
+        // Even through a server with the very same address.
+        assert_eq!(find(&behind.target, &profiles, &config).unwrap()["jumps"].as_array().unwrap().len(), 1);
+        assert_eq!(find(&server("a", "a").target, &[], &config).unwrap()["jumps"], json!([]));
+        assert_eq!(read("hostname a;b\nuser me\nport 22\n"), None, "not to be written");
     }
 
     #[test]

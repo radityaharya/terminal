@@ -24,13 +24,17 @@ export function formatAddress({ user, host, port }: Address): string {
   return `${user && `${user}@`}${name}${port ? `:${port}` : ""}`
 }
 
+/** One word that ssh can't take for an option, without what a shell would act on. Rust checks what arrives the same way. */
+export const isAddress = (text: string) => !/^-|[\s\p{Cc}'"`$;&<>|(){}]/u.test(text)
+
 /** Reads `user@host:port`, where only the host is needed. IPv6 with a port needs brackets. */
 export function parseAddress(text: string): Extract<Jump, { type: "address" }> | null {
   const match = /^(?:([^\s@]+)@)?(?:\[([^\s\]]+)\]|([^\s:@[\]]+)|([^\s@[\]]*:[^\s@[\]]*:[^\s@[\]]*))(?::(\d{1,5}))?$/.exec(text.trim())
   if (!match) return null
   const port = match[5] ? Number(match[5]) : null
   if (port !== null && (port < 1 || port > 65535)) return null
-  return { type: "address", user: match[1] ?? "", host: match[2] ?? match[3] ?? match[4], port, identityFiles: [] }
+  const [user, host] = [match[1] ?? "", match[2] ?? match[3] ?? match[4]]
+  return isAddress(user) && isAddress(host) ? { type: "address", user, host, port, identityFiles: [] } : null
 }
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`

@@ -15,7 +15,7 @@ const WORDS: Record<Code, string> = {
   newer_version: "Another device uses a newer version. Update this app.",
   too_large: "There is too much to sync. The limit is 4 MB.",
   busy: "Another device is syncing. Trying again soon.",
-  failed: "Something went wrong on this computer.",
+  failed: "Something went wrong. Nothing was changed.",
 }
 
 const isTrouble = (error: unknown): error is Trouble => typeof error === "object" && error !== null && "code" in error && String(error.code) in WORDS

@@ -1,13 +1,13 @@
 //! Between the app's settings and the records they are synced as.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::format::{Document, Name, Object, changed, is_deleted, stamp};
+use super::format::{Document, Name, Object, changed, is_deleted, name_of, stamp};
 use crate::config::{Jump, Profile, Settings, Target};
 use crate::theme::{DEFAULT_THEME, Theme};
 
@@ -148,6 +148,23 @@ fn read_profile(id: &str, value: &Value, home: &Path) -> Option<Profile> {
     (valid && !id.is_empty() && is_text(id) && is_text(&profile.name) && is_text(&profile.group)).then_some(profile)
 }
 
+/// Whether others may get this. A server with an address that they must refuse stays here.
+fn is_sendable(name: &Name, value: &Value) -> bool {
+    name.0 != "profile" || read_profile(&name.1, value, Path::new("")).is_some()
+}
+
+/// What counts as synced of a view: for what was not sent, still the value from before.
+pub fn sent_part(mut view: View, before: Option<&View>) -> View {
+    let kept: Vec<String> = view.iter().filter(|(id, value)| !is_sendable(&name(id), value)).map(|(id, _)| id.clone()).collect();
+    for id in kept {
+        match before.and_then(|before| before.get(&id)) {
+            Some(value) => view.insert(id, value.clone()),
+            None => view.remove(&id),
+        };
+    }
+    view
+}
+
 fn read_theme(id: &str, value: &Value) -> Option<Theme> {
     let mut value = value.clone();
     value.as_object_mut()?.insert("id".into(), id.into());
@@ -209,9 +226,13 @@ pub fn apply(document: &Document, settings: &Settings, home: &Path) -> Settings 
         let Some(value) = record.get("value").filter(|_| !is_deleted(record)) else { continue };
         match kind.as_str() {
             "profile" => {
+                let own = next.profiles.iter().find(|own| own.id == *id);
+                if own.is_some_and(|own| !is_sendable(&(kind.clone(), id.clone()), &without_id(own))) {
+                    continue;
+                }
                 if let Some(mut profile) = read_profile(id, value, home) {
                     // The same place stays written as the user wrote it here.
-                    if let Some(own) = next.profiles.iter().find(|own| own.id == *id)
+                    if let Some(own) = own
                         && portable(&own.target, home) == portable(&profile.target, home)
                     {
                         profile.target = own.target.clone();
@@ -252,6 +273,8 @@ fn overlay(old: &Value, before: &Value, after: &Value) -> Value {
             next.retain(|key, _| after.contains_key(key) || !before.contains_key(key));
             for (key, value) in after {
                 let value = match (old.get(key), before.get(key)) {
+                    // Another device took it out, and nothing was changed in it here.
+                    (None, Some(before)) if before == value => continue,
                     (Some(old), Some(before)) => overlay(old, before, value),
                     // Added on two devices. What only the other one knows of it stays.
                     (Some(old), None) if says(old, value) => old.clone(),
@@ -320,11 +343,12 @@ impl Changes<'_> {
         for id in view.keys().chain(applied.keys().filter(|id| !view.contains_key(*id))) {
             let (here, was) = (view.get(id), applied.get(id));
             let name = name(id);
+            if here.is_some_and(|here| !is_sendable(&name, here)) {
+                continue;
+            }
             let in_bucket = self.bucket.and_then(|bucket| bucket.records.get(&name));
             let last = self.before.as_ref().and_then(|before| before.document.records.get(&name));
-            // Later than all that was seen of it, whichever of them the value is based on.
-            let seen = in_bucket.into_iter().chain(last).map(|record| stamp(record).0).max();
-            let now = seen.map_or(self.now, |seen| self.now.max(seen.saturating_add(1)));
+            let now = self.after(in_bucket, last);
             // A setting nobody synced yet, perhaps because this version is the first to have it, joins too.
             let known = self.before.as_ref().filter(|_| name.0 != "setting" || was.is_some());
             let Some(before) = known else {
@@ -352,12 +376,15 @@ impl Changes<'_> {
                 let targets = was.map(|was| (&was["target"], &here["target"]));
                 if let Some((was, here)) = targets
                     && was != here
-                    && let (Some(target), Some(here)) = (next["target"].as_object_mut(), here.as_object())
                 {
                     // Half of each would be a server that nobody entered.
-                    for (field, value) in here {
-                        if !target.get(field).is_some_and(|own| says(own, value)) {
-                            target.insert(field.clone(), value.clone());
+                    if old.is_some_and(|old| old["target"]["type"] != here["type"]) {
+                        next["target"] = here.clone();
+                    } else if let (Some(target), Some(here)) = (next["target"].as_object_mut(), here.as_object()) {
+                        for (field, value) in here {
+                            if !target.get(field).is_some_and(|own| says(own, value)) {
+                                target.insert(field.clone(), value.clone());
+                            }
                         }
                     }
                 }
@@ -375,14 +402,78 @@ impl Changes<'_> {
             let value = value.map(|(next, targets)| with_way(next, &name, targets, &resolve));
             found.push(changed(base, &name, value, now, self.by));
         }
+        self.renew_ways(view, applied, &mut found, &resolve);
         found
+    }
+
+    /// Later than all that was seen of a record, whichever of them its value is based on.
+    fn after(&self, in_bucket: Option<&Object>, last: Option<&Object>) -> i64 {
+        let seen = in_bucket.into_iter().chain(last).map(|record| stamp(record).0).max();
+        seen.map_or(self.now, |seen| self.now.max(seen.saturating_add(1)))
+    }
+
+    /// Profiles that go through one whose target was changed here lead another way now.
+    fn renew_ways(&self, view: &View, applied: &View, found: &mut Vec<Object>, resolve: impl Fn(&str) -> Value) {
+        let Some(before) = &self.before else { return };
+        let same_target = |id: &str| Some(applied.get(id)?["target"] == view.get(id)?["target"]);
+        let moved: BTreeSet<String> = found
+            .iter()
+            .map(name_of)
+            .filter(|name| name.0 == "profile" && same_target(&key(&name.0, &name.1)) == Some(false))
+            .map(|name| name.1)
+            .collect();
+        if moved.is_empty() {
+            return;
+        }
+        for id in view.keys().filter(|id| same_target(id) == Some(true)) {
+            let name = name(id);
+            if name.0 != "profile" || !leads_through(view, &name.1, &moved, &mut BTreeSet::new()) {
+                continue;
+            }
+            let last = before.document.records.get(&name);
+            let in_bucket = self.bucket.and_then(|bucket| bucket.records.get(&name));
+            let Some(newer) = last.into_iter().chain(in_bucket).max_by_key(|record| stamp(record)) else { continue };
+            let target = |record: Option<&Object>| record.and_then(|record| record.get("value")).map(|value| value["target"].clone());
+            // Another device knows a newer way.
+            if !is_deleted(newer) && target(Some(newer)) != target(last) {
+                continue;
+            }
+            if let Some(value) = found.iter_mut().find(|record| name_of(record) == name).and_then(|record| record.get_mut("value")) {
+                renew(value, resolve(&name.1));
+                continue;
+            }
+            let Some(old) = newer.get("value").filter(|_| !is_deleted(newer)) else { continue };
+            let mut value = old.clone();
+            renew(&mut value, resolve(&name.1));
+            if value != *old {
+                found.push(changed(Some(newer), &name, Some(value), self.after(in_bucket, last), self.by));
+            }
+        }
+        found.sort_by_key(name_of);
     }
 }
 
-/// A profile gets a new `resolved` when its target is new, and only then.
+fn leads_through(view: &View, id: &str, moved: &BTreeSet<String>, seen: &mut BTreeSet<String>) -> bool {
+    let jumps = view.get(&key("profile", id)).and_then(|value| value["target"]["jumps"].as_array());
+    jumps.into_iter().flatten().filter(|jump| jump["type"] == "profile").filter_map(|jump| jump["id"].as_str()).any(|jump| {
+        moved.contains(jump) || (seen.insert(jump.into()) && leads_through(view, jump, moved, seen))
+    })
+}
+
+/// Puts a new way in a profile's value. Fields of the old one that this version doesn't know stay.
+fn renew(value: &mut Value, mut way: Value) {
+    if let (Some(old), Some(way)) = (value["resolved"].as_object(), way.as_object_mut()) {
+        for (field, value) in old.iter().filter(|(field, _)| !["host", "user", "port", "keys", "jumps"].contains(&field.as_str())) {
+            way.insert(field.clone(), value.clone());
+        }
+    }
+    value["resolved"] = way;
+}
+
+/// A profile gets a new `resolved` when its target is new.
 fn with_way(mut value: Value, name: &Name, targets: Option<(&Value, &Value)>, resolve: impl Fn(&str) -> Value) -> Value {
     if name.0 == "profile" && targets.is_none_or(|(was, now)| was != now) {
-        value["resolved"] = resolve(&name.1);
+        renew(&mut value, resolve(&name.1));
     }
     value
 }
@@ -693,5 +784,91 @@ pub mod tests {
         assert_eq!(overlay(&there, &json!({}), &here), both);
         let local = json!({ "target": { "type": "local", "program": "sh" } });
         assert_eq!(overlay(&there, &json!({}), &local)["target"], local["target"]);
+    }
+
+    #[test]
+    fn changes_match_the_vectors() {
+        let cases = vectors()["changes"].as_array().unwrap().clone();
+        assert_eq!(cases.len(), 13);
+        for mut case in cases {
+            let title = case["name"].as_str().unwrap().to_string();
+            let (last, here) = (&case["last"]["value"], &case["here"]);
+            // Here a way only changes by itself when a profile on it does, so the jump host is one.
+            let moved = !here.is_null() && here["target"] == last["target"] && here["resolved"] != last["resolved"];
+            if moved {
+                for place in ["/last/value", "/bucket/value", "/here", "/result/value"] {
+                    case.pointer_mut(place).unwrap()["target"]["jumps"] = json!([{ "type": "profile", "id": "gate" }]);
+                }
+            }
+            let shown = |value: &Value| {
+                let mut value = value.clone();
+                value.as_object_mut().unwrap().remove("resolved");
+                value
+            };
+            let mut records = vec![case["last"].clone()];
+            let mut bucket = vec![case["bucket"].clone()];
+            let (mut was, mut view) = (View::new(), View::new());
+            was.insert("profile/web".into(), shown(&case["last"]["value"]));
+            if !case["here"].is_null() {
+                view.insert("profile/web".into(), shown(&case["here"]));
+            }
+            if moved {
+                let gate = |host: &str| without_id(server("gate", host));
+                let record = json!({ "type": "profile", "id": "gate", "at": 1, "by": "x", "value": gate("gate.example.com") });
+                records.push(record.clone());
+                bucket.push(record);
+                was.insert("profile/gate".into(), gate("gate.example.com"));
+                view.insert("profile/gate".into(), gate("gate2.example.com"));
+            }
+            let read = |records: Vec<Value>| Document::read(&json!({ "version": 1, "records": records })).unwrap();
+            let (document, bucket) = (read(records), read(bucket));
+            let before = Before { document: &document, applied: &was, applying: None };
+            let changes = Changes { bucket: Some(&bucket), before: Some(before), now: case["now"].as_i64().unwrap(), by: case["by"].as_str().unwrap() };
+            let found = changes.find(&view, &View::new(), |_| case["here"]["resolved"].clone());
+            let mut merged = bucket.clone();
+            merged.merge(document.records.values().cloned());
+            merged.merge(found);
+            assert_eq!(json!(merged.get("profile", "web").unwrap()), case["result"], "{title}");
+        }
+    }
+
+    #[test]
+    fn a_way_is_only_renewed_for_profiles_that_are_still_there() {
+        let through = |id: &str, jump: &str| {
+            let mut value = without_id(server(id, id));
+            value["target"]["jumps"] = json!([{ "type": "profile", "id": jump }]);
+            value
+        };
+        let record = |id: &str, value: &Value| json!({ "type": "profile", "id": id, "at": 1, "by": "x", "value": value });
+        let mut with_more = through("far", "near");
+        with_more["resolved"] = json!({ "host": "far", "later": 1, "jumps": [] });
+        let read = |records: Value| Document::read(&json!({ "version": 1, "records": records })).unwrap();
+        let gate = without_id(server("gate", "old"));
+        let (near, gone) = (through("near", "gate"), through("gone", "gate"));
+        let document = read(json!([record("gate", &gate), record("near", &near), record("far", &with_more), record("gone", &gone)]));
+        let deleted = json!({ "type": "profile", "id": "gone", "at": 2, "by": "y", "deleted": true });
+        let bucket = read(json!([record("gate", &gate), record("near", &near), record("far", &with_more), deleted]));
+        let was: View = [("gate", gate), ("near", near), ("far", through("far", "near")), ("gone", gone)].into_iter().map(|(id, value)| (key("profile", id), value)).collect();
+        let mut here = was.clone();
+        here.insert("profile/gate".into(), without_id(server("gate", "new")));
+        let before = Before { document: &document, applied: &was, applying: None };
+        let changes = Changes { bucket: Some(&bucket), before: Some(before), now: 5, by: "me" };
+        let found = changes.find(&here, &View::new(), |_| json!({ "host": "h", "jumps": [{ "host": "new" }] }));
+        let ids: Vec<_> = found.iter().map(|record| record["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["far", "gate", "near"], "what was deleted elsewhere stays deleted");
+        assert_eq!(found[0]["value"]["resolved"], json!({ "host": "h", "later": 1, "jumps": [{ "host": "new" }] }));
+        assert_eq!(found[0]["value"]["target"], with_more["target"]);
+    }
+
+    #[test]
+    fn an_address_that_must_not_be_written_stays_here() {
+        let settings = Settings { profiles: vec![Profile { target: Target::Ssh { host: "a;b".into(), user: String::new(), port: None, identity_files: vec![], jumps: vec![] }, ..server("a", "a.test") }], ..Settings::default() };
+        let join = Changes { bucket: None, before: None, now: 5, by: "me" };
+        assert!(join.find(&view(&settings, home()), &view(&Settings::default(), home()), |_| Value::Null).is_empty());
+        let was = Settings { profiles: vec![server("a", "a.test")], ..Settings::default() };
+        let record = json!({ "type": "profile", "id": "a", "at": 1, "by": "x", "value": view(&was, home())["profile/a"] });
+        let document = Document::read(&json!({ "version": 1, "records": [record] })).unwrap();
+        assert!(changes(&document, &was, &settings).is_empty());
+        assert_eq!(apply(&document, &settings, home()), settings);
     }
 }

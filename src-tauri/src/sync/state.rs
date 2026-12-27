@@ -163,7 +163,10 @@ impl Synced {
             let name = name(&sent.id);
             let record = &bucket.records[&name];
             let shown = match (sent.shown, self.applied.get(&sent.id)) {
-                (shown, Some(before)) if !arrived => without_proof(shown.as_ref(), before, record.get("value")),
+                (shown, before) if !arrived && self.document.records.contains_key(&name) => {
+                    let old = self.document.records[&name].get("value");
+                    without_proof(shown.as_ref(), before, old, record.get("value"))
+                }
                 (shown, _) => shown,
             };
             self.document.records.insert(name, record.clone());
@@ -190,24 +193,31 @@ impl Synced {
 }
 
 /// What counts as synced of a change from `before` to `shown` that may not have arrived. Where the
-/// bucket still has the old value, the change is yet to be made. Any other value there is newer.
-fn without_proof(shown: Option<&Value>, before: &Value, there: Option<&Value>) -> Option<Value> {
-    if there.is_some_and(|there| says(there, before) && says(before, there)) {
-        return Some(before.clone());
+/// bucket still has the `old` record's value, the change is yet to be made. Any other value there is
+/// newer. The app may show something else than the record says, so both are needed.
+fn without_proof(shown: Option<&Value>, before: Option<&Value>, old: Option<&Value>, there: Option<&Value>) -> Option<Value> {
+    let same = |old: Option<&Value>, there: Option<&Value>| match (old, there) {
+        (Some(old), Some(there)) => says(there, old) && says(old, there),
+        (None, None) => true,
+        _ => false,
+    };
+    if same(old, there) {
+        return before.cloned();
     }
-    let (Some(Value::Object(shown)), Value::Object(before), Some(Value::Object(there))) = (shown, before, there) else {
+    let (Some(Value::Object(shown)), Some(Value::Object(before)), Some(Value::Object(old)), Some(Value::Object(there))) =
+        (shown, before, old, there)
+    else {
         return shown.cloned();
     };
     let mut next = serde_json::Map::new();
     for key in shown.keys().chain(before.keys().filter(|key| !shown.contains_key(*key))) {
-        let value = match (shown.get(key), before.get(key), there.get(key)) {
-            // It was added here, and the bucket doesn't have it.
-            (Some(_), None, None) => None,
+        let (shown, before, old, there) = (shown.get(key), before.get(key), old.get(key), there.get(key));
+        let value = if key == "target" {
             // One server is never made of two. Fields that only others know don't count.
-            (shown, Some(before), Some(there)) if key == "target" => Some(if says(there, before) { before } else { shown.unwrap_or(before) }.clone()),
-            (_, Some(before), Some(there)) if says(there, before) && !there.is_object() => Some(before.clone()),
-            (shown, Some(before), there) => without_proof(shown, before, there),
-            (shown, None, _) => shown.cloned(),
+            let unchanged = old.zip(there).is_some_and(|(old, there)| says(there, old));
+            if unchanged { before } else { shown }.cloned()
+        } else {
+            without_proof(shown, before, old, there)
         };
         if let Some(value) = value {
             next.insert(key.clone(), value);

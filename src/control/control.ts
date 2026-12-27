@@ -1,11 +1,12 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
+import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
@@ -784,6 +785,15 @@ export class Control {
 
   /* Profiles */
 
+  /** Saves what was edited in a profile since `before`, or adds it. A sync may have changed the rest. */
+  async saveProfile(profile: Profile, before: Profile | null): Promise<Result> {
+    const { profiles } = this.store.getState().settings
+    const known = profiles.find((other) => other.id === profile.id)
+    const edits = Object.fromEntries(Object.entries(profile).filter(([field, value]) => !isSame(value, before?.[field as keyof Profile])))
+    if (Object.keys(edits).length === 0) return known ? done() : failed("notFound", "This profile was deleted on another device.")
+    return this.changeSettings({ profiles: known ? profiles.map((other) => (other === known ? { ...known, ...edits } : other)) : [...profiles, profile] })
+  }
+
   /** Asks the user first, whoever wants it. */
   async deleteProfile(id: string): Promise<Result> {
     const profile = profileOf(this.store.getState().settings, id)
@@ -819,7 +829,7 @@ export class Control {
     if (!state.draft?.changed) {
       const names = this.listThemes().map(({ name }) => name)
       const copy = id === DEFAULT_THEME ? { ...theme, id: crypto.randomUUID(), name: freeName(`${theme.name} copy`, names) } : theme
-      this.store.setState({ draft: { theme: copy, dark: isDark(state), changed: false } })
+      this.store.setState({ draft: { theme: copy, before: id === DEFAULT_THEME ? null : theme, dark: isDark(state), changed: false } })
     }
     this.openSettings("themes")
     return done()
@@ -863,15 +873,26 @@ export class Control {
   async saveDraft(): Promise<Result> {
     const { draft, settings } = this.store.getState()
     if (!draft) return failed("notFound", "No theme is being edited.")
-    const name = plainName(draft.theme.name).trim()
-    if (!name) return failed("invalid", "The theme needs a name.")
-    const problem = problemsOf(draft.theme).find(({ blocks }) => blocks)
-    if (problem) return failed("invalid", problem.text)
     const { id } = draft.theme
+    const own = settings.themes.find((other) => other.id === id)
+    if (!own && draft.before && !draft.changed) {
+      this.endDraft()
+      return failed("notFound", "This theme was deleted on another device.")
+    }
+    // A sync may have changed the rest of it since it was opened.
+    const edited = own && draft.before ? withEdits(own, draft.before, draft.theme) : draft.theme
+    const name = plainName(edited.name).trim()
+    if (!name) return failed("invalid", "The theme needs a name.")
+    const problem = problemsOf(edited).find(({ blocks }) => blocks)
+    if (problem) {
+      // It may only be there with what arrived, so that has to show.
+      if (own && draft.before) this.store.setState({ draft: { ...draft, theme: edited, before: own } })
+      this.applyLook()
+      return failed("invalid", problem.text)
+    }
     // A changed theme from Tabby is the user's own from now on, so importing again can't undo the changes.
-    const theme = { ...draft.theme, name, id: id.startsWith("tabby:") ? crypto.randomUUID() : id }
-    const known = settings.themes.some((other) => other.id === id)
-    const saved = await this.changeSettings({ theme: theme.id, themes: known ? settings.themes.map((other) => (other.id === id ? theme : other)) : [...settings.themes, theme] })
+    const theme = { ...edited, name, id: id.startsWith("tabby:") ? crypto.randomUUID() : id }
+    const saved = await this.changeSettings({ theme: theme.id, themes: own ? settings.themes.map((other) => (other.id === id ? theme : other)) : [...settings.themes, theme] })
     if (!saved.ok) return saved
     if (!this.theme(theme.id)) return failed("failed", "The theme couldn’t be saved, because a value in it isn’t allowed.")
     // Something may have changed while it was being written.

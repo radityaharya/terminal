@@ -525,6 +525,1927 @@
       }
     }
   ],
+  "changes": [
+    {
+      "name": "a favorite marked here keeps the address changed there",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "also when this clock is behind",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 9000,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 9001,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "two fields of the same app are both kept",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "another app's fields that arrived meanwhile stay",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            },
+            "org.example.other": {
+              "x": 1
+            }
+          },
+          "later": 1
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a"
+              ]
+            },
+            "org.example.other": {
+              "x": 1
+            }
+          },
+          "later": 1
+        }
+      }
+    },
+    {
+      "name": "the same field takes this device's value",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Theirs",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Mine",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Mine",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "target and resolved come from one device",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "Work",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "Work",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an unknown field in target that arrived stays",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [],
+            "later": 1
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "later": 1,
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the same change on both is no change",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.99",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "an edit brings back what was deleted there",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "deleted": true
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a deletion here also deletes what was edited there",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.99",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": null,
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "deleted": true
+      }
+    },
+    {
+      "name": "an older copy in the bucket is not built on",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 5,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Ancient",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": []
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": []
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": true,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": []
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": []
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": true,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a jump host that moved gives a new way",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": [
+            {
+              "type": "address",
+              "host": "gate.example.com",
+              "user": "jump",
+              "port": 22,
+              "identityFiles": []
+            }
+          ]
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": [
+            {
+              "host": "gate2.example.com",
+              "user": "jump",
+              "port": 22,
+              "keys": []
+            }
+          ]
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 30,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate2.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "but not over a target changed there",
+      "last": {
+        "type": "profile",
+        "id": "web",
+        "at": 10,
+        "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.10",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "bucket": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.77",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.77",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "here": {
+        "name": "Web",
+        "group": "",
+        "icon": "server",
+        "color": "",
+        "fixedTitle": false,
+        "target": {
+          "type": "ssh",
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": null,
+          "identityFiles": [],
+          "jumps": [
+            {
+              "type": "address",
+              "host": "gate.example.com",
+              "user": "jump",
+              "port": 22,
+              "identityFiles": []
+            }
+          ]
+        },
+        "resolved": {
+          "host": "192.0.2.10",
+          "user": "admin",
+          "port": 22,
+          "keys": [],
+          "jumps": [
+            {
+              "host": "gate2.example.com",
+              "user": "jump",
+              "port": 22,
+              "keys": []
+            }
+          ]
+        },
+        "ext": {
+          "org.example.app": {
+            "favorite": false,
+            "tags": [
+              "a"
+            ]
+          }
+        }
+      },
+      "now": 30,
+      "by": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": {
+        "type": "profile",
+        "id": "web",
+        "at": 20,
+        "by": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "value": {
+          "name": "Web",
+          "group": "",
+          "icon": "server",
+          "color": "",
+          "fixedTitle": false,
+          "target": {
+            "type": "ssh",
+            "host": "192.0.2.77",
+            "user": "admin",
+            "port": null,
+            "identityFiles": [],
+            "jumps": [
+              {
+                "type": "address",
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "identityFiles": []
+              }
+            ]
+          },
+          "resolved": {
+            "host": "192.0.2.77",
+            "user": "admin",
+            "port": 22,
+            "keys": [],
+            "jumps": [
+              {
+                "host": "gate.example.com",
+                "user": "jump",
+                "port": 22,
+                "keys": []
+              }
+            ]
+          },
+          "ext": {
+            "org.example.app": {
+              "favorite": false,
+              "tags": [
+                "a"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
   "credentials": {
     "token": "cfat_example",
     "secretAccessKey": "7cc98f6102d14504591961950bc270e4f88ac3767658273cb12d199257d3b328"

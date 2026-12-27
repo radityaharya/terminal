@@ -1057,6 +1057,8 @@ mod tests {
         assert!(!b.folder.path().join(".ssh").exists(), "nothing is saved by itself");
         assert_eq!(b.service.save_key(&print).unwrap(), "~/.ssh/picked");
         assert!(b.service.save_key(&print).is_err());
+        b.sync();
+        assert!(b.service.choices().picked.is_empty(), "saving a key is not picking it");
         a.service.choose_key(&print, false).unwrap();
         a.sync();
         assert!(b.service.bucket_keys().unwrap().is_empty());

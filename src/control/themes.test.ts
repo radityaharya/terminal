@@ -172,3 +172,38 @@ test("an imported theme is added and used, twice is once, and a bad file changes
   value(await control.exportTheme(id ?? ""))
   expect(fake.exported).toMatchObject([{ name: "Dusk 2" }])
 })
+
+test("saving a theme changes only what was edited, also when a sync changed it meanwhile", async () => {
+  const { control, store } = await open()
+  const arrives = (themes: Theme[]) => control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, themes } })
+  value(control.editTheme("dusk"))
+  value(control.changeDraft({ dark: { ...dusk.dark, terminal: { ...dusk.dark.terminal, colors: dusk.dark.terminal.colors.with(1, "#ff0101") } } }))
+  arrives([{ ...dusk, name: "Theirs", dark: { ...dusk.dark, terminal: { ...dusk.dark.terminal, colors: dusk.dark.terminal.colors.with(2, "#01ff01") } } }])
+  value(await control.saveDraft())
+  const [saved] = store.getState().settings.themes
+  expect([saved.name, saved.dark.terminal.colors[1], saved.dark.terminal.colors[2]]).toEqual(["Theirs", "#ff0101", "#01ff01"])
+})
+
+test("a theme deleted meanwhile comes back only when it was edited", async () => {
+  for (const edited of [false, true]) {
+    const { control, store } = await open()
+    value(control.editTheme("dusk"))
+    if (edited) value(control.changeDraft({ name: "Mine" }))
+    control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, themes: [] } })
+    expect(code(await control.saveDraft())).toBe(edited ? "ok" : "notFound")
+    expect(store.getState().settings.themes.map(({ name }) => name)).toEqual(edited ? ["Mine"] : [])
+    expect(store.getState().draft).toBeNull()
+  }
+})
+
+test("two halves that can't be read together are shown before they are saved", async () => {
+  const { control, store, fake } = await open()
+  value(control.editTheme("dusk"))
+  const { interface: colors } = dusk.dark
+  value(control.changeDraft({ dark: { ...dusk.dark, interface: { ...colors, foreground: colors.foreground === "#ffffff" ? "#fefefe" : "#ffffff" } } }))
+  const light = { ...colors, panel: "#ffffff", background: "#ffffff" }
+  control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, themes: [{ ...dusk, dark: { ...dusk.dark, interface: light } }] } })
+  expect(code(await control.saveDraft())).toBe("invalid")
+  expect(fake.saved).toHaveLength(0)
+  expect(store.getState().draft?.theme.dark.interface.panel).toBe("#ffffff")
+})
