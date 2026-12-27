@@ -121,7 +121,8 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
             </Button>
           ))}
         </div>
-        <Button variant="outline" onClick={() => control.discardDraft()}>
+        {/* Wide enough for both words, so the first edit moves nothing. */}
+        <Button variant="outline" className="w-20 px-0" onClick={() => control.discardDraft()}>
           {changed ? "Discard" : "Cancel"}
         </Button>
         <Button

@@ -18,9 +18,9 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
       <Popover.Root>
         <Popover.Trigger
           aria-label={`${label}: ${value}`}
-          className="-mr-2 flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 font-mono text-meta text-muted-foreground transition-colors hover:bg-hover hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+          className="flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 font-mono text-meta text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:-outline-offset-2 data-popup-open:bg-muted data-popup-open:text-foreground"
         >
-          <Swatch color={value} />
+          <span aria-hidden style={{ background: value }} className="size-6 shrink-0 rounded-xs border border-input" />
           {value}
         </Popover.Trigger>
         <Popover.Portal>

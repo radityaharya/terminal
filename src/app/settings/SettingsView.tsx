@@ -42,7 +42,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       <header className="shrink-0 border-b pr-7 pl-5">
         <div className={cn(column, "flex h-bar items-center gap-2")}>
           {/* The buttons' text, not their edge, lines up with the rows below. */}
-          <nav key={section} aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0">
+          <nav key={section} aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0 [&::-webkit-scrollbar]:hidden">
             {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => (
               <Button key={id} variant="ghost" size="row" autoFocus={id === section} aria-pressed={id === section} onClick={() => control.openSettings(id)}>
                 {SECTIONS[id]}
