@@ -140,8 +140,8 @@ impl Sent {
 
 impl Synced {
     /// Counts what did reach the bucket as synced, so undoing it is a new change, and what another
-    /// device wrote after it is newer.
-    pub fn note_arrived(&mut self, bucket: &Document) {
+    /// device wrote after it is newer. A setting without a record had its default before.
+    pub fn note_arrived(&mut self, bucket: &Document, defaults: &View) {
         let sent = std::mem::take(&mut self.sent);
         // They were all in one write, so one of them is proof for the others.
         let arrived = sent.iter().any(|sent| bucket.records.get(&name_of(&sent.record)).is_some_and(|there| stamp(there) == stamp(&sent.record)));
@@ -150,11 +150,14 @@ impl Synced {
             let Some(record) = bucket.records.get(&name).filter(|there| stamp(there) >= stamp(&sent.record)) else { continue };
             let id = key(&name.0, &name.1);
             let shown = match (sent.shown, self.applied.get(&id)) {
-                (shown, before) if !arrived && self.document.records.contains_key(&name) => {
-                    let old = self.document.records[&name].get("value");
-                    without_proof(shown.as_ref(), before, old, record.get("value"))
-                }
-                (shown, _) => shown,
+                (shown, _) if arrived => shown,
+                (shown, before) => match (self.document.records.get(&name), defaults.get(&id)) {
+                    (Some(old), _) => without_proof(shown.as_ref(), before, old.get("value"), record.get("value")),
+                    (None, Some(default)) if name.0 == "setting" => {
+                        without_proof(shown.as_ref(), before.or(Some(default)), Some(default), record.get("value"))
+                    }
+                    _ => shown,
+                },
             };
             // After a deletion, an edit here brings the record back, and it has to be whole.
             let whole = is_deleted(record) && !is_deleted(&sent.record);

@@ -152,6 +152,7 @@ A connection can break after a write arrived, or before. So before each write of
 - If the bucket has one of these records with the same `at` and `by`, the whole write arrived. All of it counts as synced, and what differs in the bucket now is newer
 - If the bucket's record is older than the one sent, that change didn't arrive and is made again
 - Otherwise another device wrote later, and nothing proves either case. Then it goes field by field: where the bucket still has the value from before the change, the change is made again. Any other value there is newer and stays
+- If there was no record at the last sync, a setting had its default value before the change. So an entry added to a map such as `ai.efforts` is added again beside another device's entries. For any other type, and for a device that was still joining, the bucket's record stays as it is
 - What the user changed here after the write is a new change in every case
 
 These limits are accepted when nothing proves the arrival:

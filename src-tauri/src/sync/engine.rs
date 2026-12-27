@@ -76,13 +76,13 @@ impl Vault<'_> {
         if let Some(joining) = state.joining.take().filter(|_| state.data.is_none()) {
             state.data = Some(joining);
         }
+        let defaults = view(&Settings::default(), home);
         if let Some(data) = &mut state.data {
-            data.note_arrived(&bucket);
+            data.note_arrived(&bucket, &defaults);
         }
 
         let settings = device.settings();
         let here = view(&settings, home);
-        let defaults = view(&Settings::default(), home);
         let find = |profiles: Option<&[Profile]>| {
             let before = state.data.as_ref().map(|data| Before {
                 document: &data.document,
@@ -745,5 +745,105 @@ pub mod tests {
                 assert_eq!((&value["resolved"]["host"], &back["later"]), (&"one.test".into(), &1.into()));
             }
         }
+    }
+
+    /// Two computers that sync, with no setting changed yet. The first one's next write gets no answer.
+    fn before_a_lost_write(lost: Lost, change: impl Fn(&mut Settings)) -> (Fake, Computer, Computer) {
+        let (bucket, a, b) = (bucket(), Computer::new(&["one"]), Computer::new(&[]));
+        a.sync(&bucket, 1).unwrap();
+        b.sync(&bucket, 2).unwrap();
+        change(&mut a.settings.borrow_mut());
+        *bucket.lost.lock().unwrap() = Some(lost);
+        assert!(a.sync(&bucket, 3).is_err());
+        (bucket, a, b)
+    }
+
+    fn put_effort(settings: &mut Settings, model: &str, effort: &str) {
+        settings.ai.efforts.insert(model.into(), effort.into());
+    }
+
+    fn efforts(computer: &Computer) -> Vec<(String, String)> {
+        computer.settings.borrow().ai.efforts.clone().into_iter().collect()
+    }
+
+    fn pairs(wanted: &[(&str, &str)]) -> Vec<(String, String)> {
+        wanted.iter().map(|(model, effort)| (model.to_string(), effort.to_string())).collect()
+    }
+
+    #[test]
+    fn the_first_entries_of_two_devices_are_both_kept_after_a_lost_write() {
+        // The second one is set differently on both, and then the bucket's value stays.
+        for (own, theirs, wanted) in [
+            (&[("birch", "high")][..], &[("maple", "low"), ("oak", "low")][..], &[("birch", "high"), ("maple", "low"), ("oak", "low")][..]),
+            (&[("birch", "high"), ("oak", "high")][..], &[("birch", "low"), ("maple", "low")][..], &[("birch", "low"), ("maple", "low"), ("oak", "high")][..]),
+        ] {
+            let (bucket, a, b) = before_a_lost_write(Lost::Write, |settings| own.iter().for_each(|(model, effort)| put_effort(settings, model, effort)));
+            theirs.iter().for_each(|(model, effort)| put_effort(&mut b.settings.borrow_mut(), model, effort));
+            b.sync(&bucket, 4).unwrap();
+            a.sync(&bucket, 5).unwrap();
+            b.sync(&bucket, 6).unwrap();
+            let tag = data_tag(&bucket);
+            a.sync(&bucket, 7).unwrap();
+            b.sync(&bucket, 8).unwrap();
+            assert_eq!((efforts(&a), efforts(&b)), (pairs(wanted), pairs(wanted)));
+            assert_eq!(data_tag(&bucket), tag, "nothing is left to write");
+        }
+    }
+
+    #[test]
+    fn the_first_value_of_a_setting_gives_way_to_a_newer_one_after_a_lost_write() {
+        let (bucket, a, b) = before_a_lost_write(Lost::Write, |settings| settings.line_padding = 9);
+        b.settings.borrow_mut().line_padding = 5;
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        b.sync(&bucket, 6).unwrap();
+        for computer in [a, b] {
+            assert_eq!(computer.settings.borrow().line_padding, 5);
+        }
+    }
+
+    #[test]
+    fn a_first_entry_that_was_removed_stays_removed() {
+        // By another device after it arrived, which another change proves.
+        let (bucket, a, b) = before_a_lost_write(Lost::Answer, |settings| {
+            put_effort(settings, "birch", "high");
+            settings.line_padding = 9;
+        });
+        b.sync(&bucket, 4).unwrap();
+        b.settings.borrow_mut().ai.efforts.remove("birch");
+        put_effort(&mut b.settings.borrow_mut(), "maple", "low");
+        b.sync(&bucket, 5).unwrap();
+        a.sync(&bucket, 6).unwrap();
+        b.sync(&bucket, 7).unwrap();
+        assert_eq!((efforts(&a), efforts(&b)), (pairs(&[("maple", "low")]), pairs(&[("maple", "low")])));
+
+        // By the user here, after the write got lost.
+        let (bucket, a, b) = before_a_lost_write(Lost::Write, |settings| put_effort(settings, "birch", "high"));
+        put_effort(&mut b.settings.borrow_mut(), "maple", "low");
+        b.sync(&bucket, 4).unwrap();
+        a.settings.borrow_mut().ai.efforts.remove("birch");
+        a.sync(&bucket, 5).unwrap();
+        b.sync(&bucket, 6).unwrap();
+        assert_eq!((efforts(&a), efforts(&b)), (pairs(&[("maple", "low")]), pairs(&[("maple", "low")])));
+    }
+
+    #[test]
+    fn what_a_joining_device_sent_or_a_new_item_is_not_mixed_with_the_bucket() {
+        let (bucket, a, b) = (bucket(), Computer::new(&[]), Computer::new(&[]));
+        put_effort(&mut a.settings.borrow_mut(), "birch", "high");
+        *bucket.lost.lock().unwrap() = Some(Lost::Write);
+        assert!(a.sync(&bucket, 1).is_err());
+        put_effort(&mut b.settings.borrow_mut(), "maple", "low");
+        b.sync(&bucket, 2).unwrap();
+        a.sync(&bucket, 3).unwrap();
+        assert_eq!(efforts(&a), pairs(&[("maple", "low")]));
+
+        let (bucket, a, b) = before_a_lost_write(Lost::Write, |settings| settings.profiles.push(server("new", "mine.test")));
+        b.settings.borrow_mut().profiles.push(Profile { name: "Theirs".into(), ..server("new", "theirs.test") });
+        b.sync(&bucket, 4).unwrap();
+        a.sync(&bucket, 5).unwrap();
+        b.sync(&bucket, 6).unwrap();
+        assert_eq!(a.settings.borrow().profiles, b.settings.borrow().profiles);
+        assert_eq!(a.settings.borrow().profiles[1], Profile { name: "Theirs".into(), ..server("new", "theirs.test") });
     }
 }
