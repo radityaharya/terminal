@@ -101,7 +101,8 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
 
   return (
     <>
-      <div ref={top} className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2">
+      {/* Past the padding above it, where rows would show while they scroll. */}
+      <div ref={top} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2">
         <Button variant="ghost" size="icon" aria-label="Back to all themes" title="Back, without saving" className="-ml-2" onClick={() => control.discardDraft()}>
           <ArrowLeft />
         </Button>
