@@ -136,6 +136,8 @@ pub struct Disk {
 #[ts(export, export_to = "bindings.ts")]
 pub struct Process {
     pid: i32,
+    /// The one that started it, or that took it over.
+    parent: i32,
     /// When it started, in ticks since boot. With the pid it names this process and no later one.
     #[ts(type = "number")]
     started: u64,
@@ -400,7 +402,7 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
             let used = used.saturating_sub(before.processes.get(&(pid, started)).copied().unwrap_or(0));
             let can_end = owner(pid) == Some(me) && !is_app(pid, parent, &name);
             let name = full_name(name, &fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default());
-            Process { pid, started, name, cpu: used as f64 / ticks * 100.0, memory, can_end }
+            Process { pid, parent, started, name, cpu: used as f64 / ticks * 100.0, memory, can_end }
         })
         .collect();
     let result = SystemSample {

@@ -2151,9 +2151,11 @@ export class Control {
   /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */
   async endProcess(machine: Machine, { pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
     if (!canEnd) return failed("refused", `It belongs to another user or to ${machine.id === null ? "this app" : "this connection"}, so it can’t be ended from here.`)
+    // A name is whatever the process calls itself, and must not turn the words around it.
+    const named = `\u2068${name}\u2069`
     const detail = force
-      ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
-      : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
+      ? `${named}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
+      : `${named}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
     if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process" }))) return failed("refused", "Nothing was ended.")
     return this.attempt(() => this.backend.endProcess(machine.id, pid, started, force))
   }

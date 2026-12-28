@@ -277,12 +277,12 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         // The reading's own shell and commands are gone by now.
         .filter(|process| process.pid != now.shell && process.parent != now.shell)
         .map(|process| {
-            let &Seen { pid, started, ticks, memory, .. } = process;
+            let &Seen { pid, parent, started, ticks, memory, .. } = process;
             let used = ticks.saturating_sub(old.processes.get(&(pid, started)).copied().unwrap_or(0));
             let can_end = pid > 1 && now.slow.user.is_some() && now.owners.get(&pid).copied() == now.slow.user && !connection.contains(&pid);
             let known = now.names.get(&(pid, started)).filter(|(short, _)| *short == process.name);
             let name = known.map_or(&process.name, |(_, whole)| whole).clone();
-            Process { pid, started, name, cpu: share(used), memory, can_end }
+            Process { pid, parent, started, name, cpu: share(used), memory, can_end }
         })
         .collect();
     SystemSample {

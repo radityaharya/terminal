@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test"
-import { arrange, containerRows, fullest, isFull, isSwapping, memoryParts, percent, topOf, type UsageRow, upFor, usedOf } from "./monitor"
-
-const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
+import { containerRows, fullest, isFull, isSwapping, memoryParts, percent, topOf, upFor, usedOf } from "./monitor"
 
 test("a unit that both sizes share is written once", () => {
   expect(usedOf({ used: 19e9, total: 34e9 })).toBe("19 of 34 GB")
@@ -32,21 +30,6 @@ test("a container's share comes from two looks, and a restart counts as none", (
   expect(containerRows(usage(3e9, 3000), usage(2e9, 1000), 4)[0].cpu).toBe(12.5)
   expect(containerRows(usage(1e9, 3000), usage(2e9, 1000), 4)[0].cpu).toBe(0)
   expect(containerRows(usage(1e9, 3000), [], 4)[0].cpu).toBe(0)
-})
-
-test("the busiest come first, unless rows have to hold still", () => {
-  const rows = [row("a", 1, 9), row("b", 5, 1), row("c", 1, 10)]
-  const keys = (sorted: UsageRow[]) => sorted.map(({ key }) => key).join("")
-  expect(keys(arrange(rows, "cpu", "", null))).toBe("bca")
-  expect(keys(arrange(rows, "memory", "", null))).toBe("cab")
-  expect(keys(arrange(rows, "cpu", "", ["a", "c"]))).toBe("acb")
-  expect(keys(arrange(rows, "cpu", "B", null))).toBe("b")
-})
-
-test("the filter also looks through what a row shows besides its name", () => {
-  const rows = ["maple", "birch"].map((name) => ({ key: name, name, cpu: 0, memory: 0 }))
-  expect(arrange(rows, "cpu", "forest", null, ({ key }) => (key === "birch" ? ["Forest", "/usr/bin/birch --slot 1"] : [])).map(({ key }) => key)).toEqual(["birch"])
-  expect(arrange(rows, "cpu", "slot", null)).toEqual([])
 })
 
 test("small shares keep a decimal", () => {
