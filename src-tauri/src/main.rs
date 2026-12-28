@@ -11,6 +11,7 @@ mod ports;
 mod session;
 mod share;
 mod single;
+mod snapshot;
 mod sudo;
 mod sync;
 mod tabby;
@@ -477,10 +478,11 @@ fn import_tabby(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) ->
 
 /// Closes for real, after the interface has asked about running programs.
 #[tauri::command]
-fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>) {
+fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>, snapshots: State<snapshot::Snapshots>) {
     remember_window(&app, &state.saved.store);
     state.sessions().clear();
     agents.end();
+    snapshots.end();
     shares.end();
     app.exit(0);
 }
@@ -510,6 +512,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
     app.manage(agent::Agents::default());
+    app.manage(snapshot::Snapshots::new(app.path().app_data_dir()?.join("undo")));
     app.manage(ai::Replies::default());
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
@@ -635,6 +638,11 @@ fn main() {
             agent::start_agent,
             agent::write_agent,
             agent::close_agent,
+            snapshot::start_undo,
+            snapshot::take_picture,
+            snapshot::picture_changes,
+            snapshot::undo_file,
+            snapshot::end_undo,
             desktop::double_click_time,
             find_files,
             read_file,

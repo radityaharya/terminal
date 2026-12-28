@@ -8,6 +8,7 @@ import { useAgentChats, useApp, useControl } from "../../context"
 import { ToolHeader } from "../ToolRail"
 import { AgentComposer } from "./AgentComposer"
 import { AgentStart } from "./AgentPicker"
+import { Changes } from "./Changes"
 import { COLUMN, type Doing, handOver, Log } from "./Log"
 import { PermissionCard, QuestionCard } from "./Requests"
 import { Reply } from "./Text"
@@ -53,6 +54,8 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
             over={!running || item.id < (lastAsked ?? 0)}
           />
         )
+      case "changes":
+        return <Changes agent={agent} turn={item} />
       case "plan":
         return (
           <ul className="flex flex-col gap-1 text-caption text-muted-foreground">
@@ -86,6 +89,7 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
           <Folder className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate">{folder.length > 32 ? `…/${folder.split("/").at(-1)}` : folder}</span>
           <span className="shrink-0">· this computer</span>
+          {state.noUndo !== null && <span className="min-w-0 truncate" title={`Undo isn’t available: ${state.noUndo}.`}>· no Undo</span>}
         </p>
       )}
       {empty ? (

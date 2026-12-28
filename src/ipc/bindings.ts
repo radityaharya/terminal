@@ -28,6 +28,8 @@ kind: string, encrypted: boolean, };
  */
 export type CardActivity = { name: string, received: number, sent: number, };
 
+export type ChangeKind = "added" | "changed" | "removed";
+
 export type ChatError = { 
 /**
  * The HTTP status, when the server answered at all.
@@ -143,6 +145,16 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  * Bytes per second, and the percent of the time it had something to do.
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
+
+export type FileChange = { 
+/**
+ * From the folder.
+ */
+path: string, kind: ChangeKind, 
+/**
+ * Both missing for a file that is binary or too long to show.
+ */
+before: string | null, after: string | null, undo: boolean, };
 
 export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
 
