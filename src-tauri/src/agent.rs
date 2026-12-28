@@ -1,5 +1,6 @@
-//! Coding agents on this computer. Only programs from the list here are started, and their lines go
-//! to the interface and back unread.
+//! Coding agents, on this computer or on a server through its tab's connection. Only programs from the
+//! list here are started, and their lines go to the interface and back unread. Each gets a mark in its
+//! environment, which all it starts inherits, so that nothing of it has to stay behind.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -22,7 +23,7 @@ use tauri::ipc::Channel;
 use ts_rs::TS;
 
 use crate::guard;
-use crate::share::{Program, find_here};
+use crate::share::{ANSWER, CLOSED, Connection, Program, SMALL, Shares, find_here, line, run_on, script};
 
 /// A longer line isn't a message any more.
 const MAX_LINE: u64 = 32 * 1024 * 1024;
@@ -32,6 +33,77 @@ const SAID: usize = 4096;
 const GRACE: u16 = 3000;
 /// Time for the rest of its output after it has ended. Something it started may hold the pipe.
 const REST: Duration = Duration::from_millis(500);
+
+// The scripts are one line each and use no single quotes, for login shells such as csh.
+
+/// Takes the folder, the conversation's mark and the program with its arguments. The mark ends in the
+/// number the program will have.
+const LAUNCH: &str = r#"cd "$1" || exit 1; export RH_TERMINAL_AGENT="$2:$$"; shift 2; exec "$@""#;
+/// Takes a mark, and 1 to list all that has it. Otherwise the running program and what still hangs
+/// below it are left out, which leaves what has broken away.
+const LEFT: &str = r#"k=$1; all=$2; for f in $(grep -s -l -z "^RH_TERMINAL_AGENT=$k:" /proc/[0-9]*/environ); do d=${f%/environ}; p=${d#/proc/}; a=$(tr "\000" "\n" < "$f" 2>/dev/null | sed -n "s/^RH_TERMINAL_AGENT=$k://p" | head -n 1); [ -n "$a" ] || continue; if [ "$all" != 1 ]; then q=$p; while [ -n "$q" ] && [ "$q" -gt 1 ]; do [ "$q" = "$a" ] && continue 2; q=$(sed -n "s/^PPid:[^0-9]*//p" "/proc/$q/status" 2>/dev/null); done; fi; c=$(tr "\000\n\r\t" "    " < "$d/cmdline" 2>/dev/null | cut -c1-200); [ -n "$c" ] && echo "left:$p $c"; done; echo"#;
+/// Takes a mark and numbers. Only what still has the mark is ended, by force if asking didn't do.
+const END: &str = r#"k=$1; shift; mine() { grep -s -q -z "^RH_TERMINAL_AGENT=$k:" "/proc/$1/environ"; }; for p; do mine "$p" && kill -s TERM "$p" 2>/dev/null; done; for t in 1 2 3 4 5 6 7 8 9 10; do n=; for p; do mine "$p" && n=1; done; [ -z "$n" ] && exit 0; sleep 0.1; done; for p; do mine "$p" && kill -s KILL "$p" 2>/dev/null; done; exit 0"#;
+/// Takes a path. Says where it leads and where home is.
+const FOLDER: &str = r#"p=$1; case $p in "~") p=$HOME ;; "~/"*) p=$HOME/${p#??} ;; /*) ;; *) echo relative; exit ;; esac; cd "$p" 2>/dev/null || { echo none; exit; }; printf "home:%s
+folder:%s
+" "$HOME" "$(pwd)""#;
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct LeftOver {
+    pid: i32,
+    command: String,
+}
+
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct FoundFolder {
+    folder: String,
+    home: String,
+}
+
+fn answer(server: Option<&Connection>, words: Vec<String>) -> Result<String, String> {
+    let done = run_on(server, &words, None, SMALL, ANSWER)?;
+    if !done.ok {
+        return Err(done.said.trim().lines().next_back().unwrap_or("It didn’t work.").to_string());
+    }
+    Ok(String::from_utf8_lossy(&done.out).into_owned())
+}
+
+/// The mark is part of a search, so only letters, digits and dashes.
+fn plain(key: &str) -> Result<&str, String> {
+    let plain = !key.is_empty() && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    plain.then_some(key).ok_or_else(|| "Malformed request.".into())
+}
+
+fn left(server: Option<&Connection>, key: &str, all: bool) -> Result<Vec<LeftOver>, String> {
+    let out = answer(server, script(LEFT, [plain(key)?.to_string(), u8::from(all).to_string()]))?;
+    let one = |line: &str| {
+        let (pid, command) = line.strip_prefix("left:")?.split_once(' ')?;
+        Some(LeftOver { pid: pid.parse().ok()?, command: command.trim().to_string() })
+    };
+    Ok(out.lines().filter_map(one).collect())
+}
+
+fn end(server: Option<&Connection>, key: &str, pids: &[i32]) -> Result<(), String> {
+    if pids.is_empty() {
+        return Ok(());
+    }
+    let args = [plain(key)?.to_string()].into_iter().chain(pids.iter().map(i32::to_string));
+    answer(server, script(END, args)).map(drop)
+}
+
+fn folder(server: Option<&Connection>, path: &str) -> Result<FoundFolder, String> {
+    let out = answer(server, script(FOLDER, [path.to_string()]))?;
+    // A login shell may print something of its own first.
+    let last = |start: &str| out.lines().rev().find_map(|line| line.strip_prefix(start)).map(str::to_string);
+    match (last("home:"), last("folder:")) {
+        (Some(home), Some(folder)) => Ok(FoundFolder { folder, home }),
+        _ if out.lines().last() == Some("relative") => Err("Write the whole path, or one that starts with ~/.".into()),
+        _ => Err(format!("There is no folder {path} there, or you may not enter it.")),
+    }
+}
 
 struct Known {
     program: Program,
@@ -50,8 +122,9 @@ fn known(agent: &str) -> Option<Known> {
 #[ts(export, export_to = "bindings.ts")]
 pub enum AgentEvent {
     Line { line: String },
-    /// The last thing that comes. `said` is the end of what it wrote on the side.
-    Exit { said: String },
+    /// The last thing that comes. `said` is the end of what it wrote on the side, and `lost` means
+    /// that it was the server's connection that ended.
+    Exit { said: String, lost: bool },
 }
 
 struct Running {
@@ -59,6 +132,8 @@ struct Running {
     input: mpsc::Sender<String>,
     process: Arc<OwnedFd>,
     group: Pid,
+    /// Where it runs and its mark, to end what it leaves.
+    marked: Option<(Option<Arc<Connection>>, String)>,
 }
 
 impl Running {
@@ -68,6 +143,13 @@ impl Running {
         if !ended(&self.process, PollTimeout::from(GRACE)) {
             let _ = killpg(self.group, Signal::SIGKILL);
             ended(&self.process, PollTimeout::NONE);
+        }
+        // Over a connection that has closed nothing can be asked; resuming does it then.
+        if let Some((server, key)) = self.marked
+            && let Ok(all) = left(server.as_deref(), &key, true)
+        {
+            let pids: Vec<_> = all.iter().map(|process| process.pid).collect();
+            let _ = end(server.as_deref(), &key, &pids);
         }
     }
 }
@@ -103,7 +185,8 @@ impl Agents {
     }
 }
 
-fn start(mut command: Command, emit: impl Fn(AgentEvent) + Send + Sync + 'static) -> io::Result<Running> {
+/// With `remote` the command is an ssh, whose own failure means a lost connection.
+fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + Sync + 'static) -> io::Result<Running> {
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     // SAFETY: only an async-signal-safe call runs between fork and exec.
     unsafe {
@@ -175,32 +258,71 @@ fn start(mut command: Command, emit: impl Fn(AgentEvent) + Send + Sync + 'static
         ended(&watched, PollTimeout::NONE);
         // Not collected yet, so the group's number is still its own.
         let _ = killpg(group, Signal::SIGKILL);
-        let _ = child.wait();
+        let lost = remote && child.wait().is_ok_and(|status| status.code() == Some(255));
         // Both readers have gone once nothing can send any more.
         let _ = all_read.recv_timeout(REST);
         let said = String::from_utf8_lossy(&guard(&said)).trim().to_string();
-        emit(AgentEvent::Exit { said });
+        emit(AgentEvent::Exit { said, lost });
     });
-    Ok(Running { input, process, group })
+    Ok(Running { input, process, group, marked: None })
 }
 
-/// The whole path of the program it started. The error `missing` means there is none.
+fn server(shares: &Shares, machine: Option<String>) -> Result<Option<Arc<Connection>>, String> {
+    machine.map(|id| shares.find(&id).map_err(|_| "disconnected".into())).transpose()
+}
+
+/// The whole path of the program it started. The error `missing` means there is none, and
+/// `disconnected` that the server isn't connected.
 #[tauri::command(async)]
-pub fn start_agent(agents: State<Agents>, id: String, agent: &str, folder: &str, channel: Channel<AgentEvent>) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn start_agent(agents: State<Agents>, shares: State<Shares>, id: String, agent: &str, machine: Option<String>, folder: &str, key: &str, channel: Channel<AgentEvent>) -> Result<String, String> {
     let known = known(agent).ok_or("There is no such agent.")?;
-    if !Path::new(folder).is_absolute() || !Path::new(folder).is_dir() {
+    let server = server(&shares, machine)?;
+    if !Path::new(folder).is_absolute() || (server.is_none() && !Path::new(folder).is_dir()) {
         return Err(format!("The folder {folder} isn’t there."));
     }
-    let program = find_here(&known.program).ok_or("missing")?;
-    let mut command = Command::new(&program);
-    command.args(known.args).current_dir(folder);
+    let program = match &server {
+        Some(server) => server.find(&known.program).map_err(|error| if error == CLOSED { "disconnected".into() } else { error })?,
+        None => find_here(&known.program),
+    };
+    let program = program.ok_or("missing")?;
+    if server.is_some() {
+        self::folder(server.as_deref(), folder)?;
+    }
+    let args = [folder, plain(key)?, &program].into_iter().chain(known.args.iter().copied()).map(String::from);
+    let words = script(LAUNCH, args);
+    let command = match &server {
+        Some(server) => server.command(&line(&words)),
+        None => {
+            let mut command = Command::new(&words[0]);
+            command.args(&words[1..]);
+            command
+        }
+    };
     agents.close(&id);
-    let running = start(command, move |event| {
+    let mut running = start(command, server.is_some(), move |event| {
         let _ = channel.send(event);
     })
     .map_err(|error| format!("Couldn’t start {program}: {error}"))?;
+    running.marked = Some((server, key.into()));
     guard(&agents.0).insert(id, running);
     Ok(program)
+}
+
+/// Where a folder leads on a server, or on this computer.
+#[tauri::command(async)]
+pub fn find_folder(shares: State<Shares>, machine: Option<String>, path: &str) -> Result<FoundFolder, String> {
+    folder(server(&shares, machine)?.as_deref(), path)
+}
+
+#[tauri::command(async)]
+pub fn left_over(shares: State<Shares>, machine: Option<String>, key: &str, all: bool) -> Result<Vec<LeftOver>, String> {
+    left(server(&shares, machine)?.as_deref(), key, all)
+}
+
+#[tauri::command(async)]
+pub fn end_left(shares: State<Shares>, machine: Option<String>, key: &str, pids: Vec<i32>) -> Result<(), String> {
+    end(server(&shares, machine)?.as_deref(), key, &pids)
 }
 
 #[tauri::command]
@@ -225,7 +347,7 @@ mod tests {
         let (sender, events) = mpsc::channel();
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
-        let running = start(command, move |event| {
+        let running = start(command, false, move |event| {
             let _ = sender.send(event);
         });
         (running.expect("spawn"), events)
@@ -255,7 +377,7 @@ mod tests {
         assert_eq!(line(&events), "ready");
         running.input.send("maple".into()).unwrap();
         assert_eq!(line(&events), "got maple");
-        assert_eq!(events.recv_timeout(PATIENCE), Ok(AgentEvent::Exit { said: "oh no".into() }));
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(AgentEvent::Exit { said: "oh no".into(), lost: false }));
     }
 
     #[test]
@@ -273,5 +395,65 @@ mod tests {
         let own = line(&events);
         running.end();
         assert!(!alive(&own));
+    }
+
+    /// What an agent would start, and what breaks away from it.
+    fn marks_and_ends(server: Option<&Connection>, key: &str) {
+        let folder = tempfile::tempdir().unwrap();
+        // The program stays, with one child below it and one that has broken away.
+        let program = "(setsid sleep 61 >/dev/null 2>&1 &); sleep 62 >/dev/null 2>&1 & echo ready; exec sleep 63";
+        let words = script(LAUNCH, [&folder.path().display().to_string(), key, "sh", "-c", program].map(String::from));
+        let command = match server {
+            Some(server) => server.command(&crate::share::line(&words)),
+            None => {
+                let mut command = Command::new(&words[0]);
+                command.args(&words[1..]);
+                command
+            }
+        };
+        let (sender, events) = mpsc::channel();
+        let running = start(command, false, move |event| {
+            let _ = sender.send(event);
+        })
+        .unwrap();
+        assert_eq!(line(&events), "ready");
+        let names = |all| {
+            let mut names: Vec<_> = left(server, key, all).unwrap().into_iter().map(|process| process.command).collect();
+            names.sort();
+            names
+        };
+        // Until it has become the sleep it is setsid.
+        let deadline = std::time::Instant::now() + PATIENCE;
+        while !names(true).contains(&"sleep 61".into()) && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let broken = names(false);
+        assert_eq!(broken, ["sleep 61"]);
+        assert!(["sleep 61", "sleep 62", "sleep 63"].iter().all(|name| names(true).iter().any(|found| found == name)));
+        let all: Vec<_> = left(server, key, true).unwrap().into_iter().map(|process| process.pid).collect();
+        end(server, "another-mark", &all).unwrap();
+        assert!(!names(true).is_empty(), "another conversation ended these");
+        end(server, key, &all).unwrap();
+        assert_eq!(names(true), Vec::<String>::new());
+        drop(running);
+    }
+
+    #[test]
+    fn what_an_agent_leaves_is_found_and_ended() {
+        marks_and_ends(None, &format!("here-{}", std::process::id()));
+        let (_home, server) = crate::share::tests::far();
+        marks_and_ends(Some(&server), &format!("far-{}", std::process::id()));
+        assert!(left(None, "a*", true).is_err());
+    }
+
+    #[test]
+    fn a_folder_is_named_whole_or_from_home() {
+        let (home, server) = crate::share::tests::far();
+        std::fs::create_dir(home.path().join("a b")).unwrap();
+        let top = home.path().display().to_string();
+        let found = folder(Some(&server), "~/a b").unwrap();
+        assert_eq!((found.folder, found.home), (format!("{top}/a b"), top.clone()));
+        assert!(folder(Some(&server), "a b").unwrap_err().contains("whole path"));
+        assert!(folder(Some(&server), "~/gone").unwrap_err().contains("no folder"));
     }
 }

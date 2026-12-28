@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test"
 import { OPENCODE } from "./agents"
-import { type AgentEvents, AgentSession, fieldsOf, type Keeper, type StartAgent } from "./session"
+import { type AgentEvents, AgentSession, fieldsOf, type Keeper, type Processes, type StartAgent } from "./session"
 
 type Message = { id?: number | string; method?: string; params?: any; result?: any }
 
 /** An agent that answers the start by itself; a prompt waits for the test. */
-function fake({ version = "2.6.7", fails, keeper }: { version?: string; fails?: object; keeper?: Keeper } = {}) {
+function fake({ version = "2.6.7", fails, keeper, server = null, processes = null }: { version?: string; fails?: object; keeper?: Keeper; server?: string | null; processes?: Processes | null } = {}) {
   const got: Message[] = []
   let events: AgentEvents
   let closed = 0
@@ -24,9 +24,9 @@ function fake({ version = "2.6.7", fails, keeper }: { version?: string; fails?: 
     }
     return { send, close: () => void closed++, program: "/bin/agent" }
   }
-  const session = new AgentSession(OPENCODE, "/project", start, "1", keeper)
+  const session = new AgentSession(OPENCODE, "/project", start, "1", keeper, server, processes)
   const prompted = () => got.findLast((message) => message.method === "session/prompt")!.id
-  return { session, got, say, update, prompted, exit: (said: string) => events.exit(said), closed: () => closed, state: () => session.store.getState() }
+  return { session, got, say, update, prompted, exit: (said: string, lost = false) => events.exit(said, lost), closed: () => closed, state: () => session.store.getState() }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve))
@@ -157,6 +157,41 @@ test("closing removes the store, also one that is still being made", async () =>
   made()
   await settled()
   expect(ended).toBe(1)
+})
+
+test("a lost connection says so, and resuming ends what was left and looks at what changed", async () => {
+  let taken = 0
+  const ended: number[][] = []
+  const keeper = { start: async () => {}, take: async () => `tree${++taken}`, changes: async () => [{ path: "a", kind: "changed" as const, before: "1", after: "2", undo: true }], undo: async () => {}, end: () => {} }
+  const processes = { left: async () => [{ pid: 7, command: "sleep 9" }], end: async (pids: number[]) => void ended.push(pids) }
+  const { session, got, exit, state } = fake({ keeper, processes, server: "cedar" })
+  await session.open()
+  const sent = session.send("do it")
+  await settled()
+  exit("", true)
+  await sent
+  expect(state()).toMatchObject({ phase: "ended", running: false, problem: { fix: "reconnect", text: "The connection to cedar was lost. The last command may have finished, stopped or still be running." } })
+  expect(state().items.map((item) => item.type)).toEqual(["user"])
+  await session.open()
+  expect(ended).toEqual([[7]])
+  expect(got.some((message) => message.method === "session/resume")).toBe(true)
+  expect(state().items.map((item) => item.type)).toEqual(["user", "note", "note", "changes"])
+})
+
+test("after a stop, what broke away is offered to be ended", async () => {
+  const ended: number[][] = []
+  const processes = { left: async (all: boolean) => (all ? [] : [{ pid: 7, command: "sleep 9" }]), end: async (pids: number[]) => void ended.push(pids) }
+  const { session, say, prompted, state } = fake({ processes })
+  await session.open()
+  const sent = session.send("wait")
+  await settled()
+  session.stop()
+  say({ id: prompted(), result: { stopReason: "cancelled" } })
+  await sent
+  await settled()
+  expect(state().left).toEqual([{ pid: 7, command: "sleep 9" }])
+  await session.endLeft()
+  expect([ended, state().left]).toEqual([[[7]], []])
 })
 
 test("a program that ends is told, and starting again takes the conversation up", async () => {
