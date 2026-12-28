@@ -132,17 +132,17 @@ function ProfileRow({ profile }: { profile: Profile }) {
 }
 
 /** Tabs are switched and opened by keys too, so the current one comes into view by itself. */
-function useInView<T extends HTMLElement>(current: boolean) {
+function useInView<T extends HTMLElement>(current: boolean, place?: number) {
   const row = useRef<T>(null)
   useLayoutEffect(() => {
     if (current) row.current?.scrollIntoView({ block: "nearest" })
-  }, [current])
+  }, [current, place])
   return row
 }
 
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
-  const inView = useInView<HTMLDivElement>(current)
+  const inView = useInView<HTMLDivElement>(current, index)
   const places = useMemo(() => placesOf(tab.root), [tab.root])
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">
