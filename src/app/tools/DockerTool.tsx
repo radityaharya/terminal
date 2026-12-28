@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal } from "lucide-react"
+import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
@@ -165,11 +165,18 @@ const Loading = ({ on }: { on: string }) => (
 )
 
 export function SearchField({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children?: ReactNode }) {
+  const field = useRef<HTMLInputElement>(null)
+  const clear = ({ currentTarget }: MouseEvent) => {
+    // The button leaves now, so the keyboard goes back to the field.
+    if (document.activeElement === currentTarget) field.current?.focus()
+    onChange("")
+  }
   return (
     <div className="shrink-0 border-b p-2">
       <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <input
+          ref={field}
           aria-label={label}
           placeholder={label}
           spellCheck={false}
@@ -184,6 +191,11 @@ export function SearchField({ label, value, onChange, children }: { label: strin
           className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
         />
         {children}
+        {value && (
+          <Button variant="ghost" size="mini" aria-label="Clear" title="Clear (Escape)" onClick={clear}>
+            <X />
+          </Button>
+        )}
       </div>
     </div>
   )
