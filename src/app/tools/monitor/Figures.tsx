@@ -20,7 +20,7 @@ export function Figures({ sample, history, room: { width, low }, current }: Figu
   if (isSwapping(swap)) fills.push({ name: "Swap", space: swap, warns: true, title: usedOf(swap), half: false })
   // A wide column scrolls, so what warns stands near its top.
   const first = wide ? fills.filter(({ warns }) => warns) : []
-  const fill = (row: (typeof fills)[number]) => <Fill key={row.name} {...row} />
+  const fill = (row: (typeof fills)[number]) => <Fill key={row.name} {...row} drawn={wide} />
   const [busiest, largest] = wide ? [most(processes, "cpu"), most(processes, "memory")] : []
   const chart = (figure: "cpu" | "memory" | "network" | "disk") => {
     const rates = figure === "network" ? 100_000 : figure === "disk" ? 1_000_000 : null
@@ -166,13 +166,18 @@ function Chart({ history, figures, top, label, current, className }: { history: 
 }
 
 /** How full something is. In little room it has the whole width, so that its name can be read. */
-const Fill = ({ name, space, warns, title, half = false }: { name: string; space: Space; warns: boolean; title?: string; /** Two stand side by side. */ half?: boolean }) => (
+const Fill = ({ name, space, warns, title, half = false, drawn }: { name: string; space: Space; warns: boolean; title?: string; /** Two stand side by side. */ half?: boolean; /** With a bar, where there is room for one. */ drawn: boolean }) => (
   <dl data-fill={name} title={title} className={cn("flex h-7 items-center gap-2 px-4", !half && "col-span-full")}>
     <dt className="flex min-w-0 flex-1 items-center gap-2 text-label">
       <bdi className="truncate">{name}</bdi>
       {warns && <span className="size-2 shrink-0 rounded-full bg-peach" />}
     </dt>
     <dd className="shrink-0 text-caption text-muted-foreground">{usedOf(space)}</dd>
+    {drawn && (
+      <dd aria-hidden="true" className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
+        <span style={{ width: `${share(space)}%` }} className={cn("block h-full", warns ? "bg-peach" : "bg-foreground")} />
+      </dd>
+    )}
     <dd className="shrink-0 font-mono text-meta">{percent(share(space))} full</dd>
   </dl>
 )
