@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
+import { wholeAddress } from "./address"
 import { useLeaving } from "./SettingsView"
 
 export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
@@ -37,7 +38,7 @@ export function Ai() {
       return has.value
     },
   })
-  const typed = address?.trim() ?? ai.baseUrl
+  const typed = address === null ? ai.baseUrl : wholeAddress(address)
   const valid = typed === "" || /^https?:\/\/[^\s/@]+(\/\S*)?$/.test(typed)
   const saveAddress = () => {
     setRefused(!valid)
