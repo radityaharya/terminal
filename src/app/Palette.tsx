@@ -21,6 +21,7 @@ type Item = Findable & {
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
+const OPENS_TAB = "Enter opens it in a tab"
 
 /** Opens tabs and profiles. */
 export function Switcher() {
@@ -38,8 +39,9 @@ export function Switcher() {
       else if (profile === null) control.openShell()
       else control.openTab({ profile })
     }
+    const opens = tabs.length > 0 ? OPENS : OPENS_TAB
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: OPENS, run: open(null) },
+      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) },
     ]
     if (tabbyFound && settings.profiles.length === 0)
       list.push({
@@ -75,7 +77,7 @@ export function Switcher() {
           label: profile.name,
           detail: describeTarget(profile),
           icon: <ProfileGlyph icon={profile.icon} color={profile.color} />,
-          hint: OPENS,
+          hint: opens,
           run: open(profile.id),
         })
     return list
