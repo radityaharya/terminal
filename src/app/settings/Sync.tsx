@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -39,6 +39,11 @@ const Problem = ({ children }: { children: ReactNode }) =>
       {children}
     </p>
   )
+
+/** Escape in a field only leaves the form it is in. */
+const onEscape = (leave: () => void) => (event: KeyboardEvent) => {
+  if (event.key === "Escape" && event.target instanceof HTMLInputElement) leave()
+}
 
 const Actions = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-2 py-4">{children}</div>
 
@@ -166,13 +171,14 @@ function KnownPassphrase({ busy, error, onCancel, onDone }: PassphraseProps) {
   const [passphrase, setPassphrase] = useState("")
   return (
     <form
+      onKeyDown={onEscape(onCancel)}
       onSubmit={(event) => {
         event.preventDefault()
         if (passphrase && !busy) onDone(passphrase)
       }}
     >
       <FieldRow id="sync-passphrase" label="Passphrase" detail="This bucket has synced data already. Enter the passphrase you chose on the first device.">
-        <Input id="sync-passphrase" type="password" autoFocus value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+        <Input id="sync-passphrase" data-unsaved type="password" autoFocus value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
@@ -208,6 +214,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
   }
   return (
     <form
+      onKeyDown={onEscape(onCancel)}
       onSubmit={(event) => {
         event.preventDefault()
         if (ready) onDone(passphrase)
@@ -216,6 +223,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
       <FieldRow id="sync-new" label="New passphrase" detail={made ? "Save it in your password manager now. It isn’t shown again." : `At least ${SHORTEST} characters. Your other devices need it to join.`}>
         <Input
           id="sync-new"
+          data-unsaved
           type={made ? "text" : "password"}
           autoFocus
           value={passphrase}
@@ -235,7 +243,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
         </Button>
       </FieldRow>
       <FieldRow id="sync-again" label="The same passphrase again" detail={different ? "The two are different." : "Nobody can recover it. Without it, the synced data can’t be read."}>
-        <Input id="sync-again" type="password" value={again} aria-invalid={different} onFocus={() => setLeft(false)} onBlur={() => setLeft(true)} onChange={(event) => setAgain(event.target.value)} />
+        <Input id="sync-again" data-unsaved type="password" value={again} aria-invalid={different} onFocus={() => setLeft(false)} onBlur={() => setLeft(true)} onChange={(event) => setAgain(event.target.value)} />
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
@@ -367,13 +375,7 @@ function Item({ label, detail, button, onClick, children }: { label: string; det
     }
   }, [open])
   return (
-    <div
-      ref={view}
-      className="scroll-my-3 border-b last:border-b-0"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && event.target instanceof HTMLInputElement) onClick()
-      }}
-    >
+    <div ref={view} className="scroll-my-3 border-b last:border-b-0">
       <div className={cn(rowClass, "justify-between gap-5 border-b-0")}>
         <div className="min-w-0">
           <p className="text-ui">{label}</p>
@@ -401,6 +403,7 @@ function Token({ onDone }: { onDone(): void }) {
   return (
     <form
       className="flex flex-col gap-2 pb-4"
+      onKeyDown={onEscape(onDone)}
       onSubmit={(event) => {
         event.preventDefault()
         if (token.trim() && !busy) void save()
@@ -424,9 +427,11 @@ function ShownCode() {
   useEffect(() => {
     void run((sync) => sync.setupCode()).then((result) => result.ok && setCode(result.value))
   }, [control])
+  const view = useRef<HTMLDivElement>(null)
+  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [code])
   if (!code) return <Problem>{error}</Problem>
   return (
-    <div className="flex flex-wrap items-start gap-5 pb-4">
+    <div ref={view} className="flex flex-wrap items-start gap-5 pb-4">
       {/* Always dark on white, with the empty edge that scanners need. */}
       <svg role="img" aria-label="The setup code as a QR code" viewBox={`-4 -4 ${code.size + 8} ${code.size + 8}`} shapeRendering="crispEdges" className="size-56 shrink-0 rounded-lg bg-[#fff]">
         <path d={code.path} fill="#000" />
