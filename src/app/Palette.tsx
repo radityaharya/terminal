@@ -230,7 +230,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
-                {item.group !== shown[index - 1]?.group && item.group !== "New" && (
+                {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
                   <div title={item.group} className="truncate px-3 pt-3 pb-1 text-caption text-muted-foreground">
                     {item.group}
                   </div>
