@@ -34,3 +34,11 @@ test("accents don't have to be typed, and may be", () => {
   expect(filterItems(names, "zurich")).toEqual([names[0]])
   expect(filterItems(names, "MÜN")).toEqual([names[1]])
 })
+
+test("one wrong, swapped or extra letter still finds a name", () => {
+  for (const typed of ["atlsa", "atkas", "attlas", "tlas"]) expect(found(typed)).toEqual(["atlas"])
+  expect(found("meadwo")).toEqual(["meadow"])
+  expect(found("nas hoem")).toEqual(["nas at home"])
+  expect(found("atxyz")).toEqual([])
+  expect(found("xy")).toEqual([])
+})

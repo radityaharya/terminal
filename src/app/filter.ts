@@ -16,18 +16,29 @@ function hasInOrder(text: string, letters: string): boolean {
   return text[0] === letters[0] && at === letters.length
 }
 
+/** Whether a word starts with what was typed, but for one letter that is wrong, too many, missing or swapped with the next. */
+function startsWithSlip(word: string, typed: string): boolean {
+  let at = 0
+  while (at < typed.length && typed[at] === word[at]) at++
+  const goesOn = (from: number, to: number) => word.startsWith(typed.slice(from), to)
+  const swapped = typed[at] === word[at + 1] && typed[at + 1] === word[at]
+  return goesOn(at + 1, at + 1) || goesOn(at + 1, at) || goesOn(at, at + 1) || (swapped && goesOn(at + 2, at + 2))
+}
+
+const wordsOf = (label: string) => label.split(/[^\p{L}\p{N}]+/u)
+
 /** Lower is better: the whole name, its start, the start of a word in it, inside a word, and not in the name at all. */
 function rankOf(label: string, phrase: string, words: string[]): number {
   if (label === phrase) return 0
   if (label.startsWith(phrase)) return 1
   const places = words.map((word) => {
     if (!label.includes(word)) return 4
-    return label.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word)) || label.startsWith(word) ? 2 : 3
+    return wordsOf(label).some((part) => part.startsWith(word)) || label.startsWith(word) ? 2 : 3
   })
   return Math.max(...places)
 }
 
-/** The items that match every word, the best first. Without any, those whose names only miss some letters. */
+/** The items that match every word, the best first. Without any, those whose names only miss some letters, and then those with one slip. */
 export function filterItems<Item extends Findable>(items: Item[], query: string): Item[] {
   const words = plain(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return items
@@ -36,7 +47,10 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
     return words.every((word) => text.includes(word))
   })
   const letters = words.join("")
-  const matching = exact.length > 0 || letters.length < 3 ? exact : items.filter(({ label }) => hasInOrder(plain(label), letters))
+  const slipped = (label: string) => words.every((word) => wordsOf(label).some((part) => (word.length < 4 ? part.startsWith(word) : startsWithSlip(part, word))))
+  let matching = exact
+  if (matching.length === 0 && letters.length > 2) matching = items.filter(({ label }) => hasInOrder(plain(label), letters))
+  if (matching.length === 0) matching = items.filter(({ label }) => slipped(plain(label)))
   const phrase = words.join(" ")
   const rank = ({ label }: Item) => rankOf(plain(label), phrase, words)
   // Groups stay together, led by the one with the best match.
