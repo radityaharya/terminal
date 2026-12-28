@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { useEffect, useLayoutEffect, useState } from "react"
+import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
@@ -22,6 +22,18 @@ const Settings = loadable("Settings", () => import("./settings/SettingsView"))
 /** Views outside the launch are there before anyone opens them. */
 const PRELOAD_DELAY = 1000
 const NOTICE_TIME = 6000
+
+/** At either end of the page the web view hands the focus to the window, and one press lands on nothing. */
+function wrapFocus(event: KeyboardEvent<HTMLElement>) {
+  // Shift+Tab has no name in WebKitGTK, only a code.
+  if (event.code !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>("a[href], button, input, textarea, [tabindex]")].filter(
+    (item) => item.tabIndex >= 0 && !item.matches(":disabled") && item.checkVisibility({ visibilityProperty: true }),
+  )
+  if (event.target !== (event.shiftKey ? all[0] : all.at(-1))) return
+  event.preventDefault()
+  ;(event.shiftKey ? all.at(-1) : all[0])?.focus()
+}
 
 export function App() {
   const loaded = useApp((state) => state.loaded)
@@ -46,7 +58,7 @@ export function App() {
 
   if (!loaded) return null
   return (
-    <div className="flex h-full">
+    <div onKeyDown={wrapFocus} className="flex h-full">
       {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
