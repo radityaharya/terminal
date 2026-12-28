@@ -26,7 +26,7 @@ export function FileTabs({ pane, files, width, onMenu }: { pane: string; files: 
   const close = (file: FileRef) => void control.closeFile(pane, file.id).then((result) => control.report(result))
 
   return (
-    <div onMouseDown={keepFocus} className="flex h-9 shrink-0 items-center gap-1 px-2 pt-1">
+    <div onMouseDown={keepFocus} className="flex h-10 shrink-0 items-center gap-1 px-2 pt-1">
       <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 gap-1">
         {shown.map((at) => {
           const file = open[at]
@@ -34,7 +34,7 @@ export function FileTabs({ pane, files, width, onMenu }: { pane: string; files: 
           return (
             <div
               key={file.id}
-              className={cn("flex h-7 max-w-48 min-w-0 flex-1 items-center rounded-md", front ? "bg-muted" : "hover:bg-hover")}
+              className={cn("flex h-8 max-w-48 min-w-0 flex-1 items-center rounded-sm", front ? "bg-muted pr-1" : "hover:bg-hover")}
               onContextMenu={(event) => {
                 event.preventDefault()
                 onMenu(file.id, { x: event.clientX, y: event.clientY })
@@ -46,14 +46,14 @@ export function FileTabs({ pane, files, width, onMenu }: { pane: string; files: 
                 role="tab"
                 aria-selected={front}
                 title={`${file.path} on ${file.server ?? "this computer"}`}
-                className={cn("flex h-full min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-ui", !front && "text-muted-foreground")}
+                className={cn("flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-ui", !front && "text-muted-foreground")}
                 onClick={() => void control.showFile(pane, file.id)}
               >
                 {file.unsaved && <span role="img" aria-label="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
                 <bdi className="truncate">{nameAmong(file, open)}</bdi>
               </button>
               {front && (
-                <Button variant="ghost" size="icon" className="mr-0.5 size-mini shrink-0" aria-label={`Close ${fileName(file.path)}`} title="Close (Ctrl+W)" onClick={() => close(file)}>
+                <Button variant="ghost" size="icon" className="size-mini shrink-0" aria-label={`Close ${fileName(file.path)}`} title="Close (Ctrl+W)" onClick={() => close(file)}>
                   <X />
                 </Button>
               )}
