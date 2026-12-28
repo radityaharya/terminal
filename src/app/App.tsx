@@ -140,10 +140,11 @@ function QuestionView({ question }: { question: Question }) {
             <AlertDialog.Description className="mt-2 text-ui wrap-anywhere text-muted-foreground">{question.detail}</AlertDialog.Description>
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" autoFocus={question.safe} onClick={() => question.answer(false)}>
+            {/* A question can come up while someone types, so an Enter meant for the terminal must change nothing. */}
+            <Button variant="outline" autoFocus onClick={() => question.answer(false)}>
               Cancel
             </Button>
-            <Button variant="destructive" autoFocus={!question.safe} onClick={() => question.answer(true)}>
+            <Button variant="destructive" onClick={() => question.answer(true)}>
               {question.confirm}
             </Button>
           </DialogFooter>
