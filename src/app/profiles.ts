@@ -37,6 +37,20 @@ export function parseAddress(text: string): Extract<Jump, { type: "address" }> |
   return isAddress(user) && isAddress(host) ? { type: "address", user, host, port, identityFiles: [] } : null
 }
 
+export const listed = (text: string) => text.split(",").map((part) => part.trim()).filter(Boolean)
+
+/** A jump host as it is typed. `place` is that of the one being changed, or null for another one. */
+export type TypedJump = { address: string; keys: string; place: number | null }
+
+/** The jump hosts with the typed one among them, or null when it has no usable address. */
+export function withTypedJump(jumps: Jump[], { address, keys, place }: TypedJump): Jump[] | null {
+  if (!address.trim() && !keys.trim()) return jumps
+  const read = parseAddress(address)
+  if (!read) return null
+  const jump = { ...read, identityFiles: listed(keys) }
+  return place === null ? [...jumps, jump] : jumps.with(place, jump)
+}
+
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`
 
 export async function importFromTabby(control: Control): Promise<string[]> {
