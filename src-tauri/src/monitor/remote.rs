@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::thread::sleep;
 use std::time::Instant;
 
-use super::{Counters, Disk, LONGEST, Process, SHORTEST, Seen, Space, SystemSample, cpu_ticks, disk_bytes, full_name, memory, network_bytes, numbers, parse_process};
+use super::{Between, Counters, Disk, LONGEST, Process, SHORTEST, Seen, Space, SystemSample, core_ticks, cpu_ticks, full_name, load, memory, numbers, parse_process, uptime};
 
 /// The most a command's output may hold. Whoever runs one should stop reading there.
 pub const LIMIT: usize = 4 << 20;
@@ -21,7 +21,7 @@ pub const COMMAND: &str = concat!(
     "exec sh -c '",
     r#"exec 2>/dev/null; export LC_ALL=C; s() { echo "@rh $1"; }; k=$(uname -s); "#,
     r#"if [ "$k" = Linux ] && [ -r /proc/stat ]; then "#,
-    r#"s uptime; cat /proc/uptime; "#,
+    r#"s uptime; cat /proc/uptime /proc/loadavg; "#,
     r#"s cpu; grep "^cpu" /proc/stat; "#,
     r#"s disk; cat /proc/diskstats; "#,
     r#"s network; cat /proc/net/dev; "#,
@@ -50,8 +50,10 @@ pub struct Reading {
     counters: Counters,
     /// The server's own clock, in seconds since it started, so a slow connection changes no rate.
     uptime: f64,
+    load: Option<[f64; 3]>,
     cores: usize,
     memory: Space,
+    memory_free: u64,
     swap: Space,
     disks: Vec<Disk>,
     processes: Vec<Seen>,
@@ -113,9 +115,8 @@ fn read(output: &[u8]) -> Result<Reading, String> {
             _ => format!("The monitor needs Linux. This server runs {system}."),
         });
     }
-    let uptime = first("uptime").split(' ').next().and_then(|word| word.parse::<f64>().ok()).filter(|time| time.is_finite());
     let (busy, ticks) = cpu_ticks(first("cpu"));
-    let (Some(uptime), true, true) = (uptime, ticks > 0, parts.contains_key("end")) else { return Err(NO_ANSWER.into()) };
+    let (Some(uptime), true, true) = (uptime(first("uptime")), ticks > 0, parts.contains_key("end")) else { return Err(NO_ANSWER.into()) };
 
     // Bytes from getconf, and "KernelPageSize: 4 kB" where there is none.
     let page = numbers(first("page")).first().map_or(4096, |&size| if first("page").ends_with("kB") { size.saturating_mul(1024) } else { size });
@@ -134,19 +135,22 @@ fn read(output: &[u8]) -> Result<Reading, String> {
         Some((words.last()?.strip_prefix("/proc/")?.parse().ok()?, words.get(2)?.parse().ok()?))
     };
     let me = numbers(first("me"));
-    let (memory, swap) = memory(&lines("memory").join("\n"));
+    let (memory, memory_free, swap) = memory(&lines("memory").join("\n"));
     Ok(Reading {
         counters: Counters {
             at: Instant::now(),
             busy,
             ticks,
-            disk: disk_bytes(&lines("disk").join("\n"), is_disk),
-            network: network_bytes(&lines("network").join("\n"), |name| if no_cards { name != "lo" } else { is_card(name) }),
+            cores: core_ticks(&lines("cpu").join("\n")),
+            drives: super::drives(&lines("disk").join("\n"), is_disk),
+            cards: super::cards(&lines("network").join("\n"), |name| if no_cards { name != "lo" } else { is_card(name) }),
             processes: processes.iter().map(|process| ((process.pid, process.started), process.ticks)).collect(),
         },
         uptime,
+        load: lines("uptime").get(1).and_then(|line| load(line)),
         cores: lines("cpu").len().saturating_sub(1).max(1),
         memory,
+        memory_free,
         swap,
         disks: lines("space").iter().filter_map(|line| disk(line)).collect(),
         names: command_lines(lines("names")),
@@ -173,7 +177,7 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
     let ticks = new.ticks.saturating_sub(old.ticks).max(1) as f64;
     let seconds = (now.uptime - before.uptime).max(0.01);
     let share = |used: u64| (used as f64 / ticks * 100.0).min(100.0);
-    let rate = |now: u64, before: u64| now.saturating_sub(before) as f64 / seconds;
+    let Between { cpu, core_shares, drives, cards } = super::between(old, new, seconds);
     let connection = connection(now);
     let processes = now
         .processes
@@ -189,15 +193,21 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         })
         .collect();
     SystemSample {
-        cpu: share(new.busy.saturating_sub(old.busy)),
+        cpu,
+        core_shares,
+        load: now.load,
+        uptime: Some(now.uptime),
         cores: now.cores,
         memory: now.memory,
+        memory_free: now.memory_free,
         swap: now.swap,
         disks: now.disks.clone(),
-        disk_read: rate(new.disk.0, old.disk.0),
-        disk_written: rate(new.disk.1, old.disk.1),
-        received: rate(new.network.0, old.network.0),
-        sent: rate(new.network.1, old.network.1),
+        disk_read: drives.iter().map(|drive| drive.read).sum(),
+        disk_written: drives.iter().map(|drive| drive.written).sum(),
+        received: cards.iter().map(|card| card.received).sum(),
+        sent: cards.iter().map(|card| card.sent).sum(),
+        drives,
+        cards,
         processes,
     }
 }
@@ -260,7 +270,7 @@ mod tests {
 
     use super::*;
 
-    const BEFORE: &str = "Welcome!\n@rh uptime\n100.00 5.0\n@rh cpu\ncpu  10 0 10 80 0 0 0 0 0 0\ncpu0 5 0 5 40\ncpu1 5 0 5 40\n\
+    const BEFORE: &str = "Welcome!\n@rh uptime\n100.00 5.0\n0.50 0.40 0.30 1/90 77\n@rh cpu\ncpu  10 0 10 80 0 0 0 0 0 0\ncpu0 5 0 5 40\ncpu1 5 0 5 40\n\
         @rh disk\n 8 0 sda 1 0 10 0 1 0 20 0 0 0 0\n 8 1 sda1 1 0 10 0 1 0 20 0 0 0 0\n\
         @rh network\n    lo: 7 0 0 0 0 0 0 0 7 0\n  eth0: 100 0 0 0 0 0 0 0 200 0\n\
         @rh memory\nMemTotal: 100 kB\nMemAvailable: 60 kB\nSwapTotal: 8 kB\nSwapFree: 6 kB\n\
@@ -286,6 +296,8 @@ mod tests {
         let sample = between(&read(BEFORE.as_bytes()).unwrap(), &read(after().as_bytes()).unwrap());
         assert_eq!((sample.cpu, sample.cores), (40.0, 2));
         assert_eq!((sample.memory, sample.swap), (Space { used: 40 << 10, total: 100 << 10 }, Space { used: 2 << 10, total: 8 << 10 }));
+        assert_eq!((sample.load, sample.uptime, sample.core_shares.len()), (Some([0.5, 0.4, 0.3]), Some(102.0), 2));
+        assert_eq!((sample.drives.len(), sample.cards.len()), (1, 1));
         assert_eq!((sample.disk_read, sample.disk_written, sample.received, sample.sent), (1024.0, 2048.0, 100.0, 200.0));
         let disks: Vec<_> = sample.disks.iter().map(|disk| (disk.mount.as_str(), disk.space.used, disk.space.total)).collect();
         assert_eq!(disks, [("/", 400 << 10, 1000 << 10), ("/media/my stick", 5 << 10, 10 << 10)]);
@@ -297,7 +309,7 @@ mod tests {
     #[test]
     fn a_container_counts_the_card_it_has() {
         let reading = read(BEFORE.replace("/sys/class/net/eth0/device\n", "").as_bytes()).unwrap();
-        assert_eq!(reading.counters.network, (100, 200));
+        assert_eq!(reading.counters.cards, [super::super::Card { name: "eth0".into(), received: 100, sent: 200 }]);
     }
 
     #[test]
