@@ -727,8 +727,13 @@ export class Control {
     return saved.ok ? done() : saved
   }
 
-  /** Panes follow what the user changes in a profile, unlike what arrives for it. */
+  /** Panes follow what the user changes in a profile, unlike what arrives for it. Closed ones do too, as they may be reopened. */
   private keepWays(before: Settings, after: Settings) {
+    const follow = (node: SavedPane): SavedPane => {
+      if (node.type === "split") return { ...node, first: follow(node.first), second: follow(node.second) }
+      return node.way !== null && node.way === wayOf(before, node.profile) ? { ...node, way: wayOf(after, node.profile) } : node
+    }
+    for (const tab of this.closed) tab.root = follow(tab.root)
     for (const { id, profile, way } of Object.values(this.store.getState().panes))
       if (way !== null && way === wayOf(before, profile)) this.patchPane(id, { way: wayOf(after, profile) })
     this.scheduleSave()

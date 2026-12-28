@@ -185,6 +185,33 @@ test("splits share the tab, and closing one releases only its own terminal", asy
   expect(events).toContainEqual({ type: "paneClosed", pane: second })
 })
 
+test("closing the focused pane moves the focus to the one beside it", async () => {
+  const { control } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane: second } = value(control.splitPane(first, "row"))
+  const { pane: third } = value(control.splitPane(second, "column"))
+  value(await control.closePane(third))
+  expect(control.focusedPane()).toBe(second)
+})
+
+test("a closed tab follows the user's own edits of its profile, but not what a sync brings", async () => {
+  const led = (host: string): Profile => ({ ...server, target: { type: "ssh", host, user: "", port: null, identityFiles: [], jumps: [] } })
+  const reopened = async (edit: (opened: Awaited<ReturnType<typeof open>>) => unknown) => {
+    const opened = await open({ profiles: [led("a.test")] })
+    const { control, store } = opened
+    const { pane } = value(control.openTab({ profile: "server" }))
+    await control.sendText(pane, "")
+    value(await control.closeTab(control.listTabs().find((tab) => tab.active)?.id ?? "", { force: true }))
+    await edit(opened)
+    value(await control.reopenTab())
+    const again = control.focusedPane() ?? ""
+    await control.sendText(again, "")
+    return store.getState().panes[again].error
+  }
+  expect(await reopened(({ control }) => control.changeSettings({ profiles: [led("b.test")] }))).toBeNull()
+  expect(await reopened(({ control, store }) => control.settingsArrived({ revision: 1, settings: { ...store.getState().settings, profiles: [led("b.test")] } }))).toContain("was changed")
+})
+
 test("closing a busy tab asks, and only a yes closes it", async () => {
   const { control, store, fake } = await open()
   const [tab] = control.listTabs()
