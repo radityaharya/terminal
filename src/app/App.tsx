@@ -14,6 +14,7 @@ import { loadable } from "./loadable"
 import { Commands, Switcher } from "./Palette"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
+import { keepFocus } from "./tabs"
 import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
 
@@ -104,24 +105,24 @@ function Empty() {
 
 function QuestionDialog() {
   const question = useApp((state) => state.question)
-  return question && <Asked question={question} />
+  return question && <QuestionView question={question} />
 }
 
-function Asked({ question }: { question: Question }) {
-  const control = useControl()
-  // Read before its own button takes the focus, which the dialog would otherwise go back to.
-  const [asker] = useState(() => document.activeElement as HTMLElement | null)
+function QuestionView({ question }: { question: Question }) {
+  // Whoever was writing somewhere goes on there. Otherwise the terminal has the keyboard already.
+  const [before] = useState(() => document.activeElement)
+  const finalFocus = () => before instanceof HTMLElement && before !== document.body && before.isConnected && !before.closest(".terminal-host") && before
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
-          finalFocus={() => control.store.getState().view.type === "settings" && asker}
+          finalFocus={finalFocus}
           className={dialogClass("w-96")}
         >
           <DialogBody>
-            <AlertDialog.Title className={dialogTitleClass}>{question.title}</AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
+            <AlertDialog.Title className={cn(dialogTitleClass, "wrap-anywhere")}>{question.title}</AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 text-ui wrap-anywhere text-muted-foreground">{question.detail}</AlertDialog.Description>
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" autoFocus={question.safe} onClick={() => question.answer(false)}>
@@ -153,6 +154,12 @@ function NoticeBar() {
     return () => clearTimeout(timer)
   }, [control, notice])
   if (!notice) return null
+  const dismiss = ({ currentTarget }: { currentTarget: Element }) => {
+    const at = document.activeElement
+    const pane = control.focusedPane()
+    if (pane && (at === currentTarget || at === document.body)) control.focusPane(pane)
+    control.dismissNotice()
+  }
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
@@ -164,7 +171,7 @@ function NoticeBar() {
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>
-      <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => control.dismissNotice()}>
+      <Button variant="ghost" size="icon" aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
     </div>

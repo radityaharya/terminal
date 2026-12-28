@@ -4,7 +4,7 @@ import { Tooltip } from "@base-ui/react/tooltip"
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, ChevronDown, Gauge, Search, Star } from "lucide-react"
-import { type KeyboardEvent, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactElement, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { AiSettings } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
@@ -22,6 +22,23 @@ function usePanel() {
   const [button, setButton] = useState<Element | null>(null)
   return [button?.closest("[data-tool]") ?? undefined, setButton] as const
 }
+
+/** Where the keyboard was before a menu opened, to go on there after it. */
+function useWayBack() {
+  const popup = useRef<HTMLDivElement>(null)
+  const before = useRef<Element | null>(null)
+  const noteOpening = () => {
+    before.current = document.activeElement
+  }
+  const finalFocus = () => {
+    const now = document.activeElement
+    // A click elsewhere has already taken it there.
+    if (now !== document.body && !popup.current?.contains(now)) return false
+    return before.current instanceof HTMLElement && before.current !== document.body ? before.current : true
+  }
+  return { popup, noteOpening, finalFocus }
+}
+
 const LIST_AGE = 5 * 60_000
 
 /** Says in full what a short button sets. Not a `title`, which the web view keeps on screen over the open menu. */
@@ -77,7 +94,9 @@ type ChoiceProps<T extends string> = {
 export function SmallChoice<T extends string>({ label, value, options, attention, icon, note, onChange, onOpenChange }: ChoiceProps<T>) {
   const [panel, button] = usePanel()
   const [open, setOpen] = useState(false)
+  const { popup, noteOpening, finalFocus } = useWayBack()
   const change = (next: boolean) => {
+    if (next) noteOpening()
     setOpen(next)
     onOpenChange?.(next)
   }
@@ -96,7 +115,7 @@ export function SmallChoice<T extends string>({ label, value, options, attention
       </Hint>
       <Select.Portal>
         <Select.Positioner {...placement} collisionBoundary={panel} alignItemWithTrigger={false} className="z-50">
-          <Select.Popup className={cn(popupClass, "min-w-44")}>
+          <Select.Popup ref={popup} finalFocus={finalFocus} className={cn(popupClass, "min-w-44")}>
             <Select.List>
               {options.map((option) => (
                 <Select.Item
@@ -152,9 +171,14 @@ export function ModelMenu() {
   const [open, setOpen] = useState(false)
   const [panel, button] = usePanel()
   const search = useRef<HTMLInputElement>(null)
+  const { popup, noteOpening, finalFocus } = useWayBack()
+  const change = (next: boolean) => {
+    if (next) noteOpening()
+    setOpen(next)
+  }
   const name = ai.model ? `Model: ${ai.model}` : "Choose a model"
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={change}>
       <Hint text={name} off={open}>
         <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "px-1")}>
           {/* Without the provider in front, which would leave no room for the name itself. */}
@@ -164,7 +188,7 @@ export function ModelMenu() {
       </Hint>
       <Popover.Portal>
         <Popover.Positioner {...placement} collisionBoundary={panel} className="z-50">
-          <Popover.Popup aria-label="Models" initialFocus={search} className={cn(popupClass, "w-80")}>
+          <Popover.Popup ref={popup} aria-label="Models" initialFocus={search} finalFocus={finalFocus} className={cn(popupClass, "w-80")}>
             <Models search={search} onDone={() => setOpen(false)} />
           </Popover.Popup>
         </Popover.Positioner>
@@ -177,7 +201,7 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   const [ai, change] = useAi()
   const { data, error, isFetching, refetch } = useModels(true)
   const [query, setQuery] = useState("")
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState<number>()
   const list = useRef<HTMLDivElement>(null)
   const id = useId()
 
@@ -192,8 +216,10 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   }, [ai, data, query])
   const typed = query.trim()
   const isTyped = (name: string) => name === typed && !ai.favourites.includes(name) && ai.model !== name && !data?.some((model) => model.id === name)
-  const current = Math.min(selected, rows.length - 1)
+  // Starts at the model in use, so Enter alone changes nothing.
+  const current = Math.min(selected ?? Math.max(0, rows.indexOf(ai.model)), rows.length - 1)
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => list.current, estimateSize: () => ROW, overscan: 4 })
+  useLayoutEffect(() => virtual.scrollToIndex(current), [])
 
   const choose = (model: string) => {
     change({ model })
