@@ -3,11 +3,11 @@ import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "re
 import { Button } from "@/components/ui/button"
 import type { MenuItem } from "../PointMenu"
 import { busyKey, type Machine } from "@/control/store"
-import type { ServiceChange, SwarmService } from "@/ipc/bindings"
+import type { NodeChange, ServiceChange, SwarmNode, SwarmService } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { useRoom } from "./room"
-import { questionFor } from "./swarm"
+import { type Manager, nodeQuestion, questionFor } from "./swarm"
 
 const MOST = 9999
 const REST = 300
@@ -24,11 +24,35 @@ export function useChange(machine: Machine, changed: () => Promise<unknown>) {
   }
 }
 
+export function useNodeChange(machine: Machine, changed: () => Promise<unknown>) {
+  const control = useControl()
+  return async (swarm: Manager, node: SwarmNode, change: NodeChange) => {
+    const result = await control.dockerNode(machine, node.id, change, nodeQuestion(change, node, swarm, machine.name))
+    if (!result.ok && result.error.code === "refused") return false
+    control.report(result)
+    await changed()
+    return result.ok
+  }
+}
+
+export function nodeItems(node: SwarmNode, change: (change: NodeChange) => void, off: boolean): MenuItem[] {
+  // Why it can't be removed stands in its name.
+  const stays = node.manager ? "a manager" : node.state !== "down" ? "not down" : null
+  return [
+    ...(node.availability === "active" ? [] : [{ label: "Activate node", disabled: off, run: () => change("activate") }]),
+    ...(node.availability === "drain" ? [] : [{ label: "Drain node", disabled: off, run: () => change("drain") }]),
+    "divider",
+    { label: stays ? `Remove node (${stays})` : "Remove node", disabled: off || stays !== null, destructive: true, run: () => change("remove") },
+  ]
+}
+
 /** What can be done to a service besides scaling it. */
 export function serviceItems(service: SwarmService, change: (change: ServiceChange) => void, off: boolean): MenuItem[] {
   return [
     { label: "Force update", disabled: off || service.mode === "job", run: () => change({ type: "update" }) },
     { label: "Roll back", disabled: off || !service.previous, run: () => change({ type: "rollback" }) },
+    "divider",
+    { label: "Remove service", disabled: off, destructive: true, run: () => change({ type: "remove" }) },
   ]
 }
 
@@ -119,6 +143,15 @@ export function ServiceButtons({ machine, service, off, change, focus, onMore }:
         <Ellipsis />
       </Button>
     </>
+  )
+}
+
+export function NodeButtons({ machine, node, off, change, onMore }: { machine: Machine; node: SwarmNode; off: boolean; change(change: NodeChange): void; onMore(event: MouseEvent, items: MenuItem[]): void }) {
+  const busy = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, node.id)))
+  return (
+    <Button variant="ghost" size="icon" aria-label={`More for ${node.name}`} title="More" aria-haspopup="menu" disabled={off || busy} focusableWhenDisabled onClick={(event) => onMore(event, nodeItems(node, change, off))}>
+      <Ellipsis />
+    </Button>
   )
 }
 

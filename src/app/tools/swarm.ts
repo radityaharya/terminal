@@ -1,4 +1,4 @@
-import type { DockerSwarm, ServiceChange, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
+import type { DockerSwarm, NodeChange, ServiceChange, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
 
 export type Manager = Extract<DockerSwarm, { type: "manager" }>
 export type SwarmKind = "services" | "stacks" | "nodes"
@@ -195,6 +195,10 @@ const replicas = (service: SwarmService) => (service.mode === "replicated" ? cou
 /** What is asked before a change that stops something, naming the service and the machine. */
 export function questionFor(change: ServiceChange, service: SwarmService, machine: string): { title: string; detail: string; confirm: string } | undefined {
   const { name, wanted, parallel, previous, image } = service
+  if (change.type === "remove") {
+    const stopped = wanted === 0 ? "" : service.mode !== "replicated" ? "Its tasks are stopped and " : wanted === 1 ? "Its replica is stopped and " : `Its ${wanted} replicas are stopped and `
+    return { title: `Remove ${name} from the swarm of ${machine}?`, detail: `${stopped ? `${stopped}its` : "Its"} settings ${stopped ? "" : "are "}deleted. Volumes stay.`, confirm: "Remove service" }
+  }
   if (change.type === "scale") {
     if (change.replicas > 0 || wanted === 0) return undefined
     return { title: `Stop all of ${name} on ${machine}?`, detail: `${wanted === 1 ? "Its replica is" : `Its ${wanted} replicas are`} stopped. The service stays, and can be scaled up again.`, confirm: "Scale to zero" }
@@ -210,6 +214,28 @@ export function questionFor(change: ServiceChange, service: SwarmService, machin
   ].filter(Boolean)
   const detail = changes.length > 0 ? `${changes.join(", and ")}. Its other settings go back too.` : "Its settings go back to what they were before the last change, and tasks are replaced as they need to be."
   return { title: `Roll back ${name} on ${machine}?`, detail, confirm: "Roll back" }
+}
+
+/** What is asked before a node is drained or removed, naming it and the machine. */
+export function nodeQuestion(change: NodeChange, node: SwarmNode, { nodes, services, tasks }: Manager, machine: string): { title: string; detail: string; confirm: string } | undefined {
+  if (change === "activate") return undefined
+  if (change === "remove") return { title: `Remove ${node.name} from the swarm of ${machine}?`, detail: "It is down. To come back it has to join again.", confirm: "Remove node" }
+  const its = tasks.filter((task) => task.node === node.id && task.wanted === "running")
+  const everywhere = new Set(services.filter(({ mode }) => mode === "global").map(({ id }) => id))
+  const staying = its.filter((task) => everywhere.has(task.service)).length
+  const moving = its.length - staying
+  const others = nodes.some((other) => other.id !== node.id && other.state === "ready" && other.availability === "active")
+  const detail = !others
+    ? "No other node takes tasks, so everything in this swarm stops."
+    : its.length === 0
+      ? "Nothing runs there now. It takes no new tasks until it is activated."
+      : [
+          moving > 0 ? `${count(moving, "task")} ${moving === 1 ? "stops there and moves" : "stop there and move"} to other nodes where ${moving === 1 ? "it fits" : "they fit"}.` : null,
+          staying > 0 ? `${count(staying, "task")} of services that run on every node ${staying === 1 ? "stops" : "stop"} and ${staying === 1 ? "doesn’t" : "don’t"} move.` : null,
+        ]
+          .filter(Boolean)
+          .join(" ")
+  return { title: `Drain ${node.name}, in the swarm of ${machine}?`, detail, confirm: "Drain node" }
 }
 
 /** How many lines of each task to ask for at first, so that all together are about a thousand. */

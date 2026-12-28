@@ -203,6 +203,8 @@ export type Model = { id: string,
  */
 efforts: Array<string> | null, };
 
+export type NodeChange = "drain" | "activate" | "remove";
+
 export type Palette = { interface: InterfaceColors, terminal: ColorScheme, };
 
 export type PaneSize = { cols: number, rows: number, 
@@ -270,7 +272,7 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
-export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
+export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" } | { "type": "remove" };
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 

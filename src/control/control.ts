@@ -22,6 +22,7 @@ import type {
   SavedPane,
   SavedTab,
   SavedTabs,
+  NodeChange,
   ServiceChange,
   SessionEvent,
   Settings,
@@ -2067,12 +2068,20 @@ export class Control {
   }
 
   /** Changes a service of a swarm. Where something stops, `question` is asked first. */
-  async dockerService(machine: Machine, service: string, change: ServiceChange, question?: Omit<Question, "answer">): Promise<Result> {
+  dockerService(machine: Machine, service: string, change: ServiceChange, question?: Omit<Question, "answer">): Promise<Result> {
+    return this.changeSwarm(machine, service, question, () => this.backend.dockerService(machine.id, service, change))
+  }
+
+  dockerNode(machine: Machine, node: string, change: NodeChange, question?: Omit<Question, "answer">): Promise<Result> {
+    return this.changeSwarm(machine, node, question, () => this.backend.dockerNode(machine.id, node, change))
+  }
+
+  private async changeSwarm(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<void>): Promise<Result> {
     if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
-    const key = busyKey(machine.id, service)
+    const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
-    const result = await this.attempt(() => this.backend.dockerService(machine.id, service, change))
+    const result = await this.attempt(run)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
     return result
   }

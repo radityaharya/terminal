@@ -12,6 +12,7 @@ import type {
   DockerKind,
   DockerState,
   DockerSwarm,
+  NodeChange,
   Encoding,
   FileChange,
   FileRead,
@@ -168,6 +169,7 @@ export interface Backend {
   dockerSwarm(machine: string | null): Promise<DockerSwarm>
   dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
   dockerService(machine: string | null, service: string, change: ServiceChange): Promise<void>
+  dockerNode(machine: string | null, node: string, change: NodeChange): Promise<void>
   followService(id: string, machine: string | null, service: string, task: string | null, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
@@ -257,6 +259,7 @@ export const tauriBackend: Backend = {
   dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
   dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
   dockerService: (machine, service, change) => invoke("docker_service", { machine, service, change }),
+  dockerNode: (machine, node, change) => invoke("docker_node", { machine, node, change }),
   followService: (id, machine, service, task, tail, onEvent) => {
     const channel = new Channel<DockerEvent>()
     channel.onmessage = onEvent

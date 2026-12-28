@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
-import { type Manager, overviewRows, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Manager, overviewRows, nodeQuestion, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
 
 const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
 const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, parallel: 1, previous: null, ...more })
@@ -58,6 +58,13 @@ test("what stops something is asked, naming the service and the machine", () => 
   expect(questionFor({ type: "update" }, service("api", { wanted: 4 }), "web-1")?.detail).toBe("Its 4 replicas are replaced, 1 at a time, with the same settings.")
   expect(questionFor({ type: "update" }, service("api", { mode: "global", parallel: 0 }), "web-1")?.detail).toBe("Its tasks are replaced, all at once, with the same settings.")
   expect(questionFor({ type: "rollback" }, service("api", { wanted: 4, previous: { image: "birch:0", wanted: 3 } }), "web-1")?.detail).toBe("Image birch:1 becomes birch:0, and 4 replicas become 3. Its other settings go back too.")
+  expect(questionFor({ type: "remove" }, service("api", { wanted: 4 }), "web-1")).toEqual({ title: "Remove api from the swarm of web-1?", detail: "Its 4 replicas are stopped and its settings deleted. Volumes stay.", confirm: "Remove service" })
+  expect(questionFor({ type: "remove" }, service("api", { wanted: 0 }), "web-1")?.detail).toBe("Its settings are deleted. Volumes stay.")
+  const two = swarm({ nodes: [node("cedar"), node("maple")], services: [service("api"), service("agent", { mode: "global" })], tasks: [task("t1", { node: "maple" }), task("t2", { node: "maple", service: "agent" }), task("t3", { node: "maple", wanted: "shutdown" })] })
+  expect(nodeQuestion("drain", node("maple"), two, "web-1")).toMatchObject({ title: "Drain maple, in the swarm of web-1?", detail: "1 task stops there and moves to other nodes where it fits. 1 task of services that run on every node stops and doesn’t move." })
+  expect(nodeQuestion("drain", node("cedar"), two, "web-1")?.detail).toBe("Nothing runs there now. It takes no new tasks until it is activated.")
+  expect(nodeQuestion("drain", node("maple"), { ...two, nodes: [node("cedar", { availability: "drain" }), node("maple")] }, "web-1")?.detail).toBe("No other node takes tasks, so everything in this swarm stops.")
+  expect(nodeQuestion("activate", node("maple"), two, "web-1")).toBeUndefined()
   expect(tailFor(3)).toBe(334)
   expect(tailFor(100)).toBe(50)
 })

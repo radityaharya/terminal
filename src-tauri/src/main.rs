@@ -636,6 +636,7 @@ fn main() {
             docker::swarm::docker_swarm,
             docker::swarm::docker_tasks,
             docker::swarm::docker_service,
+            docker::swarm::docker_node,
             docker::follow_service,
             docker::docker_act,
             docker::docker_logs,

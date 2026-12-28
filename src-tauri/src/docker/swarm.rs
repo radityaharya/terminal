@@ -73,6 +73,17 @@ pub enum ServiceChange {
     /// Its tasks are replaced, with the same settings.
     Update,
     Rollback,
+    Remove,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum NodeChange {
+    Drain,
+    Activate,
+    /// Only one that is down and no manager. Nothing is forced.
+    Remove,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -249,8 +260,8 @@ fn changed(mut spec: Value, change: ServiceChange) -> Result<Value, String> {
             let force = template.get("ForceUpdate").and_then(Value::as_u64).unwrap_or(0);
             template.insert("ForceUpdate".into(), (force + 1).into());
         }
-        // Docker takes the earlier settings itself.
-        ServiceChange::Rollback => {}
+        // Docker takes the earlier settings itself, and a removal sends none.
+        ServiceChange::Rollback | ServiceChange::Remove => {}
     }
     Ok(spec)
 }
@@ -259,6 +270,9 @@ fn changed(mut spec: Value, change: ServiceChange) -> Result<Value, String> {
 pub async fn docker_service(shares: State<'_, Shares>, machine: Option<String>, service: String, change: ServiceChange) -> Result<(), String> {
     let place = place(&shares, machine.as_deref()).await?;
     let id = checked(&service)?;
+    if matches!(change, ServiceChange::Remove) {
+        return send_with(&place, Method::DELETE, &format!("/services/{id}"), None, Some(ACT_TIMEOUT)).await.map(drop).map_err(|error| refused("It", error));
+    }
     let mut found = list(&place, &format!("/services/{id}")).await?;
     let version = found["Version"]["Index"].as_u64().ok_or("Docker sent something the app can’t read.")?;
     let name = text(&found["Spec"]["Name"]);
@@ -266,8 +280,48 @@ pub async fn docker_service(shares: State<'_, Shares>, machine: Option<String>, 
     let back = if matches!(change, ServiceChange::Rollback) { "&rollback=previous" } else { "" };
     let path = format!("/services/{id}/update?version={version}{back}");
     send_with(&place, Method::POST, &path, Some(&spec), Some(ACT_TIMEOUT)).await.map(drop).map_err(|error| {
-        if error.contains("out of sequence") { format!("{name} was just changed elsewhere, so nothing was done. Look, then try again.") } else { error }
+        refused(&name, error)
     })
+}
+
+/// Docker's own words, without what only its programmers need.
+fn plain(error: String) -> String {
+    match error.split_once(" desc = ") {
+        Some((start, said)) if start.starts_with("rpc error:") => said.to_owned(),
+        _ => error,
+    }
+}
+
+fn refused(name: &str, error: String) -> String {
+    if error.contains("out of sequence") {
+        format!("{name} was just changed elsewhere, so nothing was done. Look, then try again.")
+    } else if error.contains("is not down") {
+        format!("{name} is up again, so it wasn’t removed.")
+    } else if error.contains("is a cluster manager") {
+        format!("{name} is a manager, so it wasn’t removed.")
+    } else if error.ends_with("not found") {
+        "It was removed meanwhile, so nothing was done.".into()
+    } else {
+        plain(error)
+    }
+}
+
+#[tauri::command]
+pub async fn docker_node(shares: State<'_, Shares>, machine: Option<String>, node: String, change: NodeChange) -> Result<(), String> {
+    let place = place(&shares, machine.as_deref()).await?;
+    let id = checked(&node)?;
+    let mut found = list(&place, &format!("/nodes/{id}")).await.map_err(|error| refused("It", error))?;
+    let name = self::node(&found).name;
+    let sent = if matches!(change, NodeChange::Remove) {
+        send_with(&place, Method::DELETE, &format!("/nodes/{id}"), None, Some(ACT_TIMEOUT)).await
+    } else {
+        let version = found["Version"]["Index"].as_u64().ok_or("Docker sent something the app can’t read.")?;
+        let mut spec = found["Spec"].take();
+        let availability = if matches!(change, NodeChange::Drain) { "drain" } else { "active" };
+        spec.as_object_mut().ok_or("Docker sent something the app can’t read.")?.insert("Availability".into(), availability.into());
+        send_with(&place, Method::POST, &format!("/nodes/{id}/update?version={version}"), Some(&spec), Some(ACT_TIMEOUT)).await
+    };
+    sent.map(drop).map_err(|error| refused(&name, error))
 }
 
 /// How long the first lines of a service's log are gathered, to put them in order of time.
@@ -440,6 +494,16 @@ mod tests {
         assert_eq!(changed(spec.clone(), ServiceChange::Update), Ok(forced));
         assert_eq!(changed(spec.clone(), ServiceChange::Rollback), Ok(spec));
         assert!(changed(json!({ "Mode": { "Global": {} } }), ServiceChange::Scale { replicas: 1 }).is_err());
+    }
+
+    #[test]
+    fn a_refusal_is_said_plainly() {
+        let said = |error: &str| refused("cedar", error.into());
+        assert_eq!(said("rpc error: code = FailedPrecondition desc = node n1 is not down and can't be removed"), "cedar is up again, so it wasn’t removed.");
+        assert_eq!(said("rpc error: code = Unknown desc = update out of sequence"), "cedar was just changed elsewhere, so nothing was done. Look, then try again.");
+        assert_eq!(said("rpc error: code = FailedPrecondition desc = the swarm has no leader"), "the swarm has no leader");
+        assert_eq!(said("Docker took too long to answer."), "Docker took too long to answer.");
+        assert_eq!(said("service s1 not found"), "It was removed meanwhile, so nothing was done.");
     }
 
     #[test]
