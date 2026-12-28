@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTab, filterItems, paneSought, withLastUsed } from "./filter"
+import { describeTabs, filterItems, paneSought, withLastUsed } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -43,15 +43,33 @@ test("one wrong, swapped or extra letter still finds a name", () => {
   expect(found("xy")).toEqual([])
 })
 
-test("a tab is told apart by its panes, its server or its folder", () => {
-  const pane = (title: string, cwd: string | null = null, server: string | null = null) => ({ title, cwd, server })
-  expect(describeTab("web", [pane("web"), pane("logs")], "/home/me")).toBe("2 panes: web, logs")
-  expect(describeTab("vim", [pane("vim", "/home/me/notes")], "/home/me")).toBe("~/notes")
-  expect(describeTab("vim", [pane("vim", "/home/meadow")], "/home/me")).toBe("/home/meadow")
-  expect(describeTab("~/notes", [pane("~/notes", "/home/me/notes")], "/home/me")).toBeUndefined()
-  expect(describeTab("vim", [pane("vim", "/srv", "atlas")], "/home/me")).toBe("atlas")
-  expect(describeTab("/usr", [pane("/usr", "/")], "/home/me")).toBe("/")
-  expect(describeTab("atlas", [pane("atlas", null, "atlas")], "/home/me")).toBeUndefined()
+const pane = (title: string, cwd: string | null = null, server: string | null = null) => ({ title, cwd, server })
+const details = (...tabs: [string, ...ReturnType<typeof pane>[]][]) =>
+  describeTabs(tabs.map(([label, ...panes]) => ({ label, panes })), "/home/me").map(({ detail }) => detail)
+
+test("a tab shows what tells its panes apart, and nothing when they are alike", () => {
+  const home = pane("~", "/home/me")
+  expect(details(["web", pane("web"), pane("logs")])).toEqual(["2 panes: web, logs"])
+  expect(details(["web", home, home, home])).toEqual([undefined])
+  expect(details(["web", home, home, pane("vim")])).toEqual(["3 panes: ~, vim"])
+  expect(details(["web", pane("vim", "/srv"), pane("vim", "/home/me/notes")])).toEqual(["2 panes: /srv, ~/notes"])
+})
+
+test("a tab shows its server, and its folder only beside another tab of that name", () => {
+  expect(details(["vim", pane("vim", "/home/me/notes")])).toEqual([undefined])
+  expect(details(["vim", pane("vim", "/home/me/notes")], ["vim", pane("vim", "/home/meadow")])).toEqual(["~/notes", "/home/meadow"])
+  expect(details(["vim", pane("vim", "/srv")], ["vim", pane("vim", "/srv")])).toEqual([undefined, undefined])
+  expect(details(["~", pane("~", "/home/me")], ["~", pane("~", "/srv")])).toEqual([undefined, "/srv"])
+  expect(details(["vim", pane("vim", "/srv", "atlas")])).toEqual(["atlas"])
+  expect(details(["atlas", pane("atlas", null, "atlas")])).toEqual([undefined])
+})
+
+test("a folder that isn't shown is still found, and then it shows", () => {
+  const [about] = describeTabs([{ label: "logs", panes: [pane("vim", "/home/me/notes")] }], "/home/me")
+  const tab = { ...item("logs", "Open"), ...about }
+  expect(filterItems([tab], "notes").map(({ detail }) => detail)).toEqual(["~/notes"])
+  expect(filterItems([tab], "vim").map(({ detail }) => detail)).toEqual(["vim"])
+  expect(filterItems([tab], "logs").map(({ detail }) => detail)).toEqual([undefined])
 })
 
 test("names in other scripts are found as they are typed", () => {

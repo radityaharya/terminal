@@ -4,6 +4,8 @@ export type Findable = {
   detail?: string
   /** Extra words to match. */
   terms?: string
+  /** Also matched, but only shown when the search is for them. */
+  asides?: string[]
 }
 
 /**
@@ -47,12 +49,22 @@ function rankOf(label: string, phrase: string, words: string[]): number {
   return Math.max(...places)
 }
 
+const textOf = ({ label, group, detail, terms }: Findable) => plain(`${label} ${group} ${detail ?? ""} ${terms ?? ""}`)
+
+/** The item with the asides in sight that a word was only found in. */
+function withAsides<Item extends Findable>(item: Item, words: string[]): Item {
+  const text = textOf(item)
+  const missing = words.filter((word) => !text.includes(word))
+  const found = item.asides?.filter((aside) => missing.some((word) => plain(aside).includes(word))) ?? []
+  return found.length === 0 ? item : { ...item, detail: [item.detail, ...found].filter(Boolean).join(", ") }
+}
+
 /** The items that match every word, the best first. Without any, those whose names only miss some letters, and then those with one slip. */
 export function filterItems<Item extends Findable>(items: Item[], query: string): Item[] {
   const words = plain(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return items
   const exact = items.filter((item) => {
-    const text = plain(`${item.label} ${item.group} ${item.detail ?? ""} ${item.terms ?? ""}`)
+    const text = `${textOf(item)} ${plain(item.asides?.join(" ") ?? "")}`
     return words.every((word) => text.includes(word))
   })
   const letters = words.join("")
@@ -67,7 +79,7 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   const best = new Map<string, number>()
   for (const item of matching) best.set(item.group, Math.min(best.get(item.group) ?? Number.POSITIVE_INFINITY, rank(item)))
   const order = [...best.keys()].sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0))
-  return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
+  return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b))).map((item) => withAsides(item, words))
 }
 
 /** The list with these first, in a group of their own. Their old group still finds them. */
@@ -84,12 +96,25 @@ export function paneSought(name: string, panes: { id: string; title: string }[],
 
 type Inside = { title: string; server: string | null; cwd: string | null }
 
-/** What tells tabs with the same name apart: the panes in it, or else its server or folder. */
-export function describeTab(label: string, panes: Inside[], home: string): string | undefined {
-  if (panes.length > 1) return `${panes.length} panes: ${panes.map(({ title }) => title).join(", ")}`
-  const [pane] = panes
-  if (!pane) return undefined
-  const folder = pane.cwd !== null && (pane.cwd === home || pane.cwd.startsWith(`${home}/`)) ? `~${pane.cwd.slice(home.length)}` : pane.cwd
-  if (pane.server !== null) return label.includes(pane.server) ? undefined : pane.server
-  return folder && !label.endsWith(folder) ? folder : undefined
+/** The server a pane is on, or else its folder. */
+export function placeIn({ server, cwd }: Omit<Inside, "title">, home: string): string | null {
+  return server ?? (cwd !== null && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd)
+}
+
+const unique = (names: (string | null)[]) => [...new Set(names)].filter((name) => name !== null)
+
+/** What a tab shows beside its name: what tells its panes apart, its server, or the folder when another tab has the same name. */
+export function describeTabs(tabs: { label: string; panes: Inside[] }[], home: string): Pick<Findable, "detail" | "asides">[] {
+  const places = tabs.map(({ panes }) => unique(panes.map((pane) => placeIn(pane, home))))
+  return tabs.map(({ label, panes }, index) => {
+    const titles = unique(panes.map(({ title }) => title))
+    const asides = titles.filter((title) => !label.includes(title))
+    const differing = [titles, places[index]].find((names) => names.length > 1)
+    if (differing) return { detail: `${panes.length} panes: ${differing.join(", ")}`, asides: differing === titles ? [] : asides }
+    const [place] = places[index]
+    const remote = panes.some(({ server }) => server !== null)
+    if (!place || (remote ? label.includes(place) : label.endsWith(place))) return { asides }
+    const hasTwin = tabs.some((other, at) => at !== index && other.label === label && places[at][0] !== place)
+    return remote || hasTwin ? { detail: place, asides } : { asides: unique([...asides, place]) }
+  })
 }

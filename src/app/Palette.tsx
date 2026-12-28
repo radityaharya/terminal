@@ -8,7 +8,7 @@ import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTab, type Findable, filterItems, paneSought, withLastUsed } from "./filter"
+import { describeTabs, type Findable, filterItems, paneSought, placeIn, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -55,20 +55,24 @@ export function Switcher() {
         hint: "Enter starts the import",
         run: () => void importFromTabby(control),
       })
+    const described = tabs.map((tab) => ({
+      label: tabTitle(tab, { panes, settings }),
+      panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []).map((pane) => ({ id: pane.id, title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })),
+    }))
+    const about = describeTabs(described, home)
     for (const [index, tab] of tabs.entries()) {
       const profile = profileOf(settings, panes[tab.activePane]?.profile ?? null)
-      const label = tabTitle(tab, { panes, settings })
-      const inside = paneIds(tab.root).flatMap((id) => panes[id] ?? [])
+      const { label, panes: inside } = described[index]
       list.push({
         id: tab.id,
         group: "Open",
         label,
-        detail: describeTab(label, inside.map((pane) => ({ title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })), home),
+        ...about[index],
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
         run: (_, query) => {
-          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: paneTitle(pane, settings) })), tab.activePane, query)
+          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: `${pane.title} ${placeIn(pane, home) ?? ""}` })), tab.activePane, query)
           control.showTerminal()
           if (pane) control.focusPane(pane)
           else control.focusTab(tab.id)
