@@ -164,6 +164,8 @@ function Figure({ name, value, detail, title = detail, warns = false, values, to
   )
 }
 
+type ProcessMenu = MenuPoint & { align: "start" | "end"; process: Process }
+
 function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
@@ -171,7 +173,7 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
   /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
-  const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
+  const [menu, setMenu] = useState<ProcessMenu | null>(null)
   const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
   const held = pointed || focused || menu !== null
   const places = useRef<string[]>([])
@@ -206,7 +208,16 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
         >
           <div style={{ height: virtual.getTotalSize() }} className="relative">
             {virtual.getVirtualItems().map(({ index, key, start }) => (
-              <div key={key} data-row style={{ transform: `translateY(${start}px)` }} className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover">
+              <div
+                key={key}
+                data-row
+                onContextMenu={({ clientX, clientY }) => {
+                  const { process } = shown[index]
+                  if (process?.canEnd) setMenu({ x: clientX, y: clientY, align: "start", process })
+                }}
+                style={{ transform: `translateY(${start}px)` }}
+                className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover"
+              >
                 <UsageLine row={shown[index]} onMore={setMenu} />
               </div>
             ))}
@@ -215,7 +226,7 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
       )}
       <PointMenu
         point={menu}
-        align="end"
+        align={menu?.align}
         onClose={() => setMenu(null)}
         items={[
           { label: "End process", run: () => end(false) },
@@ -243,8 +254,8 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
   </span>
 )
 
-/** Only the user's own processes have a menu. */
-function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: MenuPoint & { process: Process }): void }) {
+/** Only the user's own processes have a menu, which a right click opens too. */
+function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: ProcessMenu): void }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
@@ -260,7 +271,7 @@ function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: Usage
           title="More"
           onClick={({ currentTarget }) => {
             const { right, bottom } = currentTarget.getBoundingClientRect()
-            onMore({ x: right, y: bottom + 4, process })
+            onMore({ x: right, y: bottom + 4, align: "end", process })
           }}
         >
           <Ellipsis />
