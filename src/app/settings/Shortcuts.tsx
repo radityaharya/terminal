@@ -88,6 +88,7 @@ export function Shortcuts() {
     <div ref={view}>
       <Toolbar>
         <Input
+          data-find
           value={query}
           aria-label="Find an action"
           placeholder="Find an action"

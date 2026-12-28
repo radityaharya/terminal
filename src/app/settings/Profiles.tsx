@@ -96,6 +96,7 @@ export function Profiles() {
               <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
             ) : (
               <Input
+                data-find
                 aria-label="Find a profile"
                 placeholder="Find a profile"
                 dir="auto"
