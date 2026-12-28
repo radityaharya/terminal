@@ -12,7 +12,7 @@ import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
 import { arrange, containerRows, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
-import { MachineHeader, OnMachine, Trouble } from "./OnMachine"
+import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, waitAfter } from "./retry"
 
 const EVERY = 2000
@@ -24,7 +24,7 @@ const LINE = { width: 64, height: 24 }
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
 
 /** Asks for a sample every two seconds while the tool is open. After a failure the last one stays, and it is asked for less often. */
-function useSamples(machine: Machine, withContainers: boolean) {
+function useSamples({ machine, lost }: Site, withContainers: boolean) {
   const control = useControl()
   const [seen, setSeen] = useState<Seen | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -32,6 +32,12 @@ function useSamples(machine: Machine, withContainers: boolean) {
   const [attempt, setAttempt] = useState(0)
   const failures = useRef(0)
   useEffect(() => {
+    if (lost) {
+      failures.current = 0
+      setTrying(false)
+      setProblem(null)
+      return
+    }
     let on = true
     let callOff = () => {}
     let before: ContainerUsage[] | null = null
@@ -67,23 +73,25 @@ function useSamples(machine: Machine, withContainers: boolean) {
       on = false
       callOff()
     }
-  }, [control, machine, attempt, withContainers])
+  }, [control, machine, lost, attempt, withContainers])
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
 type List = "processes" | "containers"
 
-/** What the machine of the pane in use is doing. Another machine starts with empty charts, but keeps the list and its order. */
+/** What a machine is doing. Another one starts with empty charts, but keeps the list and its order. */
 export default function MonitorTool() {
   const [list, setList] = useState<List>("processes")
   const [sort, setSort] = useState<Sort>("cpu")
-  return <OnMachine title="Monitor">{(machine) => <Monitor key={machine.id} {...{ machine, list, setList, sort, setSort }} />}</OnMachine>
+  const site = useSite()
+  return <Monitor key={site.server} {...{ site, list, setList, sort, setSort }} />
 }
 
-function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void }) {
+function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void }) {
   const control = useControl()
   const [query, setQuery] = useState("")
-  const { seen, problem, trying, retry } = useSamples(machine, list === "containers")
+  const { machine, lost } = site
+  const { seen, problem, trying, retry } = useSamples(site, list === "containers")
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
@@ -91,8 +99,10 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
   return (
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <MachineHeader title="Monitor" name={machine.name} status={problem ? "Retrying" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"} />
-      {problem && !seen ? (
+      <MachineHeader title="Monitor" name={machine.name} usable={!lost} status={lost ? "Not connected" : problem ? "Retrying" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"} />
+      {lost && !seen ? (
+        <Lost text={lost} below={false} />
+      ) : problem && !seen ? (
         <div role="alert" className="m-auto">
           <EmptyState title={problem} detail="This tries again by itself.">
             <Button onClick={retry}>Try again</Button>
@@ -114,8 +124,9 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
             ))}
           </nav>
           <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} />
-          <Usage key={list} machine={machine} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
-          {problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
+          <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+          {lost && <Lost text={lost} below />}
+          {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
         </>
       )}
     </div>
@@ -165,7 +176,7 @@ function Figure({ name, value, detail, title = detail, warns = false, values, to
 
 type ProcessMenu = MenuPoint & { align: "start" | "end"; process: Process }
 
-function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
+function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: Machine; lost: boolean; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const rows = typeof given === "string" ? null : given
@@ -183,7 +194,7 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
   }, [shown])
   const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => ROW, getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6 })
 
-  const note = typeof given === "string" ? given : rows === null ? "Reading containers" : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
+  const note = typeof given === "string" ? given : rows === null ? (lost ? "Containers weren’t read before the connection closed." : "Reading containers") : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
   return (
     <>
       <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-4 text-caption text-muted-foreground">
@@ -212,19 +223,19 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
                 data-row
                 onContextMenu={({ clientX, clientY }) => {
                   const { process } = shown[index]
-                  if (process?.canEnd) setMenu({ x: clientX, y: clientY, align: "start", process })
+                  if (process?.canEnd && !lost) setMenu({ x: clientX, y: clientY, align: "start", process })
                 }}
                 style={{ transform: `translateY(${start}px)` }}
-                className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover"
+                className={cn("absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4", !lost && "hover:bg-hover")}
               >
-                <UsageLine row={shown[index]} onMore={setMenu} />
+                <UsageLine row={shown[index]} lost={lost} onMore={setMenu} />
               </div>
             ))}
           </div>
         </div>
       )}
       <PointMenu
-        point={menu}
+        point={lost ? null : menu}
         align={menu?.align}
         onClose={() => setMenu(null)}
         items={[
@@ -254,7 +265,7 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
 )
 
 /** Only the user's own processes have a menu, which a right click opens too. */
-function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: ProcessMenu): void }) {
+function UsageLine({ row: { name, cpu, memory, process }, lost, onMore }: { row: UsageRow; lost: boolean; onMore(menu: ProcessMenu): void }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
@@ -268,6 +279,8 @@ function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: Usage
           size="icon"
           aria-label={`More for ${process.name}, process ${process.pid}`}
           title="More"
+          disabled={lost}
+          focusableWhenDisabled
           onClick={({ currentTarget }) => {
             const { right, bottom } = currentTarget.getBoundingClientRect()
             onMore({ x: right, y: bottom + 4, align: "end", process })

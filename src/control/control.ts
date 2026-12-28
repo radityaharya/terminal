@@ -120,8 +120,6 @@ export class Control {
   private readonly startedAt = new Map<string, number>()
   /** Where each pane's login leads, as it was when it began. */
   private readonly ways = new Map<string, string | null>()
-  /** Which login each server's connection came from. */
-  private readonly logins = new Map<string, Pick<Pin, "profile" | "way">>()
   private readonly commandStartedAt = new Map<string, number>()
   private readonly unfinished = new Set<string>()
   private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
@@ -1193,7 +1191,7 @@ export class Control {
     if (state.pin) return this.usePin(null)
     const { machine, problem } = toolPlace(state)
     if (problem !== null) return failed("failed", problem)
-    return this.usePin({ machine, ...(this.logins.get(machine.id ?? "") ?? { profile: null, way: null }), kept: true })
+    return this.usePin({ machine, ...(state.logins[machine.id ?? ""] ?? { profile: null, way: null }), kept: true })
   }
 
   private usePin(pin: Pin | null): Result {
@@ -1210,17 +1208,18 @@ export class Control {
   private noteLogin(id: string) {
     const { machine, profile } = this.store.getState().panes[id] ?? {}
     if (!machine || !profile) return
-    this.logins.set(machine, { profile, way: this.ways.get(id) ?? null })
+    const login = { profile, way: this.ways.get(id) ?? null }
+    this.store.setState(({ logins }) => ({ logins: { ...logins, [machine]: login } }))
     this.renewPin()
   }
 
   /** A pin whose connection closed goes on with another one to the same server. */
   private renewPin() {
     const state = this.store.getState()
-    const { pin } = state
+    const { pin, logins } = state
     if (!pin || pin.profile === null || toolPlace(state).problem === null) return
     const next = Object.values(state.panes).find(({ machine, state }) => {
-      const login = state === "running" && this.logins.get(machine ?? "")
+      const login = state === "running" && logins[machine ?? ""]
       return login && login.profile === pin.profile && login.way === pin.way
     })
     if (next) this.usePin({ ...pin, machine: { id: next.machine, name: next.server ?? pin.machine.name }, kept: true })

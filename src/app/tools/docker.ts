@@ -78,6 +78,10 @@ export function rowsOf(state: DockerState, kind: Listed, query: string): DockerR
 /** The newest lines of a log. Older ones make room, so a talkative container can't fill the memory. */
 export class LogBook {
   lines: string[] = []
+  /** Lines at the end with nothing missing between them. */
+  private whole = 0
+  /** What was read again so far, until it is clear where it goes on. */
+  private again: string[] | null = null
 
   /** `first` is the number of the first line kept, so a line keeps its number while others leave. */
   constructor(
@@ -85,12 +89,49 @@ export class LogBook {
     public first = 0,
   ) {}
 
-  /** The same log read again. Its lines get numbers that no line had before. */
-  again = () => new LogBook(this.limit, this.first + this.lines.length)
+  /** Another log in its place. Its lines get numbers that no line had before. */
+  next = () => new LogBook(this.limit, this.first + this.lines.length)
 
-  add(lines: string[], skipped: number) {
-    if (skipped > 0) this.lines.push(`[${skipped.toLocaleString("en")} lines came too fast to show]`)
+  /** What comes now was read again from near the end, so the lines that are here already aren't added twice. */
+  readAgain() {
+    if (this.lines.length > 0) this.again = []
+  }
+
+  /** How many of these lines are here already, at the end. */
+  private known(lines: string[]): number {
+    const fits = (count: number) => {
+      for (let back = 1; back <= Math.min(count, this.whole); back++) if (lines[count - back] !== this.lines[this.lines.length - back]) return false
+      return true
+    }
+    for (let count = Math.min(lines.length, this.whole); count > 0; count--) if (fits(count)) return count
+    for (let count = this.whole + 1; count <= lines.length && this.whole > 0; count++) if (fits(count)) return count
+    return 0
+  }
+
+  private includes = (lines: string[]) => this.lines.some((_, at) => at + lines.length < this.lines.length && lines.every((line, index) => line === this.lines[at + index]))
+
+  private note(text: string) {
+    this.lines.push(text)
+    this.whole = 0
+  }
+
+  /** Returns how many old lines left. */
+  add(lines: string[], skipped: number): number {
+    if (this.again) {
+      const again = [...this.again, ...lines]
+      const known = this.known(again)
+      if (known === 0 && skipped === 0 && this.includes(again)) {
+        this.again = again
+        return 0
+      }
+      this.again = null
+      if (known === 0 && skipped === 0) this.note("[Some lines are missing here]")
+      lines = again.slice(known)
+      if (known > 0) skipped = 0
+    }
+    if (skipped > 0) this.note(`[${skipped.toLocaleString("en")} lines came too fast to show]`)
     this.lines.push(...lines)
+    this.whole = Math.min(this.limit, this.whole + lines.length)
     const extra = this.lines.length - this.limit
     if (extra <= 0) return 0
     this.lines = this.lines.slice(extra)

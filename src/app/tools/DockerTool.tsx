@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { busyKey, HERE, type Machine } from "@/control/store"
+import { busyKey, HERE } from "@/control/store"
 import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
@@ -11,7 +11,7 @@ import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
-import { MachineHeader, OnMachine, Trouble } from "./OnMachine"
+import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
@@ -29,18 +29,19 @@ const SETTLE = 200
 const GRACE = 5000
 
 /** The lists, looked at again whenever Docker says something changed. While it can't be reached they stay, and it is tried again. Nothing runs once the tool closes. */
-function useDocker(machine: Machine) {
+function useDocker({ machine, server, lost }: Site) {
   const control = useControl()
   const [attempt, setAttempt] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [trying, setTrying] = useState(false)
   const failures = useRef(0)
   const { data, dataUpdatedAt, refetch } = useQuery({
-    queryKey: ["docker", machine.id],
+    queryKey: ["docker", server],
     enabled: false,
     // This computer's Docker is there without a network too.
     networkMode: "always",
     queryFn: async () => {
+      if (lost) throw new Error(lost)
       const state = await control.dockerState(machine)
       if (!state.ok) throw new Error(state.error.message)
       return state.value
@@ -48,6 +49,12 @@ function useDocker(machine: Machine) {
   })
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt connects again.
   useEffect(() => {
+    if (lost) {
+      failures.current = 0
+      setTrying(false)
+      setProblem(null)
+      return
+    }
     const opened = Date.now()
     let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -90,13 +97,13 @@ function useDocker(machine: Machine) {
       end()
       callOff()
     }
-  }, [control, machine, refetch, attempt])
+  }, [control, machine, lost, refetch, attempt])
   return { state: data, looked: dataUpdatedAt, problem, trying, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
 const On = createContext(HERE)
-/** When the lists shown were read, and a way to read them again. */
-const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
+/** When the lists shown were read, a way to read them again, and whether their server is lost. */
+const Look = createContext({ looked: 0, lost: false, refetch: async () => ({ dataUpdatedAt: 0 }) })
 type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
 /** Of the tool and not of a row, which may leave or change while its menu is open. */
 const ShowMenu = createContext((_menu: OpenMenu) => {})
@@ -104,23 +111,21 @@ const ShowMenu = createContext((_menu: OpenMenu) => {})
 type Held = { id: string; text: string; cancelled?: boolean; run(): void }
 const Hold = createContext({ held: null as Held | null, hold: (_held: Held) => {} })
 
-/** Another machine starts from the beginning. */
+/** Another machine starts from the beginning, but not another connection to the same one. */
 export default function DockerTool() {
+  const site = useSite()
   return (
-    <OnMachine title="Docker">
-      {(machine) => (
-        <On value={machine}>
-          <Docker key={machine.id} machine={machine} />
-        </On>
-      )}
-    </OnMachine>
+    <On value={site.machine}>
+      <Docker key={site.server} {...site} />
+    </On>
   )
 }
 
-function Docker({ machine }: { machine: Machine }) {
+function Docker(site: Site) {
+  const { machine, lost } = site
   const control = useControl()
-  const { state, looked, problem, trying, refetch, retry } = useDocker(machine)
-  const look = useMemo(() => ({ looked, refetch }), [looked, refetch])
+  const { state, looked, problem, trying, refetch, retry } = useDocker(site)
+  const look = useMemo(() => ({ looked, lost: lost !== null, refetch }), [looked, lost, refetch])
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   /** The container whose log is open, as it was then. */
@@ -150,8 +155,8 @@ function Docker({ machine }: { machine: Machine }) {
     setOpen(null)
   }
   const running = state?.containers.filter(isUp).length ?? 0
-  const status = problem ? "Retrying" : !state ? "Connecting" : `${running} running`
-  const full = problem || !state ? status : `${running} of ${state.containers.length} containers running`
+  const status = lost ? "Not connected" : problem ? "Retrying" : !state ? "Connecting" : `${running} running`
+  const full = lost || problem || !state ? status : `${running} of ${state.containers.length} containers running`
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
@@ -165,8 +170,10 @@ function Docker({ machine }: { machine: Machine }) {
         <Hold value={holding}>
           {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
           <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-            <MachineHeader title="Docker" name={machine.name} status={status} full={full} />
-            {problem && !state ? (
+            <MachineHeader title="Docker" name={machine.name} status={status} full={full} usable={!lost} />
+            {lost && !state ? (
+              <Lost text={lost} below={false} />
+            ) : problem && !state ? (
               <div role="alert" className="m-auto">
                 <EmptyState title={problem} detail="This tries again by itself.">
                   <Button onClick={retry}>Try again</Button>
@@ -183,7 +190,7 @@ function Docker({ machine }: { machine: Machine }) {
                   </span>
                   {container && <ContainerButtons container={container} logs={null} onRemoved={() => setOpen((now) => (now?.id === container.id ? null : now))} />}
                 </div>
-                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={problem !== null} />
+                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={lost !== null || problem !== null} lost={lost !== null} />
               </>
             ) : (
               <>
@@ -209,9 +216,10 @@ function Docker({ machine }: { machine: Machine }) {
                 </Button>
               </div>
             )}
-            {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
+            {lost && state && <Lost text={lost} below />}
+            {!lost && problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </div>
-          <PointMenu point={menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
+          <PointMenu point={lost ? null : menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
         </Hold>
       </ShowMenu>
     </Look>
@@ -316,6 +324,7 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
 
 function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContainer): void }) {
   const control = useControl()
+  const { lost } = useContext(Look)
   if (row.type === "project") {
     const heading = (
       <span title={row.name} className="min-w-0 flex-1 truncate">
@@ -340,11 +349,11 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContaine
     </span>
   )
   const { container } = row
-  const className = "h-full border-b pl-4 hover:bg-hover"
+  const className = cn("h-full border-b pl-4", !lost && "hover:bg-hover")
   if (container)
     return (
       <ContainerButtons container={container} logs={() => onOpen(container)} className={className}>
-        <button type="button" title="Show its log" onClick={() => onOpen(container)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
+        <button type="button" aria-disabled={lost} title={lost ? undefined : "Show its log"} onClick={() => !lost && onOpen(container)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
           <Mark container={container} />
           {text}
         </button>
@@ -384,7 +393,7 @@ type Act = (kind: DockerKind, action: DockerAction, id: string, name: string, af
 function Actions({ id, name, className, children, direct, items }: { id: string; name: string; className?: string; children?: ReactNode; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
   const machine = useContext(On)
-  const { looked, refetch } = useContext(Look)
+  const { looked, lost, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
@@ -404,7 +413,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
     showMenu({ x: right, y: bottom + 4, align: "end", items: items(act) })
   }
   const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
-    if (!busy) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
+    if (!busy && !lost) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
   }
   return (
     <div data-row={id} onContextMenu={onContextMenu} className={cn("flex items-center gap-1", className)}>
@@ -413,7 +422,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
       <Button
         variant="ghost"
         size="icon"
-        disabled={busy}
+        disabled={busy || lost}
         focusableWhenDisabled
         aria-label={busy && !direct ? `Working on ${name}` : `More for ${name}`}
         title="More"
@@ -429,6 +438,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
 function ContainerButtons({ container, logs, onRemoved, className, children }: { container: DockerContainer; logs: (() => void) | null; onRemoved?(): void; className?: string; children?: ReactNode }) {
   const control = useControl()
   const machine = useContext(On)
+  const { lost } = useContext(Look)
   const { id, name } = container
   const up = isUp(container)
   const shell = () => control.report(control.openContainerShell(machine, id, name))
@@ -440,19 +450,19 @@ function ContainerButtons({ container, logs, onRemoved, className, children }: {
       direct={(act, busy) => (
         <>
           {!logs && up && (
-            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" onClick={shell}>
+            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" disabled={lost} focusableWhenDisabled onClick={shell}>
               <SquareTerminal />
             </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy}
+            disabled={busy || lost}
             focusableWhenDisabled
             aria-label={busy ? `Working on ${name}` : `${up ? "Stop" : "Start"} ${name}`}
             title={up ? "Stop" : "Start"}
             onClick={() => act("container", up ? "stop" : "start", id, name)}
-            className="data-disabled:opacity-100"
+            className={busy ? "data-disabled:opacity-100" : undefined}
           >
             {busy ? <LoaderCircle className="animate-spin" /> : up ? <CircleStop /> : <CirclePlay />}
           </Button>

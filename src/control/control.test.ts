@@ -468,7 +468,9 @@ test("a pinned server stays, through its panes and its connections", async () =>
     return pane
   }
   const first = await login("server-1")
+  const { key } = place()
   value(control.togglePin())
+  expect(place().key).toBe(key)
   expect(fake.kept.at(-1)?.machine).toBe("server-1")
   value(await control.closePane(first, { force: true }))
   expect(control.placeOf().machine.id).toBeNull()
@@ -485,7 +487,7 @@ test("a pinned server stays, through its panes and its connections", async () =>
   await control.sendText(second, "")
   expect(place()).toMatchObject({ step: "show", login: second })
   fake.panes.get(second)?.hooks.session({ type: "connected", machine: "server-2" })
-  expect(place()).toMatchObject({ machine: { id: "server-2" }, problem: null })
+  expect(place()).toMatchObject({ machine: { id: "server-2" }, problem: null, key })
   expect(fake.kept.at(-1)?.machine).toBe("server-2")
 
   // The end of what was kept before says nothing about this one.
@@ -506,6 +508,7 @@ test("a pinned server stays, through its panes and its connections", async () =>
 
   value(control.togglePin())
   expect(place().machine.id).toBe("server-3")
+  expect(place().key).not.toBe(key)
   expect(fake.kept.at(-1)?.machine).toBeNull()
 })
 
@@ -528,6 +531,15 @@ test("a server whose connection can't be kept lasts as long as its panes, and th
   value(control.focusTab(control.listTabs()[0].id))
   fake.panes.get(pane)?.hooks.session({ type: "exited", code: 255, signal: null })
   expect(place()).toMatchObject({ step: "reconnect", login: pane })
+  const { key } = place()
+  expect(key).not.toBe("here")
+  value(control.togglePin())
+  value(control.focusPane(pane))
+  expect(place().key).toBe(key)
+  // While it logs in it has no connection, and must not pass for this computer.
+  value(await control.restartPane(pane))
+  expect(place()).toMatchObject({ machine: { id: null }, key })
+  expect(place().problem).toContain("isn’t connected yet")
 })
 
 test("a key for pasting is the program's when it has the screen or there is no text", async () => {
