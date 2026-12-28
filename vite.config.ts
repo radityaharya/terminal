@@ -3,11 +3,12 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 import { notices } from "./scripts/notices"
+import { pdfData } from "./scripts/pdfjs"
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), notices("src-tauri/gen/THIRD_PARTY_NOTICES")],
+  plugins: [react(), tailwindcss(), pdfData(), notices("src-tauri/gen/THIRD_PARTY_NOTICES")],
   clearScreen: false,
   resolve: {
     alias: {

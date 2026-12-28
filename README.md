@@ -101,6 +101,7 @@ Early.
 It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider.
 Conversations with the built-in AI are kept only until the app closes.
 Files of a server open only for one from a saved profile that offers SFTP, saving there can drop a file’s access lists (ACLs), and unsaved changes are lost if the app crashes.
+PDFs with a password don’t open.
 OpenCode works on this computer and on Linux servers, from version 2.6, and undoing its changes needs git on that machine.
 Zellij needs 0.39 or newer, and 0.44 or newer to show a session's tabs and panes or to save it before ending it.
 Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server.

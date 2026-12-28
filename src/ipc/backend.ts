@@ -108,6 +108,7 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  readPdf(path: string): Promise<ArrayBuffer>
   /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
   writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** A picture from the web. */
@@ -118,6 +119,7 @@ export interface Backend {
   /** A picture that the open file `owner` names, from its server. */
   readServerPicture(machine: string, path: string, owner: string): Promise<FileRead>
   /** Leaves what the open file `owner` still waits for. */
+  readServerPdf(machine: string, path: string, owner: string): Promise<ArrayBuffer>
   stopServerReads(owner: string): Promise<void>
   writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Holds these servers' connections for their open files. Only `terminals` keep anything besides. */
@@ -210,11 +212,13 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  readPdf: (path) => invoke("read_pdf", { path }),
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   fetchPicture: (url) => invoke("fetch_picture", { url }),
   findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
   readServerFile: (machine, path, head, known, owner) => invoke("read_server_file", { machine, path, head, known, owner }),
   readServerPicture: (machine, path, owner) => invoke("read_server_picture", { machine, path, owner }),
+  readServerPdf: (machine, path, owner) => invoke("read_server_pdf", { machine, path, owner }),
   stopServerReads: (owner) => invoke("stop_server_reads", { owner }),
   writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
   keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),

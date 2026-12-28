@@ -543,6 +543,17 @@ impl Session {
         Ok(read)
     }
 
+    /// The bytes of a file that was looked at and found to be a PDF.
+    fn pdf(&mut self, path: &str) -> Result<std::result::Result<Vec<u8>, String>> {
+        let raw = self.raw(path, files::PDF as usize, |_, size| (size > files::PDF).then(|| files::pdf_of(size, String::new())))?;
+        Ok(match raw {
+            Raw::Answer(FileRead::Refused { reason }) => Err(reason),
+            Raw::Answer(_) => Err("This isn’t a file.".into()),
+            Raw::Bytes(bytes, _) if bytes.len() as u64 > files::PDF => Err(files::TOO_LARGE_PDF.into()),
+            Raw::Bytes(bytes, _) => Ok(bytes),
+        })
+    }
+
     /// A picture that a document names, which may be an SVG, and that is text.
     fn beside(&mut self, path: &str) -> Result<FileRead> {
         if path.to_ascii_lowercase().ends_with(".svg") {
@@ -557,9 +568,18 @@ impl Session {
         guard(&self.seen).remove(path);
         let Some((handle, of)) = self.opened(path)? else { return Ok(Looked::Read(FileRead::Special)) };
         let size = of.size.unwrap_or(0);
-        if files::picture_kind(&self.contents(&handle, 32)?).is_some() {
+        let first = self.contents(&handle, 32)?;
+        if files::picture_kind(&first).is_some() {
             self.close(&handle)?;
             return Ok(Looked::Picture);
+        }
+        if files::is_pdf(std::path::Path::new(path), &first) {
+            self.close(&handle)?;
+            let version = format!("{size}-{}", of.changed.unwrap_or(0));
+            if of.size.is_some() && of.changed.is_some() {
+                guard(&self.seen).insert(path.into(), Seen { of, version: Some(version.clone()) });
+            }
+            return Ok(Looked::Read(files::pdf_of(size, version)));
         }
         if size > files::WHOLE && !head {
             self.close(&handle)?;
@@ -856,7 +876,7 @@ impl Kept {
     }
 
     /// Reads something large, one at a time, until `stop` is set.
-    fn fetch(&self, stop: &Arc<AtomicBool>, run: impl FnOnce(&mut Session) -> Result<FileRead>) -> std::result::Result<FileRead, String> {
+    fn fetch<T>(&self, stop: &Arc<AtomicBool>, run: impl FnOnce(&mut Session) -> Result<T>) -> std::result::Result<T, String> {
         let mut held = guard(&self.aside);
         if stop.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
@@ -870,7 +890,7 @@ impl Kept {
             session.stop = stop.clone();
             let read = run(session);
             session.stop = Arc::default();
-            answered(read)
+            read
         });
         match read {
             Err(_) if !self.connection.alive() => Err(CLOSED.into()),
@@ -988,7 +1008,7 @@ pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, Server
         Ok(match looked {
             Looked::Same => None,
             Looked::Read(read) => Some(read),
-            Looked::Picture => Some(kept.fetch(&stop, |session| session.picture(&path))?),
+            Looked::Picture => Some(kept.fetch(&stop, |session| answered(session.picture(&path)))?),
         })
     })
     .await
@@ -999,7 +1019,16 @@ pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, Server
 pub async fn read_server_picture(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, owner: String) -> std::result::Result<FileRead, String> {
     let kept = files.of(&shares, &machine)?;
     let stop = guard(&files.wanted).entry(owner).or_default().clone();
-    blocking(move || kept.fetch(&stop, |session| session.beside(&path))).await
+    blocking(move || kept.fetch(&stop, |session| answered(session.beside(&path)))).await
+}
+
+/// The bytes of a PDF that the open file `owner` shows, from its own server.
+#[tauri::command]
+pub async fn read_server_pdf(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, owner: String) -> std::result::Result<tauri::ipc::Response, String> {
+    let kept = files.of(&shares, &machine)?;
+    let stop = guard(&files.wanted).entry(owner).or_default().clone();
+    let bytes = blocking(move || kept.fetch(&stop, |session| session.pdf(&path))).await??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// The file was closed, so what it still waits for is left.
@@ -1154,6 +1183,21 @@ mod tests {
         let mut bytes = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &width.to_be_bytes(), &height.to_be_bytes()].concat();
         bytes.resize(length, 0);
         bytes
+    }
+
+    #[test]
+    fn a_pdf_is_known_by_its_start_or_its_name_and_held_to_the_limit() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a");
+        let path = file.display().to_string();
+        fs::write(&file, b"%PDF-1.7\n").unwrap();
+        let Ok(Looked::Read(FileRead::Pdf { version, .. })) = session.look(&path, false) else { panic!() };
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(Looked::Same));
+        assert_eq!(session.pdf(&path), Ok(Ok(b"%PDF-1.7\n".to_vec())));
+        fs::File::options().write(true).open(&file).unwrap().set_len(files::PDF + 1).unwrap();
+        assert!(matches!(session.look(&path, false), Ok(Looked::Read(FileRead::Refused { .. }))));
+        assert_eq!(session.pdf(&path), Ok(Err(files::TOO_LARGE_PDF.into())));
     }
 
     #[test]

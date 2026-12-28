@@ -44,6 +44,8 @@ export type FileView = {
   findCount(): FindResult
   endFind(): void
   replace?(query: string, insert: string, all: boolean): FindResult
+  /** For a view with a size of its own. False when it has none to change. */
+  zoom?(step: number | "reset"): boolean
 }
 
 export const frontFile = (files: Files | null): FileRef | undefined => files?.open[files.active]

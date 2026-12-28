@@ -1211,6 +1211,19 @@ test("a click on a path looks on the machine that the screen is of", async () =>
   expect(asked.length).toBe(1)
 })
 
+test("a PDF of this computer is read from here, and takes the zoom keys", async () => {
+  const { control, backend } = await open()
+  const asked: string[] = []
+  backend.readPdf = async (path: string) => (asked.push(path), new ArrayBuffer(4))
+  const { pane, file } = value(control.openFile("/tmp/a.pdf"))
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(asked).toEqual(["/tmp/a.pdf"])
+  const steps: (number | "reset")[] = []
+  control.attachView(pane, { focus() {}, reload() {}, selection: () => "", find: () => ({ index: -1, count: 0 }), findCount: () => ({ index: -1, count: 0 }), endFind() {}, zoom: (step: number | "reset") => (steps.push(step), true) })
+  control.zoom(1)
+  expect([steps, control.store.getState().zoom]).toEqual([[1], 0])
+})
+
 test("an open file is read once shown, keeps the same answer while unchanged, and is forgotten when closed", async () => {
   const { control, backend, pane, file } = await beside()
   let text = "one"
@@ -1280,6 +1293,50 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   value(await control.closePane(pane))
   expect(calls).toContainEqual(["stop", file])
   expect(calls.at(-1)).toEqual(["keep"])
+})
+
+test("a server's PDF is fetched once over its own connection, and dropped with its file", async () => {
+  const { control, fake, backend } = await open()
+  backend.readPdf = async () => {
+    throw new Error("touched this computer's file")
+  }
+  const asked: unknown[] = []
+  let lost = false
+  backend.readServerPdf = async (machine, path, owner) => {
+    if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    asked.push([machine, path, owner])
+    return new ArrayBuffer(4)
+  }
+  backend.stopServerReads = async (owner) => void asked.push(["stop", owner])
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  const { file, pane } = value(control.openFile("/srv/plan.pdf", { from: login }))
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(asked).toEqual([["server-1", "/srv/plan.pdf", file]])
+  lost = true
+  expect((await control.readPdf(file, "2")).ok).toBe(false)
+  expect(control.store.getState().panes[pane].files!.open[0].offline).toBe(true)
+  value(await control.closePane(pane))
+  expect(asked.at(-1)).toEqual(["stop", file])
+})
+
+test("Reconnect starts the ended terminal beside the file, not one in another tab", async () => {
+  const { control, store, fake } = await open()
+  const login = async () => {
+    const { pane } = value(control.openTab({ profile: "server" }))
+    value(await control.sendText(pane, ""))
+    fake.panes.get(pane)!.hooks.session({ type: "connected", machine: `machine-${pane}` })
+    return pane
+  }
+  const other = await login()
+  const own = await login()
+  const { file } = value(control.openFile("/etc/hosts", { from: own }))
+  for (const pane of [other, own]) fake.panes.get(pane)!.hooks.session({ type: "exited", code: 255, signal: null })
+  value(control.reconnectFile(file))
+  await settled()
+  expect([control.focusedPane(), store.getState().panes[other].state]).toEqual([own, "ended"])
 })
 
 test("Settings open on the page that was shown last", async () => {
