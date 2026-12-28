@@ -55,13 +55,18 @@ export function topOf(values: number[], least: number): number {
   return ([1, 2, 5].find((step) => step * unit >= most) ?? 10) * unit
 }
 
+/** How much time a chart shows: what has been read, up to `SPAN`, so that the first readings already fill it. */
+export const spanOf = (history: History) => Math.min(SPAN, (history.at(-1)?.at ?? 0) - (history[0]?.at ?? 0))
+export const agoOf = (span: number) => (span <= 0 ? "" : span < 60_000 ? `${Math.max(1, Math.round(span / 1000))} s ago` : `${Math.round(span / 60_000)} min ago`)
+
 /** A line through one figure in a box of 100 by 100, the newest at the right edge. It breaks where nothing was read. */
 export function linePath(history: History, figure: Exclude<keyof History[number], "at">, top: number): string {
   const end = history.at(-1)?.at ?? 0
+  const span = spanOf(history) || SPAN
   return history
     .map((point, index) => {
       const joined = index > 0 && point.at - history[index - 1].at <= APART
-      return `${joined ? "L" : "M"}${(100 - ((end - point.at) / SPAN) * 100).toFixed(1)} ${(100 - (point[figure] / top) * 100).toFixed(1)}`
+      return `${joined ? "L" : "M"}${(100 - ((end - point.at) / span) * 100).toFixed(1)} ${(100 - (point[figure] / top) * 100).toFixed(1)}`
     })
     .join(" ")
 }

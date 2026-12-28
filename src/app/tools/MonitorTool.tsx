@@ -3,7 +3,7 @@ import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
-import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Process, ProcessDetail, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
@@ -15,11 +15,14 @@ import { arrange, containerRows, type History, percent, processRows, remember, t
 import { Figures } from "./monitor/Figures"
 import { useRoom } from "./room"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
+import { useDetails } from "./monitor/details"
 import { later, waitAfter } from "./retry"
 
 const EVERY = 2000
 const SOON = 500
 const ROW = 36
+/** With a line for the command below. */
+const TALL = 52
 
 /** `containers` is a text when Docker can't tell. */
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: History }
@@ -43,6 +46,7 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
     let callOff = () => {}
     let before: ContainerUsage[] | null = null
     let missed = 0
+    let looks = 0
     const look = async () => {
       setTrying(failures.current > 0)
       const [sample, usage] = await Promise.all([control.systemSample(machine), withContainers ? control.dockerUsage(machine) : null])
@@ -55,8 +59,8 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
       }
       failures.current = 0
       const now = usage?.ok ? usage.value : null
-      // A container's share takes two looks, so the first one shows nothing yet and the second comes sooner.
-      const first = now !== null && before === null
+      // A chart takes two readings and a container's share two looks, so the second comes sooner.
+      const first = looks++ === 0 || (now !== null && before === null)
       const containers = usage && !usage.ok ? usage.error.message : now && before && containerRows(now, before, sample.value.cores)
       before = now ?? before
       missed = usage?.ok === false ? missed + 1 : 0
@@ -156,7 +160,10 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
   const list = useRef<HTMLDivElement>(null)
   const rows = typeof given === "string" ? null : given
   /** Containers have none. */
-  const pids = useRoom().width === "wide" && rows?.[0]?.process !== undefined
+  const wide = useRoom().width === "wide"
+  const pids = wide && rows?.[0]?.process !== undefined
+  /** The row whose command is shown in full. */
+  const [open, setOpen] = useState<string | null>(null)
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
   /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
@@ -173,13 +180,17 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
   const [inUse, setInUse] = useState<string | null>(null)
   const used = inUse === null ? -1 : shown.findIndex(({ key }) => key === inUse)
   const rangeExtractor = useCallback((range: Range) => [...new Set([...defaultRangeExtractor(range), ...(used < 0 ? [] : [used])])].sort((a, b) => a - b), [used])
-  const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => ROW, getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6, rangeExtractor })
+  const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => (pids ? TALL : ROW), getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6, rangeExtractor })
+
+  const inView = virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
+  const detailsOf = useDetails(machine, inView, pids && !lost, !pids)
 
   const note = typeof given === "string" ? given : rows === null ? (lost ? "Containers weren’t read before the connection closed." : "Reading containers") : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
   return (
     <>
       <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-4 text-caption text-muted-foreground">
         <span className="flex-1">Name</span>
+        {pids && <span className="w-20">User</span>}
         {pids && <span className="w-18 text-right">PID</span>}
         <SortButton name="CPU" on={sort === "cpu"} onClick={() => onSort("cpu")} />
         <SortButton name="Memory" on={sort === "memory"} onClick={() => onSort("memory")} />
@@ -208,15 +219,17 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
             {virtual.getVirtualItems().map(({ index, key, start }) => (
               <div
                 key={key}
+                ref={virtual.measureElement}
+                data-index={index}
                 data-row={key}
                 onContextMenu={({ clientX, clientY }) => {
                   const { process } = shown[index]
                   if (process?.canEnd && !lost) setMenu({ x: clientX, y: clientY, align: "start", process })
                 }}
                 style={{ transform: `translateY(${start}px)` }}
-                className={cn("absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4", !lost && "hover:bg-hover")}
+                className={cn("absolute inset-x-0 top-0 pl-4", !lost && "hover:bg-hover")}
               >
-                <UsageLine row={shown[index]} pids={pids} lost={lost} onMore={setMenu} />
+                <UsageLine row={shown[index]} wide={pids} detail={pids && shown[index].process ? detailsOf(shown[index].process) : undefined} open={open === key} onOpen={() => setOpen(open === key ? null : String(key))} lost={lost} onMore={setMenu} />
               </div>
             ))}
           </div>
@@ -254,13 +267,25 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
 )
 
 /** Only the user's own processes have a menu, which a right click opens too. */
-function UsageLine({ row: { name, cpu, memory, process }, pids, lost, onMore }: { row: UsageRow; pids: boolean; lost: boolean; onMore(menu: ProcessMenu): void }) {
-  return (
-    <>
-      <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
-        {name}
-      </span>
-      {pids && <span className="w-18 shrink-0 text-right font-mono text-meta text-muted-foreground">{process?.pid}</span>}
+function UsageLine({ row: { name, cpu, memory, process }, wide, detail, open, onOpen, lost, onMore }: { row: UsageRow; /** Processes with their user and command. */ wide: boolean; detail?: ProcessDetail; open: boolean; onOpen(): void; lost: boolean; onMore(menu: ProcessMenu): void }) {
+  const title = process ? `${name}, process ${process.pid}` : name
+  const line = (
+    <div className="flex h-9 items-center gap-1">
+      {wide ? (
+        <button type="button" aria-expanded={open} title={title} onClick={onOpen} className="h-full min-w-0 flex-1 truncate rounded-sm text-left text-ui">
+          <bdi>{name}</bdi>
+        </button>
+      ) : (
+        <span title={title} className="min-w-0 flex-1 truncate text-ui">
+          {name}
+        </span>
+      )}
+      {wide && (
+        <span title={detail?.user} className="w-20 shrink-0 truncate text-caption text-muted-foreground">
+          <bdi>{detail?.user}</bdi>
+        </span>
+      )}
+      {wide && <span className="w-18 shrink-0 text-right font-mono text-meta text-muted-foreground">{process?.pid}</span>}
       <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
       <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
       {process?.canEnd ? (
@@ -281,6 +306,16 @@ function UsageLine({ row: { name, cpu, memory, process }, pids, lost, onMore }: 
       ) : (
         <span className="w-8 shrink-0" />
       )}
-    </>
+    </div>
+  )
+  if (!wide) return line
+  return (
+    <div className="pb-1">
+      {line}
+      {/* Once open its text can be selected, so a click on it does nothing. */}
+      <p onClick={open ? undefined : onOpen} dir="ltr" className={cn("-mt-1.5 pr-4 font-mono text-key text-muted-foreground", open ? "corner-scrollbar max-h-40 overflow-y-auto wrap-anywhere select-text" : "h-4 truncate")}>
+        <bdi>{detail?.command}</bdi>
+      </p>
+    </div>
   )
 }

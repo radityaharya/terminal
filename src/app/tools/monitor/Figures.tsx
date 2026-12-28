@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import type { Process, Space, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { sizeOf } from "../docker"
-import { fullest, type History, isFull, isSwapping, linePath, memoryParts, percent, rate, type Sort, share, topOf, usedOf } from "../monitor"
+import { agoOf, fullest, type History, isFull, isSwapping, linePath, memoryParts, percent, rate, type Sort, share, spanOf, topOf, usedOf } from "../monitor"
 import type { Room } from "../room"
 
 const most = (processes: Process[], by: Sort) => processes.reduce<Process | null>((most, process) => (most && most[by] >= process[by] ? most : process), null)
@@ -138,7 +138,7 @@ const Part = ({ name, detail, title, children }: { name: string; detail: string;
 /** Memory is dashed, so that the two are told apart without their colours. */
 const LINES = { cpu: "stroke-foreground", memory: "stroke-brand-text [stroke-dasharray:4_3]", network: "stroke-foreground", disk: "stroke-foreground" }
 
-/** The last two minutes. Only the lines change with a new sample, and nothing moves in between. */
+/** Up to the last two minutes. Only the lines change with a new sample, and nothing moves in between. */
 function Chart({ history, figures, top, label, current, className }: { history: History; figures: (keyof typeof LINES)[]; top: number; label(value: number): string; current: boolean; className: string }) {
   return (
     <div aria-hidden="true" data-chart className="grid grid-cols-[1fr_auto] gap-x-2 px-4 text-caption text-muted-foreground">
@@ -158,7 +158,7 @@ function Chart({ history, figures, top, label, current, className }: { history: 
         <span>0</span>
       </div>
       <div className="flex justify-between">
-        <span>2 min ago</span>
+        <span>{agoOf(spanOf(history))}</span>
         <span>{current ? "Now" : "Last read"}</span>
       </div>
     </div>
@@ -167,18 +167,21 @@ function Chart({ history, figures, top, label, current, className }: { history: 
 
 /** How full something is. In little room it has the whole width, so that its name can be read. */
 const Fill = ({ name, space, warns, title, half = false, drawn }: { name: string; space: Space; warns: boolean; title?: string; /** Two stand side by side. */ half?: boolean; /** With a bar, where there is room for one. */ drawn: boolean }) => (
-  <dl data-fill={name} title={title} className={cn("flex h-7 items-center gap-2 px-4", !half && "col-span-full")}>
-    <dt className="flex min-w-0 flex-1 items-center gap-2 text-label">
-      <bdi className="truncate">{name}</bdi>
+  // With a bar there is room for the whole name, on a line of its own when it needs one.
+  <dl data-fill={name} title={title} className={cn("flex items-center gap-x-2 px-4", drawn ? "min-h-7 flex-wrap py-1" : "h-7", !half && "col-span-full")}>
+    <dt className={cn("flex items-center gap-2 text-label", drawn ? "max-w-full" : "min-w-0 flex-1")}>
+      <bdi className={drawn ? "min-w-0 wrap-anywhere" : "truncate"}>{name}</bdi>
       {warns && <span className="size-2 shrink-0 rounded-full bg-peach" />}
     </dt>
-    <dd className="shrink-0 text-caption text-muted-foreground">{usedOf(space)}</dd>
-    {drawn && (
-      <dd aria-hidden="true" className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted">
-        <span style={{ width: `${share(space)}%` }} className={cn("block h-full", warns ? "bg-peach" : "bg-foreground")} />
-      </dd>
-    )}
-    <dd className="shrink-0 font-mono text-meta">{percent(share(space))} full</dd>
+    <dd className={cn("flex shrink-0 items-center gap-2", drawn && "ml-auto")}>
+      <span className="text-caption text-muted-foreground">{usedOf(space)}</span>
+      {drawn && (
+        <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+          <span style={{ width: `${share(space)}%` }} className={cn("block h-full", warns ? "bg-peach" : "bg-foreground")} />
+        </span>
+      )}
+      <span className="font-mono text-meta">{percent(share(space))} full</span>
+    </dd>
   </dl>
 )
 
