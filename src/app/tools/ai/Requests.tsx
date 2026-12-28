@@ -63,6 +63,7 @@ export function PermissionCard({ agent, request, first }: { agent: AgentSession;
             variant={option === once && first ? "brand" : "outline"}
             size="row"
             aria-keyshortcuts={option === once && keys ? "Control+Enter" : undefined}
+            className={option === once && keys ? "pr-1.5" : undefined}
             onClick={choose(option.id)}
           >
             {WORDS[option.kind] ?? option.name}
