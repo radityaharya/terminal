@@ -252,6 +252,7 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
 }
 
 function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
+  const control = useControl()
   if (row.type === "project")
     return (
       <div className="flex h-full items-center gap-1 pl-4 text-caption text-muted-foreground">
@@ -288,7 +289,11 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
         <Actions
           id={row.id}
           name={row.name}
-          items={(act) => [{ label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) }]}
+          items={(act) => [
+            { label: "Copy name", run: () => void control.copyText(row.name).then((result) => control.report(result)) },
+            "divider",
+            { label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) },
+          ]}
         />
       )}
     </div>
@@ -383,6 +388,7 @@ function ContainerButtons({ container, logs }: { container: DockerContainer; log
         ...(logs ? [{ label: "Show log", run: logs }] : []),
         { label: "Open a shell", disabled: !up, run: shell },
         { label: "Restart", run: () => act("container", "restart", id, name) },
+        { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) },
         "divider",
         // Docker removes only what isn't running, and nothing is forced here.
         { label: up ? "Remove (stop it first)" : "Remove", disabled: up, run: () => act("container", "remove", id, name) },
