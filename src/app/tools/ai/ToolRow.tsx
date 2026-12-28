@@ -21,7 +21,7 @@ export function DiffView({ diff }: { diff: Diff }) {
         ) : (
           <span
             key={at}
-            className={cn("flex px-2", line.type === "added" && "bg-green/15", line.type === "removed" && "bg-destructive/15")}
+            className={cn("flex px-2", line.type === "added" && "bg-success/15", line.type === "removed" && "bg-destructive/15")}
           >
             <span className="w-4 shrink-0">{MARK[line.type]}</span>
             <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">{visible(line.text)}</span>
