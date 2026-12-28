@@ -156,7 +156,8 @@ export type Narrowed = { id: string; name: string }
  */
 export function pastTask(tasks: SwarmTask[], rows: SwarmRow[], { id, name }: Narrowed): { said: string; next: string | null } | null {
   const task = tasks.find((task) => task.id === id)
-  if (task?.wanted === "running" || task?.wanted === "ready") return null
+  // A job's task is wanted to complete, and is as current as one wanted to run.
+  if (task && task.wanted !== "shutdown" && task.wanted !== "remove") return null
   const next = rows.find((row) => row.name === name && tasks.some((task) => task.id === row.key && task.wanted === "running"))?.key ?? null
   if (next) return { said: `${name} was replaced. These are the old task’s lines.`, next }
   return { said: task ? `${name} has stopped.` : `${name} is gone, and Docker no longer keeps it. These are the lines read before.`, next }
