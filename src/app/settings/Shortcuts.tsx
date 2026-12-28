@@ -125,20 +125,18 @@ export function Shortcuts() {
           <div data-place={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center">
-            {keysOf(id, settings).map((keys, index, all) => (
-              <span key={keys} className="group/keys flex items-center">
-                <Kbd keys={keys} />
-                {/* The word and the button share one place, so pointing here moves nothing. */}
-                <span className="mx-1 grid size-mini place-items-center">
-                  {index < all.length - 1 && (
-                    <span className="col-start-1 row-start-1 text-caption text-muted-foreground transition-opacity group-hover/keys:opacity-0 group-has-focus-visible/keys:opacity-0">or</span>
-                  )}
+            {keysOf(id, settings).map((keys, index) => (
+              <span key={keys} className="flex items-center">
+                {index > 0 && <span className="mr-mini text-caption text-muted-foreground">or</span>}
+                {/* The button always has its room, so pointing here moves nothing. */}
+                <span className="group/keys flex items-center">
+                  <Kbd keys={keys} className="transition-colors group-hover/keys:text-foreground group-has-focus-visible/keys:text-foreground" />
                   <Button
                     variant="ghost"
                     size="mini"
                     aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
                     title={`Remove ${keys.replaceAll("+", " ")}`}
-                    className="col-start-1 row-start-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
+                    className="opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
                     onClick={() => {
                       focusAdd(id)
                       save(id, { ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })
