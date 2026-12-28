@@ -40,10 +40,10 @@ const look = EditorView.theme({
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--selection)" },
   "&.cm-merge-a .cm-changedLine, .cm-deletedChunk": { backgroundColor: tint(OLD, 12) },
   "&.cm-merge-b .cm-changedLine, &.cm-unified .cm-changedLine, .cm-insertedLine": { backgroundColor: tint(NEW, 12) },
-  "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: tint(OLD, 25) },
-  "&.cm-merge-b .cm-changedText, &.cm-unified .cm-changedText": { background: tint(NEW, 25) },
+  "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: tint(OLD, 18) },
+  "&.cm-merge-b .cm-changedText, &.cm-unified .cm-changedText": { background: tint(NEW, 18) },
   "del, .cm-deletedLine": { textDecoration: "none" },
-  ".cm-collapsedLines": { background: tint("currentColor", 7), color: "inherit", padding: "2px 8px" },
+  ".cm-collapsedLines": { background: tint("currentColor", 7), color: "inherit", padding: "4px 8px" },
 })
 
 type Props = {
