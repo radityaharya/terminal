@@ -257,7 +257,7 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
   }
 
   return (
-    <fieldset ref={view} className="col-span-2 flex min-w-0 flex-col gap-2">
+    <fieldset ref={view} className="flex min-w-0 flex-col gap-2">
       <legend className="mb-1 text-label">Jump hosts</legend>
       <p className="-mt-1 text-caption text-muted-foreground">The connection goes through them in this order.</p>
       {jumps.map((jump, index) => (
@@ -475,18 +475,20 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                     <Input id={id} placeholder="~/.ssh/id_ed25519" value={keys} onChange={(event) => setKeys(event.target.value)} />
                   )}
                 </Field>
-                <JumpHosts
-                  own={profile.id}
-                  jumps={target.jumps}
-                  onChange={(jumps) => change({ target: { ...target, jumps } })}
-                  typed={typedJump}
-                  onType={(typed) => {
-                    setTypedJump(typed)
-                    setJumpRefused(false)
-                  }}
-                  refused={jumpRefused}
-                  onRefuse={() => setJumpRefused(true)}
-                />
+                <div className="col-span-2 border-y py-4">
+                  <JumpHosts
+                    own={profile.id}
+                    jumps={target.jumps}
+                    onChange={(jumps) => change({ target: { ...target, jumps } })}
+                    typed={typedJump}
+                    onType={(typed) => {
+                      setTypedJump(typed)
+                      setJumpRefused(false)
+                    }}
+                    refused={jumpRefused}
+                    onRefuse={() => setJumpRefused(true)}
+                  />
+                </div>
               </>
             ) : (
               <>
@@ -517,13 +519,16 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             </Field>
             <Field label="Colour">
               {(id) => (
-                <Choice
-                  id={id}
-                  className="w-full"
-                  value={draft.color}
-                  options={COLORS.some(({ value }) => value === draft.color) ? COLORS : [...COLORS, { value: draft.color, label: draft.color }]}
-                  onChange={(color) => change({ color })}
-                />
+                <div className="flex w-full items-center gap-2">
+                  <ProfileGlyph icon={draft.icon} color={draft.color} />
+                  <Choice
+                    id={id}
+                    className="w-full"
+                    value={draft.color}
+                    options={COLORS.some(({ value }) => value === draft.color) ? COLORS : [...COLORS, { value: draft.color, label: draft.color }]}
+                    onChange={(color) => change({ color })}
+                  />
+                </div>
               )}
             </Field>
             <div className="col-span-2 flex items-center justify-between gap-5">
