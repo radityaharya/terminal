@@ -312,6 +312,8 @@ const STATE: Record<StepState, { word: string; icon: ReactNode }> = {
   failed: { word: "Failed", icon: <X className="text-destructive-text" /> },
   refused: { word: "You said no", icon: <CircleSlash /> },
   stopped: { word: "Stopped", icon: <Square className="fill-current" /> },
+  left: { word: "Still running in the terminal", icon: <Square className="fill-current" /> },
+  perhapsLeft: { word: "May still be running in the terminal", icon: <Square className="fill-current" /> },
   withdrawn: { word: "Not run, because the terminal changed", icon: <CircleSlash /> },
 }
 

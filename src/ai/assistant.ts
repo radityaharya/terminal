@@ -10,7 +10,7 @@ import { type Arguments, type Tool, type ToolContext, TOOL_LIST, toolNamed } fro
 
 /** `ask` waits for a yes before every action; `full` doesn't. */
 export type Mode = "ask" | "full"
-export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | "stopped" | "withdrawn"
+export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | "stopped" | "withdrawn" | "left" | "perhapsLeft"
 
 export type Entry =
   | { id: number; type: "user"; text: string }
@@ -299,8 +299,18 @@ export class Assistant {
     const result = await this.run(tool, args, { control: this.control, signal, stamp: stamped?.value, machine })
     if (!result.ok && result.error.code === "changed") return withdrawn()
     const told = answer(result)
-    this.patch(step, { state: signal.aborted ? "stopped" : result.ok ? "done" : "failed", shared: readable(result) })
+    const left = leftBehind(result, signal.aborted)
+    this.patch(step, { state: left ?? (result.ok ? "done" : "failed"), shared: readable(result) })
+    if (left) this.untilOver(String(args.pane), () => this.patch(step, { state: "done" }))
     return told
+  }
+
+  private untilOver(pane: string, then: () => void) {
+    const stop = this.control.subscribe((event) => {
+      if (!("pane" in event) || event.pane !== pane || !["commandFinished", "exited", "paneClosed"].includes(event.type)) return
+      stop()
+      then()
+    })
   }
 
   private async run(tool: Tool, args: Arguments, context: ToolContext): Promise<Result<unknown>> {
@@ -361,6 +371,12 @@ export class Assistant {
 }
 
 type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never
+
+/** What goes on in the terminal: Stop and the end of the wait end the assistant's work, not the command. */
+function leftBehind(result: Result<unknown>, stopped: boolean): StepState | null {
+  const state = result.ok ? (result.value as { state?: string } | undefined)?.state : undefined
+  return state === "still running" ? "left" : stopped && state?.startsWith("unknown") ? "perhapsLeft" : null
+}
 
 /** What went to the model, laid out for a person. */
 function readable(result: Result<unknown>): string {

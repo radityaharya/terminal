@@ -23,7 +23,7 @@ const call = (...calls: [string, object | string][]): ChatEvent[] => [
 ]
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
+async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "ends" | "runs" | "silent" = "ends") {
   const requests: ChatRequest[] = []
   const stopped: string[] = []
   const docker: string[] = []
@@ -67,9 +67,9 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     const send = (text: string) => {
       sent[id] += text
       happened[id]++
-      if (!text.endsWith("\r")) return
+      if (!text.endsWith("\r") || shell === "silent") return
       paneHooks.session({ type: "commandStarted" })
-      setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
+      if (shell === "ends") setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
     }
     return {
       attach: nothing, detach: nothing, start: async () => {}, paste: async () => {}, selection: () => "", clearSelection: nothing, selectAll: nothing,
@@ -177,6 +177,24 @@ test("stop ends the reply at once, and keeps later actions from running", async 
   // The next message is still a valid conversation: every call has an answer.
   await two.assistant.send("hello")
   expect(toolAnswers(two.requests[1])).toHaveLength(2)
+})
+
+test("stop says when the command goes on in the terminal, until it ends", async () => {
+  for (const [shell, state] of [["runs", "left"], ["silent", "perhapsLeft"]] as const) {
+    const { assistant, hooks, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "sleep 60" }])], {}, shell)
+    assistant.setMode("full")
+    const sending = assistant.send("go")
+    await settled()
+    assistant.stop()
+    await sending
+    expect(steps()).toMatchObject([{ state }])
+    hooks[pane].session({ type: "commandFinished", code: 0 })
+    expect(steps()).toMatchObject([{ state: "done" }])
+  }
+  const waited = await open([call(["run_command", { pane: "pane-1", command: "serve", wait_seconds: 1 }]), say("It runs.")], {}, "runs")
+  waited.assistant.setMode("full")
+  await waited.assistant.send("go")
+  expect(waited.steps()).toMatchObject([{ state: "left" }])
 })
 
 test("effort goes out only when chosen, and applies from the next message", async () => {
