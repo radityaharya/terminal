@@ -8,7 +8,7 @@ import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
-import { searchTerms } from "./files"
+import { type FileView, searchTerms } from "./files"
 import type { Result } from "./result"
 import { createAppStore, HERE, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
@@ -957,6 +957,7 @@ test("no program can be started, typed into or read in a file pane", async () =>
     await control.paste(pane, "text"),
     control.readScreen(pane),
     control.find(pane, "x"),
+    control.findCount(pane),
     control.clear(pane),
     control.openFind(pane),
   ])
@@ -964,16 +965,12 @@ test("no program can be started, typed into or read in a file pane", async () =>
   expect(code(control.askWhy(pane))).toBe("invalid")
   expect(store.getState().finding).toBeNull()
   expect(fake.panes.has(pane)).toBe(false)
-  let found = 0
-  control.attachView(pane, { focus: () => {}, find: () => found++ })
-  value(control.openFind(pane))
-  expect(found).toBe(1)
 })
 
 test("a file pane splits, moves, resizes, maximises and takes the keyboard like any pane", async () => {
   const { control, store, fake, terminal, pane } = await beside()
   let focused = 0
-  control.attachView(pane, { focus: () => focused++ })
+  control.attachView(pane, view({ focus: () => focused++ }))
   value(control.focusNeighbour(pane, "left"))
   value(control.focusNeighbour(terminal, "right"))
   expect(control.focusedPane()).toBe(pane)
@@ -1128,6 +1125,94 @@ test("the search finds a tab by any of its files, by name, folder and machine", 
   const ref = (path: string, server: string | null) => ({ id: path, path, server, machine: null, profile: null, way: null, line: 1, column: 1, unsaved: false })
   const terms = searchTerms([ref("/srv/forest/front.ts", null), ref("/etc/behind.conf", "Cedar")])
   for (const query of ["behind", "forest", "cedar", "etc"]) expect(filterItems([{ group: "Open", label: "front.ts", terms }], query)).toHaveLength(1)
+})
+
+test("a file behind the one in front can be shown", async () => {
+  const { control, store, terminal, pane, file } = await beside()
+  value(control.openFile("/tmp/other.txt", { from: terminal }))
+  value(control.focusPane(terminal))
+  value(control.showFile(pane, file))
+  expect(control.focusedPane()).toBe(pane)
+  expect(store.getState().panes[pane].files?.active).toBe(0)
+  expect(code(control.showFile(pane, "file-99"))).toBe("notFound")
+})
+
+const view = (own: Partial<FileView> = {}): FileView => ({
+  focus: () => {},
+  reload: () => {},
+  selection: () => "",
+  find: () => ({ index: 0, count: 2 }),
+  findCount: () => ({ index: 1, count: 2 }),
+  endFind: () => {},
+  ...own,
+})
+
+test("find and copy in a file pane go to what shows the file", async () => {
+  const { control, store, fake, pane } = await beside()
+  let ended = 0
+  control.attachView(pane, view({ selection: () => "chosen words", endFind: () => ended++ }))
+  value(control.openFind(pane))
+  expect(store.getState().finding).toBe(pane)
+  expect(value(control.find(pane, "x"))).toEqual({ index: 0, count: 2 })
+  expect(value(control.findCount(pane))).toEqual({ index: 1, count: 2 })
+  value(control.closeFind())
+  expect([ended, store.getState().finding]).toEqual([1, null])
+  value(await control.copySelection(pane))
+  expect(fake.clipboard).toBe("chosen words")
+})
+
+test("a click on a path looks on this computer from the pane's folder, and never for a server's screen", async () => {
+  const { control, store, fake, backend } = await open()
+  const asked: unknown[] = []
+  backend.findFiles = async (pane, cwd, names) => (asked.push([pane, cwd, names]), names.map((name) => `/srv/${name}`))
+  const terminal = control.focusedPane()!
+  value(await control.sendText(terminal, ""))
+  const { hooks } = fake.panes.get(terminal)!
+  hooks.session({ type: "workingDirectory", path: "/srv" })
+  expect(await hooks.files(["a.txt"])).toEqual(["/srv/a.txt"])
+  expect(asked).toEqual([[terminal, "/srv", ["a.txt"]]])
+  hooks.openFile("/srv/a.txt", 9, 2)
+  const opened = control.focusedPane()!
+  expect(store.getState().panes[opened].files?.open[0]).toMatchObject({ path: "/srv/a.txt", line: 9, column: 2 })
+  value(control.backToTerminal(opened))
+  expect(control.focusedPane()).toBe(terminal)
+
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  expect(await fake.panes.get(login)!.hooks.files(["a.txt"])).toEqual([null])
+  expect(asked.length).toBe(1)
+})
+
+test("an open file is read once shown, keeps the same answer while unchanged, and is forgotten when closed", async () => {
+  const { control, backend, pane, file } = await beside()
+  let text = "one"
+  const heads: boolean[] = []
+  backend.readFile = async (_, head) => (heads.push(head), { type: "text", text, encoding: null, cut: head })
+  const first = await control.readFile(file)
+  expect(await control.readFile(file)).toBe(first)
+  expect(control.textOf(file)).toBe(first)
+  text = "two"
+  expect(value(await control.readFile(file, true))).toMatchObject({ text: "two", cut: true })
+  // Once shown in part, it is read in part.
+  await control.readFile(file)
+  expect(heads).toEqual([false, false, true, true])
+  backend.readFile = async () => Promise.reject("It broke.")
+  expect(await control.readFile(file)).toMatchObject({ ok: false, error: { message: "It broke." } })
+  value(await control.closePane(pane))
+  expect(control.textOf(file)).toBeUndefined()
+  expect(code(await control.readFile(file))).toBe("notFound")
+})
+
+test("a server's file is never read from this computer", async () => {
+  const { control, fake, backend } = await open()
+  backend.readFile = async () => {
+    throw new Error("read this computer's file")
+  }
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  const { file } = value(control.openFile("/etc/passwd", { from: login }))
+  expect(await control.readFile(file)).toMatchObject({ ok: false, error: { message: "Files on a server can’t be shown yet." } })
 })
 
 test("Settings open on the page that was shown last", async () => {

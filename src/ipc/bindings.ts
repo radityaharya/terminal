@@ -142,6 +142,8 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
+export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.
