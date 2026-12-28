@@ -1,5 +1,5 @@
 import { Activity, Container, Maximize2, MessageCircleQuestionMark, Minimize2, Sparkles, X } from "lucide-react"
-import type { ComponentType, ReactNode } from "react"
+import type { ComponentType, MouseEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneToAskAbout, type ToolId } from "@/control/store"
@@ -81,6 +81,12 @@ function RailButton({ id }: { id: ToolId }) {
   )
 }
 
+/** A click in a tool leaves the keyboard where it was, so typing goes on in the terminal. Fields still take it, and text can be selected. */
+function keepFocusInTool(event: MouseEvent) {
+  const target = event.target as HTMLElement
+  if (target.closest("button") || !target.closest("input, textarea, label, a, .select-text, [tabindex]")) event.preventDefault()
+}
+
 /** The open tool, in a sheet like the terminal's. */
 export function ToolSheet() {
   const tool = useApp((state) => state.tool)
@@ -89,7 +95,7 @@ export function ToolSheet() {
   const { name, View } = TOOLS[tool]
   return (
     <Sized expanded={expanded}>
-      <aside data-tool={tool} aria-label={name} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+      <aside data-tool={tool} aria-label={name} onMouseDown={keepFocusInTool} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
         <View />
       </aside>
     </Sized>
