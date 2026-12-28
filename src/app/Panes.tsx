@@ -109,6 +109,12 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
     <section aria-label="Terminal" style={place(rect)} className="absolute flex flex-col">
       <div
         onContextMenuCapture={onContextMenu}
+        onMouseDown={(event) => {
+          // The space around the text belongs to the terminal as well.
+          if ((event.target as HTMLElement).closest(".terminal-host")) return
+          event.preventDefault()
+          control.focusPane(id)
+        }}
         className={cn("min-h-0 flex-1 px-4 py-3 transition-opacity", dimmed && "opacity-70")}
       >
         <div ref={host} className="size-full" />
@@ -170,10 +176,15 @@ function PaneFooter({ pane }: { pane: Pane }) {
     )
   if (pane.state !== "ended") return null
   return (
-    <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui">
+    <div
+      role="status"
+      // Its text can be selected. A plain click leaves Enter with the terminal, which starts it again.
+      onClick={() => getSelection()?.isCollapsed && control.focusPane(pane.id)}
+      className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui"
+    >
       <span className="size-2 shrink-0 rounded-full bg-peach" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
-      <Button variant="ghost" size="row" title={closeKeys} onClick={() => void control.closePane(pane.id, { force: true })}>
+      <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
         Close
       </Button>
       <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
