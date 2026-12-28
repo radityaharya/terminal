@@ -454,7 +454,10 @@ function Composer({ takesKeys }: { takesKeys: boolean }) {
   const [choosing, setChoosing] = useState(false)
   const send = () => {
     if (draft.trim() && !model) setChoosing(true)
-    else void assistant.send(draft)
+    else
+      void assistant.send(draft).then((result) => {
+        if (!result.ok && draft.trim()) control.notify(result.error.message)
+      })
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return
