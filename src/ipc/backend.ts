@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -92,6 +92,7 @@ export interface Backend {
   followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
+  processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
   quit(): Promise<void>
   sync: SyncBackend
 }
@@ -156,6 +157,7 @@ export const tauriBackend: Backend = {
   },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
+  processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   quit: () => invoke("quit"),
   sync: {
     status: () => invoke("sync_status"),

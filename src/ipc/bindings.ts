@@ -192,6 +192,10 @@ started: number, name: string, cpu: number, memory: number,
  */
 canEnd: boolean, };
 
+export type ProcessDetail = { pid: number, started: number, user: string, command: string, };
+
+export type ProcessRef = { pid: number, started: number, };
+
 export type Profile = { id: string, name: string, group: string, icon: ProfileIcon, 
 /**
  * `#rrggbb`, or empty for none.

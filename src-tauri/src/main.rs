@@ -607,6 +607,7 @@ fn main() {
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            monitor::details::process_details,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,

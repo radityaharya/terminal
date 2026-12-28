@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
@@ -1598,6 +1598,11 @@ export class Control {
     const sample = this.attempt(() => this.backend.systemSample(id)).finally(() => this.samples.delete(id))
     this.samples.set(id, sample)
     return sample
+  }
+
+  /** Whose processes are and their whole command lines, which may hold passwords: for the screen only. */
+  processDetails({ id }: Machine, processes: ProcessRef[]): Promise<Result<ProcessDetail[]>> {
+    return this.attempt(() => this.backend.processDetails(id, processes))
   }
 
   dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {
