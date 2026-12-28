@@ -6,14 +6,23 @@ export type Findable = {
   terms?: string
 }
 
-/** In lower case and without accents, so that “muller” finds “Müller”. */
-const plain = (text: string) => text.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase()
+/**
+ * In lower case and without accents, so that “muller” finds “Müller”. Wide letters from an input method
+ * count as the usual ones. In Japanese a mark makes another letter, so it stays; the Arabic stretch goes.
+ */
+const plain = (text: string) =>
+  text
+    .normalize("NFKD")
+    .replace(/.[\u3099\u309a]/gu, (letter) => letter.normalize("NFC"))
+    .replace(/\p{Mn}|\u0640/gu, "")
+    .toLowerCase()
 
 /** Whether the letters are all there, in this order, starting with the first. */
 function hasInOrder(text: string, letters: string): boolean {
+  const wanted = [...letters]
   let at = 0
-  for (const letter of text) if (letter === letters[at]) at++
-  return text[0] === letters[0] && at === letters.length
+  for (const letter of text) if (letter === wanted[at]) at++
+  return text.startsWith(wanted[0]) && at === wanted.length
 }
 
 /** Whether a word starts with what was typed, but for one letter that is wrong, too many, missing or swapped with the next. */
@@ -25,7 +34,7 @@ function startsWithSlip(word: string, typed: string): boolean {
   return goesOn(at + 1, at + 1) || goesOn(at + 1, at) || goesOn(at, at + 1) || (swapped && goesOn(at + 2, at + 2))
 }
 
-const wordsOf = (label: string) => label.split(/[^\p{L}\p{N}]+/u)
+const wordsOf = (label: string) => label.split(/[^\p{L}\p{M}\p{N}]+/u)
 
 /** Lower is better: the whole name, its start, the start of a word in it, inside a word, and not in the name at all. */
 function rankOf(label: string, phrase: string, words: string[]): number {
@@ -52,7 +61,8 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   if (matching.length === 0 && letters.length > 2) matching = items.filter(({ label }) => hasInOrder(plain(label), letters))
   if (matching.length === 0) matching = items.filter(({ label }) => slipped(plain(label)))
   const phrase = words.join(" ")
-  const rank = ({ label }: Item) => rankOf(plain(label), phrase, words)
+  const ranks = new Map(matching.map((item) => [item, rankOf(plain(item.label), phrase, words)]))
+  const rank = (item: Item) => ranks.get(item) ?? 0
   // Groups stay together, led by the one with the best match.
   const best = new Map<string, number>()
   for (const item of matching) best.set(item.group, Math.min(best.get(item.group) ?? Number.POSITIVE_INFINITY, rank(item)))
