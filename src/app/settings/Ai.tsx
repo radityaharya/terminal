@@ -71,9 +71,13 @@ export function Ai() {
           placeholder="http://127.0.0.1:11434/v1"
           value={address ?? ai.baseUrl}
           aria-invalid={!valid}
+          data-unsaved={address === null || address === ai.baseUrl ? undefined : ""}
           onChange={(event) => setAddress(event.target.value)}
           onBlur={saveAddress}
-          onKeyDown={(event) => event.key === "Enter" && saveAddress()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") saveAddress()
+            if (event.key === "Escape") setAddress(null)
+          }}
           className="font-mono text-meta"
         />
       </FieldRow>
@@ -85,8 +89,12 @@ export function Ai() {
           placeholder={saved.data ? "Saved" : ""}
           value={key}
           disabled={!ai.baseUrl}
+          data-unsaved={key === "" ? undefined : ""}
           onChange={(event) => setKey(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && key.trim() && void saveKey(key)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && key.trim()) void saveKey(key)
+            if (event.key === "Escape") setKey("")
+          }}
         />
         <Button variant="outline" disabled={!key.trim() || !ai.baseUrl} onClick={() => void saveKey(key)}>
           Save key
