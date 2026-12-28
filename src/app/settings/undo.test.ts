@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
-import { withoutChange } from "./undo"
+import { countAdded, withoutChange } from "./undo"
 
 test("brings back a removed shortcut, and the default after the first change", () => {
   expect(withoutChange({ newTab: [] }, {}, { newTab: [] })).toEqual({})
@@ -33,4 +33,10 @@ test("has nothing to take back once the action changed again, or when nothing ch
   expect(withoutChange({ newTab: ["F5"] }, {}, { newTab: [] })).toBeNull()
   expect(withoutChange({}, {}, { newTab: [] })).toBeNull()
   expect(withoutChange({ newTab: ["F1"] }, { newTab: ["F1"] }, { newTab: ["F1"] })).toBeNull()
+})
+
+test("counts what a first key adds, and nothing the second time", () => {
+  const settings = { shortcuts: { closePane: ["Ctrl+B X"], find: ["F3"] } } as unknown as Settings
+  expect(countAdded("Ctrl+B", settings)).toBe(countAdded("Ctrl+A", settings) - 1)
+  expect(countAdded("Ctrl+B", { shortcuts: withTwoStepKeys("Ctrl+B", settings) } as Settings)).toBe(0)
 })

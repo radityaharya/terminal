@@ -2,14 +2,14 @@ import { Plus, RotateCcw, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Kbd } from "@/components/ui/kbd"
+import { Kbd, readable } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf } from "@/control/actions"
 import { conflictsWith, isSequence, shortcutOf, withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
 import { cn } from "@/lib/utils"
 import { GroupHeading, rowClass, Toolbar } from "./SettingsView"
-import { withoutChange } from "./undo"
+import { countAdded, withoutChange } from "./undo"
 
 const MAX_PRESSES = 4
 
@@ -246,7 +246,10 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
 }
 
 function Effect({ keys, action, settings }: { keys: string; action?: ActionId; settings: Settings }) {
-  if (!action) return `Programs get ${keys.replaceAll("+", " ")} only when you press it twice.`
+  if (!action) {
+    const added = countAdded(keys, settings)
+    return `${added === 0 ? "All its shortcuts are there already." : `Adds ${added === 1 ? "one shortcut" : `${added} shortcuts`}.`} Press ${readable(keys)} twice to send it to a program.`
+  }
   const conflicts = conflictsWith(keys, action, settings)
   const same = conflicts.find((conflict) => conflict.kind === "same")
   if (same) return `This takes it from “${ACTIONS[same.action].label}”.`
