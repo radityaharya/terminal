@@ -11,7 +11,7 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
 import { heading, OnMachine, Trouble } from "./OnMachine"
 import { later, waitAfter } from "./retry"
 import { ToolHeader } from "./ToolRail"
@@ -123,19 +123,21 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
   )
 }
 
-/** In a low window only the numbers stay, so that the list below has room. The rest is in their tooltips. */
+/** In a low window only the numbers and warnings stay, so that the list below has room. The rest is in their tooltips. */
 function Figures({ sample, history }: Seen) {
   const { memory, swap, disks } = sample
   const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
+  const swapping = isSwapping(swap)
   return (
-    <dl className="shrink-0 py-2 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
+    <dl className="shrink-0 py-2 [@media(max-height:600px)]:py-1 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
       <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
-      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
+      <Figure name="Memory" value={percent(share(memory))} detail={swapping ? `Swap ${percent(share(swap))} full, ${usedOf(memory)}` : `${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} warns={swapping} values={history.memory} top={100} />
       <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
       <Figure
         name="Disk"
         value={rate(sample.diskRead + sample.diskWritten)}
-        detail={fullest && `${fullest.mount} is ${percent(share(fullest.space))} full`}
+        detail={fullest && `${percent(share(fullest.space))} full on ${fullest.mount}`}
+        warns={fullest && isFull(fullest.space)}
         title={disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")}
         values={history.disk}
         top={1_000_000}
@@ -144,17 +146,20 @@ function Figures({ sample, history }: Seen) {
   )
 }
 
-function Figure({ name, value, detail, title = detail, values, top }: { name: string; value: string; detail?: string; title?: string; values: number[]; top: number }) {
+function Figure({ name, value, detail, title = detail, warns = false, values, top }: { name: string; value: string; detail?: string; title?: string; /** Its detail is a warning. */ warns?: boolean; values: number[]; top: number }) {
   return (
-    <div data-figure={name} title={title} className="flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:h-8 [@media(max-height:600px)]:gap-2">
+    <div data-figure={name} title={title} className={cn("flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:gap-2", !warns && "[@media(max-height:600px)]:h-8")}>
       <dt className="flex min-w-0 flex-1 flex-col">
-        <span className="text-label">{name}</span>
-        {detail && <span className="truncate text-caption text-muted-foreground [@media(max-height:600px)]:hidden">{detail}</span>}
+        <span className="flex items-center gap-2 text-label">
+          {name}
+          {warns && <span className="size-2 rounded-full bg-peach" />}
+        </span>
+        {detail && <span className={cn("truncate text-caption", !warns && "text-muted-foreground [@media(max-height:600px)]:hidden")}>{detail}</span>}
       </dt>
       <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible [@media(max-height:600px)]:hidden">
         <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
-      <dd className="w-18 shrink-0 text-right font-mono text-meta">{value}</dd>
+      <dd className="w-18 shrink-0 text-right font-mono text-meta [@media(max-height:600px)]:w-auto">{value}</dd>
     </div>
   )
 }
