@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
@@ -184,10 +184,17 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
     item.run(split)
   }
 
+  // A text that is cut in its row stands in full below the list, where it moves no row.
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const texts = list.current?.querySelectorAll("[aria-selected=true] > .truncate") ?? []
+    setCut([...texts].some((text) => text.scrollWidth > text.clientWidth))
+  }, [shown, current])
+
   // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
-  }, [selected])
+  }, [selected, cut])
 
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
@@ -271,19 +278,31 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span dir="auto" className={cn("truncate text-left", item.detail ? "max-w-[65%] min-w-[38%] shrink-0" : "min-w-0 flex-1")} title={item.label}>
+                  <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
                     {item.label}
                   </span>
-                  {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
+                  {item.detail && (
+                    <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
                       {item.detail}
-                    </span>}
+                    </span>
+                  )}
                   {item.keys && <Kbd keys={item.keys} />}
                 </div>
               </div>
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
-          {shown[current]?.hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{shown[current].hint}</p>}
+          {shown[current] && (cut || shown[current].hint) && (
+            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
+              {cut && (
+                <p dir="auto" className="text-left wrap-anywhere text-foreground">
+                  {shown[current].label}
+                </p>
+              )}
+              {cut && shown[current].detail && <p className="font-mono wrap-anywhere">{shown[current].detail}</p>}
+              {shown[current].hint && <p>{shown[current].hint}</p>}
+            </div>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
