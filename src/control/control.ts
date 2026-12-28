@@ -1815,8 +1815,8 @@ export class Control {
     return result
   }
 
-  followService(machine: Machine, service: string, tail: number, receive: (event: DockerEvent) => void): () => void {
-    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, tail, pass), receive)
+  followService(machine: Machine, service: string, task: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, task, tail, pass), receive)
   }
 
   dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {

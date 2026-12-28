@@ -4,6 +4,8 @@ export type Manager = Extract<DockerSwarm, { type: "manager" }>
 export type SwarmKind = "services" | "stacks" | "nodes"
 /** What is open in place of a list. */
 export type Opened = { type: "service" | "node"; id: string } | { type: "stack"; id: string }
+/** A row may also lead to one task's log, which opens nothing of its own. */
+export type Leads = Opened | { type: "task"; id: string }
 
 export type SwarmRow = {
   key: string
@@ -15,7 +17,9 @@ export type SwarmRow = {
   tone: "good" | "warn" | "rest"
   /** Why a task failed or waits. */
   reason?: string
-  opens?: Opened
+  opens?: Leads
+  /** A column of its own, where the list is broad enough. */
+  aside?: string
 }
 
 /** When ages are counted: the server's time at the look and what passed here since, or `null` when nobody is counting. */
@@ -82,6 +86,7 @@ function serviceRows({ tasks }: Manager, shown: SwarmService[], now: number): Sw
       count: service.mode === "job" ? undefined : `${service.running} of ${service.wanted}`,
       tone: isShort(service) ? "warn" : service.wanted === 0 ? "rest" : "good",
       opens: { type: "service", id: service.id },
+      aside: service.image,
     }
   })
 }
@@ -118,6 +123,7 @@ function nodeRows({ nodes, tasks }: Manager): SwarmRow[] {
       detail: [node.manager ? (node.leader ? "Manager, leader" : "Manager") : "Worker", trouble, trouble && running === 0 ? null : count(running, "task")].filter(Boolean).join(" · "),
       tone: node.state !== "ready" || node.unreachable ? "warn" : node.availability === "active" ? "good" : "rest",
       opens: { type: "node", id: node.id },
+      aside: node.address,
     }
   })
 }
@@ -137,7 +143,24 @@ export function taskRows({ services, nodes }: Manager, tasks: SwarmTask[], of: "
     detail: [of === "service" ? node || "No node yet" : null, taskState(task, clock)].filter(Boolean).join(" · "),
     tone: task.wanted !== "running" ? "rest" : task.state === "running" ? "good" : "warn",
     reason: task.reason ?? undefined,
+    opens: of === "service" ? { type: "task", id: task.id } : undefined,
   }))
+}
+
+/** More failed tasks than these say nothing new. */
+const FAILURES = 50
+
+/** All that needs a look, each leading to where it is: nodes that don't take work, services that are short, and what failed lately. */
+export function overviewRows(swarm: Manager, clock: Clock, now: number): SwarmRow[] {
+  const nodes = nodeRows(swarm).filter(({ key }) => swarm.nodes.some((node) => node.id === key && (node.state !== "ready" || node.unreachable || node.availability !== "active")))
+  const services = serviceRows(swarm, swarm.services.filter(isShort), now)
+  const failed = lately(swarm.tasks, now).sort((a, b) => timeOf(b.at) - timeOf(a.at)).slice(0, FAILURES)
+  const tasks = taskRows(swarm, failed, "service", clock).map((row): SwarmRow => {
+    const service = failed.find(({ id }) => id === row.key)?.service ?? ""
+    return { ...row, tone: "warn", opens: { type: "service", id: service } }
+  })
+  const at = new Map(failed.map(({ id }, index) => [id, index]))
+  return [...nodes, ...services, ...tasks.sort((a, b) => (at.get(a.key) ?? 0) - (at.get(b.key) ?? 0))]
 }
 
 /** What needs a look, or `null` when nothing does. */

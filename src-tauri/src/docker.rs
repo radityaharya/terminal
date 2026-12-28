@@ -740,14 +740,15 @@ pub fn follow_docker(
     }
 }
 
-/// Follows the log of all of a service's tasks, until `unfollow_docker`.
+/// Follows the log of all of a service's tasks, or of one, until `unfollow_docker`.
 #[tauri::command]
-pub fn follow_service(app: AppHandle, follows: State<Follows>, id: String, machine: Option<String>, service: String, tail: u32, channel: Channel<DockerEvent>) {
+#[allow(clippy::too_many_arguments)]
+pub fn follow_service(app: AppHandle, follows: State<Follows>, id: String, machine: Option<String>, service: String, task: Option<String>, tail: u32, channel: Channel<DockerEvent>) {
     let task = spawn(async move {
         let send = |event| channel.send(event).is_ok();
         let follow = async {
             let place = place(&app.state::<Shares>(), machine.as_deref()).await?;
-            swarm::follow_logs(&place, &service, tail, &send).await
+            swarm::follow_logs(&place, &service, task.as_deref(), tail, &send).await
         };
         let ended = follow.await;
         send(DockerEvent::Ended { error: ended.err() });

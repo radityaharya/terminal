@@ -171,8 +171,17 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
   const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
   const held = pointed || focused || menu !== null
   const places = useRef<string[]>([])
+  /** Whose user and command are read: the rows in view, or all of them while they are searched. */
+  const wanted = useRef<Process[]>([])
+  const details = useDetails(machine, () => wanted.current, pids && !lost, !pids)
   // Rows hold still while they are used, so a click or a key lands on what was aimed at.
-  const shown = useMemo(() => arrange(rows ?? [], sort, query, held ? places.current : null), [rows, sort, query, held])
+  const shown = useMemo(() => {
+    const more = ({ process }: UsageRow) => {
+      const detail = pids && process ? details.of(process) : undefined
+      return detail ? [detail.user, detail.command] : []
+    }
+    return arrange(rows ?? [], sort, query, held ? places.current : null, more)
+  }, [rows, sort, query, held, pids, details.read])
   useEffect(() => {
     places.current = shown.map(({ key }) => key)
   }, [shown])
@@ -182,8 +191,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
   const rangeExtractor = useCallback((range: Range) => [...new Set([...defaultRangeExtractor(range), ...(used < 0 ? [] : [used])])].sort((a, b) => a - b), [used])
   const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => (pids ? TALL : ROW), getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6, rangeExtractor })
 
-  const inView = virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
-  const detailsOf = useDetails(machine, inView, pids && !lost, !pids)
+  wanted.current = query.trim() ? (rows ?? []).flatMap(({ process }) => process ?? []) : virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
 
   const note = typeof given === "string" ? given : rows === null ? (lost ? "Containers weren’t read before the connection closed." : "Reading containers") : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
   return (
@@ -229,7 +237,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
                 style={{ transform: `translateY(${start}px)` }}
                 className={cn("absolute inset-x-0 top-0 pl-4", !lost && "hover:bg-hover")}
               >
-                <UsageLine row={shown[index]} wide={pids} detail={pids && shown[index].process ? detailsOf(shown[index].process) : undefined} open={open === key} onOpen={() => setOpen(open === key ? null : String(key))} lost={lost} onMore={setMenu} />
+                <UsageLine row={shown[index]} wide={pids} detail={pids && shown[index].process ? details.of(shown[index].process) : undefined} open={open === key} onOpen={() => setOpen(open === key ? null : String(key))} lost={lost} onMore={setMenu} />
               </div>
             ))}
           </div>

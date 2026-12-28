@@ -149,6 +149,20 @@ test("a connection that breaks during an action is not said to have failed or wo
   expect(await asked).toEqual({ ok: false, error: { code: "failed", message: "The connection broke off. “old” may or may not have been deleted." } })
 })
 
+test("no timer is left once nobody looks", async () => {
+  const { zellij, fake } = open({ [HERE_KEY]: state(true, session("forest")) })
+  zellij.follow()
+  await settled()
+  zellij.changed(HERE_KEY)
+  expect(fake.timers.size).toBe(0)
+  const stop = zellij.watch()
+  await settled()
+  zellij.changed(HERE_KEY)
+  expect(fake.timers.size).toBeGreaterThan(0)
+  stop()
+  expect(fake.timers.size).toBe(0)
+})
+
 test("what is said below a pane fits how its session was left", () => {
   const left = (code: number, server: string | null = "cedar", renamed = false) =>
     leftText({ zellij: { program: "z", name: "forest", create: false, renamed }, server, exit: { code, signal: null }, error: null })
