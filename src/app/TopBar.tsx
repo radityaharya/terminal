@@ -17,6 +17,8 @@ export function TopBar() {
   const control = useControl()
   const layout = useApp((state) => state.settings.tabLayout)
   const settingsOpen = useApp((state) => settingsPage(state) !== null)
+  const sidebar = useApp((state) => state.settings.sidebar)
+  const toolOpen = useApp((state) => state.tool !== null)
   return (
     <header data-tauri-drag-region onMouseDown={keepFocus} className="flex h-bar shrink-0 items-center gap-1 px-2">
       {layout === "top" ? (
@@ -31,8 +33,9 @@ export function TopBar() {
       )}
       <div data-tauri-drag-region className="h-full min-w-7 flex-1" />
       <HiddenPanes />
-      {layout === "top" && (
-        <>
+      {/* The sidebar has these too, unless it is off or gives way to a tool in a small window. */}
+      {(layout === "top" || !sidebar || toolOpen) && (
+        <div className={cn("flex gap-1", layout === "left" && sidebar && "min-[1000px]:hidden")}>
           <BarButton action="openSwitcher" onClick={() => control.openSwitcher()}>
             <Search />
           </BarButton>
@@ -43,7 +46,7 @@ export function TopBar() {
           >
             <Settings2 />
           </BarButton>
-        </>
+        </div>
       )}
       <WindowButtons />
     </header>
