@@ -384,7 +384,11 @@ function Composer() {
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus(), [])
 
-  const send = () => void assistant.send(draft)
+  const [choosing, setChoosing] = useState(false)
+  const send = () => {
+    if (draft.trim() && !model) setChoosing(true)
+    else void assistant.send(draft)
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter" && !event.shiftKey) {
@@ -420,7 +424,7 @@ function Composer() {
         />
         {/* Always one row: the model's name gives way. */}
         <div className="flex items-center gap-1 px-[3px] pt-1 pb-[3px]">
-          <ModelMenu />
+          <ModelMenu open={choosing} needed={!model && draft.trim() !== ""} onOpenChange={setChoosing} />
           <EffortMenu />
           <div className="flex shrink-0 grow items-center justify-between gap-1">
             <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
@@ -429,7 +433,7 @@ function Composer() {
                 <Square className="fill-current" />
               </Button>
             ) : (
-              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={(event) => (handOver(event), send())}>
+              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim()} onClick={(event) => (handOver(event), send())}>
                 <ArrowUp />
               </Button>
             )}

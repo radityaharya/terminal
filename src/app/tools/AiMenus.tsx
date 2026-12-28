@@ -166,19 +166,20 @@ export function EffortMenu() {
   )
 }
 
-export function ModelMenu() {
+type ModelMenuProps = { open: boolean; /** A message waits for a model. */ needed: boolean; onOpenChange(open: boolean): void }
+
+export function ModelMenu({ open, needed, onOpenChange }: ModelMenuProps) {
   const [ai] = useAi()
-  const [open, setOpen] = useState(false)
   const [panel, button] = usePanel()
   const search = useRef<HTMLInputElement>(null)
   const { popup, noteOpening, finalFocus } = useWayBack()
-  const change = (next: boolean) => {
-    if (next) noteOpening()
-    setOpen(next)
-  }
+  // The message field opens it as well.
+  useLayoutEffect(() => {
+    if (open) noteOpening()
+  }, [open])
   const name = ai.model ? `Model: ${ai.model}` : "Choose a model"
   return (
-    <Popover.Root open={open} onOpenChange={change}>
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Hint text={name} off={open}>
         <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "px-1")}>
           {/* Without the provider in front, which would leave no room for the name itself. */}
@@ -189,7 +190,8 @@ export function ModelMenu() {
       <Popover.Portal>
         <Popover.Positioner {...placement} collisionBoundary={panel} className="z-50">
           <Popover.Popup ref={popup} aria-label="Models" initialFocus={search} finalFocus={finalFocus} className={cn(popupClass, "w-80")}>
-            <Models search={search} onDone={() => setOpen(false)} />
+            {needed && <p className="px-2 pt-1 text-caption text-muted-foreground">Choose a model, then send your message.</p>}
+            <Models search={search} onDone={() => onOpenChange(false)} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
