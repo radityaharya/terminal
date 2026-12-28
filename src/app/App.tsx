@@ -4,7 +4,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, paletteOf, type Question, themeOf } from "@/control/store"
+import { isDark, type Notice, paletteOf, type Question, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
@@ -151,21 +151,27 @@ function QuestionView({ question }: { question: Question }) {
 }
 
 function NoticeBar() {
-  const control = useControl()
   const notice = useApp((state) => state.notice)
+  return notice && <NoticeView notice={notice} />
+}
+
+function NoticeView({ notice }: { notice: Notice }) {
+  const control = useControl()
+  /** It stays while someone points at it or has the keyboard in it. */
+  const [pointed, setPointed] = useState(false)
+  const [focused, setFocused] = useState(false)
   const pressed = useApp((state) => state.pressed)
   const [lifted, setLifted] = useState<number>()
   // The key hints share this place, and are as tall as the window makes them.
   useLayoutEffect(() => {
-    const hints = pressed && notice && document.querySelector("[data-hint-bar]")
+    const hints = pressed && document.querySelector("[data-hint-bar]")
     setLifted(hints ? innerHeight - hints.getBoundingClientRect().top + 20 : undefined)
   }, [pressed, notice])
   useEffect(() => {
-    if (!notice || notice.tone === "error") return
+    if (notice.tone === "error" || pointed || focused) return
     const timer = setTimeout(() => control.dismissNotice(), NOTICE_TIME)
     return () => clearTimeout(timer)
-  }, [control, notice])
-  if (!notice) return null
+  }, [control, notice, pointed, focused])
   const dismiss = ({ currentTarget }: { currentTarget: Element }) => {
     const at = document.activeElement
     const pane = control.focusedPane()
@@ -175,6 +181,10 @@ function NoticeBar() {
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       style={{ bottom: notice.place === "bottom" ? lifted : undefined }}
       className={cn(
         "fixed left-1/2 z-50 flex w-max max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card pr-2 pl-4 text-ui shadow-float",
