@@ -95,9 +95,13 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
               <Button variant="ghost" size="icon" aria-label={`Export ${theme.name}`} title="Export to a file" onClick={() => void control.exportTheme(theme.id).then(report)}>
                 <Download />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={`Delete ${theme.name}`} title={builtIn ? "The built-in theme always stays" : "Delete"} disabled={builtIn} onClick={() => void remove(theme)}>
-                <Trash2 />
-              </Button>
+              {builtIn ? (
+                <span className="size-8 shrink-0" />
+              ) : (
+                <Button variant="ghost" size="icon" aria-label={`Delete ${theme.name}`} title="Delete" onClick={() => void remove(theme)}>
+                  <Trash2 />
+                </Button>
+              )}
             </div>
           )
         })}
