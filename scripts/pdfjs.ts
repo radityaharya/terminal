@@ -22,7 +22,8 @@ export function pdfData(): Plugin {
     },
     generateBundle() {
       for (const folder of PDF_DATA)
-        for (const name of readdirSync(join(root, folder)))
+        // Not the engine for the scripts in a PDF, which are never run.
+        for (const name of readdirSync(join(root, folder)).filter((name) => !name.startsWith("quickjs")))
           this.emitFile({ type: "asset", fileName: `pdfjs/${folder.slice(FROM.length + 1)}/${name}`, source: readFileSync(join(root, folder, name)) })
     },
   }
