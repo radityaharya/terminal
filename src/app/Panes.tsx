@@ -5,6 +5,7 @@ import { arrange, type Divider, type Rect } from "@/control/layout"
 import { type Pane, profileOf, routeOf, type Tab } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
+import { FilePane, placeItems } from "./files/FilePane"
 import { FindBar } from "./FindBar"
 import { FooterButton } from "./FooterButton"
 import { type MenuPoint, PointMenu } from "./PointMenu"
@@ -35,7 +36,7 @@ export function Panes({ tab }: { tab: Tab }) {
   return (
     <div ref={area} className="group/panes relative min-h-0 flex-1">
       {[...panes].map(([id, rect]) => (
-        <PaneView key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
+        <AnyPane key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
       ))}
       {dividers.map((divider) => (
         <DividerHandle key={divider.split.id} tab={tab.id} divider={divider} area={area} />
@@ -98,6 +99,11 @@ function DividerHandle({ tab, divider, area }: { tab: string; divider: Divider; 
   )
 }
 
+function AnyPane(props: { id: string; rect: Rect; dimmed: boolean }) {
+  const file = useApp((state) => state.panes[props.id]?.kind === "file")
+  return file ? <FilePane id={props.id} style={place(props.rect)} dimmed={props.dimmed} /> : <PaneView {...props} />
+}
+
 function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolean }) {
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
@@ -153,13 +159,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           { label: "Select all", action: "selectAll", run: () => control.selectAll(id) },
           { label: "Find", action: "find", run: () => control.openFind(id) },
           "divider",
-          { label: "Split right", action: "splitRight", run: () => control.splitPane(id, "row") },
-          { label: "Split down", action: "splitDown", run: () => control.splitPane(id, "column") },
-          ...(tab?.root.type === "split"
-            ? [{ label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const]
-            : []),
-          "divider",
-          { label: "Close", action: "closePane", run: () => void control.closePane(id) },
+          ...placeItems(control, id, tab),
         ]}
       />
     </section>
@@ -210,11 +210,12 @@ function PaneFooter({ pane }: { pane: Pane }) {
       role="status"
       // Its text can be selected. A plain click leaves Enter with the terminal, which starts it again.
       onClick={() => getSelection()?.isCollapsed && control.focusPane(pane.id)}
-      className="flex flex-wrap items-center gap-2 overflow-y-auto border-t bg-card pt-2 pr-2 pl-4 text-ui @max-[12rem]:px-1"
+      className="flex flex-wrap items-center gap-2 overflow-y-auto border-t bg-card py-2 pr-2 pl-4 text-ui @max-[12rem]:px-1 @max-[12rem]:pb-1"
     >
       <span className="size-2 shrink-0 rounded-full bg-peach @max-[12rem]:hidden" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-1">{endedText(pane, remote, name, route)}</span>
-      <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:gap-1 @max-[12rem]:pb-1 @max-[7.5rem]:[&>button]:size-mini @max-[7.5rem]:[&>button]:rounded-mini @max-[5.5rem]:flex-col @max-[5.5rem]:items-end">
+      {/* Its own padding covers the text that scrolls below it, and the margin keeps that out of the line. */}
+      <div className="sticky -bottom-2 -mb-2 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:-bottom-1 @max-[12rem]:-mb-1 @max-[12rem]:gap-1 @max-[12rem]:pb-1 @max-[7.5rem]:[&>button]:size-mini @max-[7.5rem]:[&>button]:rounded-mini @max-[5.5rem]:flex-col @max-[5.5rem]:items-end">
         <FooterButton variant="ghost" label="Close" keys={closeKeys} icon={X} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))} />
         {remote && !pane.connected && profile && <FooterButton variant="ghost" label="Edit server" icon={Pencil} onClick={() => control.editProfile(profile.id)} />}
         <FooterButton label={start} keys="Enter" icon={RotateCw} onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>

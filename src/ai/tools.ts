@@ -184,7 +184,7 @@ async function runCommand({ control, signal, stamp }: ToolContext, args: Argumen
 /** Everything the model can do. Each one is a call into the control layer. */
 export const TOOLS = {
   list_tabs: {
-    description: "Lists the open tabs with their panes, ids, titles, folders, and the last exit codes.",
+    description: "Lists the open tabs with their panes, ids, titles, folders, and the last exit codes. A pane of kind file shows a file and has no terminal.",
     parameters: {},
     asks: () => false,
     label: () => "Listed the open tabs",
