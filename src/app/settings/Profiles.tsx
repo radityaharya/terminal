@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowUp, Copy, Pencil, Plus, Trash2, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import { isSame } from "@/control/merge"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { freeName } from "@/theme/theme"
 import { useApp, useControl } from "../context"
 import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
 import { ProfileGlyph } from "../tabs"
@@ -62,6 +63,8 @@ export function Profiles() {
   }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
+  const duplicate = (profile: Profile) =>
+    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: freeName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
   return (
     <div ref={view}>
@@ -92,6 +95,16 @@ export function Profiles() {
                   {addressOf(profile)}
                 </span>
               </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Duplicate ${profile.name}`}
+                title="Duplicate"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => duplicate(profile)}
+              >
+                <Copy />
+              </Button>
               <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
@@ -106,6 +119,7 @@ export function Profiles() {
         <ProfileDialog
           key={editing.profile.id}
           profile={editing.profile}
+          title={editing.before ? "Edit profile" : "Add profile"}
           groups={groups.map(([name]) => name)}
           onCancel={() => setEditing(null)}
           onSave={(profile) => save(profile, editing.before)}
@@ -261,6 +275,7 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
 
 type DialogProps = {
   profile: Profile
+  title: string
   groups: string[]
   /** Says what went wrong, if anything did. */
   onSave(profile: Profile): Promise<string | null>
@@ -268,7 +283,7 @@ type DialogProps = {
   finalFocus: Dialog.Popup.Props["finalFocus"]
 }
 
-function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: DialogProps) {
+function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }: DialogProps) {
   const control = useControl()
   const [draft, setDraft] = useState(profile)
   const savedPort = profile.target.type === "ssh" ? String(profile.target.port ?? "") : ""
@@ -345,7 +360,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: Dialog
       <Dialog.Portal>
         <Dialog.Backdrop className={backdropClass} />
         <Dialog.Popup initialFocus={profile.name ? nameField : hostField} finalFocus={finalFocus} className={dialogClass("w-120")}>
-          <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
+          <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{title}</Dialog.Title>
           <form
             ref={form}
             noValidate
