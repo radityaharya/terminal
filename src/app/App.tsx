@@ -14,6 +14,7 @@ import { loadable } from "./loadable"
 import { Commands, Switcher } from "./Palette"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
+import { keepFocus } from "./tabs"
 import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
 
@@ -153,6 +154,12 @@ function NoticeBar() {
     return () => clearTimeout(timer)
   }, [control, notice])
   if (!notice) return null
+  const dismiss = ({ currentTarget }: { currentTarget: Element }) => {
+    const at = document.activeElement
+    const pane = control.focusedPane()
+    if (pane && (at === currentTarget || at === document.body)) control.focusPane(pane)
+    control.dismissNotice()
+  }
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
@@ -164,7 +171,7 @@ function NoticeBar() {
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>
-      <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => control.dismissNotice()}>
+      <Button variant="ghost" size="icon" aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
     </div>
