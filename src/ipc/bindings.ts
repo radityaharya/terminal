@@ -146,6 +146,8 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
+export type Encoding = "utf8" | "utf8Bom" | "utf16Le" | "utf16Be" | "windows1252";
+
 export type FileChange = { 
 /**
  * From the folder.
@@ -155,8 +157,6 @@ path: string, kind: ChangeKind,
  * Both missing for a file that is binary or too long to show.
  */
 before: string | null, after: string | null, undo: boolean, };
-
-export type Encoding = "utf8" | "utf8Bom" | "utf16Le" | "utf16Be" | "windows1252";
 
 export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
 
