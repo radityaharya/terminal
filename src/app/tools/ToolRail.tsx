@@ -132,15 +132,17 @@ export function ToolSheet() {
   const expanded = useApp((state) => state.toolExpanded)
   const full = useApp((state) => state.toolFull)
   const was = useRef(false)
+  const wrote = useRef(false)
   // Nobody types into a terminal they can't see.
   useLayoutEffect(() => {
+    const sheet = document.querySelector<HTMLElement>("aside[data-tool]")
     if (full) {
-      const sheet = document.querySelector<HTMLElement>("aside[data-tool]")
+      if (!was.current) wrote.current = !!sheet?.contains(document.activeElement)
       if (sheet && !sheet.contains(document.activeElement)) {
         const field = [...sheet.querySelectorAll<HTMLElement>("textarea, input")].find((item) => !item.matches(":disabled") && !item.closest("[inert]") && item.checkVisibility())
         ;(field ?? sheet).focus({ preventScroll: true })
       }
-    } else if (was.current) control.giveKeyboard()
+    } else if (was.current) control.afterFull(wrote.current && !!sheet?.contains(document.activeElement))
     was.current = full
   }, [control, full, tool])
   if (!tool) return null

@@ -1926,16 +1926,26 @@ export class Control {
   }
 
   toggleToolFull() {
+    this.wentBehind = false
     this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
   }
 
+  /** Set when something was gone to, so that the keyboard follows there. */
+  private wentBehind = false
+
   private leaveFull() {
-    if (this.store.getState().toolFull) this.store.setState({ toolFull: false })
+    if (!this.store.getState().toolFull) return
+    this.wentBehind = true
+    this.store.setState({ toolFull: false })
   }
 
-  /** Back to the pane in use, once it can be seen again. */
-  giveKeyboard() {
-    this.focusEngine(this.focusedPane())
+  /**
+   * Back to the pane in use, once it can be seen again. One who wrote in the tool before it filled the
+   * window goes on there after shrinking it.
+   */
+  afterFull(wroteInTool: boolean) {
+    if (this.wentBehind || !wroteInTool) this.focusEngine(this.focusedPane())
+    this.wentBehind = false
   }
 
   /** Keeps Docker and the monitor on the machine they show, or lets them follow the pane in use again. */
