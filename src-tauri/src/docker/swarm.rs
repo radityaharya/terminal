@@ -10,7 +10,7 @@ use serde_json::Value;
 use tauri::State;
 use ts_rs::TS;
 
-use super::{ACT_TIMEOUT, BATCH_TIME, Batch, DockerEvent, Log, Place, checked, items, list, place, send_with, text, together};
+use super::{ACT_TIMEOUT, BATCH_LINES, BATCH_TIME, Batch, DockerEvent, Log, Place, checked, items, list, place, send_with, text, together};
 use crate::share::Shares;
 
 const STACK: &str = "com.docker.stack.namespace";
@@ -272,7 +272,7 @@ pub async fn docker_service(shares: State<'_, Shares>, machine: Option<String>, 
 
 /// How long the first lines of a service's log are gathered, to put them in order of time.
 const QUIET: Duration = Duration::from_millis(300);
-const GATHER: Duration = Duration::from_secs(3);
+const GATHER: Duration = Duration::from_secs(1);
 
 /// The time, the task and the text of a line, which Docker sends as `time name=value,… text`.
 fn parts(line: &[u8]) -> Option<(&[u8], &str, &[u8])> {
@@ -320,7 +320,7 @@ pub(super) async fn follow_logs(place: &Place, service: &str, tail: u32, send: &
     let started = Instant::now();
     let mut first: Vec<Vec<u8>> = Vec::new();
     let mut over = false;
-    while !over && started.elapsed() < GATHER {
+    while !over && first.len() < BATCH_LINES && started.elapsed() < GATHER {
         let wait = if first.is_empty() { GATHER } else { QUIET };
         match tokio::time::timeout(wait, log.next()).await {
             Ok(next) => match next? {

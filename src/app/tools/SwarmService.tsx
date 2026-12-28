@@ -80,7 +80,11 @@ function Scale({ service, off, change, focus }: { service: SwarmService; off: bo
         onChange={(event) => setTyped(event.target.value.slice(0, 4))}
         onBlur={() => setTyped(null)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit()
+          if (event.key === "Enter") {
+            // A question may open now, and this press isn't an answer to it.
+            event.preventDefault()
+            commit()
+          }
           if (event.key === "Escape" && typed !== null) {
             event.preventDefault()
             setTyped(null)
