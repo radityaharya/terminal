@@ -2,6 +2,7 @@ mod ai;
 mod config;
 mod desktop;
 mod docker;
+mod files;
 mod launch;
 mod marks;
 mod monitor;
@@ -329,6 +330,18 @@ fn open_session(
     Ok(())
 }
 
+/// Which of the names in a pane's output are files here, from the folder its shell is in.
+#[tauri::command(async)]
+fn find_files(state: State<App>, pane: &str, folder: Option<PathBuf>, paths: Vec<String>) -> Vec<Option<String>> {
+    let front = state.sessions().get(pane).and_then(Session::name_in_front);
+    files::find(front.as_deref(), folder.as_deref(), &paths)
+}
+
+#[tauri::command(async)]
+fn read_file(path: PathBuf, head: bool) -> files::FileRead {
+    files::read(&path, head)
+}
+
 /// Raw bytes, with the pane in a header, so input skips JSON. The `reply` header marks
 /// what the terminal answers by itself.
 #[tauri::command]
@@ -597,6 +610,8 @@ fn main() {
             docker::docker_state,
             docker::swarm::docker_swarm,
             docker::swarm::docker_tasks,
+            docker::swarm::docker_service,
+            docker::follow_service,
             docker::docker_act,
             docker::docker_logs,
             docker::docker_usage,
@@ -612,6 +627,9 @@ fn main() {
             desktop::read_clipboard,
             desktop::write_clipboard,
             desktop::open_link,
+            desktop::double_click_time,
+            find_files,
+            read_file,
             theme::import_theme,
             theme::export_theme,
             sync::commands::sync_status,

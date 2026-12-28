@@ -142,6 +142,8 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
+export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.
@@ -177,6 +179,8 @@ export type PaneSize = { cols: number, rows: number,
  * Device pixels.
  */
 width: number, height: number, };
+
+export type Previous = { image: string, wanted: number | null, };
 
 export type Process = { pid: number, 
 /**
@@ -230,6 +234,8 @@ export type SavedTab = {
 name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
+
+export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
@@ -371,7 +377,15 @@ mode: string, wanted: number, running: number, ports: Array<string>,
 /**
  * How the last update or rollback stands, such as updating or rollback_completed.
  */
-update: string | null, };
+update: string | null, 
+/**
+ * How many tasks an update replaces at a time. None stands for all of them.
+ */
+parallel: number, 
+/**
+ * What it would go back to, if Docker kept it.
+ */
+previous: Previous | null, };
 
 export type SwarmTask = { id: string, service: string, 
 /**

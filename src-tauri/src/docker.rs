@@ -225,7 +225,14 @@ fn unreachable(socket: &Path) -> String {
 }
 
 async fn call(place: &Place, method: Method, path: &str, timeout: Option<Duration>) -> Result<Response, String> {
+    send_with(place, method, path, None, timeout).await
+}
+
+async fn send_with(place: &Place, method: Method, path: &str, body: Option<&Value>, timeout: Option<Duration>) -> Result<Response, String> {
     let mut request = client(&place.socket)?.request(method, format!("http://docker{path}"));
+    if let Some(body) = body {
+        request = request.header("Content-Type", "application/json").body(body.to_string());
+    }
     if let Some(timeout) = timeout {
         request = request.timeout(timeout);
     }
@@ -608,9 +615,12 @@ impl Log {
         let details = list(place, &format!("/containers/{container}/json")).await?;
         let framed = !details["Config"]["Tty"].as_bool().unwrap_or(false);
         let follow = u8::from(follow);
-        let request = format!(
-            "GET /containers/{container}/logs?follow={follow}&stdout=1&stderr=1&tail={tail} HTTP/1.0\r\nHost: docker\r\n\r\n"
-        );
+        let path = format!("/containers/{container}/logs?follow={follow}&stdout=1&stderr=1&tail={tail}");
+        Self::request(place, &path, framed).await
+    }
+
+    async fn request(place: &Place, path: &str, framed: bool) -> Result<Self, String> {
+        let request = format!("GET {path} HTTP/1.0\r\nHost: docker\r\n\r\n");
         let mut stream = UnixStream::connect(&place.socket).await.map_err(|_| BROKEN)?;
         stream.write_all(request.as_bytes()).await.map_err(|_| BROKEN)?;
         let mut log = Self { stream, buffer: Vec::with_capacity(READ), lines: Lines::new(framed) };
@@ -721,6 +731,23 @@ pub fn follow_docker(
                 Some(container) => follow_logs(&place, container, tail, &send).await,
                 None => follow_events(&place, &send).await,
             }
+        };
+        let ended = follow.await;
+        send(DockerEvent::Ended { error: ended.err() });
+    });
+    if let Some(old) = guard(&follows.0).insert(id, task) {
+        old.abort();
+    }
+}
+
+/// Follows the log of all of a service's tasks, until `unfollow_docker`.
+#[tauri::command]
+pub fn follow_service(app: AppHandle, follows: State<Follows>, id: String, machine: Option<String>, service: String, tail: u32, channel: Channel<DockerEvent>) {
+    let task = spawn(async move {
+        let send = |event| channel.send(event).is_ok();
+        let follow = async {
+            let place = place(&app.state::<Shares>(), machine.as_deref()).await?;
+            swarm::follow_logs(&place, &service, tail, &send).await
         };
         let ended = follow.await;
         send(DockerEvent::Ended { error: ended.err() });

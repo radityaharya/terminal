@@ -5,7 +5,7 @@ import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, reasonAgainst, runAction } from "@/control/actions"
 import { type Control, isFailure } from "@/control/control"
-import { searchTerms } from "@/control/files"
+import { fileName, searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { onMachine, shownName, useOf } from "@/control/zellij"
@@ -15,6 +15,7 @@ import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, tabNote, withLastUsed } from "./filter"
 import { hideLoneHeadings } from "./headings"
+import { fileSought, whereIs } from "./files/sought"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { iconOf, ProfileGlyph } from "./tabs"
@@ -28,6 +29,8 @@ type Item = Findable & {
   /** Why it can’t be chosen now. */
   unavailable?: string
   run(split: boolean, query: string): void
+  /** What the row shows and does instead, when the search is for something inside it. */
+  sought?(query: string): Partial<Item> | undefined
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
@@ -79,15 +82,31 @@ export function Switcher() {
     for (const [index, tab] of tabs.entries()) {
       const profile = profileOf(settings, panes[tab.activePane]?.profile ?? null)
       const { label, panes: inside } = described[index]
+      const files = paneIds(tab.root).flatMap((pane) => (panes[pane]?.files?.open ?? []).map((file) => ({ ...file, pane })))
       list.push({
         id: tab.id,
         group: "Open",
         label,
         ...about[index],
-        terms: searchTerms(paneIds(tab.root).flatMap((id) => panes[id]?.files?.open ?? [])),
+        terms: searchTerms(files),
         icon: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
+        sought: (query) => {
+          const file = fileSought(label, files, query)
+          return (
+            file && {
+              label: fileName(file.path),
+              detail: whereIs(file, home),
+              icon: <ProfileGlyph icon="file" color={profileOf(settings, panes[file.pane]?.profile ?? null)?.color} />,
+              hint: "Enter goes to the file",
+              run: () => {
+                control.showTerminal()
+                control.showFile(file.pane, file.id)
+              },
+            }
+          )
+        },
         run: (_, query) => {
           const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: `${pane.title} ${placeIn(pane, home) ?? ""}` })), tab.activePane, query)
           control.showTerminal()
@@ -252,7 +271,14 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const input = useRef<HTMLInputElement>(null)
   const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
-  const shown = useMemo(() => filterItems(items, query).map((item) => ({ ...item, marks: marksOf(item, query) })), [items, query])
+  const shown = useMemo(
+    () =>
+      filterItems(items, query).map((found) => {
+        const item = { ...found, ...found.sought?.(query) }
+        return { ...item, marks: marksOf(item, query) }
+      }),
+    [items, query],
+  )
   const known = shown.findIndex((item) => item.id === selected.id)
   const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
 

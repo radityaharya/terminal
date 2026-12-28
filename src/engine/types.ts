@@ -21,6 +21,9 @@ export type PaneHooks = {
   /** Whether addresses of the machine itself, such as localhost:3000, mean a server. */
   onServer(): boolean
   focused(): void
+  /** Where each name leads from the pane's folder, for those that are a file. */
+  files(names: string[]): Promise<(string | null)[]>
+  openFile(path: string, line: number, column: number): void
   /** The user typed or pasted this. */
   typed(text: string): void
   /** The user pressed Enter. If that fills in a password, this resolves to whether it was still wanted. */

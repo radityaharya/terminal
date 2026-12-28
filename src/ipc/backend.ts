@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, SwarmTask, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -62,6 +62,12 @@ export interface Backend {
   readClipboard(): Promise<string>
   writeClipboard(text: string): Promise<void>
   openLink(url: string): Promise<void>
+  /** Which of these names in a pane's output are files here, each as a full path. */
+  findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
+  /** With `head`, only the start of a file that is too large to show whole. */
+  readFile(path: string, head: boolean): Promise<FileRead>
+  /** Within this many milliseconds, a second click makes a double click. */
+  doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
   openPort(machine: string, port: number): Promise<number>
   /** Keeps a server's connection open without a pane, in place of the one kept before. `ended` is called when it is kept no longer. */
@@ -82,6 +88,8 @@ export interface Backend {
   dockerUsage(machine: string | null): Promise<ContainerUsage[]>
   dockerSwarm(machine: string | null): Promise<DockerSwarm>
   dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
+  dockerService(machine: string | null, service: string, change: ServiceChange): Promise<void>
+  followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   /** Null when Zellij isn't there. */
@@ -125,6 +133,9 @@ export const tauriBackend: Backend = {
   readClipboard: () => invoke("read_clipboard"),
   writeClipboard: (text) => invoke("write_clipboard", { text }),
   openLink: (url) => invoke("open_link", { url }),
+  findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
+  readFile: (path, head) => invoke("read_file", { path, head }),
+  doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
@@ -140,6 +151,12 @@ export const tauriBackend: Backend = {
   dockerUsage: (machine) => invoke("docker_usage", { machine }),
   dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
   dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
+  dockerService: (machine, service, change) => invoke("docker_service", { machine, service, change }),
+  followService: (id, machine, service, tail, onEvent) => {
+    const channel = new Channel<DockerEvent>()
+    channel.onmessage = onEvent
+    return invoke("follow_service", { id, machine, service, tail, channel })
+  },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   zellijState: (machine) => invoke("zellij_state", { machine }),

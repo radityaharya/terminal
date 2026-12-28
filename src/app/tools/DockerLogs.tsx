@@ -3,10 +3,9 @@ import { ArrowDown, WrapText } from "lucide-react"
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
-import type { DockerContainer } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
-import { isUp, LogBook } from "./docker"
+import { LogBook } from "./docker"
 import { SearchField } from "./DockerTool"
 
 const LINE = 18
@@ -24,11 +23,14 @@ function isSelected(at: HTMLElement): boolean {
   return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
 }
 
-/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. One that is `gone` leaves its log to read. With `quiet`, what is below says why the log stands still, and while its server is `lost` nothing is read. */
-export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { machine: Machine; container: DockerContainer; gone: boolean; looked: number; quiet: boolean; lost: boolean }) {
+/** Whose log it is: a container's, or that of all the tasks of a service. One that is `gone` leaves its log to read. */
+export type LogOf = { id: string; name: string; up: boolean; gone: boolean; service?: { tail: number } }
+
+/** A log as it is written. Only the lines in view exist on the page. `looked` is when its owner was last looked at. With `quiet`, what is below says why the log stands still, and while its server is `lost` nothing is read. */
+export function DockerLogs({ machine, of, looked, quiet, lost }: { machine: Machine; of: LogOf; looked: number; quiet: boolean; lost: boolean }) {
   const control = useControl()
-  const { id } = container
-  const up = !gone && isUp(container)
+  const { id, up, gone, service } = of
+  const what = service ? "service" : "container"
   const book = useRef(new LogBook(KEPT))
   /** Whose log the book is. */
   const owner = useRef(id)
@@ -67,7 +69,8 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
     let first = true
     // Why it couldn't be read stays until it can.
     setEnded((last) => (last?.error ? last : null))
-    return control.followContainer(machine, id, TAIL, (event) => {
+    const follow = service ? control.followService.bind(control, machine, id, service.tail) : control.followContainer.bind(control, machine, id, TAIL)
+    return follow((event) => {
       if (event.type === "ended") setEnded(event)
       if (event.type !== "lines") return
       if (first) {
@@ -168,7 +171,7 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
   }, [])
 
   const total = book.current.lines.length
-  const over = gone ? "This container was removed." : ended && (ended.error ?? (up ? null : "The container isn’t running."))
+  const over = gone ? `This ${what} was removed.` : ended && (ended.error ?? (up ? null : `The ${what} isn’t running.`))
   return (
     <>
       <div className="flex shrink-0 items-center border-b pr-2">
@@ -193,7 +196,7 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
         <div
           ref={list}
           role="log"
-          aria-label={`Log of ${container.name}`}
+          aria-label={`Log of ${of.name}`}
           tabIndex={0}
           onScroll={({ currentTarget: at }) => {
             // The end also moves away when lines or the size change, but only a person goes up.

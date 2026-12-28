@@ -64,7 +64,8 @@ test.skipIf(!existsSync("/usr/bin/zsh"))("zsh with our file starts a new line wi
   const home = mkdtempSync(join(tmpdir(), "zsh-"))
   copyFileSync(new URL("../../src-tauri/shell/zshenv", import.meta.url).pathname, join(home, ".zshenv"))
   writeFileSync(join(home, ".zshrc"), "PS1='$ '\n")
-  const shell = run(["zsh"], { HOME: home, ZDOTDIR: home, TERMINAL_ZDOTDIR: home })
+  // Ubuntu's own zshrc would stop at a question where its folders are open to others.
+  const shell = run(["zsh"], { HOME: home, ZDOTDIR: home, TERMINAL_ZDOTDIR: home, skip_global_compinit: "1" })
   await shell.until("\x1b]7777;line;empty")
   shell.type("echo one$((1))")
   shell.type(NEW_LINE)

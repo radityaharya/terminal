@@ -11,7 +11,9 @@ let taken = ""
 /** How often the matches are counted again, as output goes on. */
 const COUNT_TIME = 500
 
-export function FindBar({ pane }: { pane: string }) {
+/** A terminal is searched upwards from the newest output, and a file downwards. */
+export function FindBar({ pane, file = false }: { pane: string; file?: boolean }) {
+  const [onwards, back] = file ? (["next", "previous"] as const) : (["previous", "next"] as const)
   const control = useControl()
   const [query, setQuery] = useState(() => control.store.getState().findText)
   const [result, setResult] = useState<FindResult>({ index: -1, count: 0 })
@@ -26,7 +28,7 @@ export function FindBar({ pane }: { pane: string }) {
   const look = (text: string) => {
     setQuery(text)
     control.rememberFind(text)
-    find(text, "previous")
+    find(text, onwards)
   }
   const asked = useApp((state) => state.findAsked)
   useEffect(() => {
@@ -60,13 +62,12 @@ export function FindBar({ pane }: { pane: string }) {
       <input
         ref={input}
         value={query}
-        aria-label="Find in terminal"
+        aria-label={file ? "Find in file" : "Find in terminal"}
         placeholder="Find"
         spellCheck={false}
         onChange={(event) => look(event.target.value)}
         onKeyDown={(event) => {
-          // The search starts at the newest output, so Enter looks upwards.
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) find(query, event.shiftKey ? "next" : "previous")
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) find(query, event.shiftKey ? back : onwards)
         }}
         className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground @max-xs:h-8 @max-xs:basis-full @max-xs:px-2"
       />
@@ -74,10 +75,10 @@ export function FindBar({ pane }: { pane: string }) {
         {status}
       </span>
       <div className="flex gap-1 @max-xs:ml-auto @max-[12rem]:flex-wrap @max-[12rem]:justify-end @max-[12rem]:gap-0 @max-[12rem]:[&>button]:size-mini">
-        <Button variant="ghost" size="icon" aria-label="Previous match" title="Previous match (Enter)" disabled={result.count === 0} onClick={() => find(query, "previous")}>
+        <Button variant="ghost" size="icon" aria-label="Previous match" title={`Previous match (${file ? "Shift Enter" : "Enter"})`} disabled={result.count === 0} onClick={() => find(query, "previous")}>
           <ChevronUp />
         </Button>
-        <Button variant="ghost" size="icon" aria-label="Next match" title="Next match (Shift Enter)" disabled={result.count === 0} onClick={() => find(query, "next")}>
+        <Button variant="ghost" size="icon" aria-label="Next match" title={`Next match (${file ? "Enter" : "Shift Enter"})`} disabled={result.count === 0} onClick={() => find(query, "next")}>
           <ChevronDown />
         </Button>
         <Button variant="ghost" size="icon" aria-label="Close find" title="Close (Escape)" onClick={() => control.closeFind()}>
