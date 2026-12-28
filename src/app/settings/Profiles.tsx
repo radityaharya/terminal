@@ -349,10 +349,13 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
   const old = profile.target.type === "ssh" ? profile.target : null
   const badHost = target.type === "ssh" && target.host !== old?.host && !isAddress(target.host.trim())
   const badUser = target.type === "ssh" && target.user !== old?.user && !isAddress(target.user.trim())
+  const server = target.type === "ssh" && target.host !== old?.host ? parseServer(target.host) : null
+  const unknown = server && "unknown" in server && server.unknown
+  const hostProblem = unknown ? `There is no field for ${unknown} here. Remove it, or set it in ~/.ssh/config.` : "Enter a host name or an alias."
   /** A whole address or ssh command may be typed or pasted as the host. Its parts go to their own fields. */
   const splitHost = () => {
-    const server = target.type === "ssh" && target.host !== old?.host && parseServer(target.host)
-    if (!server || server.host === target.host.trim()) return
+    if (unknown) setTried(true)
+    if (target.type !== "ssh" || !server || "unknown" in server || server.host === target.host.trim()) return
     change({ target: { ...target, host: server.host, user: server.user || target.user, jumps: [...target.jumps, ...server.jumps] } })
     if (server.port) setPort(String(server.port))
     if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
@@ -425,7 +428,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? hostProblem : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
                     <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
