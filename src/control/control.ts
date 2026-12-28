@@ -10,7 +10,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
+import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
 /** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
@@ -118,6 +118,8 @@ export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
   private readonly startedAt = new Map<string, number>()
+  /** Where each pane's login leads, as it was when it began. */
+  private readonly ways = new Map<string, string | null>()
   private readonly commandStartedAt = new Map<string, number>()
   private readonly unfinished = new Set<string>()
   private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
@@ -533,11 +535,13 @@ export class Control {
     this.engines.delete(id)
     this.unfinished.delete(id)
     this.startedAt.delete(id)
+    this.ways.delete(id)
     this.commandStartedAt.delete(id)
     this.store.setState((state) => {
       const { [id]: _, ...panes } = state.panes
       return { panes, finding: state.finding === id ? null : state.finding }
     })
+    this.renewPin()
     this.events.emit({ type: "paneClosed", pane: id })
   }
 
@@ -582,6 +586,7 @@ export class Control {
     // A new login is a new connection. A command stays with the one it was opened for.
     if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
     this.startedAt.set(id, Date.now())
+    this.ways.set(id, way)
     this.commandStartedAt.delete(id)
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
@@ -801,6 +806,7 @@ export class Control {
       case "connected":
         this.patchPane(pane, { connected: true, machine: event.machine })
         this.setState(pane, "running")
+        this.noteLogin(pane)
         break
       case "hopConnected":
         this.patchPane(pane, { hops: event.index + 1 })
@@ -841,6 +847,7 @@ export class Control {
     if (!pane) return
     this.patchPane(id, { exit: { code, signal }, commandRunning: false, line: "none", sudo: null })
     this.setState(id, "ended")
+    this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
@@ -1176,6 +1183,56 @@ export class Control {
 
   toggleToolSize() {
     this.store.setState(({ toolExpanded }) => ({ toolExpanded: !toolExpanded }))
+  }
+
+  /** Keeps Docker and the monitor on the machine they show, or lets them follow the pane in use again. */
+  togglePin(): Result {
+    const state = this.store.getState()
+    if (state.pin) return this.usePin(null)
+    const { machine, problem } = toolPlace(state)
+    if (problem !== null) return failed("failed", problem)
+    return this.usePin({ machine, ...(state.logins[machine.id ?? ""] ?? { profile: null, way: null }), kept: true })
+  }
+
+  private usePin(pin: Pin | null): Result {
+    this.store.setState({ pin })
+    const ended = () => {
+      if (!pin || this.store.getState().pin !== pin) return
+      this.store.setState({ pin: { ...pin, kept: false } })
+      this.renewPin()
+    }
+    this.backend.keepServer(pin?.machine.id ?? null, ended).catch(ended)
+    return done()
+  }
+
+  private noteLogin(id: string) {
+    const { machine, profile } = this.store.getState().panes[id] ?? {}
+    if (!machine || !profile) return
+    const login = { profile, way: this.ways.get(id) ?? null }
+    this.store.setState(({ logins }) => ({ logins: { ...logins, [machine]: login } }))
+    this.renewPin()
+  }
+
+  /** A pin whose connection closed goes on with another one to the same server. */
+  private renewPin() {
+    const state = this.store.getState()
+    const { pin, logins } = state
+    if (!pin || pin.profile === null || toolPlace(state).problem === null) return
+    const next = Object.values(state.panes).find(({ machine, state }) => {
+      const login = state === "running" && logins[machine ?? ""]
+      return login && login.profile === pin.profile && login.way === pin.way
+    })
+    if (next) this.usePin({ ...pin, machine: { id: next.machine, name: next.server ?? pin.machine.name }, kept: true })
+  }
+
+  /** Connects the server that Docker and the monitor are on. Its terminal comes into view, as the login may ask for something there. */
+  connectTools(): Result<unknown> {
+    const state = this.store.getState()
+    const { step, login } = toolPlace(state)
+    if (step === "open" && state.pin) return this.openTab({ profile: state.pin.profile })
+    if (!step || !login) return failed("invalid", "There is nothing to connect.")
+    if (state.panes[login]?.state === "ended") void this.restartPane(login)
+    return this.focusPane(login)
   }
 
   /** Opens the assistant and asks it about the last command, which failed. */

@@ -57,5 +57,27 @@ test("a log keeps its newest lines and counts what left", () => {
   expect([book.lines, book.first]).toEqual([["b", "c", "d"], 1])
   book.add(["z"], 4000)
   expect(book.lines).toEqual(["d", "[4,000 lines came too fast to show]", "z"])
-  expect(book.again()).toMatchObject({ lines: [], first: 6 })
+  expect(book.next()).toMatchObject({ lines: [], first: 6 })
+})
+
+test("a log that is read again goes on where it was", () => {
+  const reread = (had: string[], ...batches: string[][]) => {
+    const book = new LogBook(100)
+    book.add(had, 0)
+    book.readAgain()
+    for (const lines of batches) book.add(lines, 0)
+    return book.lines.join("")
+  }
+  expect(reread(["a", "b", "c"], ["b", "c", "d"])).toBe("abcd")
+  expect(reread(["a", "b", "c"], ["a", "b", "c"], ["d"])).toBe("abcd")
+  expect(reread(["x"], ["x", "y", "x"])).toBe("xyx")
+  // The first batch may end before what is known does.
+  expect(reread(["a", "b", "c", "d"], ["b"], ["c", "d", "e"])).toBe("abcde")
+  expect(reread(["a", "b"], ["e", "f"])).toBe("ab[Some lines are missing here]ef")
+  const book = new LogBook(100)
+  book.add(["a"], 0)
+  book.add(["c", "d"], 5)
+  book.readAgain()
+  book.add(["b", "c", "d", "e"], 0)
+  expect(book.lines).toEqual(["a", "[5 lines came too fast to show]", "c", "d", "e"])
 })

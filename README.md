@@ -11,7 +11,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 - Fills in your sudo password when you press Enter, also on servers
 - Docker panel: containers, images, volumes, logs and shells
 - System monitor: CPU, memory, disk, network and processes
-- Docker and the monitor also work on the server you're connected to
+- Docker and the monitor also work on the server you're connected to, and can stay pinned to it
 - Click a `localhost` link on a server to open its page in your own browser
 - AI sidebar for any OpenAI-compatible API
 - Custom themes and shortcuts

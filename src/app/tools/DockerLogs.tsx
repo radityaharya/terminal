@@ -20,12 +20,14 @@ function isSelected(at: HTMLElement): boolean {
   return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
 }
 
-/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. One that is `gone` leaves its log to read. With `quiet`, what is below says why the log stands still. */
-export function DockerLogs({ machine, container, gone, looked, quiet }: { machine: Machine; container: DockerContainer; gone: boolean; looked: number; quiet: boolean }) {
+/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. One that is `gone` leaves its log to read. With `quiet`, what is below says why the log stands still, and while its server is `lost` nothing is read. */
+export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { machine: Machine; container: DockerContainer; gone: boolean; looked: number; quiet: boolean; lost: boolean }) {
   const control = useControl()
   const { id } = container
   const up = !gone && isUp(container)
   const book = useRef(new LogBook(KEPT))
+  /** Whose log the book is. */
+  const owner = useRef(id)
   const [version, setVersion] = useState(0)
   const [ended, setEnded] = useState<{ error: string | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -51,23 +53,28 @@ export function DockerLogs({ machine, container, gone, looked, quiet }: { machin
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt reads the log again.
   useEffect(() => {
+    if (lost) return setEnded(null)
     let first = true
     // Why it couldn't be read stays until it can.
     setEnded((last) => (last?.error ? last : null))
     return control.followContainer(machine, id, TAIL, (event) => {
       if (event.type === "ended") setEnded(event)
       if (event.type !== "lines") return
-      // What was there stays until there is something newer to show.
-      if (first) book.current = book.current.again()
-      if (first) setEnded(null)
-      first = false
+      if (first) {
+        // What was there stays until there is something newer to show.
+        if (owner.current === id) book.current.readAgain()
+        else book.current = book.current.next()
+        owner.current = id
+        setEnded(null)
+        first = false
+      }
       const { lines } = book.current
       const left = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
       // Someone reading further up or selecting keeps the same lines before their eyes.
       if (left > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= left * LINE
       setVersion((version) => version + 1)
     })
-  }, [control, machine, id, attempt])
+  }, [control, machine, id, attempt, lost])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version stands for the book's contents.
   const lines = useMemo(() => {

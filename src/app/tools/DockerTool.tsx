@@ -2,9 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
-import { busyKey, HERE, type Machine, placeOf } from "@/control/store"
+import { busyKey, HERE } from "@/control/store"
 import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
@@ -12,9 +11,8 @@ import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
-import { Trouble } from "./OnMachine"
+import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
-import { ToolHeader } from "./ToolRail"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -31,18 +29,19 @@ const SETTLE = 200
 const GRACE = 5000
 
 /** The lists, looked at again whenever Docker says something changed. While it can't be reached they stay, and it is tried again. Nothing runs once the tool closes. */
-function useDocker(machine: Machine) {
+function useDocker({ machine, server, lost }: Site) {
   const control = useControl()
   const [attempt, setAttempt] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [trying, setTrying] = useState(false)
   const failures = useRef(0)
   const { data, dataUpdatedAt, refetch } = useQuery({
-    queryKey: ["docker", machine.id],
+    queryKey: ["docker", server],
     enabled: false,
     // This computer's Docker is there without a network too.
     networkMode: "always",
     queryFn: async () => {
+      if (lost) throw new Error(lost)
       const state = await control.dockerState(machine)
       if (!state.ok) throw new Error(state.error.message)
       return state.value
@@ -50,6 +49,12 @@ function useDocker(machine: Machine) {
   })
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt connects again.
   useEffect(() => {
+    if (lost) {
+      failures.current = 0
+      setTrying(false)
+      setProblem(null)
+      return
+    }
     const opened = Date.now()
     let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -92,72 +97,58 @@ function useDocker(machine: Machine) {
       end()
       callOff()
     }
-  }, [control, machine, refetch, attempt])
+  }, [control, machine, lost, refetch, attempt])
   return { state: data, looked: dataUpdatedAt, problem, trying, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
-const OnMachine = createContext(HERE)
-/** When the lists shown were read, and a way to read them again. */
-const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
+const On = createContext(HERE)
+/** When the lists shown were read, a way to read them again, and whether their server is lost. */
+const Look = createContext({ looked: 0, lost: false, refetch: async () => ({ dataUpdatedAt: 0 }) })
 type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
 /** Of the tool and not of a row, which may leave or change while its menu is open. */
 const ShowMenu = createContext((_menu: OpenMenu) => {})
 /** Something that begins in a moment unless it is cancelled. */
-type Held = { id: string; text: string; cancelled?: boolean; run(): void }
-const Hold = createContext({ held: null as Held | null, hold: (_held: Held) => {} })
-const heading = (name: string) => (name === HERE.name ? "This computer" : name)
+type Held = { id: string; text: string; /** Said when it is called off without being asked. */ spared: string; run(): void }
+const Hold = createContext({ held: [] as Held[], hold: (_held: Held) => {} })
 
-/** Docker on the machine of the pane in use. Another machine starts from the beginning. */
+/** Another machine starts from the beginning, but not another connection to the same one. */
 export default function DockerTool() {
-  const control = useControl()
-  const pane = useApp(({ tabs, activeTab }) => tabs.find(({ id }) => id === activeTab)?.activePane)
-  const { id, name, problem, state } = useApp(
-    useShallow((app) => {
-      const { machine, problem, state } = placeOf(app, pane)
-      return { ...machine, problem, state }
-    }),
-  )
-  const machine = useMemo(() => ({ id, name }), [id, name])
-  if (problem === null)
-    return (
-      <OnMachine value={machine}>
-        <Docker key={id} machine={machine} />
-      </OnMachine>
-    )
+  const site = useSite()
   return (
-    <div className="contents" onKeyDown={({ key }) => key === "Escape" && control.showTerminal()}>
-      <ToolHeader title="Docker" detail={`${heading(name)} · Not connected`} />
-      <div role="alert" className="m-auto">
-        <EmptyState title={problem}>{state === "ended" && pane && <Button onClick={() => void control.restartPane(pane)}>Reconnect</Button>}</EmptyState>
-      </div>
-    </div>
+    <On value={site.machine}>
+      <Docker key={site.server} {...site} />
+    </On>
   )
 }
 
-function Docker({ machine }: { machine: Machine }) {
+function Docker(site: Site) {
+  const { machine, lost } = site
   const control = useControl()
-  const { state, looked, problem, trying, refetch, retry } = useDocker(machine)
-  const look = useMemo(() => ({ looked, refetch }), [looked, refetch])
+  const { state, looked, problem, trying, refetch, retry } = useDocker(site)
+  const look = useMemo(() => ({ looked, lost: lost !== null, refetch }), [looked, lost, refetch])
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   /** The container whose log is open, as it was then. */
   const [open, setOpen] = useState<DockerContainer | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
-  const [held, hold] = useState<Held | null>(null)
-  const holding = useMemo(() => ({ held, hold }), [held])
+  const [held, setHeld] = useState<Held[]>([])
+  const holding = useMemo(() => ({ held, hold: (next: Held) => setHeld((held) => [...held, next]) }), [held])
+  const drop = (gone: Held) => setHeld((held) => held.filter((other) => other !== gone))
+  const waiting = useRef(held)
   useEffect(() => {
-    if (!held) return
-    const timer = setTimeout(() => hold(null), GRACE)
-    // Closing the tool or choosing the next thing doesn't call it off, only cancelling does.
-    return () => {
-      clearTimeout(timer)
-      if (!held.cancelled) held.run()
-    }
+    waiting.current = held
   }, [held])
-  const cancel = () => {
-    if (held) held.cancelled = true
-    hold(null)
-  }
+  const connected = lost === null
+  // Once this view closes or its connection changes, nobody sees it coming or could still cancel it, so it doesn't happen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another connection calls it off.
+  useEffect(
+    () => () => {
+      if (waiting.current.length === 0) return
+      control.notify(waiting.current.map(({ spared }) => spared).join(" "))
+      setHeld([])
+    },
+    [control, machine.id, connected],
+  )
   /** The row whose log was opened, to come back to. */
   const from = useRef<Place | null>(null)
   const container = open && state && nowOf(state, open)
@@ -167,11 +158,13 @@ function Docker({ machine }: { machine: Machine }) {
     setOpen(null)
   }
   const running = state?.containers.filter(isUp).length ?? 0
-  const detail = problem ? "Trying again" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
+  const status = lost ? "Not connected" : problem ? "Retrying" : !state ? "Connecting" : `${running} running`
+  const full = lost || problem || !state ? status : `${running} of ${state.containers.length} containers running`
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
-    if (held) cancel()
+    const last = held.at(-1)
+    if (last) drop(last)
     else if (open) toList()
     else control.showTerminal()
   }
@@ -181,8 +174,10 @@ function Docker({ machine }: { machine: Machine }) {
         <Hold value={holding}>
           {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
           <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-            <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
-            {problem && !state ? (
+            <MachineHeader title="Docker" name={machine.name} status={status} full={full} usable={!lost} />
+            {lost && !state ? (
+              <Lost text={lost} below={false} />
+            ) : problem && !state ? (
               <div role="alert" className="m-auto">
                 <EmptyState title={problem} detail="This tries again by itself.">
                   <Button onClick={retry}>Try again</Button>
@@ -199,7 +194,7 @@ function Docker({ machine }: { machine: Machine }) {
                   </span>
                   {container && <ContainerButtons container={container} logs={null} onRemoved={() => setOpen((now) => (now?.id === container.id ? null : now))} />}
                 </div>
-                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={problem !== null} />
+                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={lost !== null || problem !== null} lost={lost !== null} />
               </>
             ) : (
               <>
@@ -217,20 +212,36 @@ function Docker({ machine }: { machine: Machine }) {
                 {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
               </>
             )}
-            {held && (
-              <div role="status" className="flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption">
-                <span className="min-w-0 flex-1 wrap-anywhere">{held.text}</span>
-                <Button variant="ghost" size="row" title="Cancel (Escape)" onClick={cancel}>
-                  Cancel
-                </Button>
-              </div>
-            )}
-            {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
+            {held.map((item) => (
+              <Coming key={item.id} held={item} onOver={() => drop(item)} />
+            ))}
+            {lost && state && <Lost text={lost} below />}
+            {!lost && problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </div>
-          <PointMenu point={menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
+          <PointMenu point={lost ? null : menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
         </Hold>
       </ShowMenu>
     </Look>
+  )
+}
+
+/** Its time runs only while it is in view. */
+function Coming({ held, onOver }: { held: Held; onOver(): void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drawing it again doesn't start its time again.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      held.run()
+      onOver()
+    }, GRACE)
+    return () => clearTimeout(timer)
+  }, [held])
+  return (
+    <div role="status" className="flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption">
+      <span className="min-w-0 flex-1 wrap-anywhere">{held.text}</span>
+      <Button variant="ghost" size="row" title="Cancel (Escape)" onClick={onOver}>
+        Cancel
+      </Button>
+    </div>
   )
 }
 
@@ -332,6 +343,7 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
 
 function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContainer): void }) {
   const control = useControl()
+  const { lost } = useContext(Look)
   if (row.type === "project") {
     const heading = (
       <span title={row.name} className="min-w-0 flex-1 truncate">
@@ -356,11 +368,11 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContaine
     </span>
   )
   const { container } = row
-  const className = "h-full border-b pl-4 hover:bg-hover"
+  const className = cn("h-full border-b pl-4", !lost && "hover:bg-hover")
   if (container)
     return (
       <ContainerButtons container={container} logs={() => onOpen(container)} className={className}>
-        <button type="button" title="Show its log" onClick={() => onOpen(container)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
+        <button type="button" aria-disabled={lost} title={lost ? undefined : "Show its log"} onClick={() => !lost && onOpen(container)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
           <Mark container={container} />
           {text}
         </button>
@@ -399,13 +411,13 @@ type Act = (kind: DockerKind, action: DockerAction, id: string, name: string, af
 /** A row with one direct action, and the rest in a menu that a right click opens too. While something runs, the first button shows it, and none of them moves. */
 function Actions({ id, name, className, children, direct, items }: { id: string; name: string; className?: string; children?: ReactNode; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
-  const machine = useContext(OnMachine)
-  const { looked, refetch } = useContext(Look)
+  const machine = useContext(On)
+  const { looked, lost, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
   const { held } = useContext(Hold)
-  const busy = acting || looked < settled || held?.id === id
+  const busy = acting || looked < settled || held.some((other) => other.id === id)
   const showMenu = useContext(ShowMenu)
   const act: Act = async (kind, action, target, label, after) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
@@ -420,7 +432,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
     showMenu({ x: right, y: bottom + 4, align: "end", items: items(act) })
   }
   const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
-    if (!busy) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
+    if (!busy && !lost) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
   }
   return (
     <div data-row={id} onContextMenu={onContextMenu} className={cn("flex items-center gap-1", className)}>
@@ -429,7 +441,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
       <Button
         variant="ghost"
         size="icon"
-        disabled={busy}
+        disabled={busy || lost}
         focusableWhenDisabled
         aria-label={busy && !direct ? `Working on ${name}` : `More for ${name}`}
         title="More"
@@ -444,7 +456,8 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
 
 function ContainerButtons({ container, logs, onRemoved, className, children }: { container: DockerContainer; logs: (() => void) | null; onRemoved?(): void; className?: string; children?: ReactNode }) {
   const control = useControl()
-  const machine = useContext(OnMachine)
+  const machine = useContext(On)
+  const { lost } = useContext(Look)
   const { id, name } = container
   const up = isUp(container)
   const shell = () => control.report(control.openContainerShell(machine, id, name))
@@ -456,19 +469,19 @@ function ContainerButtons({ container, logs, onRemoved, className, children }: {
       direct={(act, busy) => (
         <>
           {!logs && up && (
-            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" onClick={shell}>
+            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" disabled={lost} focusableWhenDisabled onClick={shell}>
               <SquareTerminal />
             </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy}
+            disabled={busy || lost}
             focusableWhenDisabled
             aria-label={busy ? `Working on ${name}` : `${up ? "Stop" : "Start"} ${name}`}
             title={up ? "Stop" : "Start"}
             onClick={() => act("container", up ? "stop" : "start", id, name)}
-            className="data-disabled:opacity-100"
+            className={busy ? "data-disabled:opacity-100" : undefined}
           >
             {busy ? <LoaderCircle className="animate-spin" /> : up ? <CircleStop /> : <CirclePlay />}
           </Button>
@@ -498,13 +511,13 @@ function ProjectButtons({ project, up, down, className, children }: { project: s
       className={className}
       items={(act) => [
         { label: "Start all", disabled: !down, run: () => act("project", "start", project, project) },
-        { label: "Stop all", disabled: !up, run: () => hold({ id: project, text: `Stopping all of ${project} in a moment`, run: () => act("project", "stop", project, project) }) },
+        { label: "Stop all", disabled: !up, run: () => hold({ id: project, text: `Stopping all of ${project} in a moment`, spared: `${project} wasn’t stopped.`, run: () => act("project", "stop", project, project) }) },
         {
           label: "Restart all",
           run: () => {
             const run = () => act("project", "restart", project, project)
             // With nothing running there is nothing to interrupt.
-            if (up) hold({ id: project, text: `Restarting all of ${project} in a moment`, run })
+            if (up) hold({ id: project, text: `Restarting all of ${project} in a moment`, spared: `${project} wasn’t restarted.`, run })
             else run()
           },
         },

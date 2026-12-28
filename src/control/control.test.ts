@@ -6,7 +6,7 @@ import { madeTheme } from "@/theme/made"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import type { Result } from "./result"
-import { createAppStore, themeOf } from "./store"
+import { createAppStore, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
 
 const server: Profile = {
@@ -38,7 +38,7 @@ type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: bo
 async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
-  const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[] }
+  const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[], kept: [] as { machine: string | null; ended: () => void }[] }
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
     defaultTheme: madeTheme("default", "Default"),
@@ -70,6 +70,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
       fake.passwords.push(password)
       return true
     },
+    keepServer: async (machine, ended) => void fake.kept.push({ machine, ended }),
     quit: async () => {
       fake.quit = true
     },
@@ -455,6 +456,90 @@ test("a finished login closes, a lost one stays with its reason", async () => {
   fake.panes.get(lost)?.hooks.session({ type: "exited", code: 255, signal: null })
   await settled()
   expect(control.listTabs().find((tab) => tab.active)?.panes[0]).toMatchObject({ id: lost, state: "ended" })
+})
+
+test("a pinned server stays, through its panes and its connections", async () => {
+  const { control, fake, store } = await open()
+  const place = () => toolPlace(store.getState())
+  const login = async (machine: string) => {
+    const { pane } = value(control.openTab({ profile: "server" }))
+    await control.sendText(pane, "")
+    fake.panes.get(pane)?.hooks.session({ type: "connected", machine })
+    return pane
+  }
+  const first = await login("server-1")
+  const { key } = place()
+  value(control.togglePin())
+  expect(place().key).toBe(key)
+  expect(fake.kept.at(-1)?.machine).toBe("server-1")
+  value(await control.closePane(first, { force: true }))
+  expect(control.placeOf().machine.id).toBeNull()
+  expect(place()).toMatchObject({ machine: { id: "server-1", name: "Example" }, problem: null })
+  value(await control.changeSettings({ profiles: [{ ...server, name: "Birch" }] }))
+  expect(place().machine.name).toBe("Birch")
+
+  // It closes for good. Nothing logs in by itself, but the next login there is taken.
+  fake.kept.at(-1)?.ended()
+  expect(place()).toMatchObject({ problem: "The connection to Birch has closed.", step: "open" })
+  value(control.connectTools())
+  await settled()
+  const second = control.focusedPane() ?? ""
+  await control.sendText(second, "")
+  expect(place()).toMatchObject({ step: "show", login: second })
+  fake.panes.get(second)?.hooks.session({ type: "connected", machine: "server-2" })
+  expect(place()).toMatchObject({ machine: { id: "server-2" }, problem: null, key })
+  expect(fake.kept.at(-1)?.machine).toBe("server-2")
+
+  // The end of what was kept before says nothing about this one.
+  fake.kept[0].ended()
+  expect(place().problem).toBeNull()
+
+  // The same profile leading elsewhere is another server.
+  const target = { ...server.target, host: "other.test" } as Profile["target"]
+  value(await control.changeSettings({ profiles: [{ ...server, target }] }))
+  expect(place()).toMatchObject({ machine: { id: "server-2" }, problem: null })
+  value(await control.closePane(second, { force: true }))
+  fake.kept.at(-1)?.ended()
+  await login("server-3")
+  expect(place()).toMatchObject({ machine: { id: "server-2" }, step: null })
+  expect(place().problem).toContain("was changed")
+  value(await control.changeSettings({ profiles: [] }))
+  expect(place()).toMatchObject({ problem: "The connection to Birch has closed.", step: null })
+
+  value(control.togglePin())
+  expect(place().machine.id).toBe("server-3")
+  expect(place().key).not.toBe(key)
+  expect(fake.kept.at(-1)?.machine).toBeNull()
+})
+
+test("a server whose connection can't be kept lasts as long as its panes, and this computer always", async () => {
+  const { control, fake, store, backend } = await open()
+  const place = () => toolPlace(store.getState())
+  value(control.togglePin())
+  const { pane } = value(control.openTab({ profile: "server" }))
+  await control.sendText(pane, "")
+  expect(place()).toMatchObject({ machine: { id: null }, problem: null })
+  value(control.togglePin())
+  expect(code(control.togglePin())).toBe("failed")
+  backend.keepServer = async () => {
+    throw new Error("no")
+  }
+  fake.panes.get(pane)?.hooks.session({ type: "connected", machine: "server-1" })
+  value(control.togglePin())
+  await settled()
+  expect(place()).toMatchObject({ machine: { id: "server-1" }, problem: null })
+  value(control.focusTab(control.listTabs()[0].id))
+  fake.panes.get(pane)?.hooks.session({ type: "exited", code: 255, signal: null })
+  expect(place()).toMatchObject({ step: "reconnect", login: pane })
+  const { key } = place()
+  expect(key).not.toBe("here")
+  value(control.togglePin())
+  value(control.focusPane(pane))
+  expect(place().key).toBe(key)
+  // While it logs in it has no connection, and must not pass for this computer.
+  value(await control.restartPane(pane))
+  expect(place()).toMatchObject({ machine: { id: null }, key })
+  expect(place().problem).toContain("isn’t connected yet")
 })
 
 test("a key for pasting is the program's when it has the screen or there is no text", async () => {

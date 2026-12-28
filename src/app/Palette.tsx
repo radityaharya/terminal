@@ -110,6 +110,7 @@ const ALSO: Partial<Record<ActionId, string>> = {
   toggleAi: "assistant chat",
   toggleMonitor: "processes cpu memory",
   toggleDocker: "containers",
+  togglePin: "keep stay server follow",
   openSettings: "preferences options configuration",
   editTheme: "colors colours",
   zoomIn: "bigger larger font size",

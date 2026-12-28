@@ -45,6 +45,16 @@ export type Tab = {
   maximized: string | null
 }
 
+/** The profile a connection came from and where that led then, to know the same server when it is connected again. */
+export type Login = { profile: string | null; way: string | null }
+
+/** Where Docker and the monitor stay, whatever pane is in use. */
+export type Pin = Login & {
+  machine: Machine
+  /** Its connection is kept open. */
+  kept: boolean
+}
+
 export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
 export type ToolId = "ai" | "docker" | "monitor"
 export type SettingsPage = Extract<View, { type: "settings" }>
@@ -85,6 +95,9 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  pin: Pin | null
+  /** Which login each server's connection came from. */
+  logins: Record<string, Login>
   resizing: Resizing | null
   /** Docker items something is being done to, by `busyKey`. */
   dockerBusy: string[]
@@ -130,6 +143,8 @@ export const createAppStore = () =>
     behind: null,
     tool: null,
     toolExpanded: false,
+    pin: null,
+    logins: {},
     resizing: null,
     dockerBusy: [],
     finding: null,
@@ -223,6 +238,35 @@ export function placeOf({ panes }: Pick<AppState, "panes">, id: string | null | 
     : machine === null ? `The connection to ${name} can’t be shared, so only its terminal works.`
     : null
   return { machine: { id: machine, name }, problem, state }
+}
+
+/** Where Docker and the monitor are. `step` is what would connect them, and `login` the pane it happens in, if that is open. */
+export type ToolPlace = { machine: Machine; /** The same for every connection to one server. */ key: string; problem: string | null; step: "show" | "reconnect" | "open" | null; login: string | null }
+
+const keyOf = ({ id }: Machine, login: Login | null | undefined) => (login?.profile ? JSON.stringify([login.profile, login.way]) : (id ?? "here"))
+
+export function toolPlace({ pin, logins: known, panes, tabs, activeTab, settings }: Pick<AppState, "pin" | "logins" | "panes" | "tabs" | "activeTab" | "settings">): ToolPlace {
+  if (!pin) {
+    const id = tabs.find((tab) => tab.id === activeTab)?.activePane ?? null
+    const { machine, problem, state } = placeOf({ panes }, id)
+    const pane = panes[id ?? ""]
+    // One that is logging in has no connection yet, but it is known where it leads.
+    const key = keyOf(machine, machine === HERE ? null : (known[machine.id ?? ""] ?? pane))
+    return { machine, key, problem, step: state === "ended" ? "reconnect" : null, login: id }
+  }
+  const profile = profileOf(settings, pin.profile)
+  const same = profile !== undefined && wayOf(settings, profile.id) === pin.way
+  const { id } = pin.machine
+  const machine = same ? { id, name: profile.name } : pin.machine
+  const key = keyOf(machine, pin)
+  const all = Object.values(panes)
+  if (id === null || pin.kept || all.some((pane) => pane.machine === id && pane.state === "running")) return { machine, key, problem: null, step: null, login: null }
+  const closed = `The connection to ${machine.name} has closed.`
+  if (!same) return { machine, key, problem: profile ? `${closed} Its profile was changed since it was pinned.` : closed, step: null, login: null }
+  const logins = all.filter((pane) => pane.profile === pin.profile)
+  const login = logins.find(({ state }) => state === "connecting") ?? logins.find(({ state }) => state !== "running")
+  if (login?.state === "connecting") return { machine, key, problem: `${machine.name} isn’t connected yet. Finish logging in from its terminal.`, step: "show", login: login.id }
+  return { machine, key, problem: closed, step: login ? "reconnect" : "open", login: login?.id ?? null }
 }
 
 /** Something is known by its name on one machine only. */
