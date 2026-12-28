@@ -103,6 +103,7 @@ function Empty() {
 }
 
 function QuestionDialog() {
+  const control = useControl()
   const question = useApp((state) => state.question)
   if (!question) return null
   return (
@@ -110,7 +111,7 @@ function QuestionDialog() {
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
-          finalFocus={false}
+          finalFocus={() => control.store.getState().view.type === "settings"}
           className={dialogClass("w-96")}
         >
           <DialogBody>
