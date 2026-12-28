@@ -247,7 +247,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
       {ended ? (
         <span className="w-6 shrink-0" />
       ) : (
-        <Button variant="ghost" size="mini" tabIndex={-1} aria-expanded={expanded} aria-label={`${expanded ? "Close" : "Open"} the tabs of ${shown}`} onClick={() => control.zellij.toggle(id)}>
+        <Button variant="ghost" size="mini" tabIndex={-1} aria-expanded={expanded} aria-label={`${expanded ? "Close" : "Open"} the tabs of ${shown}`} onClick={() => (control.zellij.toggle(id), main.current?.focus())}>
           {expanded ? <ChevronDown /> : <ChevronRight />}
         </Button>
       )}
