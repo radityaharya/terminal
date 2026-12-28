@@ -7,7 +7,7 @@ import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTab, type Findable, filterItems } from "./filter"
+import { describeTab, type Findable, filterItems, paneSought } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -18,7 +18,7 @@ type Item = Findable & {
   keys?: string
   /** What the keys do with it, shown while it is the current one. */
   hint?: string
-  run(split: boolean): void
+  run(split: boolean, query: string): void
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
@@ -66,9 +66,11 @@ export function Switcher() {
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
-        run: () => {
+        run: (_, query) => {
+          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: paneTitle(pane, settings) })), tab.activePane, query)
           control.showTerminal()
-          control.focusTab(tab.id)
+          if (pane) control.focusPane(pane)
+          else control.focusTab(tab.id)
         },
       })
     }
@@ -190,7 +192,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const run = (item: Item | undefined, split: boolean) => {
     if (!item) return
     chosen.current = true
-    item.run(split)
+    item.run(split, query)
   }
 
   // A text that is cut in its row stands in full below the list, where it moves no row.

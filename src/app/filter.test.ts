@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTab, filterItems } from "./filter"
+import { describeTab, filterItems, paneSought } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -63,4 +63,14 @@ test("names in other scripts are found as they are typed", () => {
   expect(only("🚀lpad")).toEqual(["🚀 launch pad"])
   expect(only("خـادم")).toEqual(["خادم الاختبار"])
   expect(only("서우")).toEqual(["서울"])
+})
+
+test("a search for another pane of a tab finds that pane", () => {
+  const panes = [{ id: "a", title: "cedar" }, { id: "b", title: "birch" }]
+  expect(paneSought("work", panes, "a", "bir")).toBe("b")
+  expect(paneSought("work", panes, "a", "cedar")).toBeUndefined()
+  expect(paneSought("work", panes, "a", "r")).toBeUndefined()
+  expect(paneSought("work", panes, "a", "")).toBeUndefined()
+  expect(paneSought("work", panes, "a", "work")).toBeUndefined()
+  expect(paneSought("birch", panes, "a", "birch")).toBeUndefined()
 })
