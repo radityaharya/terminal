@@ -445,7 +445,14 @@ pub async fn system_sample(shares: State<'_, Shares>, monitor: State<'_, Monitor
         let mut last = guard(&last);
         let until = Instant::now() + ANSWER;
         // One byte more than it may hold, so an answer that is too long is known from one that just fits.
-        remote::sample(&mut last, |line| connection.run(line, remote::LIMIT as u64 + 1, until.saturating_duration_since(Instant::now())).map(|done| done.out))
+        remote::sample(&mut last, |line| {
+            let done = connection.run(line, remote::LIMIT as u64 + 1, until.saturating_duration_since(Instant::now()))?;
+            // Such a shell refuses the way the reading starts.
+            if done.out.is_empty() && done.said.contains("restricted") {
+                return Err("This server’s login shell is restricted, so the monitor can’t read it.".into());
+            }
+            Ok(done.out)
+        })
     };
     spawn_blocking(read).await.map_err(|error| error.to_string())?
 }
