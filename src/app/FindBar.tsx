@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { FindResult } from "@/engine/types"
-import { useControl } from "./context"
+import { useApp, useControl } from "./context"
 
 export function FindBar({ pane }: { pane: string }) {
   const control = useControl()
@@ -10,7 +10,8 @@ export function FindBar({ pane }: { pane: string }) {
   const [result, setResult] = useState<FindResult>({ index: -1, count: 0 })
   const input = useRef<HTMLInputElement>(null)
 
-  useEffect(() => input.current?.focus(), [])
+  const asked = useApp((state) => state.findAsked)
+  useEffect(() => input.current?.select(), [asked])
 
   const find = (text: string, direction: "next" | "previous") => {
     const found = control.find(pane, text, direction)

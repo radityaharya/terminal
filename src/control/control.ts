@@ -543,7 +543,7 @@ export class Control {
 
   openFind(pane: string): Result {
     if (!this.tabOf(pane)) return failed("notFound", "There is no such pane.")
-    this.store.setState({ finding: pane })
+    this.store.setState(({ findAsked }) => ({ finding: pane, findAsked: findAsked + 1 }))
     return done()
   }
 
