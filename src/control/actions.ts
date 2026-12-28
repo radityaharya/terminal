@@ -125,6 +125,7 @@ export const ACTIONS = {
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
   toggleDocker: { label: "Open or close Docker", group: "App", keys: ["Ctrl+Shift+O"], run: (control) => control.toggleTool("docker") },
   toggleMonitor: { label: "Open or close the monitor", group: "App", keys: ["Ctrl+Shift+M"], run: (control) => control.toggleTool("monitor") },
+  toggleZellij: { label: "Open or close Zellij", group: "App", keys: ["Ctrl+Shift+K"], run: (control) => control.store.getState().zellijFound && void control.toggleTool("zellij") },
   askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },
   toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
   togglePin: { label: "Pin or unpin Docker and the monitor", group: "App", keys: [], run: (control) => control.togglePin() },
@@ -192,12 +193,13 @@ export function isUseful(id: ActionId, state: AppState): boolean {
   if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
   if (id === "toggleToolSize") return tool !== null
+  if (id === "toggleZellij") return state.zellijFound
   if (id === "togglePin") return pin !== null || ((tool === "docker" || tool === "monitor") && toolPlace(state).problem === null)
   return id !== "toggleSidebar" || settings.tabLayout === "left"
 }
 
 /** Newer than many settings files, so they leave a key alone that is in use there. */
-const NEWER: ActionId[] = ["pasteOrGiveKey", "lastTab"]
+const NEWER: ActionId[] = ["pasteOrGiveKey", "lastTab", "toggleZellij"]
 
 export function keysOf(id: ActionId, settings: Settings): string[] {
   const own = settings.shortcuts[id]

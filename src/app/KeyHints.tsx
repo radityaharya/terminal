@@ -72,7 +72,7 @@ export function canRun(action: ActionId, state: AppState): boolean {
 /** Actions whose hint already shows on a button. */
 function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppState, "settings" | "tabs" | "tool"> & { asks: boolean }): boolean {
   const number = tabNumber(action)
-  if (action === "toggleAi" || action === "toggleDocker" || action === "toggleMonitor") return true
+  if (action === "toggleAi" || action === "toggleDocker" || action === "toggleMonitor" || action === "toggleZellij") return true
   if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true

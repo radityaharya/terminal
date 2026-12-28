@@ -1,5 +1,5 @@
-import { Activity, Container, Maximize2, Minimize2, Sparkles, X } from "lucide-react"
-import type { ComponentType, MouseEvent, ReactNode } from "react"
+import { Activity, Container, Maximize2, Minimize2, Sparkles, PanelsRightBottom, X } from "lucide-react"
+import { type ComponentType, type MouseEvent, type ReactNode, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneToAskAbout, type ToolId } from "@/control/store"
@@ -14,6 +14,7 @@ import { RoomSheet } from "./room"
 const AiTool = loadable("The AI sidebar", () => import("./AiTool"))
 const DockerTool = loadable("Docker", () => import("./DockerTool"))
 const MonitorTool = loadable("The monitor", () => import("./MonitorTool"))
+const ZellijTool = loadable("Zellij", () => import("./ZellijTool"))
 
 type ToolEntry = { name: string; action: ActionId; icon: ReactNode; View: ComponentType }
 
@@ -21,15 +22,35 @@ const TOOLS: Record<ToolId, ToolEntry> = {
   ai: { name: "AI", action: "toggleAi", icon: <Sparkles />, View: AiTool.View },
   docker: { name: "Docker", action: "toggleDocker", icon: <Container />, View: DockerTool.View },
   monitor: { name: "Monitor", action: "toggleMonitor", icon: <Activity />, View: MonitorTool.View },
+  zellij: { name: "Zellij", action: "toggleZellij", icon: <PanelsRightBottom />, View: ZellijTool.View },
 }
 
 export const preloadTools = () => Promise.all([AiTool.preload(), DockerTool.preload(), MonitorTool.preload()])
 
+/** Looking for Zellij waits until the window is up and the first terminal has started. */
+const LOOK_AFTER = 1500
+
 /** The tools at the window's edge. One opens at a time, beside the terminal. */
 export function ToolRail() {
+  const control = useControl()
+  const zellij = useApp((state) => state.zellijFound)
+  useEffect(() => {
+    let stop = () => {}
+    const timer = setTimeout(() => {
+      stop = control.zellij.follow()
+    }, LOOK_AFTER)
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [control])
+  useEffect(() => {
+    if (zellij) void ZellijTool.preload().catch(() => {})
+  }, [zellij])
   return (
     <nav aria-label="Tools" onMouseDown={keepFocus} className="flex w-8 shrink-0 flex-col gap-1">
-      {(Object.keys(TOOLS) as ToolId[]).map((id) => (
+      {/* The last one, so that the others never move when it appears. */}
+      {(Object.keys(TOOLS) as ToolId[]).filter((id) => id !== "zellij" || zellij).map((id) => (
         <RailButton key={id} id={id} />
       ))}
       <AskWhy />
