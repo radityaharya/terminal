@@ -240,7 +240,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
         >
           {shown && file ? (
-            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight }}>
+            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight, "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
               <Editor.View
                 key={file.id}
                 ref={(handle) => {

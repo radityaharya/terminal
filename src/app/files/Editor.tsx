@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap, indentWithTab, simplifySelection } from "@codemirror/commands"
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { SearchCursor, selectNextOccurrence } from "@codemirror/search"
@@ -77,7 +77,7 @@ const colours = HighlightStyle.define([
 const look = EditorView.theme({
   "&": { height: "100%", backgroundColor: "transparent", color: "inherit" },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "inherit", lineHeight: "1.5" },
+  ".cm-scroller": { fontFamily: "inherit", lineHeight: "var(--line)" },
   ".cm-content": { caretColor: "var(--caret)", padding: "0" },
   // Each line takes the direction of its own first strong letter.
   ".cm-line": { padding: "0 16px 0 0", unicodeBidi: "plaintext" },
@@ -121,7 +121,9 @@ function extensions(text: string, name: string): Extension {
       { key: "Mod-Shift-ArrowDown", run: addCursor(true) },
       indentWithTab,
       ...historyKeymap,
-      ...defaultKeymap,
+      // Escape ends several cursors. Otherwise it is the pane's, and leads back to the terminal.
+      { key: "Escape", run: (view) => view.state.selection.ranges.length > 1 && simplifySelection(view) },
+      ...defaultKeymap.filter(({ key }) => key !== "Escape"),
     ]),
     language.of([]),
     lock.of([]),
