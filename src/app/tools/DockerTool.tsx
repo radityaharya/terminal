@@ -108,8 +108,8 @@ type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
 /** Of the tool and not of a row, which may leave or change while its menu is open. */
 const ShowMenu = createContext((_menu: OpenMenu) => {})
 /** Something that begins in a moment unless it is cancelled. */
-type Held = { id: string; text: string; cancelled?: boolean; run(): void }
-const Hold = createContext({ held: null as Held | null, hold: (_held: Held) => {} })
+type Held = { id: string; text: string; /** Said when it is called off without being asked. */ spared: string; run(): void }
+const Hold = createContext({ held: [] as Held[], hold: (_held: Held) => {} })
 
 /** Another machine starts from the beginning, but not another connection to the same one. */
 export default function DockerTool() {
@@ -131,21 +131,24 @@ function Docker(site: Site) {
   /** The container whose log is open, as it was then. */
   const [open, setOpen] = useState<DockerContainer | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
-  const [held, hold] = useState<Held | null>(null)
-  const holding = useMemo(() => ({ held, hold }), [held])
+  const [held, setHeld] = useState<Held[]>([])
+  const holding = useMemo(() => ({ held, hold: (next: Held) => setHeld((held) => [...held, next]) }), [held])
+  const drop = (gone: Held) => setHeld((held) => held.filter((other) => other !== gone))
+  const waiting = useRef(held)
   useEffect(() => {
-    if (!held) return
-    const timer = setTimeout(() => hold(null), GRACE)
-    // Closing the tool or choosing the next thing doesn't call it off, only cancelling does.
-    return () => {
-      clearTimeout(timer)
-      if (!held.cancelled) held.run()
-    }
+    waiting.current = held
   }, [held])
-  const cancel = () => {
-    if (held) held.cancelled = true
-    hold(null)
-  }
+  const connected = lost === null
+  // Once this view closes or its connection changes, nobody sees it coming or could still cancel it, so it doesn't happen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another connection calls it off.
+  useEffect(
+    () => () => {
+      if (waiting.current.length === 0) return
+      control.notify(waiting.current.map(({ spared }) => spared).join(" "))
+      setHeld([])
+    },
+    [control, machine.id, connected],
+  )
   /** The row whose log was opened, to come back to. */
   const from = useRef<Place | null>(null)
   const container = open && state && nowOf(state, open)
@@ -160,7 +163,8 @@ function Docker(site: Site) {
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
-    if (held) cancel()
+    const last = held.at(-1)
+    if (last) drop(last)
     else if (open) toList()
     else control.showTerminal()
   }
@@ -208,14 +212,9 @@ function Docker(site: Site) {
                 {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
               </>
             )}
-            {held && (
-              <div role="status" className="flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption">
-                <span className="min-w-0 flex-1 wrap-anywhere">{held.text}</span>
-                <Button variant="ghost" size="row" title="Cancel (Escape)" onClick={cancel}>
-                  Cancel
-                </Button>
-              </div>
-            )}
+            {held.map((item) => (
+              <Coming key={item.id} held={item} onOver={() => drop(item)} />
+            ))}
             {lost && state && <Lost text={lost} below />}
             {!lost && problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </div>
@@ -223,6 +222,26 @@ function Docker(site: Site) {
         </Hold>
       </ShowMenu>
     </Look>
+  )
+}
+
+/** Its time runs only while it is in view. */
+function Coming({ held, onOver }: { held: Held; onOver(): void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drawing it again doesn't start its time again.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      held.run()
+      onOver()
+    }, GRACE)
+    return () => clearTimeout(timer)
+  }, [held])
+  return (
+    <div role="status" className="flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption">
+      <span className="min-w-0 flex-1 wrap-anywhere">{held.text}</span>
+      <Button variant="ghost" size="row" title="Cancel (Escape)" onClick={onOver}>
+        Cancel
+      </Button>
+    </div>
   )
 }
 
@@ -398,7 +417,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
   const { held } = useContext(Hold)
-  const busy = acting || looked < settled || held?.id === id
+  const busy = acting || looked < settled || held.some((other) => other.id === id)
   const showMenu = useContext(ShowMenu)
   const act: Act = async (kind, action, target, label, after) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
@@ -492,13 +511,13 @@ function ProjectButtons({ project, up, down, className, children }: { project: s
       className={className}
       items={(act) => [
         { label: "Start all", disabled: !down, run: () => act("project", "start", project, project) },
-        { label: "Stop all", disabled: !up, run: () => hold({ id: project, text: `Stopping all of ${project} in a moment`, run: () => act("project", "stop", project, project) }) },
+        { label: "Stop all", disabled: !up, run: () => hold({ id: project, text: `Stopping all of ${project} in a moment`, spared: `${project} wasn’t stopped.`, run: () => act("project", "stop", project, project) }) },
         {
           label: "Restart all",
           run: () => {
             const run = () => act("project", "restart", project, project)
             // With nothing running there is nothing to interrupt.
-            if (up) hold({ id: project, text: `Restarting all of ${project} in a moment`, run })
+            if (up) hold({ id: project, text: `Restarting all of ${project} in a moment`, spared: `${project} wasn’t restarted.`, run })
             else run()
           },
         },
