@@ -199,7 +199,14 @@ function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, optio
   )
 }
 
-export const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+export const WEIGHTS = [
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semibold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extra bold" },
+]
 
 /** Comes with the app, so it is there on every computer. */
 const BUNDLED_FONT = "JetBrains Mono"
