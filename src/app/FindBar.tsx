@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { FindResult } from "@/engine/types"
 import { useApp, useControl } from "./context"
+import { keepFocus } from "./tabs"
 
 export function FindBar({ pane }: { pane: string }) {
   const control = useControl()
@@ -23,7 +24,11 @@ export function FindBar({ pane }: { pane: string }) {
   const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
 
   return (
-    <search className="absolute top-2 right-4 z-20 flex h-10 w-80 max-w-[calc(100%-32px)] animate-enter items-center gap-1 rounded-lg bg-card pr-1 pl-3 shadow-float">
+    <search
+      onMouseDown={keepFocus}
+      onKeyDown={(event) => event.key === "Escape" && !event.nativeEvent.isComposing && control.closeFind()}
+      className="absolute top-2 right-4 z-20 flex h-10 w-80 max-w-[calc(100%-32px)] animate-enter items-center gap-1 rounded-lg bg-card pr-1 pl-3 shadow-float"
+    >
       <input
         ref={input}
         value={query}
@@ -36,9 +41,8 @@ export function FindBar({ pane }: { pane: string }) {
           find(event.target.value, "previous")
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") control.closeFind()
           // The search starts at the newest output, so Enter looks upwards.
-          if (event.key === "Enter") find(query, event.shiftKey ? "next" : "previous")
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) find(query, event.shiftKey ? "next" : "previous")
         }}
         className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
       />
