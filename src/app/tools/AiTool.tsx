@@ -10,6 +10,8 @@ import { useAgentChats, useApp, useAssistant, useControl } from "../context"
 import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
 import { isAllowKey, isInSight } from "./allow"
 import { Start } from "./ai/AgentPicker"
+import { OPENCODE } from "@/ai/agents"
+import { ServerStart } from "./ai/AgentPicker"
 import { AgentTool } from "./ai/AgentTool"
 import { type Doing, handOver, Log } from "./ai/Log"
 import { Exact, Reply } from "./ai/Text"
@@ -23,6 +25,14 @@ export default function AiTool() {
   const chats = useAgentChats()
   const shown = useStore(chats.store, (state) => state.shown)
   const agent = useStore(chats.store, (state) => state.agent)
+  const choosing = useStore(chats.store, (state) => state.choosing)
+  if (shown === "agent" && choosing)
+    return (
+      <>
+        <ToolHeader title={OPENCODE.name} detail={choosing.server.name} />
+        <ServerStart key={choosing.server.machine} />
+      </>
+    )
   // A new session is a new view, with nothing left over from the one before.
   return shown === "agent" && agent ? <AgentTool key={agentKey(agent)} agent={agent} /> : <AppTool />
 }

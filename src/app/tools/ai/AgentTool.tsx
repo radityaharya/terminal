@@ -2,12 +2,13 @@ import { Folder, LoaderCircle, Plus, Square } from "lucide-react"
 import { type KeyboardEvent, useState } from "react"
 import { useStore } from "zustand"
 import type { Agent, AgentSession, Item, Problem } from "@/ai/session"
+import { visible } from "@/ai/diff"
 import { atHome } from "@/ai/shown"
 import { Button } from "@/components/ui/button"
-import { useAgentChats, useApp, useControl } from "../../context"
+import { useAgentChats, useControl } from "../../context"
 import { ToolHeader } from "../ToolRail"
 import { AgentComposer } from "./AgentComposer"
-import { AgentStart } from "./AgentPicker"
+import { AgentStart, useHome } from "./AgentPicker"
 import { Changes } from "./Changes"
 import { COLUMN, type Doing, handOver, Log } from "./Log"
 import { PermissionCard, QuestionCard } from "./Requests"
@@ -26,8 +27,9 @@ function doingNow({ running, requests, items, retrying, phase }: Agent, away: bo
 export function AgentTool({ agent }: { agent: AgentSession }) {
   const chats = useAgentChats()
   const control = useControl()
-  const home = useApp((state) => state.home)
+  const home = useHome(agent)
   const state = useStore(agent.store)
+  const machine = agent.server ?? "this computer"
   const { items, requests, running, problem, phase, title } = state
   const empty = items.length === 0 && requests.length === 0 && !running
   const [atOpening] = useState(true)
@@ -50,6 +52,7 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
           <ToolRow
             tool={item}
             folder={agent.folder}
+            home={home}
             waiting={requests.some((request) => (request.type === "permission" ? request.tool.call === item.call : item.title === "question" && item.status !== "completed"))}
             over={!running || item.id < (lastAsked ?? 0)}
           />
@@ -66,6 +69,8 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
             ))}
           </ul>
         )
+      case "note":
+        return <p className="text-caption text-muted-foreground">{item.text}</p>
       case "stopped":
         return (
           <p className="flex items-center gap-2 text-caption text-muted-foreground">
@@ -80,15 +85,15 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
   return (
     <div className="contents" onKeyDown={onKeyDown}>
       <ToolHeader title={agent.agent.name} detail={title || "New conversation"}>
-        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={items.length === 0 || running} onClick={(event) => (handOver(event), chats.open(chats.folderInUse()))}>
+        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={items.length === 0 || running} onClick={(event) => (handOver(event), chats.openHere())}>
           <Plus />
         </Button>
       </ToolHeader>
       {!empty && (
-        <p title={`${agent.folder} on this computer`} className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-caption text-muted-foreground">
+        <p title={`${agent.folder} on ${machine}`} className="flex shrink-0 items-center gap-2 border-b px-4 py-1.5 text-caption text-muted-foreground">
           <Folder className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate">{folder.length > 32 ? `…/${folder.split("/").at(-1)}` : folder}</span>
-          <span className="shrink-0">· this computer</span>
+          <span className="shrink-0">· {machine}</span>
           {state.noUndo !== null && <span className="min-w-0 truncate" title={`Undo isn’t available: ${state.noUndo}.`}>· no Undo</span>}
         </p>
       )}
@@ -112,6 +117,25 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
           )}
         </Log>
       )}
+      {state.left.length > 0 && (
+        <div className="shrink-0 px-2 pb-2">
+          <div className={COLUMN}>
+            <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
+              <p className="wrap-anywhere">
+                {state.left.length === 1 ? "1 process from this turn is" : `${state.left.length} processes from this turn are`} still running on {machine}: {visible(state.left.map((process) => process.command).join(", "))}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="row" onClick={(event) => (handOver(event), void agent.endLeft())}>
+                  {state.left.length === 1 ? "End it" : "End them"}
+                </Button>
+                <Button variant="ghost" size="row" onClick={(event) => (handOver(event), agent.leave())}>
+                  {state.left.length === 1 ? "Leave it" : "Leave them"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       {problem && (
         <div className="shrink-0 px-2 pb-2">
           <div className={COLUMN}>
@@ -132,10 +156,13 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
 
 function Trouble({ agent, problem }: { agent: AgentSession; problem: Problem }) {
   const control = useControl()
+  const chats = useAgentChats()
+  const server = useStore(chats.store, (state) => state.server)
   const program = useStore(agent.store, (state) => state.program)
   const logIn = () => {
     if (!program) return
-    const opened = control.openTab({ command: [program, ...agent.agent.login], cwd: agent.folder, title: `${agent.agent.name} login` })
+    const where = server ? { machine: { id: server.machine, name: server.name } } : { cwd: agent.folder }
+    const opened = control.openTab({ command: [program, ...agent.agent.login], title: `${agent.agent.name} login`, ...where })
     control.report(opened)
     if (opened.ok) control.showTerminal()
   }
@@ -158,9 +185,15 @@ function Trouble({ agent, problem }: { agent: AgentSession; problem: Problem }) 
               Log in in a new tab
             </Button>
           )}
-          <Button variant="outline" size="row" onClick={(event) => (handOver(event), void agent.open())}>
-            Try again
-          </Button>
+          {problem.fix === "reconnect" ? (
+            <Button variant="outline" size="row" onClick={(event) => (handOver(event), chats.reconnect())}>
+              Reconnect and resume
+            </Button>
+          ) : (
+            <Button variant="outline" size="row" onClick={(event) => (handOver(event), void agent.open())}>
+              Try again
+            </Button>
+          )}
         </div>
       )}
     </div>
