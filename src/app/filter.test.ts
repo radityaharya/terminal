@@ -93,9 +93,10 @@ test("a search for another pane of a tab finds that pane", () => {
   expect(paneSought("birch", panes, "a", "birch")).toBeUndefined()
 })
 
-test("the last used commands come first, once, and are still found by their group", () => {
+test("the last used commands come first and stay in their group, but a search finds them once", () => {
   const all = [{ id: "a", ...item("Split", "Panes") }, { id: "b", ...item("Clear", "Terminal") }, { id: "c", ...item("Find", "Terminal") }]
   const list = withLastUsed(all, ["c", "gone", "a"])
-  expect(list.map(({ id, group }) => [id, group])).toEqual([["c", "Last used"], ["a", "Last used"], ["b", "Terminal"]])
-  expect(filterItems(list, "terminal").map(({ id }) => id)).toEqual(["c", "b"])
+  expect(list.map(({ id, group }) => [id, group])).toEqual([["last-c", "Last used"], ["last-a", "Last used"], ["a", "Panes"], ["b", "Terminal"], ["c", "Terminal"]])
+  expect(filterItems(list, " ")).toEqual(list)
+  for (const query of ["find", "fnd", "fidn"]) expect(filterItems(list, query).map(({ id }) => id)).toEqual(["c"])
 })

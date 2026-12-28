@@ -6,6 +6,8 @@ export type Findable = {
   terms?: string
   /** Also matched, but only shown when the search is for them. */
   asides?: string[]
+  /** It stands in its own group as well, so a search leaves this one out. */
+  again?: boolean
 }
 
 /**
@@ -63,15 +65,16 @@ function withAsides<Item extends Findable>(item: Item, words: string[]): Item {
 export function filterItems<Item extends Findable>(items: Item[], query: string): Item[] {
   const words = plain(query).split(/\s+/).filter(Boolean)
   if (words.length === 0) return items
-  const exact = items.filter((item) => {
+  const once = items.filter(({ again }) => !again)
+  const exact = once.filter((item) => {
     const text = `${textOf(item)} ${plain(item.asides?.join(" ") ?? "")}`
     return words.every((word) => text.includes(word))
   })
   const letters = words.join("")
   const slipped = (label: string) => words.every((word) => wordsOf(label).some((part) => (word.length < 4 ? part.startsWith(word) : startsWithSlip(part, word))))
   let matching = exact
-  if (matching.length === 0 && letters.length > 2) matching = items.filter(({ label }) => hasInOrder(plain(label), letters))
-  if (matching.length === 0) matching = items.filter(({ label }) => slipped(plain(label)))
+  if (matching.length === 0 && letters.length > 2) matching = once.filter(({ label }) => hasInOrder(plain(label), letters))
+  if (matching.length === 0) matching = once.filter(({ label }) => slipped(plain(label)))
   const phrase = words.join(" ")
   const ranks = new Map(matching.map((item) => [item, rankOf(plain(item.label), phrase, words)]))
   const rank = (item: Item) => ranks.get(item) ?? 0
@@ -82,10 +85,10 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b))).map((item) => withAsides(item, words))
 }
 
-/** The list with these first, in a group of their own. Their old group still finds them. */
+/** The list with these first, in a group of their own. They stay in their old one, where they are looked for. */
 export function withLastUsed<Item extends Findable & { id: string }>(items: Item[], used: string[]): Item[] {
   const first = used.flatMap((id) => items.find((item) => item.id === id) ?? [])
-  return [...first.map((item) => ({ ...item, group: "Last used", terms: `${item.group} ${item.terms ?? ""}` })), ...items.filter((item) => !first.includes(item))]
+  return [...first.map((item) => ({ ...item, id: `last-${item.id}`, group: "Last used", again: true })), ...items]
 }
 
 /** The pane of a tab that a search was for, unless it was for the tab itself or the pane in use. */

@@ -162,13 +162,16 @@ export function Commands() {
   const [first] = useState(lastUsed)
   const list = useMemo(
     () =>
-      withLastUsed(items, first).map((item): Item => ({
-        ...item,
-        run: (split, query) => {
-          lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
-          item.run(split, query)
-        },
-      })),
+      withLastUsed(
+        items.map((item): Item => ({
+          ...item,
+          run: (split, query) => {
+            lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
+            item.run(split, query)
+          },
+        })),
+        first,
+      ),
     [items, first],
   )
   return <Palette label="Commands" placeholder="Search commands" items={list} />
