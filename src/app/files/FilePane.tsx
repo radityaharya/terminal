@@ -459,7 +459,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               pane={id}
               file={file}
               version={paged.version}
-              onPlace={(place) => setPlace({ ...place, id: file.id })}
+              onPlace={(place) => setPlace(place ? { ...place, id: file.id } : undefined)}
             />
           ) : image && file ? (
             <Picture key={file.id} mime={image.mime} data={image.data} name={fileName(file.path)} onSize={setPicture} />

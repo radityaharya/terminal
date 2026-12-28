@@ -28,7 +28,8 @@ type Props = {
   pane: string
   file: FileRef
   version: string
-  onPlace: (place: PdfPlace) => void
+  /** Nothing where no page can be shown. */
+  onPlace: (place: PdfPlace | null) => void
 }
 
 /** Where each file was left: how far down which page, which holds at any width. */
@@ -153,6 +154,8 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       const page = place && pageOf(column, Math.min(place.page, viewer.pagesCount))
       if (page) box.scrollTo(place.left, page.offsetTop + place.down * page.offsetHeight)
       placed = true
+      // The box the keyboard was in went with the load before.
+      if (control.focusedPane() === pane && document.activeElement === document.body && !control.store.getState().finding) box.focus({ preventScroll: true })
       setState("shown")
       tell()
     })
@@ -188,6 +191,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
             setState("checking")
             give(entered)
           }
+          onPlace(null)
           setState({ asks: reason === PasswordResponses.NEED_PASSWORD ? "first" : typed ? "wrong" : "changed" })
         }
         const document = await task.promise
