@@ -49,7 +49,7 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
           <ToolRow
             tool={item}
             folder={agent.folder}
-            waiting={requests.some((request) => request.type === "permission" && request.tool.call === item.call)}
+            waiting={requests.some((request) => (request.type === "permission" ? request.tool.call === item.call : item.title === "question" && item.status !== "completed"))}
             over={!running || item.id < (lastAsked ?? 0)}
           />
         )

@@ -5,6 +5,7 @@ import type { AgentSession, Field, Request } from "@/ai/session"
 import { toolWords } from "@/ai/shown"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { cn } from "@/lib/utils"
 import { isAllowKey, isInSight } from "../allow"
 import { handOver } from "./Log"
 import { Exact } from "./Text"
@@ -79,6 +80,8 @@ export function PermissionCard({ agent, request, first }: { agent: AgentSession;
 
 type Answers = Record<string, string | string[] | boolean>
 
+const mark = "size-3.5 shrink-0 appearance-none border border-muted-foreground checked:border-foreground focus-visible:outline-2 focus-visible:outline-ring"
+
 const input = "h-row w-full rounded-sm border border-input bg-transparent px-2 text-ui outline-none select-text focus-visible:border-ring"
 
 function FieldInput({ field, answers, set }: { field: Field; answers: Answers; set(key: string, value: string | string[] | boolean): void }) {
@@ -96,7 +99,7 @@ function FieldInput({ field, answers, set }: { field: Field; answers: Answers; s
           <input
             type={field.type === "many" ? "checkbox" : "radio"}
             name={field.key}
-            className="mt-1 accent-foreground"
+            className={cn(mark, "mt-1", field.type === "many" ? "rounded-xs checked:bg-foreground" : "rounded-full checked:border-4")}
             checked={field.type === "many" ? Array.isArray(chosen) && chosen.includes(choice.value) : chosen === choice.value}
             onChange={() => (field.type === "many" ? toggle(choice.value) : (set(field.key, choice.value), field.custom && set(field.custom, "")))}
           />
@@ -108,7 +111,7 @@ function FieldInput({ field, answers, set }: { field: Field; answers: Answers; s
       ))}
       {field.type === "yes" && (
         <label className="flex items-center gap-2 text-ui">
-          <input type="checkbox" className="accent-foreground" checked={chosen === true} onChange={(event) => set(field.key, event.target.checked)} />
+          <input type="checkbox" className={cn(mark, "rounded-xs checked:bg-foreground")} checked={chosen === true} onChange={(event) => set(field.key, event.target.checked)} />
           Yes
         </label>
       )}

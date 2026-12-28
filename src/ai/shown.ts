@@ -18,6 +18,7 @@ export function toolWords(tool: ToolItem, folder: string): { verb: string; what:
   const named = tool.kind === "execute" ? [] : paths.length ? paths : path ? [path] : []
   const what = command || named.map((path) => relative(path, folder)).join(", ") || word("pattern") || word("url") || word("query") || word("description") || tool.title
   const outside = paths.some((path) => path.startsWith("/") && !inside(path, folder))
+  if (tool.title === "question") return { verb: "Ask you", what: "", outside: false }
   const verb = VERBS[tool.kind] ?? (tool.title === what ? "Use" : tool.title || "Use")
   return { verb, what, outside }
 }

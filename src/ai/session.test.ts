@@ -85,6 +85,21 @@ test("stopping gives up what still waits", async () => {
   expect(state().requests).toEqual([])
 })
 
+test("a step the user turned down or stopped says so", async () => {
+  const { session, say, update, prompted, state } = fake()
+  await session.open()
+  const sent = session.send("do it")
+  update({ sessionUpdate: "tool_call", toolCallId: "a", status: "pending" })
+  update({ sessionUpdate: "tool_call", toolCallId: "b", status: "in_progress" })
+  say({ id: "p", method: "session/request_permission", params: { toolCall: { toolCallId: "a" }, options: [{ optionId: "no", kind: "reject_once" }] } })
+  await settled()
+  session.choose(state().requests[0].id, "no")
+  session.stop()
+  say({ id: prompted(), result: { stopReason: "cancelled" } })
+  await sent
+  expect(state().items.filter((item) => item.type === "tool")).toMatchObject([{ call: "a", ended: "refused" }, { call: "b", ended: "stopped" }])
+})
+
 test("a program that ends is told, and starting again takes the conversation up", async () => {
   const { session, got, exit, closed, state } = fake()
   await session.open()

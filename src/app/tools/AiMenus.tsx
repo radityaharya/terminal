@@ -18,7 +18,7 @@ const ROW = 36
 const placement = { side: "top", align: "start", sideOffset: 8, collisionPadding: 8, collisionAvoidance: { side: "flip", align: "flip" } } as const
 
 /** The panel a menu belongs to, found from its button. */
-function usePanel() {
+export function usePanel() {
   const [button, setButton] = useState<Element | null>(null)
   return [button?.closest("[data-tool]") ?? undefined, setButton] as const
 }

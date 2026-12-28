@@ -21,7 +21,7 @@ export function Start({ children }: { children: ReactNode }) {
   const shown = useStore(chats.store, (state) => state.shown)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <div className="m-auto flex w-full max-w-sm flex-col items-center gap-4 px-4 py-6 text-center">
+      <div className="m-auto flex w-full max-w-sm flex-col items-center gap-4 px-4 py-5 text-center">
         <div role="group" aria-label="Who to talk to" className="flex gap-1 rounded-lg bg-muted p-1">
           {AGENTS.map(({ value, label }) => (
             <button

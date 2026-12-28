@@ -25,6 +25,8 @@ export type ToolItem = {
   output: string
   diffs: Diff[]
   exit: number | null
+  /** Why it didn't finish, when that was the user's doing. */
+  ended?: "refused" | "stopped"
 }
 export type PlanEntry = { content: string; status: string }
 export type Item =
@@ -301,6 +303,7 @@ export class AgentSession {
   stop() {
     if (!this.store.getState().running || !this.client) return
     this.client.tell("session/cancel", { sessionId: this.session })
+    this.ending("stopped", () => true)
     this.withdraw()
   }
 
@@ -315,12 +318,22 @@ export class AgentSession {
 
   /** The user's choice among what the agent offered. */
   choose(request: number, option: string) {
+    const asked = this.store.getState().requests.find((other) => other.id === request)
+    if (asked?.type === "permission" && asked.options.find((other) => other.id === option)?.kind.startsWith("reject")) this.ending("refused", (tool) => tool.call === asked.tool.call)
     this.answer(request, { outcome: { outcome: "selected", optionId: option } })
   }
 
   /** Without values the question is turned down. */
   reply(request: number, values: Record<string, unknown> | null) {
+    if (!values) this.ending("refused", (tool) => tool.title === "question")
     this.answer(request, values ? { action: "accept", content: values } : { action: "decline" })
+  }
+
+  /** Says why the calls still under way won't finish. */
+  private ending(why: NonNullable<ToolItem["ended"]>, which: (tool: ToolItem) => boolean) {
+    this.store.setState(({ items }) => ({
+      items: items.map((item) => (item.type === "tool" && (item.status === "pending" || item.status === "in_progress") && !item.ended && which(item) ? { ...item, ended: why } : item)),
+    }))
   }
 
   private answer(id: number, result: unknown) {

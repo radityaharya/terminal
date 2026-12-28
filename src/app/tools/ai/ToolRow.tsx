@@ -1,4 +1,4 @@
-import { Check, ChevronRight, LoaderCircle, Square, X } from "lucide-react"
+import { Check, ChevronRight, CircleSlash, LoaderCircle, Square, X } from "lucide-react"
 import { useState } from "react"
 import { diffLines, visible } from "@/ai/diff"
 import type { Diff, ToolItem } from "@/ai/session"
@@ -11,7 +11,7 @@ const MARK = { same: " ", removed: "-", added: "+" }
 export function DiffView({ diff }: { diff: Diff }) {
   const { lines } = diffLines(diff.before, diff.after)
   return (
-    <pre className="max-h-60 overflow-auto rounded-sm bg-muted py-2 font-mono text-meta">
+    <pre className="max-h-60 overflow-y-auto rounded-sm bg-muted py-2 font-mono text-meta">
       {lines.map((line, at) =>
         line.type === "gap" ? (
           <span key={at} className="block px-2 text-muted-foreground">
@@ -20,7 +20,7 @@ export function DiffView({ diff }: { diff: Diff }) {
         ) : (
           <span
             key={at}
-            className={cn("block min-w-fit px-2 whitespace-pre", line.type === "added" && "bg-green/15", line.type === "removed" && "bg-destructive/15")}
+            className={cn("block pr-2 pl-6 -indent-4 wrap-anywhere whitespace-pre-wrap", line.type === "added" && "bg-green/15", line.type === "removed" && "bg-destructive/15")}
           >
             {MARK[line.type]} {visible(line.text)}
           </span>
@@ -49,13 +49,17 @@ export function ToolRow({ tool, folder, waiting, over }: { tool: ToolItem; folde
   const badExit = tool.exit !== null && tool.exit !== 0
   const state =
     waiting ? { word: "Waiting for you", icon: null }
+    : tool.ended === "refused" && tool.status !== "completed" ? { word: tool.title === "question" ? "Not answered" : "You said no", icon: <CircleSlash /> }
+    : tool.ended === "stopped" && tool.status !== "completed" ? { word: "Stopped", icon: <Square className="fill-current" /> }
     : unfinished && over ? { word: "Not finished", icon: <Square className="fill-current" /> }
     : unfinished ? { word: "Running", icon: <LoaderCircle className="animate-spin" /> }
     : tool.status === "failed" ? { word: "Failed", icon: <X className="text-destructive-text" /> }
     : badExit ? { word: `Ended with code ${tool.exit}`, icon: <X className="text-destructive-text" /> }
     : { word: "Done", icon: <Check /> }
   const command = tool.kind === "execute" ? what : ""
-  const more = Boolean(command || tool.diffs.length || tool.output)
+  // A diff says what an edit did.
+  const output = tool.diffs.length && tool.status !== "failed" ? "" : tool.output
+  const more = Boolean(command || tool.diffs.length || output)
   return (
     <div className="flex flex-col gap-2">
       <button
@@ -77,7 +81,7 @@ export function ToolRow({ tool, folder, waiting, over }: { tool: ToolItem; folde
       </button>
       {open && command && <Exact text={visible(command)} />}
       {open && tool.diffs.map((diff, at) => <DiffView key={at} diff={diff} />)}
-      {open && tool.output && <Exact text={visible(tool.output)} />}
+      {open && output && <Exact text={visible(output)} />}
     </div>
   )
 }

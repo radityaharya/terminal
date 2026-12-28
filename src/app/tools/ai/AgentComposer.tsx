@@ -6,7 +6,7 @@ import type { AgentSession, Option } from "@/ai/session"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useKeys } from "../../context"
-import { SmallChoice } from "../AiMenus"
+import { SmallChoice, usePanel } from "../AiMenus"
 import { handOver } from "./Log"
 
 /** The agent's own models, each with its provider in front. */
@@ -14,7 +14,7 @@ function ModelChoice({ agent, option }: { agent: AgentSession; option: Option })
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [at, setAt] = useState(0)
-  const [panel, setPanel] = useState<Element | null>(null)
+  const [panel, button] = usePanel()
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const found = option.choices.filter(({ value, label }) => words.every((word) => `${value} ${label}`.toLowerCase().includes(word)))
   const current = Math.min(at, found.length - 1)
@@ -39,7 +39,7 @@ function ModelChoice({ agent, option }: { agent: AgentSession; option: Option })
   return (
     <Popover.Root open={open} onOpenChange={change}>
       <Popover.Trigger
-        ref={(node: HTMLButtonElement | null) => setPanel(node?.closest("[data-tool]") ?? null)}
+        ref={button}
         aria-label={`Model: ${option.value}`}
         title={open ? undefined : option.value}
         className="flex h-8 min-w-0 items-center gap-1 rounded-sm px-1 text-label whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
@@ -48,7 +48,7 @@ function ModelChoice({ agent, option }: { agent: AgentSession; option: Option })
         <ChevronDown className="size-3.5 shrink-0" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} collisionBoundary={panel ?? undefined} className="z-50">
+        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} collisionBoundary={panel} className="z-50">
           <Popover.Popup aria-label="Models" className="w-80 animate-enter rounded-xl bg-card p-menu shadow-float outline-none">
             <div className="flex h-9 items-center gap-2 px-2">
               <Search className="size-3.5 shrink-0 text-muted-foreground" />
