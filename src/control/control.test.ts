@@ -812,7 +812,7 @@ test("the search leads back to the settings page it was opened on, unless someth
   control.closeSearch()
   expect(view()).toEqual({ type: "terminal" })
   control.openSettings()
-  expect(view()).toEqual({ type: "settings", section: "appearance" })
+  expect(view()).toEqual({ type: "settings", section: "shortcuts" })
 })
 
 test("a theme that is being edited is still open after a look at the search", async () => {
@@ -1213,4 +1213,18 @@ test("a server's file is never read from this computer", async () => {
   fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
   const { file } = value(control.openFile("/etc/passwd", { from: login }))
   expect(await control.readFile(file)).toMatchObject({ ok: false, error: { message: "Files on a server can’t be shown yet." } })
+})
+
+test("Settings open on the page that was shown last", async () => {
+  const { control, store } = await open()
+  const section = () => {
+    const { view } = store.getState()
+    return view.type === "settings" ? view.section : undefined
+  }
+  control.openSettings()
+  expect(section()).toBe("appearance")
+  control.openSettings("shortcuts")
+  control.showTerminal()
+  control.openSettings()
+  expect(section()).toBe("shortcuts")
 })

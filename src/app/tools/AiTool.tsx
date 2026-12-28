@@ -3,7 +3,7 @@ import { isValidElement, type KeyboardEvent, memo, type MouseEvent, type ReactNo
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
-import type { Conversation, Entry, Mode, StepState } from "@/ai/assistant"
+import type { Assistant, Conversation, Entry, Mode, StepState } from "@/ai/assistant"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { paneTitle } from "@/control/store"
@@ -32,9 +32,19 @@ export default function AiTool() {
     handOver(event)
     assistant.clear()
   }
+  const control = useControl()
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Keys pressed in a menu bubble up to here too, but not as the sidebar's own.
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
+    event.preventDefault()
+    if (assistant.store.getState().running) assistant.stop()
+    else control.showTerminal()
+  }
+  // A server that is set up while the sidebar is open must not take the keyboard from the settings.
+  const [atOpening] = useState(connected)
   return (
-    <>
+    <div className="contents" onKeyDown={onKeyDown}>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
         <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={startOver}>
           <Plus />
@@ -43,12 +53,12 @@ export default function AiTool() {
       {connected ? (
         <>
           {empty ? <Welcome /> : <Entries />}
-          <Composer />
+          <Composer takesKeys={atOpening} />
         </>
       ) : (
         <Connect />
       )}
-    </>
+    </div>
   )
 }
 
@@ -101,7 +111,13 @@ function doingNow(last: Entry | undefined, away: boolean): { word: string; turns
   return last.state === "waiting" ? { word: "Waiting for you", turns: false } : { word: "Working", turns: true }
 }
 
+/** Where someone had scrolled up to, and the steps they opened, for when the sidebar is back. */
+const places = new WeakMap<Assistant, { asked: number | undefined; id: string; top: number }>()
+const opened = new WeakMap<Assistant, Set<number>>()
+const lastAsked = (entries: Entry[]) => entries.findLast((entry) => entry.type === "user")?.id
+
 function Entries() {
+  const assistant = useAssistant()
   const entries = useConversation((state) => state.entries)
   const running = useConversation((state) => state.running)
   const list = useRef<HTMLDivElement>(null)
@@ -121,8 +137,24 @@ function Entries() {
     observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
+  // From the message field too, as nothing else scrolls the conversation without the pointer.
+  useEffect(() => {
+    const tool = list.current?.closest<HTMLElement>("[data-tool]")
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const turn = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0
+      const field = event.target instanceof HTMLTextAreaElement ? event.target : null
+      const held = event.ctrlKey || event.shiftKey || event.altKey || event.metaKey
+      // A message long enough to scroll keeps these for itself.
+      if (!turn || held || !list.current || (field && field.scrollHeight > field.clientHeight)) return
+      event.preventDefault()
+      if (turn < 0) following.current = false
+      list.current.scrollTop += turn * (list.current.clientHeight - 40)
+    }
+    tool?.addEventListener("keydown", onKeyDown)
+    return () => tool?.removeEventListener("keydown", onKeyDown)
+  }, [])
   // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
-  const asked = entries.findLast((entry) => entry.type === "user")?.id
+  const asked = lastAsked(entries)
   const goToEnd = () => {
     following.current = true
     setAway(false)
@@ -130,7 +162,25 @@ function Entries() {
     if (isSelecting(list.current)) getSelection()?.removeAllRanges()
     list.current.scrollTop = list.current.scrollHeight
   }
-  useLayoutEffect(goToEnd, [asked])
+  useLayoutEffect(() => {
+    const place = places.get(assistant)
+    const at = list.current
+    const entry = place && place.asked === asked && at?.querySelector(`[data-entry="${place.id}"]`)
+    if (!at || !entry) return goToEnd()
+    following.current = false
+    setAway(true)
+    at.scrollTop += entry.getBoundingClientRect().top - at.getBoundingClientRect().top - place.top
+  }, [asked])
+  useLayoutEffect(() => {
+    const at = list.current
+    return () => {
+      if (!at) return
+      const { top } = at.getBoundingClientRect()
+      const first = !following.current && [...at.querySelectorAll<HTMLElement>("[data-entry]")].find((entry) => entry.getBoundingClientRect().bottom > top)
+      if (!first) return void places.delete(assistant)
+      places.set(assistant, { asked: lastAsked(assistant.store.getState().entries), id: first.dataset.entry!, top: first.getBoundingClientRect().top - top })
+    }
+  }, [])
   const last = entries.at(-1)
   const doing = running ? doingNow(last, away) : null
   return (
@@ -157,7 +207,7 @@ function Entries() {
         <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 pt-4 pb-2")}>
           {entries.map((entry) => (
             // Entries out of view are neither laid out nor painted.
-            <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+            <div key={entry.id} data-entry={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
               <EntryView entry={entry} />
             </div>
           ))}
@@ -398,7 +448,15 @@ function Request({ label, detail }: { label: string; detail?: string }) {
 }
 
 function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
-  const [open, setOpen] = useState(false)
+  const assistant = useAssistant()
+  const [open, setOpen] = useState(() => opened.get(assistant)?.has(entry.id) ?? false)
+  const toggle = () => {
+    const steps = opened.get(assistant) ?? new Set<number>()
+    opened.set(assistant, steps)
+    if (open) steps.delete(entry.id)
+    else steps.add(entry.id)
+    setOpen(!open)
+  }
   const { label, detail, state, shared } = entry
   if (state === "waiting") return <Request label={label} detail={detail} />
   const { word, icon } = STATE[state]
@@ -410,7 +468,7 @@ function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
         aria-expanded={more ? open : undefined}
         disabled={!more}
         title={more ? "Show exactly what was done and shared" : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         className="flex h-mini w-full items-center gap-2 rounded-xs text-left text-caption text-muted-foreground enabled:hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
         {icon}
@@ -436,7 +494,7 @@ const MODES: { value: Mode; label: string; detail: string }[] = [
   { value: "full", label: "Full control", detail: "Acts on its own until you stop it" },
 ]
 
-function Composer() {
+function Composer({ takesKeys }: { takesKeys: boolean }) {
   const control = useControl()
   const assistant = useAssistant()
   const draft = useConversation((state) => state.draft)
@@ -445,22 +503,23 @@ function Composer() {
   const model = useApp((state) => state.settings.ai.model)
   const waiting = useConversation((state) => state.entries.some((entry) => entry.type === "step" && entry.state === "waiting"))
   const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => field.current?.focus(), [])
+  useEffect(() => {
+    if (takesKeys) field.current?.focus()
+  }, [])
 
   const [choosing, setChoosing] = useState(false)
   const send = () => {
     if (draft.trim() && !model) setChoosing(true)
-    else void assistant.send(draft)
+    else
+      void assistant.send(draft).then((result) => {
+        if (!result.ok && draft.trim()) control.notify(result.error.message)
+      })
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       if (!event.repeat) send()
-    }
-    if (event.key === "Escape") {
-      if (running) assistant.stop()
-      else control.showTerminal()
     }
   }
   return (

@@ -1,0 +1,171 @@
+import type { DockerSwarm, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
+
+export type Manager = Extract<DockerSwarm, { type: "manager" }>
+export type SwarmKind = "services" | "stacks" | "nodes"
+/** What is open in place of a list. */
+export type Opened = { type: "service" | "node"; id: string } | { type: "stack"; id: string }
+
+export type SwarmRow = {
+  key: string
+  name: string
+  detail: string
+  /** Running of wanted. */
+  count?: string
+  /** Green, peach, or an empty ring for what rests. */
+  tone: "good" | "warn" | "rest"
+  /** Why a task failed or waits. */
+  reason?: string
+  opens?: Opened
+}
+
+/** When ages are counted: the server's time at the look and what passed here since, or `null` when nobody is counting. */
+export type Clock = number | null
+
+/** Docker writes nine digits of a second, and not every web view reads more than three. */
+export const timeOf = (text: string) => Date.parse(text.replace(/(\.\d{3})\d+/, "$1"))
+
+const HOUR = 3_600_000
+const isFailed = ({ state }: SwarmTask) => state === "failed" || state === "rejected"
+const lately = (tasks: SwarmTask[], now: number) => tasks.filter((task) => isFailed(task) && now - timeOf(task.at) < HOUR)
+const isShort = ({ mode, running, wanted }: SwarmService) => mode !== "job" && running < wanted
+
+const UPDATES: Record<string, string> = { updating: "Updating", paused: "Update paused", rollback_started: "Rolling back", rollback_paused: "Rollback paused", rollback_completed: "Rolled back" }
+
+const count = (number: number, one: string, many = `${one}s`) => `${number} ${number === 1 ? one : many}`
+
+function ago(passed: number): string {
+  const seconds = Math.max(0, Math.round(passed / 1000))
+  if (seconds < 60) return `${seconds} s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`
+  return seconds < 86_400 ? `${Math.floor(seconds / 3600)} h` : count(Math.floor(seconds / 86_400), "day")
+}
+
+const STATES: Record<string, string> = { running: "Running", failed: "Failed", rejected: "Refused", shutdown: "Stopped", complete: "Finished", pending: "Waiting", preparing: "Preparing", starting: "Starting", orphaned: "Lost its node", remove: "Being removed" }
+
+export function taskState({ state, at }: SwarmTask, clock: Clock): string {
+  const word = STATES[state] ?? "Starting"
+  const then = timeOf(at)
+  if (Number.isNaN(then)) return word
+  const lasting = ["running", "pending", "preparing", "starting"].includes(state)
+  if (clock === null) return `${word} ${lasting ? "since" : "at"} ${new Date(then).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+  return lasting ? `${word} for ${ago(clock - then)}` : `${word} ${ago(clock - then)} ago`
+}
+
+/** How it stands in a few words, and Docker's own where a task waits, which are long and shown in full. */
+function health(service: SwarmService, tasks: SwarmTask[], now: number): { state: string; reason?: string } {
+  if (service.wanted === 0 && service.mode !== "job") return { state: "Scaled to zero" }
+  const update = service.update && UPDATES[service.update]
+  if (!isShort(service)) return { state: update || (service.mode === "job" ? "Job" : "Running") }
+  const failed = lately(tasks, now).length
+  const waiting = tasks.find((task) => task.wanted === "running" && task.state === "pending")
+  const trouble = failed > 1 ? "A task keeps failing" : failed === 1 ? "A task failed" : waiting ? "A task is waiting" : "Starting"
+  return { state: update ? `${update} · ${trouble}` : trouble, reason: failed === 0 ? (waiting?.reason ?? undefined) : undefined }
+}
+
+const byService = (tasks: SwarmTask[]) => {
+  const found = new Map<string, SwarmTask[]>()
+  for (const task of tasks) found.set(task.service, [...(found.get(task.service) ?? []), task])
+  return found
+}
+
+function serviceRows({ tasks }: Manager, shown: SwarmService[], now: number): SwarmRow[] {
+  const theirs = byService(tasks)
+  return shown.map((service) => {
+    const ports = service.ports.map((port) => port.split(":")[0])
+    const { state, reason } = health(service, theirs.get(service.id) ?? [], now)
+    return {
+      key: service.id,
+      name: service.name,
+      // The state comes first, as the end of a line is what gets cut.
+      detail: [state, ports.length > 0 ? `${ports.length === 1 ? "Port" : "Ports"} ${ports.join(", ")}` : null].filter(Boolean).join(" · "),
+      reason,
+      count: service.mode === "job" ? undefined : `${service.running} of ${service.wanted}`,
+      tone: isShort(service) ? "warn" : service.wanted === 0 ? "rest" : "good",
+      opens: { type: "service", id: service.id },
+    }
+  })
+}
+
+function stackRows({ services }: Manager): SwarmRow[] {
+  const stacks = [...new Set(services.flatMap(({ stack }) => stack ?? []))].sort((a, b) => a.localeCompare(b))
+  return stacks.map((stack) => {
+    const its = services.filter((service) => service.stack === stack)
+    const short = its.filter(isShort).length
+    return {
+      key: stack,
+      name: stack,
+      detail: [count(its.length, "service"), short > 0 ? `${short} short` : null].filter(Boolean).join(" · "),
+      tone: short > 0 ? "warn" : its.every((service) => service.wanted === 0) ? "rest" : "good",
+      opens: { type: "stack", id: stack },
+    }
+  })
+}
+
+function nodeState({ state, availability, unreachable }: SwarmNode): string | null {
+  if (state !== "ready") return state === "down" ? "Down" : "Not answering"
+  if (unreachable) return "The other managers can’t reach it"
+  if (availability === "drain") return "Drained, takes no tasks"
+  return availability === "pause" ? "Paused, takes no new tasks" : null
+}
+
+function nodeRows({ nodes, tasks }: Manager): SwarmRow[] {
+  return nodes.map((node) => {
+    const running = tasks.filter((task) => task.node === node.id && task.state === "running").length
+    const trouble = nodeState(node)
+    return {
+      key: node.id,
+      name: node.name,
+      detail: [node.manager ? (node.leader ? "Manager, leader" : "Manager") : "Worker", trouble, trouble && running === 0 ? null : count(running, "task")].filter(Boolean).join(" · "),
+      tone: node.state !== "ready" || node.unreachable ? "warn" : node.availability === "active" ? "good" : "rest",
+      opens: { type: "node", id: node.id },
+    }
+  })
+}
+
+/** Each replica with what it does now first and what it did before below. */
+export function taskRows({ services, nodes }: Manager, tasks: SwarmTask[], of: "service" | "node", clock: Clock): SwarmRow[] {
+  const serviceNames = new Map(services.map(({ id, name }) => [id, name]))
+  const nodeNames = new Map(nodes.map(({ id, name }) => [id, name]))
+  const named = tasks.map((task) => {
+    const node = nodeNames.get(task.node) ?? ""
+    return { task, node, name: `${serviceNames.get(task.service) ?? "Removed service"}.${task.slot ?? (node || task.id)}` }
+  })
+  named.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || timeOf(b.task.at) - timeOf(a.task.at))
+  return named.map(({ task, node, name }) => ({
+    key: task.id,
+    name,
+    detail: [of === "service" ? node || "No node yet" : null, taskState(task, clock)].filter(Boolean).join(" · "),
+    tone: task.wanted !== "running" ? "rest" : task.state === "running" ? "good" : "warn",
+    reason: task.reason ?? undefined,
+  }))
+}
+
+/** What needs a look, or `null` when nothing does. */
+export function troubleOf({ services, tasks }: Manager, now: number): string | null {
+  const short = services.filter(isShort).length
+  const failed = lately(tasks, now).length
+  const said = [short > 0 ? `${count(short, "service")} ${short === 1 ? "is" : "are"} short` : null, failed > 0 ? `${count(failed, "task")} failed in the last hour` : null]
+  return said.filter(Boolean).join(" · ") || null
+}
+
+const matching = (query: string) => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  return (...texts: string[]) => words.every((word) => texts.some((text) => text.toLowerCase().includes(word)))
+}
+
+/** A list of the swarm. With `troubled`, only the services that need a look. */
+export function swarmRows(swarm: Manager, kind: SwarmKind, query: string, now: number, troubled = false): SwarmRow[] {
+  const matches = matching(query)
+  const theirs = byService(swarm.tasks)
+  const services = swarm.services.filter((service) => !troubled || isShort(service) || lately(theirs.get(service.id) ?? [], now).length > 0)
+  const rows = kind === "services" ? serviceRows(swarm, services, now) : kind === "stacks" ? stackRows(swarm) : nodeRows(swarm)
+  const images = new Map(swarm.services.map(({ id, image }) => [id, image]))
+  return rows.filter((row) => matches(row.name, row.detail, images.get(row.key) ?? ""))
+}
+
+export function stackServices(swarm: Manager, stack: string, now: number): SwarmRow[] {
+  return serviceRows(swarm, swarm.services.filter((service) => service.stack === stack), now)
+}
+
+export const workerNote = (machine: string, managers: string[]) =>
+  `${machine === "this computer" ? "This computer" : machine} is a worker, so it can’t show its swarm.${managers.length > 0 ? ` A manager can: ${managers.join(", ")}.` : ""}`

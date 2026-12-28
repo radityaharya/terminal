@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, fullest, isFull, type History, isSwapping, linePath, percent, remember, SPAN, topOf, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, isFull, type History, isSwapping, linePath, memoryParts, percent, remember, SPAN, topOf, type UsageRow, upFor, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
 
@@ -62,4 +62,14 @@ test("the busiest come first, unless rows have to hold still", () => {
 
 test("small shares keep a decimal", () => {
   expect([percent(0), percent(0.44), percent(9.96), percent(63.4)]).toEqual(["0%", "0.4%", "10%", "63%"])
+})
+
+test("memory is what is used, cache and free, and never less than nothing", () => {
+  expect(memoryParts({ memory: { used: 5, total: 14 }, memoryFree: 2 })).toEqual({ used: 5, cache: 7, free: 2 })
+  expect(memoryParts({ memory: { used: 13, total: 14 }, memoryFree: 9 })).toEqual({ used: 13, cache: 0, free: 1 })
+  expect(memoryParts({ memory: { used: 0, total: 0 }, memoryFree: 0 })).toBeNull()
+})
+
+test("the time since the start is said in one unit", () => {
+  expect([upFor(20), upFor(60), upFor(7199), upFor(86_400), upFor(3_600_000)]).toEqual(["0 minutes", "1 minute", "1 hour", "1 day", "41 days"])
 })

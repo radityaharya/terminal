@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::{Client, Method, Response};
@@ -19,7 +19,11 @@ use ts_rs::TS;
 use crate::guard;
 use crate::share::{CLOSED, Connection, DOCKER, Shares, find_here};
 
+pub mod swarm;
+
 const SOCKET: &str = "/var/run/docker.sock";
+/// How long a connection to Docker waits for the next request. Each new one costs a round trip to a server.
+const IDLE: Duration = Duration::from_secs(15);
 const PROJECT: &str = "com.docker.compose.project";
 const SERVICE: &str = "com.docker.compose.service";
 const LIST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -195,7 +199,18 @@ fn socket_for(host: &str, system: &Path, runtime: Option<&Path>) -> PathBuf {
 }
 
 fn client(socket: &Path) -> Result<Client, String> {
-    Client::builder().unix_socket(socket).build().map_err(|error| error.to_string())
+    static CLIENTS: LazyLock<Mutex<HashMap<PathBuf, Client>>> = LazyLock::new(Mutex::default);
+    let mut clients = guard(&CLIENTS);
+    if let Some(client) = clients.get(socket) {
+        return Ok(client.clone());
+    }
+    // A closed connection's socket is gone, and with its client go the streams that it still held.
+    clients.retain(|socket, _| socket.exists());
+    // A server's own command takes one of the few sessions that ssh allows for every connection kept.
+    let kept = if carried(socket) { 1 } else { 4 };
+    let client = Client::builder().unix_socket(socket).pool_idle_timeout(IDLE).pool_max_idle_per_host(kept).build().map_err(|error| error.to_string())?;
+    clients.insert(socket.to_owned(), client.clone());
+    Ok(client)
 }
 
 fn unreachable(socket: &Path) -> String {
@@ -231,6 +246,32 @@ async fn call(place: &Place, method: Method, path: &str, timeout: Option<Duratio
 async fn list(place: &Place, path: &str) -> Result<Value, String> {
     let response = call(place, Method::GET, path, Some(LIST_TIMEOUT)).await?;
     response.json().await.map_err(|_| "Docker sent something the app can’t read.".into())
+}
+
+/// Whether the server's own command carries the requests, as it can't forward its socket.
+fn carried(socket: &Path) -> bool {
+    socket.extension().is_some_and(|kind| kind == "dial")
+}
+
+/// Several lists at once, as a far server takes a round trip for each. Where the server's own command
+/// carries the requests, each one side by side takes another session, so they go one after another.
+async fn together<const N: usize>(place: &Place, paths: [&'static str; N]) -> Result<[Value; N], String> {
+    let carried = place.server.is_some() && carried(&place.socket);
+    let mut read = Vec::with_capacity(N);
+    if carried {
+        for path in paths {
+            read.push(list(place, path).await?);
+        }
+    } else {
+        let asked = paths.map(|path| {
+            let place = place.clone();
+            spawn(async move { list(&place, path).await })
+        });
+        for one in asked {
+            read.push(one.await.map_err(|error| error.to_string())??);
+        }
+    }
+    read.try_into().map_err(|_| "Docker sent something the app can’t read.".into())
 }
 
 fn text(value: &Value) -> String {
@@ -323,10 +364,7 @@ fn read_state(containers: &Value, images: &Value, volumes: &Value, networks: &Va
 #[tauri::command]
 pub async fn docker_state(shares: State<'_, Shares>, machine: Option<String>) -> Result<DockerState, String> {
     let place = &place(&shares, machine.as_deref()).await?;
-    let containers = list(place, "/containers/json?all=1").await?;
-    let images = list(place, "/images/json").await?;
-    let volumes = list(place, "/volumes").await?;
-    let networks = list(place, "/networks").await?;
+    let [containers, images, volumes, networks] = together(place, ["/containers/json?all=1", "/images/json", "/volumes", "/networks"]).await?;
     Ok(read_state(&containers, &images, &volumes, &networks))
 }
 
@@ -434,8 +472,7 @@ pub async fn docker_act(
         let run = move || {
             // The server's own compose, as its files and settings are there too.
             let Some(server) = server else { return run_compose(&args) };
-            let docker = server.find(&DOCKER)?.unwrap_or_else(|| DOCKER.name.into());
-            let done = server.run_words(&[vec![docker], args].concat(), ACT_TIMEOUT)?;
+            let done = server.run_words(&server.docker_words(&args)?, ACT_TIMEOUT)?;
             if done.ok { Ok(()) } else { Err(last_line(&done.said)) }
         };
         return spawn_blocking(run).await.map_err(|error| error.to_string())?;

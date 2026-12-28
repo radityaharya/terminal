@@ -54,9 +54,8 @@ export function keepTyping(control: Control): () => void {
     if (event.defaultPrevented || !isTyped(event) || !isAway()) return
     goBack()
     const at = document.activeElement
-    // A field gets the letter from the web view. The terminal and Escape in a tool need the press itself, which went elsewhere.
-    const escapes = event.key === "Escape" && event.target instanceof Node && at?.closest("[data-tool]")?.contains(event.target)
-    if (!at || !(escapes || at.closest(".terminal-host")) || event.isComposing || ["Dead", "Process"].includes(event.key)) return
+    // A field gets the letter from the web view. The terminal reads the press itself, which went elsewhere.
+    if (!at?.closest(".terminal-host") || event.isComposing || ["Dead", "Process"].includes(event.key)) return
     event.preventDefault()
     at.dispatchEvent(new KeyboardEvent("keydown", event))
   }

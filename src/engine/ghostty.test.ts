@@ -28,6 +28,7 @@ beforeAll(async () => {
     loadAddon = nothing
     open = nothing
     onData = nothing
+    attachCustomKeyEventHandler = nothing
     onBinary = nothing
     onResize = nothing
     onFontMetricsChange = nothing

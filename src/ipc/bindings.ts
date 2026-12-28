@@ -21,6 +21,11 @@ export type BucketKey = { fingerprint: string, name: string,
  */
 kind: string, encrypted: boolean, };
 
+/**
+ * Bytes per second.
+ */
+export type CardActivity = { name: string, received: number, sent: number, };
+
 export type ChatError = { 
 /**
  * The HTTP status, when the server answered at all.
@@ -124,7 +129,18 @@ builtIn: boolean, project: string | null, usedBy: Array<string>, };
 
 export type DockerState = { containers: Array<DockerContainer>, images: Array<DockerImage>, volumes: Array<DockerVolume>, networks: Array<DockerNetwork>, };
 
+export type DockerSwarm = { "type": "none" } | { "type": "locked" } | { "type": "worker", managers: Array<string>, } | { "type": "broken", error: string, } | { "type": "manager", 
+/**
+ * The server's time, to count ages by.
+ */
+now: string, nodes: Array<SwarmNode>, services: Array<SwarmService>, tasks: Array<SwarmTask>, };
+
 export type DockerVolume = { name: string, driver: string, project: string | null, usedBy: Array<string>, };
+
+/**
+ * Bytes per second, and the percent of the time it had something to do.
+ */
+export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
 export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
 
@@ -331,6 +347,48 @@ saved: boolean,
  */
 refused: boolean, };
 
+export type SwarmNode = { id: string, name: string, manager: boolean, leader: boolean, 
+/**
+ * active, pause or drain.
+ */
+availability: string, 
+/**
+ * ready, down, unknown or disconnected.
+ */
+state: string, 
+/**
+ * A manager that the others can't reach.
+ */
+unreachable: boolean, address: string, };
+
+export type SwarmService = { id: string, name: string, stack: string | null, image: string, 
+/**
+ * replicated, global or job.
+ */
+mode: string, wanted: number, running: number, ports: Array<string>, 
+/**
+ * How the last update or rollback stands, such as updating or rollback_completed.
+ */
+update: string | null, };
+
+export type SwarmTask = { id: string, service: string, 
+/**
+ * Which replica it is. A service on every node has none.
+ */
+slot: number | null, node: string, 
+/**
+ * What it is meant to be, such as running or shutdown.
+ */
+wanted: string, state: string, 
+/**
+ * When it came into this state, by the server's clock, as RFC 3339.
+ */
+at: string, 
+/**
+ * Why it failed or waits, in Docker's words.
+ */
+reason: string | null, };
+
 /**
  * What the first sync would do, in numbers.
  */
@@ -362,11 +420,27 @@ export type SystemSample = {
 /**
  * Percent of all cores together, as everywhere in here.
  */
-cpu: number, cores: number, memory: Space, swap: Space, disks: Array<Disk>, 
+cpu: number, cores: number, 
+/**
+ * Percent of each core by itself, in the machine's own order.
+ */
+coreShares: Array<number>, 
+/**
+ * Programs running or waiting, on average over 1, 5 and 15 minutes.
+ */
+load: [number, number, number] | null, 
+/**
+ * Seconds since the machine started.
+ */
+uptime: number | null, memory: Space, 
+/**
+ * Memory that holds nothing. What is neither used nor free is cache.
+ */
+memoryFree: number, swap: Space, disks: Array<Disk>, 
 /**
  * Bytes per second, over all disks and all network cards.
  */
-diskRead: number, diskWritten: number, received: number, sent: number, processes: Array<Process>, };
+diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, };
 
 export type TabLayout = "top" | "left";
 

@@ -5,6 +5,7 @@ import { currentMatch, matchColor } from "@/theme/theme"
 import { singleClick } from "./click"
 import { fileLinks } from "./fileLinks"
 import { InputQueue } from "./input"
+import { isShiftEnter, NEW_LINE } from "./newline"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
 /** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
@@ -119,6 +120,8 @@ class GhosttyPane implements PaneEngine {
   private toldOfShift = false
   private cancelOpen?: () => void
   private clickTime?: Promise<number>
+  /** zsh has said that its prompt is open. */
+  private atPrompt = false
 
   constructor(
     private readonly pane: string,
@@ -162,6 +165,15 @@ class GhosttyPane implements PaneEngine {
     terminal.registerLinkProvider(fileLinks(terminal, this.hooks.files, this.openFile))
     this.write(HIDE_CURSOR)
     terminal.onData((data) => this.receiveInput(data))
+    // Only there does Shift+Enter differ from Enter, without the program asking for it.
+    terminal.attachCustomKeyEventHandler((event) => {
+      const asked = terminal.wasmTerm?.getKittyKeyboardFlags() || terminal.wasmTerm?.getModifyOtherKeys()
+      if (!this.atPrompt || asked || !isShiftEnter(event)) return true
+      event.preventDefault()
+      event.stopPropagation()
+      terminal.input(NEW_LINE, true)
+      return false
+    })
     terminal.onBinary((data) => this.input.add(Uint8Array.from(data, (char) => char.charCodeAt(0))))
     terminal.onResize(() => this.sendSize())
     terminal.onFontMetricsChange(() => this.queueFit())
@@ -279,6 +291,7 @@ class GhosttyPane implements PaneEngine {
     await this.ready
     if (this.disposed) return
     this.unacknowledged = 0
+    this.atPrompt = false
     this.input.clear()
     this.ended = false
     this.write(SHOW_CURSOR)
@@ -297,6 +310,7 @@ class GhosttyPane implements PaneEngine {
   private end() {
     this.running = false
     this.ended = true
+    this.atPrompt = false
     this.write(HIDE_CURSOR)
   }
 
@@ -312,6 +326,7 @@ class GhosttyPane implements PaneEngine {
     if (this.disposed) return
     if ("event" in message) {
       if (message.event.type === "exited") this.end()
+      if (message.event.type === "line") this.atPrompt = message.event.line !== "none"
       this.hooks.session(message.event)
       return
     }
