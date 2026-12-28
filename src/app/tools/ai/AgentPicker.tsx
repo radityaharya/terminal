@@ -46,6 +46,7 @@ export function AgentStart({ agent }: { agent: AgentSession }) {
   const home = useApp((state) => state.home)
   const phase = useStore(agent.store, (state) => state.phase)
   const earlier = useStore(agent.store, (state) => state.earlier)
+  const noUndo = useStore(agent.store, (state) => state.noUndo)
   return (
     <Start>
       <div>
@@ -64,6 +65,7 @@ export function AgentStart({ agent }: { agent: AgentSession }) {
           </Button>
         </div>
       </div>
+      {noUndo !== null && <p className="text-caption text-muted-foreground">Undo isn’t available here: {noUndo}.</p>}
       {phase === "ready" && earlier.length > 0 && (
         <div className="flex w-full flex-col gap-1 text-left">
           <p className="text-caption text-muted-foreground">Earlier in this folder</p>

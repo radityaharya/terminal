@@ -28,6 +28,8 @@ kind: string, encrypted: boolean, };
  */
 export type CardActivity = { name: string, received: number, sent: number, };
 
+export type ChangeKind = "added" | "changed" | "removed";
+
 export type ChatError = { 
 /**
  * The HTTP status, when the server answered at all.
@@ -144,7 +146,21 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
-export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+export type Encoding = "utf8" | "utf8Bom" | "utf16Le" | "utf16Be" | "windows1252";
+
+export type FileChange = { 
+/**
+ * From the folder.
+ */
+path: string, kind: ChangeKind, 
+/**
+ * Both missing for a file that is binary or too long to show.
+ */
+before: string | null, after: string | null, undo: boolean, };
+
+export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+
+export type FileSave = { "type": "saved", version: string, } | { "type": "changed" } | { "type": "gone" } | { "type": "inPlace", reason: string, } | { "type": "failed", reason: string, };
 
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**

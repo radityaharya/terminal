@@ -2,7 +2,7 @@ import { create } from "zustand"
 import type { Control } from "@/control/control"
 import type { Backend } from "@/ipc/backend"
 import { OPENCODE } from "./agents"
-import { AgentSession, type StartAgent } from "./session"
+import { AgentSession, type Keeper, type StartAgent } from "./session"
 
 export type Chats = {
   /** Which conversation the sidebar shows: the app's own, or the one with a coding agent. */
@@ -41,10 +41,22 @@ export class AgentChats {
   open(folder: string) {
     const before = this.store.getState().agent
     before?.close()
-    const agent = new AgentSession(OPENCODE, folder, this.start, "1")
+    const agent = new AgentSession(OPENCODE, folder, this.start, "1", this.keeper())
     agent.setDraft(before?.store.getState().draft ?? "")
     this.store.setState({ agent })
     void agent.open()
+  }
+
+  private keeper(): Keeper {
+    const id = `undo-${Date.now()}-${++this.started}`
+    const backend = this.backend
+    return {
+      start: (folder) => backend.startUndo(id, folder),
+      take: () => backend.takePicture(id),
+      changes: (before, after) => backend.pictureChanges(id, before, after),
+      undo: (before, after, path) => backend.undoFile(id, before, after, path),
+      end: () => void backend.endUndo(id),
+    }
   }
 
   async chooseFolder() {

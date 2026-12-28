@@ -1,5 +1,44 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, AgentEvent, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
+import type {
+  AgentEvent,
+  BucketKey,
+  ChatEvent,
+  ChatRequest,
+  ContainerUsage,
+  Current,
+  DockerAction,
+  DockerEvent,
+  DockerKind,
+  DockerState,
+  DockerSwarm,
+  Encoding,
+  FileChange,
+  FileRead,
+  FileSave,
+  Imported,
+  LocalKey,
+  Model,
+  PaneSize,
+  ProcessDetail,
+  ProcessRef,
+  SavedTabs,
+  ServiceChange,
+  SessionEvent,
+  SessionRequest,
+  Settings,
+  SetupCode,
+  SetupStep,
+  Stamp,
+  Startup,
+  SwarmTask,
+  SyncPreview,
+  SyncStatus,
+  SystemSample,
+  Theme,
+  ZellijAction,
+  ZellijOutcome,
+  ZellijState,
+} from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -66,6 +105,8 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
+  writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Within this many milliseconds, a second click makes a double click. */
   doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
@@ -80,6 +121,13 @@ export interface Backend {
   startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
   writeAgent(id: string, line: string): Promise<void>
   closeAgent(id: string): Promise<void>
+  /** Starts a place for pictures of the folder. It rejects, saying why, when there can be none. */
+  startUndo(id: string, folder: string): Promise<void>
+  takePicture(id: string): Promise<string>
+  pictureChanges(id: string, before: string, after: string): Promise<FileChange[]>
+  /** It rejects when the file is newer than the picture after. */
+  undoFile(id: string, before: string, after: string, path: string): Promise<void>
+  endUndo(id: string): Promise<void>
   /** The folder the user picks, or null when they change their mind. */
   chooseFolder(start: string): Promise<string | null>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
@@ -142,6 +190,7 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
@@ -151,6 +200,11 @@ export const tauriBackend: Backend = {
   startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
   writeAgent: (id, line) => invoke("write_agent", { id, line }),
   closeAgent: (id) => invoke("close_agent", { id }),
+  startUndo: (id, folder) => invoke("start_undo", { id, folder }),
+  takePicture: (id) => invoke("take_picture", { id }),
+  pictureChanges: (id, before, after) => invoke("picture_changes", { id, before, after }),
+  undoFile: (id, before, after, path) => invoke("undo_file", { id, before, after, path }),
+  endUndo: (id) => invoke("end_undo", { id }),
   chooseFolder: (start) => invoke("choose_folder", { start }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
