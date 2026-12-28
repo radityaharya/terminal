@@ -24,6 +24,9 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   const [query, setQuery] = useState("")
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  const paper = useRef<HTMLDivElement>(null)
+  /** Lines go on past the right edge. */
+  const [cut, setCut] = useState(false)
 
   // A log ends with its container. One that is up at a later look has started again, however short the break was.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new look can tell.
@@ -63,6 +66,16 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
     if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
   }, [version, wanted, lines.length])
 
+  const look = (at: HTMLElement) => setCut(at.scrollWidth - at.scrollLeft - at.clientWidth > 1)
+  useLayoutEffect(() => {
+    const at = list.current
+    if (!at || !paper.current) return
+    const observer = new ResizeObserver(() => look(at))
+    observer.observe(at)
+    observer.observe(paper.current)
+    return () => observer.disconnect()
+  }, [])
+
   const total = book.current.lines.length
   const over = ended && (ended.error ?? (up ? null : "The container isn’t running."))
   return (
@@ -70,26 +83,31 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
       <SearchField label="Search the log" value={query} onChange={setQuery}>
         {wanted && <span className="shrink-0 font-mono text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
       </SearchField>
-      <div
-        ref={list}
-        role="log"
-        aria-label={`Log of ${container.name}`}
-        tabIndex={0}
-        onScroll={({ currentTarget: at }) => {
-          following.current = at.scrollHeight - at.scrollTop - at.clientHeight < LINE
-        }}
-        className="corner-scrollbar min-h-0 flex-1 overflow-auto px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <div style={{ height: virtual.getTotalSize(), width: `max(100%, ${longest}ch)` }} className="relative">
-          {/* Moved as one, so that lines follow each other as text and are copied as lines. */}
-          <div style={{ transform: `translateY(${shown[0]?.start ?? 0}px)` }} className="absolute top-0 left-0">
-            {shown.map(({ index }) => (
-              <div key={index} data-line className="whitespace-pre">
-                <Line text={lines[index]} wanted={wanted} />
-              </div>
-            ))}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={list}
+          role="log"
+          aria-label={`Log of ${container.name}`}
+          tabIndex={0}
+          onScroll={({ currentTarget: at }) => {
+            following.current = at.scrollHeight - at.scrollTop - at.clientHeight < LINE
+            look(at)
+          }}
+          className="corner-scrollbar min-h-0 flex-1 overflow-x-auto overflow-y-scroll px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <div ref={paper} style={{ height: virtual.getTotalSize(), width: `max(100%, ${longest}ch)` }} className="relative">
+            {/* Moved as one, so that lines follow each other as text and are copied as lines. */}
+            <div style={{ transform: `translateY(${shown[0]?.start ?? 0}px)` }} className="absolute top-0 left-0">
+              {shown.map(({ index }) => (
+                <div key={index} data-line className="whitespace-pre">
+                  <Line text={lines[index]} wanted={wanted} />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
+        {/* Beside both scrollbars, which are 8px wide. */}
+        {cut && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-2 bottom-2 w-7 bg-linear-to-l from-background to-transparent" />}
       </div>
       {(over || total === 0 || (wanted && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
