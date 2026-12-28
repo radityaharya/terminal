@@ -272,13 +272,20 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
   }
   const close = () => show(null)
 
+  /** The question takes the focus, so it comes back afterwards. */
+  const ask = async (question: Parameters<typeof control.ask>[0]) => {
+    const focused = document.activeElement
+    const accepted = await control.ask(question)
+    if (focused instanceof HTMLElement) focused.focus()
+    return accepted
+  }
   const joinAgain = async () => {
     const result = await run((sync) => sync.connectAgain())
     if (result.ok) onJoin(result.value)
   }
   const turnOff = async () => {
     const question = { title: "Turn off sync on this computer?", detail: "Your profiles, settings and keys stay here, and the synced data stays in the bucket.", confirm: "Turn off", safe: true }
-    if (await control.ask(question)) control.report(await control.withSync((sync) => sync.turnOff()))
+    if (await ask(question)) control.report(await control.withSync((sync) => sync.turnOff()))
   }
   const startOver = async (passphrase: string) => {
     const question = {
@@ -287,7 +294,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
       confirm: "Start over",
       safe: true,
     }
-    if (!(await control.ask(question))) return
+    if (!(await ask(question))) return
     const result = await run((sync) => sync.startOver(passphrase))
     if (result.ok) close()
   }
@@ -345,14 +352,31 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
 }
 
 function Item({ label, detail, button, onClick, children }: { label: string; detail: string; button: string; onClick(): void; children?: ReactNode }) {
+  const view = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const open = Boolean(children)
+  useEffect(() => {
+    if (!open) return
+    view.current?.scrollIntoView({ block: "nearest" })
+    // What had the focus in there is gone by then. Another part that opened has it already.
+    return () => {
+      if (document.activeElement === document.body) toggle.current?.focus()
+    }
+  }, [open])
   return (
-    <div className="border-b last:border-b-0">
+    <div
+      ref={view}
+      className="scroll-my-3 border-b last:border-b-0"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && event.target instanceof HTMLInputElement) onClick()
+      }}
+    >
       <div className={cn(rowClass, "justify-between gap-5 border-b-0")}>
         <div className="min-w-0">
           <p className="text-ui">{label}</p>
           <p className="text-caption text-muted-foreground">{detail}</p>
         </div>
-        <Button variant="outline" aria-label={`${button}: ${label}`} onClick={onClick}>
+        <Button ref={toggle} variant="outline" aria-label={`${button}: ${label}`} onClick={onClick}>
           {button}
         </Button>
       </div>
@@ -380,7 +404,7 @@ function Token({ onDone }: { onDone(): void }) {
       }}
     >
       <div className="flex gap-2">
-        <Input type="password" aria-label="New API token" placeholder="New token" autoFocus value={token} onChange={(event) => setToken(event.target.value)} />
+        <Input data-unsaved type="password" aria-label="New API token" placeholder="New token" autoFocus value={token} onChange={(event) => setToken(event.target.value)} />
         <Button type="submit" disabled={busy || !token.trim()}>
           {busy ? "Checking…" : "Use token"}
         </Button>
