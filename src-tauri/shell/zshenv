@@ -40,12 +40,9 @@ if [[ -o interactive ]]; then
     zle -N _terminal-select-copy _terminal_copy
     zle -N _terminal-select-take _terminal_take
     bindkey '^[[7777;1~' _terminal-select-copy '^[[7777;2~' _terminal-select-take
-    # Programs can tell these keys apart, but zsh would type the end of their codes.
+    # At this prompt the app sends a code for Shift+Enter, to tell it from Enter.
     zle -N _terminal-newline _terminal_newline
     [[ $(bindkey '^[[27;2;13~') == *undefined-key ]] && bindkey '^[[27;2;13~' _terminal-newline
-    for key widget in '^[[27;5;13~' '^M' '^[[27;6;13~' '^M' '^[[109;5u' '^M' '^[[105;5u' '^I'; do
-      [[ $(bindkey $key) == *undefined-key ]] && bindkey -s $key $widget
-    done
     # Plugins may wrap these later under other names, so each function knows its own.
     # They also take a copy of a builtin for one, so only your own widgets are copied.
     typeset -gA _terminal_own

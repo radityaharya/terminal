@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { ACTION_IDS, type ActionId, isUseful } from "./actions"
+import { ACTION_IDS, type ActionId, isUseful, reasonAgainst } from "./actions"
 import { createAppStore, type Tab } from "./store"
 
 const single: Tab = { id: "a", name: null, root: { type: "pane", id: "p" }, activePane: "p", maximized: null }
@@ -20,4 +20,15 @@ test("the list of commands offers only what can do something", () => {
   const beside = { ...createAppStore().getState(), tabs: [single], activeTab: "a", tool: "monitor" as const }
   expect(isUseful("togglePin", beside)).toBe(true)
   expect(many.some((id) => /^tab\d/.test(id))).toBe(false)
+})
+
+test("an action that can't do anything now says why", () => {
+  const state = { ...createAppStore().getState(), tabs: [split, single], activeTab: "b" }
+  expect(reasonAgainst("moveTabLeft", state)).toBe("This is already the first tab.")
+  expect(reasonAgainst("moveTabRight", state)).toBeUndefined()
+  expect(reasonAgainst("moveTabRight", { ...state, activeTab: "a" })).toBe("This is already the last tab.")
+  expect(reasonAgainst("widenPane", state)).toBeUndefined()
+  expect(reasonAgainst("heightenPane", state)).toBe("No pane is above or below this one.")
+  expect(reasonAgainst("resetZoom", state)).toBe("The text is at its normal size.")
+  expect(reasonAgainst("resetZoom", { ...state, zoom: 1 })).toBeUndefined()
 })

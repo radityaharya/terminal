@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Import, X } from "lucide-react"
-import { type ReactNode, useEffect, useId, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
@@ -32,9 +32,17 @@ const SECTIONS: Record<SettingsSection, string> = {
   sync: "Sync",
 }
 
+/** Where the page shown last was scrolled to, until the app closes. */
+let place = { section: "", top: 0 }
+
 export default function SettingsView({ section }: { section: SettingsSection }) {
   const control = useControl()
   const view = useRef<HTMLDivElement>(null)
+  const page = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (place.section !== section) place = { section, top: 0 }
+    else if (page.current) page.current.scrollTop = place.top
+  }, [section])
   // The view itself takes the focus, so the first Tab shows where it is and a click shows no ring.
   useEffect(() => {
     if (!view.current?.contains(document.activeElement)) view.current?.focus()
@@ -85,7 +93,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
         </div>
       </header>
       {/* What has the focus scrolls to below the part that stays at the top. */}
-      <div key={section} className="soft-edges min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 [--above:12px] [--below:28px] has-data-pinned:scroll-pt-28">
+      <div key={section} ref={page} onScroll={(event) => (place.top = event.currentTarget.scrollTop)} className="soft-edges min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 [--above:12px] [--below:28px] has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>

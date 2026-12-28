@@ -1,3 +1,4 @@
+import type { Pane } from "@/control/store"
 export type Findable = {
   group: string
   label: string
@@ -8,6 +9,8 @@ export type Findable = {
   asides?: string[]
   /** It stands in its own group as well, so a search leaves this one out. */
   again?: boolean
+  /** The detail ends in a note, which gets only the room the name leaves. */
+  noted?: boolean
 }
 
 /**
@@ -175,10 +178,28 @@ export function placeIn({ server, cwd }: Omit<Inside, "title">, home: string): s
 
 const unique = (names: (string | null)[]) => [...new Set(names)].filter((name) => name !== null)
 
-/** What a tab shows beside its name: what tells its panes apart, its server, or the folder when another tab has the same name. */
-export function describeTabs(tabs: { label: string; panes: Inside[] }[], home: string): Pick<Findable, "detail" | "asides">[] {
+type State = { state: Pane["state"]; commandRunning: boolean; failed: number | null }
+
+/** How the panes of a tab are doing, in a few words. */
+export function tabNote(panes: State[], inUse: boolean): string {
+  const failed = panes.find((pane) => pane.failed !== null)?.failed
+  const state = panes.some((pane) => pane.state === "ended")
+    ? "Ended"
+    : panes.some((pane) => pane.state === "connecting")
+      ? "Connecting"
+      : panes.some((pane) => pane.commandRunning)
+        ? "Running"
+        : failed != null && `Exit code ${failed}`
+  return [inUse && "In use", state].filter(Boolean).join(", ")
+}
+
+/**
+ * What a tab shows beside its name: what tells its panes apart, its server, or the folder when another tab has the same name.
+ * Tabs of one name also show their `note`.
+ */
+export function describeTabs(tabs: { label: string; panes: Inside[]; note?: string }[], home: string): Pick<Findable, "detail" | "asides" | "noted">[] {
   const places = tabs.map(({ panes }) => unique(panes.map((pane) => placeIn(pane, home))))
-  return tabs.map(({ label, panes }, index) => {
+  const about = tabs.map(({ label, panes }, index): Pick<Findable, "detail" | "asides"> => {
     const titles = unique(panes.map(({ title }) => title))
     const asides = titles.filter((title) => !label.includes(title))
     const differing = [titles, places[index]].find((names) => names.length > 1)
@@ -188,5 +209,10 @@ export function describeTabs(tabs: { label: string; panes: Inside[] }[], home: s
     if (!place || (remote ? label.includes(place) : label.endsWith(place))) return { asides }
     const hasTwin = tabs.some((other, at) => at !== index && other.label === label && places[at][0] !== place)
     return remote || hasTwin ? { detail: place, asides } : { asides: unique([...asides, place]) }
+  })
+  return about.map((shown, index) => {
+    const { label, note } = tabs[index]
+    if (!note || !tabs.some((other, at) => at !== index && other.label === label)) return shown
+    return { ...shown, detail: [shown.detail, note].filter(Boolean).join(", "), noted: true }
   })
 }

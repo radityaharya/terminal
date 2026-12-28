@@ -123,6 +123,12 @@ export function setRatio(node: LayoutNode, split: string, ratio: number, room?: 
 }
 
 /** Grows a pane by a share of the tab, or shrinks it, by moving its nearest divider. */
+/** Whether a divider of this direction has the pane on one of its sides. */
+export function isDivided(node: LayoutNode, target: string, direction: Direction): boolean {
+  if (node.type === "pane" || !paneIds(node).includes(target)) return false
+  return node.direction === direction || isDivided(node.first, target, direction) || isDivided(node.second, target, direction)
+}
+
 export function growPane(
   node: LayoutNode,
   target: string,

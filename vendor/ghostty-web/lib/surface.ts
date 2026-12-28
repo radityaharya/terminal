@@ -5,6 +5,7 @@
  * owns interaction, application policy and notification delivery.
  */
 import type { GhosttyTerminal, KeyEncoder } from './ghostty';
+import { plainKey } from './plain-keys';
 import { activeStart } from './terminal/viewport';
 import { Key, KeyAction, KeyEncoderOption, type KeyEvent, Mods } from './types';
 import type { NativeSearch } from './vt/bridge';
@@ -520,7 +521,7 @@ export class Surface {
     // A lone modifier stays browser-owned unless the protocol reports it.
     const effect: InputEffect = !key.modifier || bytes.length ? 'consumed' : 'ignored';
     if (effect === 'consumed') key.consume('encoder');
-    const data = new TextDecoder().decode(bytes);
+    const data = plainKey(new TextDecoder().decode(bytes), key.event, this.terminal);
     if (!data || !this.host.inputEnabled()) return effect;
     const lifetime = this.focusLifetime;
     if (!this.prepareInput(key.modifier ? 'modifier' : release ? 'report' : 'text')) return effect;
