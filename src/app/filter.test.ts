@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTab, filterItems, paneSought, withLastUsed } from "./filter"
+import { describeTabs, filterItems, marksOf, paneSought, withLastUsed } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -43,15 +43,33 @@ test("one wrong, swapped or extra letter still finds a name", () => {
   expect(found("xy")).toEqual([])
 })
 
-test("a tab is told apart by its panes, its server or its folder", () => {
-  const pane = (title: string, cwd: string | null = null, server: string | null = null) => ({ title, cwd, server })
-  expect(describeTab("web", [pane("web"), pane("logs")], "/home/me")).toBe("2 panes: web, logs")
-  expect(describeTab("vim", [pane("vim", "/home/me/notes")], "/home/me")).toBe("~/notes")
-  expect(describeTab("vim", [pane("vim", "/home/meadow")], "/home/me")).toBe("/home/meadow")
-  expect(describeTab("~/notes", [pane("~/notes", "/home/me/notes")], "/home/me")).toBeUndefined()
-  expect(describeTab("vim", [pane("vim", "/srv", "atlas")], "/home/me")).toBe("atlas")
-  expect(describeTab("/usr", [pane("/usr", "/")], "/home/me")).toBe("/")
-  expect(describeTab("atlas", [pane("atlas", null, "atlas")], "/home/me")).toBeUndefined()
+const pane = (title: string, cwd: string | null = null, server: string | null = null) => ({ title, cwd, server })
+const details = (...tabs: [string, ...ReturnType<typeof pane>[]][]) =>
+  describeTabs(tabs.map(([label, ...panes]) => ({ label, panes })), "/home/me").map(({ detail }) => detail)
+
+test("a tab shows what tells its panes apart, and nothing when they are alike", () => {
+  const home = pane("~", "/home/me")
+  expect(details(["web", pane("web"), pane("logs")])).toEqual(["2 panes: web, logs"])
+  expect(details(["web", home, home, home])).toEqual([undefined])
+  expect(details(["web", home, home, pane("vim")])).toEqual(["3 panes: ~, vim"])
+  expect(details(["web", pane("vim", "/srv"), pane("vim", "/home/me/notes")])).toEqual(["2 panes: /srv, ~/notes"])
+})
+
+test("a tab shows its server, and its folder only beside another tab of that name", () => {
+  expect(details(["vim", pane("vim", "/home/me/notes")])).toEqual([undefined])
+  expect(details(["vim", pane("vim", "/home/me/notes")], ["vim", pane("vim", "/home/meadow")])).toEqual(["~/notes", "/home/meadow"])
+  expect(details(["vim", pane("vim", "/srv")], ["vim", pane("vim", "/srv")])).toEqual([undefined, undefined])
+  expect(details(["~", pane("~", "/home/me")], ["~", pane("~", "/srv")])).toEqual([undefined, "/srv"])
+  expect(details(["vim", pane("vim", "/srv", "atlas")])).toEqual(["atlas"])
+  expect(details(["atlas", pane("atlas", null, "atlas")])).toEqual([undefined])
+})
+
+test("a folder that isn't shown is still found, and then it shows", () => {
+  const [about] = describeTabs([{ label: "logs", panes: [pane("vim", "/home/me/notes")] }], "/home/me")
+  const tab = { ...item("logs", "Open"), ...about }
+  expect(filterItems([tab], "notes").map(({ detail }) => detail)).toEqual(["~/notes"])
+  expect(filterItems([tab], "vim").map(({ detail }) => detail)).toEqual(["vim"])
+  expect(filterItems([tab], "logs").map(({ detail }) => detail)).toEqual([undefined])
 })
 
 test("names in other scripts are found as they are typed", () => {
@@ -75,9 +93,39 @@ test("a search for another pane of a tab finds that pane", () => {
   expect(paneSought("birch", panes, "a", "birch")).toBeUndefined()
 })
 
-test("the last used commands come first, once, and are still found by their group", () => {
+test("the last used commands come first and stay in their group, but a search finds them once", () => {
   const all = [{ id: "a", ...item("Split", "Panes") }, { id: "b", ...item("Clear", "Terminal") }, { id: "c", ...item("Find", "Terminal") }]
   const list = withLastUsed(all, ["c", "gone", "a"])
-  expect(list.map(({ id, group }) => [id, group])).toEqual([["c", "Last used"], ["a", "Last used"], ["b", "Terminal"]])
-  expect(filterItems(list, "terminal").map(({ id }) => id)).toEqual(["c", "b"])
+  expect(list.map(({ id, group }) => [id, group])).toEqual([["last-c", "Last used"], ["last-a", "Last used"], ["a", "Panes"], ["b", "Terminal"], ["c", "Terminal"]])
+  expect(filterItems(list, " ")).toEqual(list)
+  for (const query of ["find", "fnd", "fidn"]) expect(filterItems(list, query).map(({ id }) => id)).toEqual(["c"])
+})
+
+test("the letters that were found are marked, as they are written in the name", () => {
+  const marked = (label: string, query: string, detail?: string) => {
+    const marks = marksOf({ ...item(label), detail }, query)
+    const cut = (text: string, ranges: [number, number][]) => ranges.map(([from, to]) => text.slice(from, to))
+    return [...cut(label, marks.label), ...cut(detail ?? "", marks.detail)]
+  }
+  expect(marked("media", "ed")).toEqual(["ed"])
+  expect(marked("Split and drag down", "spl d")).toEqual(["Spl", "d"])
+  expect(marked("feed-db", "db")).toEqual(["db"])
+  expect(marked("media", "med", "dev@media.test")).toEqual(["med"])
+  expect(marked("media", "med dev", "dev@media.test")).toEqual(["med", "dev"])
+  expect(marked("media", "servers")).toEqual([])
+  expect(marked("media", "")).toEqual([])
+  // Forgiving: some letters missing, wrong, too many or swapped.
+  expect(marked("meadow", "mdow")).toEqual(["m", "dow"])
+  expect(marked("atlas", "atkas")).toEqual(["at", "as"])
+  expect(marked("atlas", "attlas")).toEqual(["atlas"])
+  expect(marked("atlas", "atlsa")).toEqual(["atlas"])
+  expect(marked("nas at home", "nas hoem")).toEqual(["nas", "home"])
+  // Other scripts.
+  expect(marked("Zu\u0308rich", "zur")).toEqual(["Zu\u0308r"])
+  expect(marked("ﬁle", "f")).toEqual(["ﬁ"])
+  expect(marked("ﾊﾞｯｸｱｯﾌﾟ", "バック")).toEqual(["ﾊﾞｯｸ"])
+  expect(marked("バックアップ", "ﾊﾞｯｸ")).toEqual(["バック"])
+  expect(marked("서울", "서우")).toEqual(["서울"])
+  expect(marked("🚀 launch pad", "🚀lpad")).toEqual(["🚀", "l", "pad"])
+  expect(marked("خادم الاختبار", "خـا")).toEqual(["خادم"])
 })

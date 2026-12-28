@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
-import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
@@ -8,7 +8,7 @@ import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTab, type Findable, filterItems, paneSought, withLastUsed } from "./filter"
+import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -55,20 +55,24 @@ export function Switcher() {
         hint: "Enter starts the import",
         run: () => void importFromTabby(control),
       })
+    const described = tabs.map((tab) => ({
+      label: tabTitle(tab, { panes, settings }),
+      panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []).map((pane) => ({ id: pane.id, title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })),
+    }))
+    const about = describeTabs(described, home)
     for (const [index, tab] of tabs.entries()) {
       const profile = profileOf(settings, panes[tab.activePane]?.profile ?? null)
-      const label = tabTitle(tab, { panes, settings })
-      const inside = paneIds(tab.root).flatMap((id) => panes[id] ?? [])
+      const { label, panes: inside } = described[index]
       list.push({
         id: tab.id,
         group: "Open",
         label,
-        detail: describeTab(label, inside.map((pane) => ({ title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })), home),
+        ...about[index],
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
         run: (_, query) => {
-          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: paneTitle(pane, settings) })), tab.activePane, query)
+          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: `${pane.title} ${placeIn(pane, home) ?? ""}` })), tab.activePane, query)
           control.showTerminal()
           if (pane) control.focusPane(pane)
           else control.focusTab(tab.id)
@@ -159,13 +163,16 @@ export function Commands() {
   const [first] = useState(lastUsed)
   const list = useMemo(
     () =>
-      withLastUsed(items, first).map((item): Item => ({
-        ...item,
-        run: (split, query) => {
-          lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
-          item.run(split, query)
-        },
-      })),
+      withLastUsed(
+        items.map((item): Item => ({
+          ...item,
+          run: (split, query) => {
+            lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
+            item.run(split, query)
+          },
+        })),
+        first,
+      ),
     [items, first],
   )
   return <Palette label="Commands" placeholder="Search commands" items={list} />
@@ -184,6 +191,21 @@ function findOrigin(tab: string | null): Origin {
   return origin
 }
 
+/** A text with the letters underlined that the search found. */
+function Marked({ text, ranges }: { text: string; ranges: Range[] }) {
+  return (
+    <>
+      {ranges.map(([from, to], index) => (
+        <Fragment key={from}>
+          {text.slice(ranges[index - 1]?.[1] ?? 0, from)}
+          <mark className="bg-transparent underline decoration-muted-foreground underline-offset-2">{text.slice(from, to)}</mark>
+        </Fragment>
+      ))}
+      {text.slice(ranges.at(-1)?.[1] ?? 0)}
+    </>
+  )
+}
+
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
@@ -195,7 +217,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const input = useRef<HTMLInputElement>(null)
   const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
-  const shown = useMemo(() => filterItems(items, query), [items, query])
+  const shown = useMemo(() => filterItems(items, query).map((item) => ({ ...item, marks: marksOf(item, query) })), [items, query])
   const known = shown.findIndex((item) => item.id === selected.id)
   const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
 
@@ -221,16 +243,19 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }
 
   // A text that is cut in its row stands in full below the list, where it moves no row.
-  const [cut, setCut] = useState(false)
+  const [labelCut, setLabelCut] = useState(false)
+  const [detailCut, setDetailCut] = useState(false)
   useLayoutEffect(() => {
     const texts = list.current?.querySelectorAll("[aria-selected=true] > .truncate") ?? []
-    setCut([...texts].some((text) => text.scrollWidth > text.clientWidth))
+    const [label = false, detail = false] = [...texts].map((text) => text.scrollWidth > text.clientWidth)
+    setLabelCut(label)
+    setDetailCut(detail)
   }, [shown, current])
 
   // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
-  }, [selected, cut])
+  }, [selected, labelCut, detailCut])
 
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
@@ -265,7 +290,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           finalFocus={false}
           // A press on the list or its scrollbar would leave the next letters without a field.
           onFocus={(event) => event.target !== input.current && input.current?.focus()}
-          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
+          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[calc(88vh-8px)] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
           <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
             <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
@@ -292,8 +317,9 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
+          {/* It leaves room for the field and one line below, so more lines there grow the window and not into the rows. */}
           {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
+          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
@@ -316,11 +342,11 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
                   <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
-                    {item.label}
+                    <Marked text={item.label} ranges={item.marks.label} />
                   </span>
                   {item.detail && (
                     <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
-                      {item.detail}
+                      <Marked text={item.detail} ranges={item.marks.detail} />
                     </span>
                   )}
                   {item.keys && <Kbd keys={item.keys} />}
@@ -329,15 +355,19 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
-          {shown[current] && (cut || shown[current].hint) && (
+          {shown[current] && (labelCut || detailCut || shown[current].hint) && (
             <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
-              {cut && (
-                <p dir="auto" className="text-left wrap-anywhere text-foreground">
-                  {shown[current].label}
+              {labelCut && (
+                <p dir="auto" className="line-clamp-6 text-left wrap-anywhere text-foreground">
+                  <Marked text={shown[current].label} ranges={shown[current].marks.label} />
                 </p>
               )}
-              {cut && shown[current].detail && <p className="font-mono wrap-anywhere">{shown[current].detail}</p>}
-              {shown[current].hint && <p>{shown[current].hint}</p>}
+              {detailCut && (
+                <p className="line-clamp-3 font-mono wrap-anywhere">
+                  <Marked text={shown[current].detail ?? ""} ranges={shown[current].marks.detail} />
+                </p>
+              )}
+              {!labelCut && !detailCut && <p>{shown[current].hint}</p>}
             </div>
           )}
         </Dialog.Popup>

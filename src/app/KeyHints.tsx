@@ -4,6 +4,7 @@ import { type Action, ACTIONS, type ActionId, isUseful, KEY_ONLY } from "@/contr
 import { actionsByShortcut } from "@/control/shortcuts"
 import { isFailure } from "@/control/control"
 import { type AppState, paneToAskAbout } from "@/control/store"
+import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
 
 /** What each action needs next while a sequence waits. */
@@ -20,19 +21,41 @@ function useNextKeys(): Map<ActionId, string> | null {
   }, [pressed, settings])
 }
 
-/** The next key, laid over the middle of its nearest positioned parent. It takes no space of its own. */
+type Layout = Pick<AppState, "settings" | "tool">
+
+/** Whether the sidebar shows. In a small window it gives way to an open tool, and the top bar has Search and Settings then. */
+const hasSidebar = ({ settings, tool }: Layout) => settings.tabLayout === "left" && settings.sidebar && !(tool && matchMedia("(width < 1000px)").matches)
+
+/** Beside the icon, which says what the key does: below it in the top bar, before it in a column. Tabs and rows have room for it at their end. */
+export function placeOf(action: ActionId, layout: Layout): "end" | "before" | "below" {
+  if (tabNumber(action) > 0) return "end"
+  if (TOOL_ACTIONS.includes(action)) return "before"
+  if (action === "toggleSidebar" || !hasSidebar(layout)) return "below"
+  return action === "newTab" ? "before" : "end"
+}
+
+const PLACES = { end: "inset-0 m-auto", before: "inset-y-0 right-6.5 my-auto", below: "top-7 left-1/2 -translate-x-1/2" }
+
+/** The next key, laid over its nearest positioned parent. It takes no space of its own. */
 export function KeyHint({ action }: { action: ActionId }) {
   const keys = useNextKeys()?.get(action)
+  const place = useApp((state) => placeOf(action, state))
   if (!keys) return null
   return (
     <span
       data-hint={action}
-      className="pointer-events-none absolute inset-0 z-10 m-auto grid h-5 w-fit min-w-5 place-items-center rounded-xs bg-primary px-1 font-mono text-key whitespace-nowrap text-primary-foreground"
+      className={cn(
+        "pointer-events-none absolute z-10 grid h-5 w-fit min-w-5 place-items-center rounded-xs bg-primary px-1 font-mono text-key whitespace-nowrap text-primary-foreground",
+        PLACES[place],
+      )}
     >
       {keys.split(" ").map(readable).join(" ")}
     </span>
   )
 }
+
+/** Their buttons are in the column on the right. */
+const TOOL_ACTIONS: ActionId[] = ["toggleAi", "toggleDocker", "toggleMonitor", "askWhy"]
 
 const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ?? 0)
 
@@ -53,8 +76,7 @@ function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppSta
   if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true
-  // In a small window the sidebar gives way to an open tool. The top bar has these two then.
-  if (left && (!settings.sidebar || (tool && matchMedia("(width < 1000px)").matches))) return action === "openSwitcher" || action === "openSettings"
+  if (left && !hasSidebar({ settings, tool })) return action === "openSwitcher" || action === "openSettings"
   if (number > 0) return number <= tabs.length
   return action === "newTab" || action === "openSwitcher" || action === "openSettings"
 }
