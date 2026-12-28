@@ -185,6 +185,21 @@ test("splits share the tab, and closing one releases only its own terminal", asy
   expect(events).toContainEqual({ type: "paneClosed", pane: second })
 })
 
+test("what is selected at the prompt is copied by the shell, and Ctrl+C interrupts only without it", async () => {
+  const { control, fake } = await open()
+  const { pane } = value(control.openTab())
+  await control.sendText(pane, "")
+  const { hooks } = fake.panes.get(pane)!
+  expect(control.hasSelection(pane)).toBe(false)
+  hooks.session({ type: "line", line: "selected" })
+  expect(control.hasSelection(pane)).toBe(true)
+  value(await control.copySelection(pane))
+  value(await control.copySelection(pane, { clear: true }))
+  expect(fake.panes.get(pane)?.sent).toBe("\x1b[7777;1~\x1b[7777;2~")
+  hooks.session({ type: "commandStarted" })
+  expect(control.hasSelection(pane)).toBe(false)
+})
+
 test("closing the focused pane moves the focus to the one beside it", async () => {
   const { control } = await open()
   const first = control.focusedPane() ?? ""

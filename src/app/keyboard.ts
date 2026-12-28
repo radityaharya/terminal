@@ -8,6 +8,18 @@ const worksInFields = (id: ActionId) => {
   return group === "App" || group === "Tabs" || id === "find"
 }
 
+/** Every text field selects by word and redoes with these, so there they are never a shortcut. */
+const EDITS_TEXT = ["Ctrl+Shift+Left", "Ctrl+Shift+Right", "Ctrl+Shift+Z"]
+
+/** Every text field selects with these, so a prompt with something typed gets them too. Other programs and an empty line leave them to the app. */
+const SELECTS_AT_PROMPT = [...["Left", "Right", "Up", "Down", "Home", "End"].map((key) => `Shift+${key}`), ...["Left", "Right", "Home", "End"].map((key) => `Ctrl+Shift+${key}`)]
+
+function selectsAtPrompt(control: Control, target: EventTarget | null, keys: string): boolean {
+  if (!SELECTS_AT_PROMPT.includes(keys) || !(target instanceof Element && target.closest(".terminal-host"))) return false
+  const line = control.store.getState().panes[control.focusedPane() ?? ""]?.line
+  return line === "text" || line === "selected"
+}
+
 /** Settings cover the terminal, so nothing may happen in it unseen. Tabs come back into view first, and what looks open is what closes. */
 function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {
   if (control.store.getState().view.type !== "settings") return runAction(control, id, giveKey)
@@ -62,6 +74,7 @@ export function listenForShortcuts(control: Control): () => void {
     if (question || recording || event.isComposing || handedBack.has(event)) return
     const keys = shortcutOf(event)
     if (!keys) return
+    if (!pressed && selectsAtPrompt(control, event.target, keys)) return
     if (!pressed) first = event
     const step = sequencer.press(keys)
     if (step.type === "pass" || step.type === "literal") return
@@ -74,7 +87,7 @@ export function listenForShortcuts(control: Control): () => void {
         void control.copyText(text).then((result) => control.report(result))
         return
       }
-      const allowed = step.actions.filter((id) => !inField(event.target) || worksInFields(id))
+      const allowed = step.actions.filter((id) => !inField(event.target) || (worksInFields(id) && !EDITS_TEXT.includes(keys)))
       const ran = allowed.map((id) => runInView(control, id, giveBack(event)))
       if (!ran.includes(true)) used = pressed !== null && !step.pass
     }

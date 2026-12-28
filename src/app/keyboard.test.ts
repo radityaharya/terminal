@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 /** Which calls a key press leads to, in a view. */
-function press(view: View, code: string, key: string) {
+function press(view: View, code: string, key: string, target?: object) {
   const calls: string[] = []
   const store = createAppStore()
   store.setState({ view, activeTab: "tab", tabs: [{ id: "tab", name: null, root: { type: "pane", id: "pane" }, activePane: "pane", maximized: null }] })
@@ -29,10 +29,11 @@ function press(view: View, code: string, key: string) {
       calls.push("showTerminal")
       store.setState({ view: { type: "terminal" } })
     },
-    openTab: note("openTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
+    openTab: note("openTab"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
   } as unknown as Control
   const stop = listenForShortcuts(control)
   const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false })
+  if (target) Object.defineProperty(event, "target", { value: target })
   window.dispatchEvent(event)
   stop()
   return calls
@@ -51,4 +52,12 @@ test("shortcuts do nothing unseen in the terminal behind Settings", () => {
 test("in the terminal they all work", () => {
   expect(press({ type: "terminal" }, "KeyW", "W")).toEqual(["closeTab"])
   expect(press({ type: "terminal" }, "KeyS", "S")).toEqual(["splitPane"])
+})
+
+test("in a text field, the keys that select and redo belong to the field", () => {
+  const field = Object.assign(new HTMLElement(), { closest: () => null, matches: () => true })
+  expect(press({ type: "terminal" }, "ArrowLeft", "ArrowLeft", field)).toEqual([])
+  expect(press({ type: "terminal" }, "ArrowRight", "ArrowRight", field)).toEqual([])
+  expect(press({ type: "terminal" }, "KeyZ", "Z", field)).toEqual([])
+  expect(press({ type: "terminal" }, "KeyT", "T", field)).toEqual(["openTab"])
 })

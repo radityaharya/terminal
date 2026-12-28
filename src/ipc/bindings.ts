@@ -141,6 +141,11 @@ export type InterfaceColors = { background: string, panel: string, card: string,
 
 export type Jump = { "type": "profile", id: string, } | { "type": "address", host: string, user: string, port: number | null, identityFiles: Array<string>, };
 
+/**
+ * The line at a prompt that can select text.
+ */
+export type Line = "none" | "empty" | "text" | "selected";
+
 export type LocalKey = { fingerprint: string, path: string, kind: string, encrypted: boolean, };
 
 export type Model = { id: string, 
@@ -195,7 +200,7 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
-export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
+export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
 /**

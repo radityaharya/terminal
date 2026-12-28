@@ -95,7 +95,6 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
     else void control.paste(id).then((result) => control.report(result))
   }
 
-  const selection = menu ? control.readSelection(id) : undefined
   return (
     <section aria-label="Terminal" style={place(rect)} className="absolute flex flex-col">
       <div
@@ -117,7 +116,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           {
             label: "Copy",
             action: "copy",
-            disabled: !selection?.ok || !selection.value,
+            disabled: !menu || !control.hasSelection(id),
             run: () => void control.copySelection(id).then((result) => control.report(result)),
           },
           { label: "Paste", action: "paste", run: () => void control.paste(id).then((result) => control.report(result)) },

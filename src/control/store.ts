@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme } from "@/ipc/bindings"
+import type { Line, Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
@@ -26,6 +26,8 @@ export type Pane = {
   /** Why the program could not start. */
   error: string | null
   commandRunning: boolean
+  /** What is typed at a prompt that can select text. */
+  line: Line
   lastCode: number | null
   /** The last command failed and nothing was typed since. */
   justFailed: boolean

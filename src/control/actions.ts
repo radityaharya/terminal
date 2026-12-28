@@ -90,12 +90,7 @@ export const ACTIONS = {
     label: "Copy, or interrupt when nothing is selected",
     group: "Terminal",
     keys: [],
-    run: pane((control, id) => {
-      const selection = control.readSelection(id)
-      if (!selection.ok || !selection.value) return false
-      control.clearSelection(id)
-      return control.copyText(selection.value)
-    }),
+    run: pane((control, id) => control.hasSelection(id) && control.copySelection(id, { clear: true })),
   },
   paste: { label: "Paste", group: "Terminal", keys: ["Ctrl+Shift+V"], run: pane((control, id) => control.paste(id)) },
   pasteOrGiveKey: {

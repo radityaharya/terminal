@@ -47,6 +47,8 @@ enum SessionEvent {
     CommandStarted,
     CommandFinished { code: Option<i32> },
     WorkingDirectory { path: String },
+    /// Only from a local zsh.
+    Line { line: marks::Line },
     /// Null once it is over.
     Sudo { prompt: Option<SudoPrompt> },
     Exited { code: Option<i32>, signal: Option<i32> },
@@ -292,6 +294,7 @@ fn open_session(
                     }
                     Mark::Hop(index) => send_event(SessionEvent::HopConnected { index }),
                     Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
+                    Mark::Line(line) => !local || send_event(SessionEvent::Line { line }),
                     Mark::CommandFinished(code) => {
                         send_event(SessionEvent::CommandFinished { code })
                     }

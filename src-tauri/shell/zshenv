@@ -1,5 +1,6 @@
 # Loaded by zsh inside Terminal in place of your .zshenv, which it then runs.
 # It reports the directory as the title, and when each command starts and ends.
+# At the prompt it makes text selection work as in any text field, on keys that are still free.
 
 if (( ${+TERMINAL_ZDOTDIR} )); then
   export ZDOTDIR=$TERMINAL_ZDOTDIR
@@ -11,6 +12,7 @@ fi
 if [[ -o interactive ]]; then
   _terminal_precmd() {
     local code=$?
+    (( ${+functions[_terminal_setup]} )) && _terminal_setup
     (( ${+_terminal_running} )) && builtin printf '\e]133;D;%d\a' $code
     unset _terminal_running
     builtin print -Pn '\e]2;%~\a'
@@ -19,6 +21,121 @@ if [[ -o interactive ]]; then
     typeset -g _terminal_running=1
     builtin printf '\e]2;%s\a\e]133;C\a' "${(V)${1%%$'\n'*}[1,120]}"
   }
+
+  # Runs once, at the first prompt, so what your own files bind stays.
+  _terminal_setup() {
+    emulate -L zsh
+    unfunction _terminal_setup
+    zmodload zsh/zle && autoload -Uz add-zle-hook-widget || return
+    local key widget
+    for key widget in \
+      '^[[1;2D' backward-char '^[[1;2C' forward-char '^[[1;2A' up-line '^[[1;2B' down-line \
+      '^[[1;2H' beginning-of-line '^[[1;2F' end-of-line \
+      '^[[1;6D' backward-word '^[[1;6C' forward-word '^[[1;6H' beginning-of-line '^[[1;6F' end-of-line
+    do
+      functions[_terminal_select_$widget]="_terminal_select $widget"
+      zle -N _terminal-select-$widget _terminal_select_$widget
+      [[ $(bindkey $key) == *undefined-key ]] && bindkey $key _terminal-select-$widget
+    done
+    zle -N _terminal-select-copy _terminal_copy
+    zle -N _terminal-select-take _terminal_take
+    bindkey '^[[7777;1~' _terminal-select-copy '^[[7777;2~' _terminal-select-take
+    # Plugins may wrap these later under other names, so each function knows its own.
+    # They also take a copy of a builtin for one, so only your own widgets are copied.
+    typeset -gA _terminal_own
+    for widget in self-insert backward-delete-char vi-backward-delete-char delete-char backward-kill-word vi-backward-kill-word kill-word; do
+      _terminal_keep $widget
+      functions[_terminal_replace_$widget]="_terminal_replace $widget \"\$@\""
+      zle -N $widget _terminal_replace_$widget
+    done
+    _terminal_keep set-mark-command
+    zle -N set-mark-command _terminal_mark
+    add-zle-hook-widget line-init _terminal_line_init
+    add-zle-hook-widget line-pre-redraw _terminal_line_redraw
+    add-zle-hook-widget line-finish _terminal_line_finish
+  }
+
+  _terminal_keep() {
+    _terminal_own[$1]=.$1
+    [[ ${widgets[$1]} == user:* ]] || return 0
+    zle -A $1 _terminal-own-$1
+    _terminal_own[$1]=_terminal-own-$1
+  }
+
+  _terminal_select() {
+    if ! _terminal_selected; then
+      MARK=$CURSOR
+      REGION_ACTIVE=1
+    fi
+    _terminal_selecting=1 _terminal_marked=0
+    zle .$1
+    _terminal_at=$CURSOR
+    return 0
+  }
+
+  # A mark set by hand is for moving and killing, as in Emacs, so typing doesn't replace it.
+  # A selection made here ends with any other key; one made by your own widgets is theirs to end.
+  _terminal_selected() {
+    (( REGION_ACTIVE && MARK != CURSOR && ! _terminal_marked )) && { (( ! _terminal_selecting )) || [[ $LASTWIDGET == _terminal-select-* ]] }
+  }
+
+  _terminal_mark() {
+    _terminal_selecting=0 _terminal_marked=0
+    # Your own widgets may start a selection with this one.
+    [[ $WIDGET == set-mark-command ]] && _terminal_marked=1
+    zle ${_terminal_own[set-mark-command]} -- "$@"
+  }
+
+  _terminal_replace() {
+    local widget=$1
+    shift
+    if _terminal_selected; then
+      local from=$(( MARK < CURSOR ? MARK : CURSOR )) to=$(( MARK < CURSOR ? CURSOR : MARK ))
+      BUFFER=${BUFFER:0:$from}${BUFFER:$to}
+      CURSOR=$from
+      REGION_ACTIVE=0 _terminal_selecting=0
+      [[ $widget == self-insert ]] || return 0
+    fi
+    [[ $widget == *kill* ]] && zle -f kill
+    zle ${_terminal_own[$widget]} -- "$@"
+  }
+
+  _terminal_copy() {
+    (( REGION_ACTIVE )) || return 0
+    local from=$(( MARK < CURSOR ? MARK : CURSOR )) to=$(( MARK < CURSOR ? CURSOR : MARK ))
+    builtin printf '\e]52;c;%s\a' "$(builtin print -rn -- "${BUFFER:$from:$((to - from))}" | command base64 | command tr -d '\n')"
+    return 0
+  }
+  _terminal_take() {
+    _terminal_copy
+    REGION_ACTIVE=0
+  }
+
+  _terminal_line() {
+    [[ $_terminal_state == $1 ]] && return
+    typeset -g _terminal_state=$1
+    builtin printf '\e]7777;line;%s\a' $1
+  }
+  _terminal_line_init() {
+    typeset -g _terminal_selecting=0 _terminal_marked=0 _terminal_at=0
+    _terminal_line_redraw
+  }
+  _terminal_line_redraw() {
+    if (( _terminal_selecting )) && [[ $LASTWIDGET != _terminal-select-* ]]; then
+      # Left and right go to that end of the selection first.
+      if (( CURSOR - _terminal_at <= 1 && _terminal_at - CURSOR <= 1 )); then
+        [[ $LASTWIDGET == backward-char ]] && CURSOR=$(( MARK < _terminal_at ? MARK : _terminal_at ))
+        [[ $LASTWIDGET == forward-char ]] && CURSOR=$(( MARK > _terminal_at ? MARK : _terminal_at ))
+      fi
+      REGION_ACTIVE=0 _terminal_selecting=0
+    fi
+    if (( REGION_ACTIVE && MARK != CURSOR && ! _terminal_marked )); then _terminal_line selected
+    elif [[ -n $BUFFER ]]; then _terminal_line text
+    else _terminal_line empty
+    fi
+  }
+  _terminal_line_finish() { _terminal_line none }
+
   typeset -ga precmd_functions preexec_functions
   precmd_functions+=(_terminal_precmd)
   preexec_functions+=(_terminal_preexec)

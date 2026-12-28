@@ -55,6 +55,10 @@ const REMOVALS: Record<DockerKind, (name: string, on: string) => { title: string
   project: (name, on) => ({ title: `Take down this project on ${on}?`, detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
 }
 
+/** Keys that only our zsh integration knows. */
+const COPY_LINE = "\x1b[7777;1~"
+const TAKE_LINE = "\x1b[7777;2~"
+
 /** Typing waits for a paste, so a program that never hands over its clipboard may not hold it for long. */
 const CLIPBOARD_TIME = 3000
 
@@ -426,6 +430,7 @@ export class Control {
       exit: null,
       error: null,
       commandRunning: false,
+      line: "none",
       lastCode: null,
       justFailed: false,
       sudo: null,
@@ -490,7 +495,7 @@ export class Control {
     if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
     this.startedAt.set(id, Date.now())
     this.commandStartedAt.delete(id)
-    this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, sudo: null })
+    this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
       await this.engine(id).start(pane)
@@ -571,11 +576,23 @@ export class Control {
     return this.withEngine(pane, (engine) => engine.selectAll())
   }
 
-  async copySelection(pane: string): Promise<Result> {
+  /** Copies what the mouse selected, or else what is selected at the prompt. `clear` ends the selection. */
+  async copySelection(pane: string, { clear = false } = {}): Promise<Result> {
     const selection = this.readSelection(pane)
     if (!selection.ok) return selection
-    if (!selection.value) return failed("invalid", "Nothing is selected.")
-    return this.copyText(selection.value)
+    if (selection.value) {
+      if (clear) this.clearSelection(pane)
+      return this.copyText(selection.value)
+    }
+    if (!this.hasSelection(pane)) return failed("invalid", "Nothing is selected.")
+    // The shell knows what it is, and answers by writing to the clipboard.
+    return this.withEngine(pane, (engine) => engine.send(clear ? TAKE_LINE : COPY_LINE))
+  }
+
+  /** Whether the mouse or the keyboard selected something. */
+  hasSelection(pane: string): boolean {
+    const selection = this.readSelection(pane)
+    return (selection.ok && selection.value !== "") || this.store.getState().panes[pane]?.line === "selected"
   }
 
   async copyText(text: string): Promise<Result> {
@@ -666,7 +683,7 @@ export class Control {
       case "commandStarted":
         this.commandStartedAt.set(pane, Date.now())
         this.unfinished.delete(pane)
-        this.patchPane(pane, { commandRunning: true, justFailed: false })
+        this.patchPane(pane, { commandRunning: true, line: "none", justFailed: false })
         this.events.emit({ type: "commandStarted", pane })
         break
       case "commandFinished": {
@@ -682,6 +699,9 @@ export class Control {
         this.events.emit({ type: "workingDirectoryChanged", pane, path: event.path })
         this.scheduleSave()
         break
+      case "line":
+        this.patchPane(pane, { line: event.line })
+        break
       case "sudo":
         this.patchPane(pane, { sudo: event.prompt })
         break
@@ -694,7 +714,7 @@ export class Control {
   private sessionExited(id: string, code: number | null, signal: number | null) {
     const pane = this.store.getState().panes[id]
     if (!pane) return
-    this.patchPane(id, { exit: { code, signal }, commandRunning: false, sudo: null })
+    this.patchPane(id, { exit: { code, signal }, commandRunning: false, line: "none", sudo: null })
     this.setState(id, "ended")
     this.events.emit({ type: "exited", pane: id, code, signal })
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)

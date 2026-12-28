@@ -1,15 +1,34 @@
 //! Picks the few escape sequences the app itself acts on out of a session's output.
 //! The bytes still reach Ghostty unchanged; this only listens in.
 
+use serde::Serialize;
+use ts_rs::TS;
+
 /// Sent by ssh's LocalCommand once the server has accepted the login.
 pub const CONNECTED: &str = "7777;connected";
 /// The same from a jump host, followed by its place in the route.
 pub const HOP: &str = "7777;hop;";
 
+/// What our zsh integration says about the line being typed, followed by `Line`'s name.
+const LINE: &str = "7777;line;";
+
 const LONGEST: usize = 256;
+
+/// The line at a prompt that can select text.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum Line {
+    /// There is no such prompt now.
+    None,
+    Empty,
+    Text,
+    Selected,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
+    Line(Line),
     Connected,
     /// The login to this jump host was accepted; the first is 0.
     Hop(usize),
@@ -77,6 +96,15 @@ fn parse(body: &[u8]) -> Option<Mark> {
     if let Some(hop) = body.strip_prefix(HOP) {
         return hop.parse().ok().map(Mark::Hop);
     }
+    if let Some(line) = body.strip_prefix(LINE) {
+        return match line {
+            "none" => Some(Mark::Line(Line::None)),
+            "empty" => Some(Mark::Line(Line::Empty)),
+            "text" => Some(Mark::Line(Line::Text)),
+            "selected" => Some(Mark::Line(Line::Selected)),
+            _ => None,
+        };
+    }
     let (code, rest) = body.split_once(';')?;
     match code {
         "133" => {
@@ -105,6 +133,12 @@ mod tests {
             marks,
             [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Hop(1), Mark::Connected]
         );
+    }
+
+    #[test]
+    fn reads_what_the_line_at_the_prompt_holds() {
+        let marks = Scanner::default().scan(b"\x1b]7777;line;selected\x07x\x1b]7777;line;none\x07\x1b]7777;line;odd\x07");
+        assert_eq!(marks, [Mark::Line(Line::Selected), Mark::Line(Line::None)]);
     }
 
     #[test]
