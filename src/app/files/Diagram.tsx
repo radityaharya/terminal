@@ -15,9 +15,11 @@ async function draw(source: string, dark: boolean): Promise<Drawn> {
     securityLevel: "strict",
     theme: dark ? "dark" : "default",
     fontFamily: "sans-serif",
+    // A picture can't look up colours in the page around it.
+    output: { cssVariables: false },
     suppressErrorRendering: true,
     // A diagram can't change these from inside.
-    secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering", "fontFamily"],
+    secure: ["secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering", "fontFamily", "output"],
   })
   try {
     const { svg } = await mermaid.render(`diagram-${++count}`, source)

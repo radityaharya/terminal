@@ -11,6 +11,7 @@ import { useControl } from "../context"
 import { Document, indentOf } from "./document"
 import { editorColours } from "./highlight"
 import { languageFor } from "./language"
+import { previewKind } from "./links"
 import { MOST_MATCHES } from "./text"
 
 /** Longer files have no colours, which would slow them down. */
@@ -87,6 +88,8 @@ const listen = new Compartment()
 function extensions(text: string, name: string): Extension {
   return [
     lineNumbers(),
+    // Prose has long lines.
+    previewKind(name) === "markdown" ? EditorView.lineWrapping : [],
     highlightActiveLineGutter(),
     highlightActiveLine(),
     history(),

@@ -44,9 +44,8 @@ export const headingId = (text: string) => text.toLowerCase().trim().replace(/[^
 
 /** What a diagram's error says, in a line. */
 export function mistakeIn(error: unknown): string {
-  const lines = (error instanceof Error ? error.message : String(error)).split("\n")
-  const line = /\bline (\d+)/i.exec(lines[0])?.[1]
-  const what = lines.findLast((each) => /^(Expecting|Lexical|No diagram)/.test(each)) ?? (line ? "" : lines[0])
+  const first = (error instanceof Error ? error.message : String(error)).split("\n")[0]
+  const [, line, what = first] = /^Error at line (\d+), column \d+: (.*)$/.exec(first) ?? []
   const short = what.length > 160 ? `${what.slice(0, 160)}…` : what
-  return `This diagram has a mistake${line ? ` in line ${line}` : ""}${short ? `: ${short}` : "."}`
+  return `This diagram has a mistake${line ? ` in line ${line}` : ""}: ${short}`
 }

@@ -185,7 +185,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   // The keyboard goes along when what had it goes out of sight.
   useLayoutEffect(() => {
     const at = document.activeElement
-    if (control.focusedPane() === id && body.current?.contains(at) && !control.store.getState().finding) giveKeyboard()
+    if (control.focusedPane() === id && (at === document.body || body.current?.contains(at)) && !control.store.getState().finding) giveKeyboard()
   }, [mode])
   const goToLine = () => {
     if (mode === "preview") show("edit")
