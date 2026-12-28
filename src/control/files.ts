@@ -10,6 +10,9 @@ export type FileRef = SavedFile & {
   /** What happened on disk to a file with unsaved changes. */
   stale?: "changed" | "gone"
   saving?: boolean
+  /** For a file with a preview: which of the two is shown, and whether both are where there is room. */
+  view?: "edit" | "preview"
+  both?: boolean
   /** Its server's connection was lost, and no other leads there yet. */
   offline?: boolean
 }
@@ -52,6 +55,13 @@ export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) |
 /** The same path on the same machine. A server is the same when it is reached the same way. */
 export const sameFile = (a: FileRef, b: FileRef) =>
   a.path === b.path && a.server === b.server && (a.server === null || (a.profile === b.profile && a.way === b.way && (a.profile !== null || a.machine === b.machine)))
+
+/** A machine as files name it: all null on this computer. */
+export type FilesOn = Pick<FileRef, "server" | "machine" | "profile" | "way">
+
+export const HERE_FILES: FilesOn = { server: null, machine: null, profile: null, way: null }
+
+export const isOn = (file: FileRef, on: FilesOn) => sameFile(file, { ...file, ...on })
 
 /** What the search finds a tab by, also for the files behind the one in front. */
 export const searchTerms = (files: FileRef[]) => files.map(({ path, server }) => `${path} ${server ?? ""}`).join(" ")

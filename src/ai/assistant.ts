@@ -12,6 +12,9 @@ import { type Arguments, type Tool, type ToolContext, TOOL_LIST, toolNamed } fro
 export type Mode = "ask" | "full"
 export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | "stopped" | "withdrawn" | "left" | "perhapsLeft"
 
+/** A command an action ran, and where. */
+export type Ran = { command: string; pane: string; where: string; code: number | null; output: string }
+
 export type Entry =
   | { id: number; type: "user"; text: string }
   | { id: number; type: "reply"; text: string }
@@ -19,7 +22,7 @@ export type Entry =
   /** The reply above was cut short by the user. */
   | { id: number; type: "stopped" }
   /** `shared` is what the model got back, word for word. */
-  | { id: number; type: "step"; label: string; detail: string; state: StepState; shared: string }
+  | { id: number; type: "step"; label: string; detail: string; state: StepState; shared: string; ran?: Ran }
 
 export type Conversation = {
   entries: Entry[]
@@ -29,8 +32,10 @@ export type Conversation = {
   pane: string | null
   /** Text waiting in the composer, for when it can't be sent yet. */
   draft: string
-  /** What "New conversation" put away, until the next message. Only ever in memory. */
-  previous: Entry[] | null
+  /** The x on “Reads without asking”: reading the terminal in use asks as well. */
+  askReads: boolean
+  /** When the last message was sent, or the conversation begun. */
+  at: number
 }
 
 type Answer = "yes" | "no" | "withdrawn"
@@ -76,11 +81,15 @@ export function explained(error: ChatError, model: string, effort: string | null
   return { type: "error", text: message, detail: null, fix: status === null ? "settings" : null, again: true }
 }
 
-/** One conversation. It reaches the app only through the control layer. */
+/** Unlike in every conversation, as a reply is stopped by it. */
+let replies = 0
+
+/** One conversation, only ever in memory. It reaches the app only through the control layer. */
 export class Assistant {
-  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "", previous: null }))
+  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "", askReads: false, at: Date.now() }))
   private messages: Message[] = []
-  private previousMessages: Message[] = []
+  /** The model server that has had this conversation. */
+  private server: string | null = null
   private counter = 0
   private stopping: AbortController | null = null
   private answer: ((answer: Answer) => void) | null = null
@@ -88,24 +97,28 @@ export class Assistant {
   constructor(
     private readonly control: Control,
     private readonly backend: Pick<Backend, "startAiReply" | "stopAiReply">,
-  ) {
-    control.subscribe((event) => {
-      if (event.type === "focused" || event.type === "paneClosed") this.follow()
-      if (event.type === "helpAsked") {
-        if (!this.store.getState().running) this.store.setState({ pane: event.pane })
-        void this.send(event.text).then((sent) => {
-          if (!sent.ok && this.store.getState().draft !== event.text) this.control.notify(sent.error.message)
-        })
-      }
+    /** Why nothing can be sent here because of another conversation. */
+    private readonly elsewhere: () => string | null = () => null,
+  ) {}
+
+  /** The user wants to know about something in that pane. */
+  helpAsked(pane: string, text: string) {
+    if (!this.store.getState().running) this.store.setState({ pane })
+    void this.send(text).then((sent) => {
+      if (!sent.ok && this.store.getState().draft !== text) this.control.notify(sent.error.message)
     })
   }
 
-  private follow() {
+  follow() {
     if (!this.store.getState().running) this.store.setState({ pane: this.control.focusedPane() ?? null })
   }
 
   setMode(mode: Mode) {
     this.store.setState({ mode })
+  }
+
+  setAskReads(askReads: boolean) {
+    this.store.setState({ askReads })
   }
 
   setDraft(draft: string) {
@@ -116,12 +129,17 @@ export class Assistant {
   async send(text: string): Promise<Result> {
     const { baseUrl, model, efforts } = this.control.store.getState().settings.ai
     const { running, draft } = this.store.getState()
-    if (!text.trim() || running || !baseUrl || !model) {
+    const busy = running ? "A reply is still running." : this.elsewhere()
+    if (!text.trim() || busy || !baseUrl || !model) {
       // A question from elsewhere never replaces what is being written.
       if (text.trim() && !draft) this.setDraft(text)
-      return failed("invalid", running ? "A reply is still running." : !baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message.")
+      return failed("invalid", busy ?? (!baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message."))
     }
-    this.store.setState({ running: true, previous: null, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
+    if (!this.hasHad(baseUrl) && !(await this.mayGoTo(baseUrl))) {
+      if (!this.store.getState().draft) this.setDraft(text)
+      return failed("refused", "Nothing was sent.")
+    }
+    this.store.setState({ running: true, at: Date.now(), draft: this.store.getState().draft === text ? "" : this.store.getState().draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
     this.add({ type: "user", text: text.trim() })
     this.messages.push({ role: "user", content: text.trim() })
     return this.answerWith(baseUrl, model, efforts)
@@ -133,6 +151,12 @@ export class Assistant {
     const { entries, running } = this.store.getState()
     const last = entries.at(-1)
     if (running || last?.type !== "error" || !last.again || !baseUrl || !model) return failed("invalid", "There is nothing to try again.")
+    const busy = this.elsewhere()
+    if (busy) {
+      this.control.notify(busy)
+      return failed("invalid", busy)
+    }
+    if (!this.hasHad(baseUrl) && !(await this.mayGoTo(baseUrl))) return failed("refused", "Nothing was sent.")
     let kept = entries.slice(0, -1)
     const said = this.messages.at(-1)
     // The part that arrived is written anew.
@@ -144,7 +168,17 @@ export class Assistant {
     return this.answerWith(baseUrl, model, efforts)
   }
 
+  private hasHad(baseUrl: string) {
+    return this.server === null || this.server === baseUrl || this.messages.length === 0
+  }
+
+  private mayGoTo(baseUrl: string) {
+    const host = (address: string) => URL.parse(address)?.host || address
+    return this.control.ask({ title: "Send to another server?", detail: `This conversation was with ${host(this.server ?? "")}. Your next message sends all of it to ${host(baseUrl)}.`, confirm: "Send" })
+  }
+
   private async answerWith(baseUrl: string, model: string, efforts: Record<string, string | undefined>): Promise<Result> {
+    this.server = baseUrl
     const stopping = new AbortController()
     this.stopping = stopping
     // Both are read once, so a change applies from the next message.
@@ -184,24 +218,7 @@ export class Assistant {
     this.answer?.(yes ? "yes" : "no")
   }
 
-  /** What is being written stays for the next conversation. */
-  clear() {
-    this.stop()
-    this.previousMessages = this.messages
-    this.messages = []
-    this.store.setState(({ entries }) => ({ entries: [], previous: entries }))
-  }
-
-  /** Takes back a new conversation that nothing was said in yet. */
-  bringBack() {
-    const { entries, previous } = this.store.getState()
-    if (!previous || entries.length > 0) return
-    this.messages = this.previousMessages
-    this.store.setState({ entries: previous, previous: null })
-  }
-
   private async converse(baseUrl: string, model: string, effort: string | null, signal: AbortSignal) {
-    // A new conversation starts a list of its own, so an old reply can't leave anything in it.
     const said = this.messages
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const { pane } = this.store.getState()
@@ -210,11 +227,7 @@ export class Assistant {
       if (signal.aborted) {
         // What was said so far stays part of the conversation; its half-made calls don't.
         if (text) said.push({ role: "assistant", content: text })
-        if (said === this.messages) this.add({ type: "stopped" })
-        else if (said === this.previousMessages) {
-          const id = ++this.counter
-          this.store.setState(({ previous }) => ({ previous: previous && [...previous, { type: "stopped", id }] }))
-        }
+        this.add({ type: "stopped" })
         return
       }
       if (error) {
@@ -235,7 +248,7 @@ export class Assistant {
   }
 
   private reply(request: Parameters<Backend["startAiReply"]>[1], signal: AbortSignal) {
-    const id = `reply-${++this.counter}`
+    const id = `reply-${++replies}`
     const calls: ToolCall[] = []
     let text = ""
     let entry: number | null = null
@@ -301,8 +314,11 @@ export class Assistant {
     const stamped = tool.types ? await this.control.stampOf(String(args.pane)) : undefined
     if (stamped && !stamped.ok) return answer(stamped)
     if (signal.aborted) return answer(failed("refused", "The user stopped this before it ran."))
-    const needsYes = this.store.getState().mode === "ask" && tool.asks(args, this.store.getState().pane)
-    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args, this.control) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
+    const { mode, pane, askReads } = this.store.getState()
+    const needsYes = mode === "ask" && tool.asks(args, askReads ? null : pane)
+    const where = tool.onMachine ? machine.name : this.nameOf(args)
+    const ran = call.function.name === "run_command" ? { command: typeof args.command === "string" ? args.command : "", pane: String(args.pane), where, code: null, output: "" } : undefined
+    const step = this.add({ type: "step", label: tool.label(args, where), detail: tool.detail?.(args, this.control) ?? "", state: needsYes ? "waiting" : "running", shared: "", ran })
     const withdrawn = () => {
       this.patch(step, { state: "withdrawn" })
       return answer(failed("changed", "The terminal changed before this ran, so it didn’t run. Look again before you ask again."))
@@ -318,7 +334,8 @@ export class Assistant {
     if (!result.ok && result.error.code === "changed") return withdrawn()
     const told = answer(result)
     const left = leftBehind(result, signal.aborted)
-    this.patch(step, { state: left ?? (result.ok ? "done" : "failed"), shared: readable(result) })
+    const value = (result.ok ? result.value : undefined) as { terminal_output?: string; exit_code?: number | null } | undefined
+    this.patch(step, { state: left ?? (result.ok ? "done" : "failed"), shared: readable(result), ...(ran && { ran: { ...ran, code: value?.exit_code ?? null, output: value?.terminal_output ?? (result.ok ? "" : result.error.message) } }) })
     if (left) this.untilOver(String(args.pane), () => this.patch(step, { state: "done" }))
     return told
   }
@@ -384,7 +401,7 @@ export class Assistant {
 
   private patch(id: number, change: Partial<Extract<Entry, { type: "step" }>> | { text: string }) {
     const patched = (entries: Entry[]) => entries.map((entry) => (entry.id === id ? ({ ...entry, ...change } as Entry) : entry))
-    this.store.setState(({ entries, previous }) => ({ entries: patched(entries), previous: previous && patched(previous) }))
+    this.store.setState(({ entries }) => ({ entries: patched(entries) }))
   }
 }
 

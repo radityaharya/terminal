@@ -345,6 +345,11 @@ fn read_file(path: PathBuf, head: bool) -> files::FileRead {
     files::read(&path, head)
 }
 
+#[tauri::command]
+async fn fetch_picture(url: String) -> files::FileRead {
+    files::fetch(&url).await
+}
+
 #[tauri::command(async)]
 fn write_file(path: PathBuf, text: String, encoding: files::Encoding, expected: Option<String>, in_place: bool) -> files::FileSave {
     files::write(&path, &text, encoding, expected.as_deref(), in_place)
@@ -650,6 +655,9 @@ fn main() {
             agent::start_agent,
             agent::write_agent,
             agent::close_agent,
+            agent::find_folder,
+            agent::left_over,
+            agent::end_left,
             snapshot::start_undo,
             snapshot::take_picture,
             snapshot::picture_changes,
@@ -659,6 +667,7 @@ fn main() {
             find_files,
             read_file,
             write_file,
+            fetch_picture,
             theme::import_theme,
             theme::export_theme,
             sync::commands::sync_status,

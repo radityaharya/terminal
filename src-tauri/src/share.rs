@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File};
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use crate::ports::Ports;
 use crate::session::Launch;
 
 mod find;
-pub use find::{Program, find_here};
+pub use find::{Program, find_here, script};
 use find::{Found, find, find_near};
 
 pub const CLOSED: &str = "The connection to this server has closed. Reconnect its tab, then try again.";
@@ -38,6 +38,7 @@ const PERSIST: &str = "ControlPersist=10";
 const SOON: Duration = Duration::from_secs(3);
 pub const ANSWER: Duration = Duration::from_secs(20);
 pub const SMALL: u64 = 64 * 1024;
+pub const TOO_LONG: &str = "The server took too long to answer.";
 
 pub const DOCKER: Program = Program { name: "docker", folders: &[], env: &[] };
 
@@ -61,9 +62,19 @@ pub struct Output {
 
 /// Runs a program to its end, but no longer than `time`. One that says more than `most` bytes is
 /// ended there. Whoever holds its pipes after that, such as a shared connection, isn't waited for.
-pub fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, String> {
-    let piped = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+pub fn finish(command: Command, most: u64, time: Duration) -> Result<Output, String> {
+    fed(command, None, most, time)
+}
+
+/// `finish` for a program that also reads something.
+fn fed(mut command: Command, input: Option<&[u8]>, most: u64, time: Duration) -> Result<Output, String> {
+    let from = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let piped = command.stdin(from).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = piped.spawn().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
+    if let (Some(input), Some(mut to)) = (input, child.stdin.take()) {
+        let input = input.to_vec();
+        thread::spawn(move || to.write_all(&input));
+    }
     fn reader(from: Option<impl Read + Send + 'static>, most: u64) -> thread::JoinHandle<Vec<u8>> {
         thread::spawn(move || {
             let mut read = Vec::new();
@@ -92,7 +103,7 @@ pub fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output,
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("The server took too long to answer.".into());
+                return Err(TOO_LONG.into());
             }
         }
     };
@@ -226,11 +237,16 @@ impl Connection {
         ask(&self.control, "check", None)
     }
 
-    /// Runs a command on the server, read by its login shell.
-    pub fn run(&self, line: &str, most: u64, time: Duration) -> Result<Output, String> {
+    /// The ssh that runs a command on the server, read by its login shell.
+    pub fn command(&self, line: &str) -> Command {
         let mut command = by(&self.ssh, &self.control);
         command.args(["-T", "--", "server", line]);
-        finish(command, most, time)
+        command
+    }
+
+    /// Runs a command on the server, read by its login shell.
+    pub fn run(&self, line: &str, most: u64, time: Duration) -> Result<Output, String> {
+        finish(self.command(line), most, time)
     }
 
     /// The same for a program with its arguments.
@@ -241,6 +257,12 @@ impl Connection {
     /// Where a program is on this server, or `None` if it isn't there.
     pub fn find(&self, program: &Program) -> Result<Option<String>, String> {
         find(&self.found, program, &|words| self.run_words(words, ANSWER))
+    }
+
+    /// `find`, but looking anew, as a program may have been moved or removed since.
+    pub fn find_again(&self, program: &Program) -> Result<Option<String>, String> {
+        guard(&self.found).forget(program);
+        self.find(program)
     }
 
     /// The server's Docker command with these arguments, sent to the Docker that the app reads.
@@ -435,7 +457,20 @@ fn aimed(docker: String, host: Option<&str>, args: &[String]) -> Vec<String> {
     [docker].into_iter().chain(host.into_iter().flatten()).chain(args.iter().cloned()).collect()
 }
 
-fn line(words: &[String]) -> String {
+/// Runs words on a server, or without one on this computer.
+pub fn run_on(server: Option<&Connection>, words: &[String], input: Option<&[u8]>, most: u64, time: Duration) -> Result<Output, String> {
+    let command = match server {
+        Some(server) => server.command(&line(words)),
+        None => {
+            let mut command = Command::new(&words[0]);
+            command.args(&words[1..]);
+            command
+        }
+    };
+    fed(command, input, most, time)
+}
+
+pub fn line(words: &[String]) -> String {
     words.iter().map(|word| quote(word)).collect::<Vec<_>>().join(" ")
 }
 
@@ -577,7 +612,7 @@ pub fn sweep(folder: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -653,7 +688,7 @@ mod tests {
 
     /// A “server” that is this computer with a home of its own, without socket forwarding. Its Docker is a
     /// script that notes what it was asked, known as already found, and nothing reaches the real one.
-    fn far() -> (tempfile::TempDir, Arc<Connection>) {
+    pub(crate) fn far() -> (tempfile::TempDir, Arc<Connection>) {
         let folder = tempfile::tempdir().unwrap();
         let home = folder.path().display().to_string();
         let script = |name: &str, text: String| {

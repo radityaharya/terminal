@@ -33,7 +33,7 @@ import type {
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { countFrom1, type FileRef, type Files, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
+import { countFrom1, type FileRef, type Files, type FilesOn, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
 import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
@@ -493,18 +493,21 @@ export class Control {
   /* Files */
 
   /** Shows a file of the machine that `from` is on: in the file pane of its tab, or else in a new one beside it. */
-  openFile(path: string, { from = this.focusedPane(), line = 1, column = 1, focus = true }: { from?: string; line?: number; column?: number; focus?: boolean } = {}): Result<{ pane: string; file: string }> {
+  openFile(path: string, { from = this.focusedPane(), line = 1, column = 1, focus = true, on }: { from?: string; line?: number; column?: number; focus?: boolean; on?: FilesOn } = {}): Result<{ pane: string; file: string }> {
     const tab = from ? this.tabOf(from) : undefined
     const source = this.store.getState().panes[from ?? ""]
     if (!tab || !source) return failed("notFound", "There is no such pane.")
     if (!path) return failed("invalid", "There is no file to open.")
-    const { server, machine, profile, way } = source
+    // Of the machine of the pane it was asked from, unless another one is named.
+    const { server, machine, profile, way } = on ?? source
     const file: FileRef = { id: this.nextId("file"), path, server, machine, profile, way, line: countFrom1(line), column: countFrom1(column), unsaved: false }
     // A file is open once, so there are never two unsaved copies of it.
     for (const pane of Object.values(this.store.getState().panes)) {
       const at = pane.files?.open.findIndex((other) => sameFile(other, file)) ?? -1
       if (!pane.files || at < 0) continue
-      const open = pane.files.open.map((other, index) => (index === at ? { ...other, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
+      // A line was asked for, which only the text has.
+      const asked = file.line > 1 || file.column > 1 ? { view: "edit" as const } : {}
+      const open = pane.files.open.map((other, index) => (index === at ? { ...other, ...asked, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
       this.showFiles(pane.id, { open, active: at })
       if (focus) this.focusPane(pane.id)
       // A click on a name without a line leaves the place as it was.
@@ -524,6 +527,17 @@ export class Control {
     }
     if (focus) this.focusPane(pane)
     return done({ pane, file: file.id })
+  }
+
+  /** Reads again what is open of these files, after something else has written them. Unsaved text stays. */
+  reloadFiles(which: (file: FileRef) => boolean) {
+    for (const [pane, { files }] of Object.entries(this.store.getState().panes)) {
+      for (const file of files?.open.filter(which) ?? []) {
+        const view = frontFile(files)?.id === file.id ? this.views.get(pane) : undefined
+        if (view) view.reload()
+        else if (this.texts.has(file.id)) void this.readFile(file.id)
+      }
+    }
   }
 
   /** Closes one file of a pane, and with the last one the pane. */
@@ -565,7 +579,7 @@ export class Control {
     // A file that was shown in part goes on being shown that way.
     const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
     const writes = this.drafts.get(file)?.writes
-    const read = await this.readFrom(ref, part)
+    const read = await this.readFrom(ref, part, before)
     // What was read before stays on screen while its server can't be reached.
     if (!read.ok && before?.ok && this.fileRef(file)?.offline) return before
     const held = this.drafts.get(file)
@@ -577,10 +591,28 @@ export class Control {
       const shown = this.texts.get(file)
       if (shown && held.draft.changed() && !(read.ok && read.value.type === "text")) return shown
     }
-    if (before && JSON.stringify(before) === JSON.stringify(read)) return before
+    // The same one, or it would be compared letter by letter.
+    if (before && (before === read || JSON.stringify(before) === JSON.stringify(read))) return before
     // It may have been closed while it was read.
     if (this.fileRef(file)) this.texts.set(file, read)
     return read
+  }
+
+  setFileView(file: string, view: Pick<FileRef, "view" | "both">) {
+    this.patchFile(file, view)
+  }
+
+  /** A file that an open one refers to, such as a picture in Markdown. */
+  async readBeside(file: string, path: string): Promise<Result<FileRead>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    // Its paths are the server's, and never name a file of this computer.
+    if (ref.server !== null) return failed("invalid", "Pictures on a server can’t be shown yet.")
+    return this.attempt(() => this.backend.readFile(path, false))
+  }
+
+  fetchPicture(url: string): Promise<Result<FileRead>> {
+    return this.attempt(() => this.backend.fetchPicture(url))
   }
 
   draftOf(file: string): Draft | undefined {
@@ -699,14 +731,18 @@ export class Control {
     return same ?? ref.machine
   }
 
-  private async readFrom(ref: FileRef, head: boolean): Promise<Result<FileRead>> {
+  /** With `before`, a server's file that looks unchanged isn't sent again, and that is returned. */
+  private async readFrom(ref: FileRef, head: boolean, before?: Result<FileRead>): Promise<Result<FileRead>> {
     if (ref.server === null) return this.attempt(() => this.backend.readFile(ref.path, head))
     const machine = this.machineOf(ref)
     if (!machine) return this.unreached(ref)
-    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head))
+    const known = before?.ok && before.value.type === "text" ? before.value.version : null
+    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head, known))
     if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
-    if (read.ok) this.reach((other) => other.id === ref.id, machine)
-    return read
+    if (!read.ok) return read
+    this.reach((other) => other.id === ref.id, machine)
+    // Nothing comes back only for what was known.
+    return read.value ? done(read.value) : before!
   }
 
   private async writeTo(ref: FileRef, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<Result<FileSave>> {
@@ -1284,7 +1320,7 @@ export class Control {
   }
 
   /** On a server, its own address means that server and not this computer. */
-  private async openLinkFrom(pane: string, url: string): Promise<Result> {
+  async openLinkFrom(pane: string, url: string): Promise<Result> {
     const port = ownPort(url)
     if (port === null || !this.onServer(pane)) return this.openLink(url)
     const { machine: { id, name }, problem } = this.placeOf(pane)

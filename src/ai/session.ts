@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { FileChange } from "@/ipc/bindings"
+import type { FileChange, LeftOver } from "@/ipc/bindings"
 import { AcpError, Client } from "./acp/client"
 import { type AgentKind, isTooOld } from "./agents"
 import { inside } from "./shown"
@@ -9,7 +9,7 @@ export type AgentLink = {
   send(line: string): Promise<void>
   close(): void
 }
-export type AgentEvents = { line(line: string): void; exit(said: string): void }
+export type AgentEvents = { line(line: string): void; exit(said: string, lost: boolean): void }
 /** Starts the program in a folder. It rejects with `missing` when there is none. */
 export type StartAgent = (agent: string, folder: string, events: AgentEvents) => Promise<AgentLink & { program: string }>
 
@@ -40,7 +40,21 @@ export type Change = FileChange & {
   /** Why it couldn't be undone. */
   problem?: string
 }
-export type Turn = { id: number; type: "changes"; before: string; after: string; files: Change[] }
+export type Turn = {
+  id: number
+  type: "changes"
+  before: string
+  after: string
+  files: Change[]
+  /** What “Undo all” left as it was. */
+  kept?: string[]
+}
+/** The files open in panes on the machine the agent works on. */
+export type Panes = {
+  /** Shows anew what is open of the folder and of these other files. */
+  reload(folder: string, others: string[]): void
+  unsaved(path: string): boolean
+}
 /** Pictures of the folder, to show what a turn changed and to undo it. */
 export type Keeper = {
   start(folder: string): Promise<void>
@@ -49,11 +63,17 @@ export type Keeper = {
   undo(before: string, after: string, path: string): Promise<void>
   end(): void
 }
+/** What the agent started and left running, on the machine it works on. */
+export type Processes = {
+  left(all: boolean): Promise<LeftOver[]>
+  end(pids: number[]): Promise<void>
+}
 export type PlanEntry = { content: string; status: string }
 export type Item =
   | { id: number; type: "user"; text: string }
   | { id: number; type: "reply"; text: string }
   | { id: number; type: "stopped" }
+  | { id: number; type: "note"; text: string }
   | { id: number; type: "error"; text: string }
   | { id: number; type: "plan"; entries: PlanEntry[] }
   | ToolItem
@@ -74,7 +94,7 @@ export type Request =
 
 export type Option = { id: string; name: string; category: string; value: string; choices: { value: string; label: string }[] }
 export type Earlier = { session: string; title: string; updated: string }
-export type Problem = { text: string; detail: string | null; fix: "install" | "login" | "again" | null }
+export type Problem = { text: string; detail: string | null; fix: "install" | "login" | "again" | "reconnect" | null }
 
 export type Agent = {
   phase: "starting" | "ready" | "ended"
@@ -93,11 +113,15 @@ export type Agent = {
   program: string | null
   /** Why nothing can be undone here. */
   noUndo: string | null
+  /** Still running after a stop, to be ended or left. */
+  left: LeftOver[]
 }
 
 const MAX_OUTPUT = 16_000
 const BATCH = 100
-const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null, noUndo: null }
+/** As Rust says it. */
+const NO_ANSWER = "The server took too long to answer."
+const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null, noUndo: null, left: [] }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const object = (value: unknown): Record<string, unknown> => (isObject(value) ? value : {})
@@ -177,7 +201,14 @@ export class AgentSession {
     private readonly start: StartAgent,
     private readonly version: string,
     private readonly keeper: Keeper | null = null,
+    /** The server it works on, by name. Null on this computer. */
+    readonly server: string | null = null,
+    private readonly processes: Processes | null = null,
+    private readonly panes: Panes | null = null,
   ) {}
+
+  /** A turn the connection cut off, whose changes are still to be looked at. */
+  private cut: { before: string | null; asked: number } | null = null
 
   private recording: Promise<void> | null = null
   private cancelled = false
@@ -205,13 +236,14 @@ export class AgentSession {
     try {
       return await this.keeper.take()
     } catch (error) {
-      this.unrecorded(error)
+      // A lost connection says nothing about the folder.
+      if (this.store.getState().phase !== "ended") this.unrecorded(error)
       return null
     }
   }
 
   /** Adds what differs since the picture `before`, and what the agent changed where no picture reaches. */
-  private async look(before: string | null, since: number) {
+  private async look(before: string | null, since: number, note?: string) {
     const after = before === null ? null : await this.picture()
     let recorded: Change[] = []
     if (before !== null && after !== null && before !== after) {
@@ -221,7 +253,7 @@ export class AgentSession {
         this.add({ type: "error", text: `What changed can’t be shown: ${error instanceof Error ? error.message : String(error)}` })
       }
     }
-    const whole = (path: string) => `${this.folder.replace(/\/$/, "")}/${path}`
+    const whole = (path: string) => this.whole(path)
     const known = new Set(recorded.map((file) => whole(file.path)))
     const named = new Set<string>()
     const others = new Map<string, Change>()
@@ -239,7 +271,24 @@ export class AgentSession {
     }
     const unsaid = [...others.values()].filter((file) => file.before === null || file.before !== file.after)
     const files = [...unsaid, ...recorded.map((file) => ({ ...file, unnamed: !named.has(whole(file.path)) }))].sort((a, b) => Number(b.outside ?? false) - Number(a.outside ?? false))
-    if (files.length > 0) this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+    this.panes?.reload(this.folder, files.filter((file) => file.outside).map((file) => file.path))
+    if (files.length === 0) return
+    if (note) this.add({ type: "note", text: note })
+    this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+  }
+
+  /** Where a file of a turn is. Those outside the folder have their whole path. */
+  whole(path: string): string {
+    return path.startsWith("/") ? path : `${this.folder.replace(/\/$/, "")}/${path}`
+  }
+
+  /** Undoes every file of a turn that can be, and says which ones were left. */
+  async undoAll(turn: number) {
+    const found = () => this.store.getState().items.find((item): item is Turn => item.id === turn && item.type === "changes")
+    const wanted = found()?.files.filter((file) => file.undo && !file.undone) ?? []
+    for (const file of wanted) await this.undo(turn, file.path)
+    const kept = found()?.files.filter((file) => !file.undone && wanted.some((other) => other.path === file.path)).map((file) => file.path) ?? []
+    this.store.setState(({ items }) => ({ items: items.map((item) => (item.id === turn && item.type === "changes" ? { ...item, kept } : item)) }))
   }
 
   /** Puts a file back as it was before that turn, unless something newer is in it. */
@@ -252,10 +301,49 @@ export class AgentSession {
       }))
     try {
       await this.keeper.undo(item.before, item.after, path)
-      mark({ undone: true, problem: undefined })
+      const at = this.whole(path)
+      mark({ undone: true, problem: this.panes?.unsaved(at) ? "It has unsaved text in a pane, which was left as it is." : undefined })
+      this.panes?.reload(this.folder, [at])
     } catch (error) {
       mark({ problem: error instanceof Error ? error.message : String(error) })
     }
+  }
+
+  /** Ends what an earlier run of the program left, before it goes on. */
+  private async clear() {
+    try {
+      const left = (await this.processes?.left(true)) ?? []
+      if (left.length === 0) return
+      await this.processes!.end(left.map((process) => process.pid))
+      this.add({ type: "note", text: `Ended what was still running from before: ${left.map((process) => process.command).join(", ")}` })
+    } catch (error) {
+      // A server that can't be asked is told of by the start that follows.
+      if (error === NO_ANSWER || error === "disconnected") return
+      this.add({ type: "error", text: `What was still running couldn’t be ended: ${error instanceof Error ? error.message : String(error)}` })
+    }
+  }
+
+  private async lookLeft() {
+    try {
+      this.store.setState({ left: (await this.processes?.left(false)) ?? [] })
+    } catch {
+      // It is looked for again when the program is started again or closed.
+    }
+  }
+
+  async endLeft() {
+    const { left } = this.store.getState()
+    this.store.setState({ left: [] })
+    try {
+      await this.processes?.end(left.map((process) => process.pid))
+    } catch (error) {
+      this.store.setState({ left })
+      this.add({ type: "error", text: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  leave() {
+    this.store.setState({ left: [] })
   }
 
   /** Starts the program. A conversation it already has goes on where it was. */
@@ -266,12 +354,14 @@ export class AgentSession {
     let said: string | null = null
     const attempt = ++this.attempt
     try {
+      if (this.session) await this.clear()
       const link = await this.start(this.agent.id, this.folder, {
         line: (line) => client?.receive(line),
-        exit: (end) => {
+        exit: (end, lost) => {
           said = end
-          client?.end(end)
-          if (client && this.client === client) this.ended(end)
+          // Before the pending prompt hears of it.
+          if (client && this.client === client) this.ended(end, lost)
+          else client?.end(end)
         },
       })
       // Closed while the program was starting.
@@ -291,7 +381,7 @@ export class AgentSession {
         }),
       )
       const version = text(object(hello.agentInfo).version)
-      if (isTooOld(version, this.agent.oldest)) return this.fail({ text: `This ${this.agent.name} is too old: ${version}. Update it: ${this.agent.update}`, detail: null, fix: "again" })
+      if (isTooOld(version, this.agent.oldest)) return this.fail({ text: `This ${this.agent.name}${this.server ? ` on ${this.server}` : ""} is too old: ${version}. Update it: ${this.agent.update}`, detail: null, fix: "again" })
       if (this.session) {
         const resumed = object(await client.ask("session/resume", { sessionId: this.session, cwd: this.folder, mcpServers: [] }))
         this.store.setState({ options: optionsOf(resumed.configOptions) })
@@ -303,6 +393,13 @@ export class AgentSession {
       }
       this.record()
       this.store.setState({ phase: "ready" })
+      const cut = this.cut
+      this.cut = null
+      if (cut) {
+        this.store.setState({ running: true })
+        await this.look(cut.before, cut.asked, "The connection broke off that turn. What differs since it began may include other changes.")
+        this.store.setState({ running: false })
+      }
     } catch (error) {
       if (this.client !== client || (client && this.store.getState().phase === "ended")) return
       this.fail(this.explained(error))
@@ -311,10 +408,13 @@ export class AgentSession {
 
   private explained(error: unknown): Problem {
     const message = error instanceof Error ? error.message : String(error)
-    if (message === "missing") return { text: `${this.agent.name} isn’t installed on this computer.`, detail: null, fix: "install" }
-    if (error instanceof AcpError && error.code === -32000) return { text: `${this.agent.name} needs a login.`, detail: null, fix: "login" }
+    const on = this.server ?? "this computer"
+    if (this.server !== null && message === NO_ANSWER) return { text: `${on} isn’t answering. Reconnect its tab, then try again.`, detail: null, fix: "reconnect" }
+    if (message === "disconnected") return { text: `${on} isn’t connected.`, detail: null, fix: "reconnect" }
+    if (message === "missing") return { text: `${this.agent.name} isn’t installed on ${on}.`, detail: null, fix: "install" }
+    if (error instanceof AcpError && error.code === -32000) return { text: `${this.agent.name} needs a login on ${on}.`, detail: null, fix: "login" }
     if (error instanceof AcpError && object(error.data).errorName === "CatalogNotReady")
-      return { text: `No model is available. Log in, or add one in ${this.agent.name}’s settings.`, detail: null, fix: "login" }
+      return { text: `No model is available on ${on}. Log in, or add one in ${this.agent.name}’s settings.`, detail: null, fix: "login" }
     return { text: `${this.agent.name} couldn’t start.`, detail: message, fix: "again" }
   }
 
@@ -323,9 +423,13 @@ export class AgentSession {
     this.store.setState({ phase: "ended", running: false, retrying: null, problem })
   }
 
-  private ended(said: string) {
+  private ended(said: string, lost: boolean) {
     const { running, phase } = this.store.getState()
     if (phase === "ended") return
+    if (lost) {
+      const unknown = running ? " The last command may have finished, stopped or still be running." : ""
+      return this.fail({ text: `The connection to ${this.server} was lost.${unknown}`, detail: null, fix: "reconnect" })
+    }
     const what = running ? "It may not have finished what it was doing." : ""
     this.fail({ text: [`${this.agent.name} stopped.`, what].filter(Boolean).join(" "), detail: said || null, fix: "again" })
   }
@@ -340,12 +444,14 @@ export class AgentSession {
 
   /** Ends the program. The agent keeps the conversation itself. */
   close() {
+    // What ran over a lost connection can't be reached through it any more.
+    if (this.store.getState().problem?.fix === "reconnect") void this.clear()
     this.attempt++
     this.closed = true
     // Not before the store is there, or it would be left behind.
     const keeper = this.keeper
     if (keeper) void Promise.resolve(this.recording).then(() => keeper.end())
-    this.store.setState({ phase: "ended", running: false })
+    this.store.setState({ phase: "ended", running: false, left: [] })
     this.drop()
   }
 
@@ -354,7 +460,7 @@ export class AgentSession {
       const found = object(await this.client?.ask("session/list", { cwd: this.folder }))
       const earlier = list(found.sessions)
         .map(object)
-        .filter((session) => text(session.sessionId) !== this.session && text(session.title))
+        .filter((session) => text(session.sessionId) !== this.session && text(session.title) && !this.agent.untitled.test(text(session.title)))
         .map((session) => ({ session: text(session.sessionId), title: text(session.title), updated: text(session.updatedAt) }))
       this.store.setState({ earlier })
     } catch {
@@ -389,7 +495,7 @@ export class AgentSession {
     const { phase, running, draft, title } = this.store.getState()
     const client = this.client
     if (!message.trim() || running || phase !== "ready" || !client) return false
-    this.store.setState({ running: true, earlier: [], draft: draft === message ? "" : draft, title: title || message.trim().split("\n")[0] })
+    this.store.setState({ running: true, earlier: [], left: [], draft: draft === message ? "" : draft, title: title || message.trim().split("\n")[0] })
     this.message = ""
     this.cancelled = false
     const asked = this.add({ type: "user", text: message.trim() })
@@ -400,15 +506,22 @@ export class AgentSession {
       this.store.setState({ running: false })
       return true
     }
+    let stopped = false
     try {
       const done = object(await client.ask("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text: message.trim() }] }))
       this.flush()
-      if (done.stopReason === "cancelled") this.add({ type: "stopped" })
+      stopped = done.stopReason === "cancelled"
+      if (stopped) this.add({ type: "stopped" })
       else if (done.stopReason === "max_tokens" || done.stopReason === "max_turn_requests") this.add({ type: "error", text: "It stopped at its limit. Send a message to go on." })
       else if (done.stopReason === "refusal") this.add({ type: "error", text: "The model refused to answer this." })
     } catch (error) {
       if (this.closed) return true
-      if (this.client !== client) return (await this.look(before, asked), true)
+      if (this.client !== client) {
+        if (this.store.getState().problem?.fix === "reconnect") this.cut = { before, asked }
+        else await this.look(before, asked)
+        this.store.setState({ running: false, retrying: null })
+        return true
+      }
       if (error instanceof AcpError && error.code === -32000) this.fail(this.explained(error))
       else if (this.store.getState().phase !== "ended") this.add({ type: "error", text: error instanceof Error ? error.message : String(error) })
     }
@@ -418,6 +531,7 @@ export class AgentSession {
     if (this.client === client) {
       this.withdraw()
       this.store.setState({ running: false, retrying: null })
+      if (stopped) void this.lookLeft()
     }
     return true
   }

@@ -2,11 +2,12 @@ import { fileURLToPath } from "node:url"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { notices } from "./scripts/notices"
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), notices("src-tauri/gen/THIRD_PARTY_NOTICES")],
   clearScreen: false,
   resolve: {
     alias: {

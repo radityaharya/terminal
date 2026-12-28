@@ -1,16 +1,17 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab, simplifySelection } from "@codemirror/commands"
-import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language"
+import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language"
 import { SearchCursor, selectNextOccurrence } from "@codemirror/search"
 import { Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state"
 import { Decoration, type DecorationSet, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view"
-import { tags as t } from "@lezer/highlight"
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react"
 import { fileName, type FileRef } from "@/control/files"
 import type { FindResult } from "@/engine/types"
 import type { FileRead } from "@/ipc/bindings"
 import { useControl } from "../context"
 import { Document, indentOf } from "./document"
+import { editorColours } from "./highlight"
 import { languageFor } from "./language"
+import { previewKind } from "./links"
 import { MOST_MATCHES } from "./text"
 
 /** Longer files have no colours, which would slow them down. */
@@ -61,19 +62,6 @@ const foundField = StateField.define<Found>({
     }),
 })
 
-const colours = HighlightStyle.define([
-  { tag: [t.keyword, t.modifier, t.operatorKeyword, t.self, t.atom, t.bool], color: "var(--syn-keyword)" },
-  { tag: [t.string, t.special(t.string), t.regexp, t.inserted], color: "var(--syn-string)" },
-  { tag: [t.number, t.unit, t.constant(t.name), t.changed], color: "var(--syn-number)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.tagName, t.heading], color: "var(--syn-function)" },
-  { tag: t.definition(t.propertyName), color: "var(--syn-function)" },
-  { tag: [t.typeName, t.className, t.namespace, t.attributeName, t.url, t.link], color: "var(--syn-type)" },
-  { tag: [t.comment, t.meta], color: "var(--syn-comment)" },
-  { tag: [t.invalid, t.deleted], color: "var(--syn-error)" },
-  { tag: t.emphasis, fontStyle: "italic" },
-  { tag: [t.strong, t.heading], fontWeight: "bold" },
-])
-
 /** The colours come from the terminal's theme, through variables of the pane. */
 const look = EditorView.theme({
   "&": { height: "100%", backgroundColor: "transparent", color: "inherit" },
@@ -85,7 +73,7 @@ const look = EditorView.theme({
   ".cm-gutters": { backgroundColor: "var(--file-paper)", color: "inherit", border: "none" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 2ch", minWidth: "6ch", opacity: "0.5" },
   ".cm-lineNumbers .cm-activeLineGutter": { backgroundColor: "transparent", opacity: "1" },
-  ".cm-activeLine": { backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)" },
+  ".cm-activeLine": { backgroundColor: "color-mix(in srgb, currentColor 5%, transparent)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--caret)", borderLeftWidth: "2px" },
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--selection)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "color-mix(in srgb, currentColor 20%, transparent)" },
@@ -100,6 +88,8 @@ const listen = new Compartment()
 function extensions(text: string, name: string): Extension {
   return [
     lineNumbers(),
+    // Prose has long lines.
+    previewKind(name) === "markdown" ? EditorView.lineWrapping : [],
     highlightActiveLineGutter(),
     highlightActiveLine(),
     history(),
@@ -107,7 +97,7 @@ function extensions(text: string, name: string): Extension {
     dropCursor(),
     indentOnInput(),
     bracketMatching(),
-    syntaxHighlighting(colours),
+    syntaxHighlighting(editorColours),
     foundField,
     look,
     indentUnit.of(indentOf(text)),
@@ -146,16 +136,20 @@ type Props = {
   file: FileRef
   read: Extract<FileRead, { type: "text" }>
   onCursor(cursor: Cursor): void
+  /** The text, at first and after each change, for a preview. */
+  onText(text: Text): void
   /** Changes with the font, which the editor has to measure again. */
   font: string
 }
 
-export default function Editor({ ref, file, read, onCursor, font }: Props) {
+export default function Editor({ ref, file, read, onCursor, onText, font }: Props) {
   const control = useControl()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
   const report = useRef(onCursor)
   report.current = onCursor
+  const tell = useRef(onText)
+  tell.current = onText
 
   useLayoutEffect(() => {
     let document = control.draftOf(file.id) as Document | undefined
@@ -177,7 +171,10 @@ export default function Editor({ ref, file, read, onCursor, font }: Props) {
         listen.reconfigure(
           EditorView.updateListener.of((update) => {
             held.state = update.state
-            if (update.docChanged) control.edited(file.id)
+            if (update.docChanged) {
+              control.edited(file.id)
+              tell.current(update.state.doc)
+            }
             if (update.docChanged || update.selectionSet) cursor(update.state)
           }),
         ),
@@ -186,6 +183,7 @@ export default function Editor({ ref, file, read, onCursor, font }: Props) {
     })
     held.reveal = false
     cursor(made.state)
+    tell.current(made.state.doc)
     let wanted = true
     const description = read.text.length <= MOST_COLOURED && languageFor(fileName(file.path), held.state.doc.line(1).text)
     if (description)
