@@ -62,6 +62,8 @@ export interface Backend {
   readClipboard(): Promise<string>
   writeClipboard(text: string): Promise<void>
   openLink(url: string): Promise<void>
+  /** Makes a port of a server reachable here, and tells at which port of this computer. */
+  openPort(machine: string, port: number): Promise<number>
   hasAiKey(baseUrl: string): Promise<boolean>
   /** An empty key removes the saved one. */
   saveAiKey(baseUrl: string, key: string): Promise<void>
@@ -116,6 +118,7 @@ export const tauriBackend: Backend = {
   readClipboard: () => invoke("read_clipboard"),
   writeClipboard: (text) => invoke("write_clipboard", { text }),
   openLink: (url) => invoke("open_link", { url }),
+  openPort: (machine, port) => invoke("open_port", { machine, port }),
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),

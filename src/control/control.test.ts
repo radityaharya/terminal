@@ -388,6 +388,30 @@ test("closed panes and tabs come back in turn, each to its old spot", async () =
   expect(code(await control.reopenTab())).toBe("notFound")
 })
 
+test("mouse and keys stop a divider at the same place, and only they change shares", async () => {
+  const { control, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const size = { width: 1000, height: 600 }
+  control.measurePanes(() => size)
+  value(control.splitPane(first, "row"))
+  const [{ id: tab }] = control.listTabs()
+  const split = () => {
+    const { root } = store.getState().tabs[0]
+    if (root.type !== "split") throw new Error("It isn’t split.")
+    return root
+  }
+  value(control.setSplitRatio(tab, split().id, 0))
+  expect(split().ratio).toBeCloseTo(0.12)
+  value(control.setSplitRatio(tab, split().id, 0.5))
+  for (let press = 0; press < 20; press++) value(control.resizePane(first, "row", -1))
+  expect(split().ratio).toBeCloseTo(0.12)
+  size.width = 500
+  value(control.resizePane(first, "row", -1))
+  expect(split().ratio).toBeCloseTo(0.12)
+  value(control.splitPane(first, "row"))
+  expect(split().ratio).toBeCloseTo(0.12)
+})
+
 test("a new shell starts in the folder of the pane in use, but not in a server's", async () => {
   const { control, fake, store } = await open()
   const first = control.focusedPane() ?? ""
@@ -750,4 +774,53 @@ test("moving past the last pane goes on at the other side, and says so when ther
   expect(code(control.focusNeighbour(third, "up"))).toBe("notFound")
   expect(control.focusedPane()).toBe(third)
   expect(store.getState().notice?.text).toBe("There is no other pane in that direction.")
+})
+
+test("a server's own address opens that server's port, and every other link stays as it is", async () => {
+  const { control, store, fake, backend } = await open()
+  const opened: string[] = []
+  const asked: string[] = []
+  let local = 5173
+  let refusal = ""
+  backend.openLink = async (url) => void opened.push(url)
+  backend.openPort = async (machine, port) => {
+    asked.push(`${machine} ${port}`)
+    if (refusal) throw refusal
+    return local
+  }
+  const click = async (pane: string, url: string) => {
+    store.setState({ notice: null })
+    fake.panes.get(pane)!.hooks.link(url)
+    await settled()
+    return opened.splice(0)
+  }
+  const here = control.focusedPane() ?? ""
+  value(await control.sendText(here, ""))
+  const { pane } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(pane, ""))
+  const { hooks } = fake.panes.get(pane)!
+  const link = "http://localhost:5173/a?b#c"
+  expect(await click(pane, link)).toEqual([link])
+  expect(hooks.onServer()).toBe(false)
+
+  hooks.session({ type: "connected", machine: "server-1" })
+  expect(hooks.onServer()).toBe(true)
+  expect(fake.panes.get(here)!.hooks.onServer()).toBe(false)
+  expect(await click(here, link)).toEqual([link])
+  expect(await click(pane, "https://example.com/")).toEqual(["https://example.com/"])
+  expect(asked).toEqual([])
+
+  expect(await click(pane, link)).toEqual([link])
+  expect(asked).toEqual(["server-1 5173"])
+  expect(store.getState().notice).toBeNull()
+  local = 40123
+  expect(await click(pane, link)).toEqual(["http://localhost:40123/a?b#c"])
+  expect(store.getState().notice?.text).toBe("Port 5173 isn’t available on this computer, so Example’s page opened on port 40123.")
+
+  refusal = "Nothing answers."
+  expect(await click(pane, link)).toEqual([])
+  expect(store.getState().notice).toMatchObject({ text: refusal, tone: "plain" })
+  hooks.session({ type: "connected", machine: null })
+  expect(await click(pane, link)).toEqual([])
+  expect(store.getState().notice?.text).toContain("can’t be shared")
 })

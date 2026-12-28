@@ -22,6 +22,7 @@ use tokio::net::UnixListener;
 
 use crate::guard;
 use crate::launch::quote;
+use crate::ports::Ports;
 use crate::session::Launch;
 
 pub const CLOSED: &str = "The connection to this server has closed. Reconnect its tab, then try again.";
@@ -29,8 +30,8 @@ pub const CLOSED: &str = "The connection to this server has closed. Reconnect it
 const PERSIST: &str = "ControlPersist=10";
 /// For what the connection's own process answers.
 const SOON: Duration = Duration::from_secs(3);
-const ANSWER: Duration = Duration::from_secs(20);
-const SMALL: u64 = 64 * 1024;
+pub const ANSWER: Duration = Duration::from_secs(20);
+pub const SMALL: u64 = 64 * 1024;
 
 /// Finds the server's Docker the way its own command does. One line in double quotes only, for
 /// login shells such as csh: it is sent in single ones.
@@ -44,7 +45,7 @@ pub struct Output {
 
 /// Runs a program to its end, but no longer than `time`. One that says more than `most` bytes is
 /// ended there. Whoever holds its pipes after that, such as a shared connection, isn't waited for.
-fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, String> {
+pub fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, String> {
     let piped = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = piped.spawn().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
     fn reader(from: Option<impl Read + Send + 'static>, most: u64) -> thread::JoinHandle<Vec<u8>> {
@@ -92,7 +93,7 @@ fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output, Str
 }
 
 /// An ssh that can only use the connection behind this socket, and never opens another.
-fn through(control: &Path) -> Command {
+pub fn through(control: &Path) -> Command {
     let mut command = Command::new("ssh");
     command.args(["-F", "none", "-S"]).arg(control);
     command.args(["-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ProxyCommand=false"]);
@@ -164,6 +165,8 @@ pub struct Connection {
     borrowed: bool,
     folder: PathBuf,
     docker: tokio::sync::Mutex<Docker>,
+    /// Shared with every pane that uses the same connection of the user's.
+    pub ports: Arc<Ports>,
     /// The pane's processes, until the server has let them in.
     waiting: AtomicI32,
 }
@@ -234,7 +237,7 @@ impl Connection {
         }
         if state == "there" {
             let own = self.clone();
-            let socket = blocking(move || Ok(own.forward(&path))).await?;
+            let socket = blocking(move || Ok(add_forward(&own.folder, &own.id, &own.control, &path))).await?;
             if let Some(socket) = socket {
                 if answers(&socket).await {
                     docker.socket = Some(socket.clone());
@@ -259,14 +262,6 @@ impl Connection {
             return Ok(socket);
         }
         Err(NOT_RUNNING.into())
-    }
-
-    fn forward(&self, path: &str) -> Option<PathBuf> {
-        let socket = self.file("docker");
-        let forward = format!("{}:{path}", socket.display());
-        // Written first, so that it can be taken back even after a crash.
-        fs::write(self.file("forward"), format!("{}\n{forward}", self.control.display())).ok()?;
-        ask(&self.control, "forward", Some(&forward)).then_some(socket)
     }
 
     /// Looks for Docker again, and says why it can't be reached.
@@ -298,19 +293,28 @@ impl Drop for Connection {
     }
 }
 
+/// A local socket that leads through a connection to a socket or port of its server.
+pub fn add_forward(folder: &Path, id: &str, control: &Path, to: &str) -> Option<PathBuf> {
+    let socket = folder.join(format!("{id}.socket"));
+    let forward = format!("{}:{to}", socket.display());
+    // Written first, so that it can be taken back even after a crash.
+    fs::write(folder.join(format!("{id}.forward")), format!("{}\n{forward}", control.display())).ok()?;
+    ask(control, "forward", Some(&forward)).then_some(socket)
+}
+
 /// Removes the forward added to a connection, whoever the connection belongs to.
-fn take_back(folder: &Path, id: &str) {
+pub fn take_back(folder: &Path, id: &str) {
     let note = folder.join(format!("{id}.forward"));
     if let Ok(text) = fs::read_to_string(&note)
         && let Some((control, forward)) = text.split_once('\n')
     {
         ask(Path::new(control), "cancel", Some(forward));
     }
-    let _ = fs::remove_file(folder.join(format!("{id}.docker")));
+    let _ = fs::remove_file(folder.join(format!("{id}.socket")));
     let _ = fs::remove_file(note);
 }
 
-async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     spawn_blocking(run).await.map_err(|error| error.to_string())?
 }
 
@@ -377,9 +381,11 @@ impl Shares {
             launch.args.splice(0..0, ["-o", "ControlMaster=auto", "-o", PERSIST].map(Into::into));
         }
         let docker = tokio::sync::Mutex::default();
-        let connection = Arc::new(Connection { id: id.clone(), control, borrowed, folder: folder.clone(), docker, waiting: AtomicI32::new(0) });
         let mut known = guard(&self.known);
         known.retain(|_, connection| connection.strong_count() > 0);
+        let same = known.values().filter_map(Weak::upgrade).find(|other| other.control == control);
+        let ports = same.map_or_else(|| Arc::new(Ports::new(folder.clone(), id.clone(), control.clone())), |other| other.ports.clone());
+        let connection = Arc::new(Connection { id: id.clone(), control, borrowed, folder: folder.clone(), docker, ports, waiting: AtomicI32::new(0) });
         known.insert(id, Arc::downgrade(&connection));
         Some((connection, open))
     }
@@ -436,7 +442,7 @@ fn sweep_others(base: &Path, own: &Path) {
     }
 }
 
-fn sweep(folder: &Path) {
+pub fn sweep(folder: &Path) {
     let files: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
     let of_kind = |kind: &'static str| files.iter().filter(move |file| file.extension() == Some(OsStr::new(kind)));
     for note in of_kind("forward") {

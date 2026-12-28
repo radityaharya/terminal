@@ -55,9 +55,9 @@ export interface BrowserActions {
 }
 
 export type SurfaceConfig = Required<
-  Omit<ITerminalOptions, 'ghostty' | 'snapshot' | 'onLinkActivate'>
+  Omit<ITerminalOptions, 'ghostty' | 'snapshot' | 'onLinkActivate' | 'localAddresses'>
 > &
-  Pick<ITerminalOptions, 'onLinkActivate'>;
+  Pick<ITerminalOptions, 'onLinkActivate' | 'localAddresses'>;
 
 export class BrowserMount {
   get cols() {
@@ -172,6 +172,7 @@ export class BrowserMount {
       win32InputMode: options.win32InputMode ?? false,
       linkActivation: options.linkActivation ?? 'modifier',
       onLinkActivate: options.onLinkActivate,
+      localAddresses: options.localAddresses,
       copyOnSelect: options.copyOnSelect ?? true,
       sendCtrlVOnImagePaste: options.sendCtrlVOnImagePaste ?? false,
       autoFocus: options.autoFocus ?? true,

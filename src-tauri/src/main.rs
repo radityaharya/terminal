@@ -5,6 +5,7 @@ mod docker;
 mod launch;
 mod marks;
 mod monitor;
+mod ports;
 mod session;
 mod share;
 mod single;
@@ -589,6 +590,7 @@ fn main() {
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            ports::open_port,
             docker::follow_docker,
             docker::unfollow_docker,
             desktop::monospace_fonts,
