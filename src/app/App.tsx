@@ -160,13 +160,6 @@ function NoticeView({ notice }: { notice: Notice }) {
   /** It stays while someone points at it or has the keyboard in it. */
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
-  const pressed = useApp((state) => state.pressed)
-  const [lifted, setLifted] = useState<number>()
-  // The key hints share this place, and are as tall as the window makes them.
-  useLayoutEffect(() => {
-    const hints = pressed && document.querySelector("[data-hint-bar]")
-    setLifted(hints ? innerHeight - hints.getBoundingClientRect().top + 20 : undefined)
-  }, [pressed, notice])
   useEffect(() => {
     if (notice.tone === "error" || pointed || focused) return
     const timer = setTimeout(() => control.dismissNotice(), NOTICE_TIME)
@@ -185,14 +178,11 @@ function NoticeView({ notice }: { notice: Notice }) {
       onPointerLeave={() => setPointed(false)}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={{ bottom: notice.place === "bottom" ? lifted : undefined }}
-      className={cn(
-        "fixed left-1/2 z-50 flex w-max max-w-[min(560px,calc(100vw-40px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card pr-2 pl-4 text-ui shadow-float",
-        notice.place === "top" ? "top-1 py-1" : "bottom-5 py-2",
-      )}
+      // Two lines fit in the bar at the top, so no text of the terminal is covered, nor a field. The window's buttons stay free.
+      className="group fixed top-1 left-1/2 z-50 flex min-h-10 w-max max-w-[min(720px,calc(100vw-240px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card py-0.5 pr-2 pl-4 text-ui shadow-float"
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
-      <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>
+      <span className="line-clamp-2 min-w-0 select-text wrap-anywhere group-hover:line-clamp-none group-has-[:focus-visible]:line-clamp-none">{notice.text}</span>
       <Button variant="ghost" size="icon" aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
