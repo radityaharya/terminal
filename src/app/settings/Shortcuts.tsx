@@ -7,6 +7,7 @@ import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf } from "@/contr
 import { conflictsWith, isSequence, shortcutOf, withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
+import { filterItems } from "../filter"
 import { cn } from "@/lib/utils"
 import { GroupHeading, rowClass, Toolbar } from "./SettingsView"
 import { countAdded, withoutChange } from "./undo"
@@ -16,8 +17,8 @@ const MAX_PRESSES = 4
 /** A first key must not be one that types, or typing would stop working. */
 const canStart = (keys: string) => /^(?:.*(?:Ctrl|Alt|Meta)\+.+|(?:Shift\+)?(?:F\d+|Insert|Home|End|PageUp|PageDown))$/.test(keys)
 
-/** The last change here: where it was made, what was looked for then, and the shortcuts on both sides of it. */
-type Change = { place: ActionId | "first"; query: string; before: Settings["shortcuts"]; after: Settings["shortcuts"] }
+/** The last change here: where it was made, and the shortcuts on both sides of it. */
+type Change = { place: ActionId | "first"; before: Settings["shortcuts"]; after: Settings["shortcuts"] }
 
 export function Shortcuts() {
   const control = useControl()
@@ -37,7 +38,7 @@ export function Shortcuts() {
 
   const save = (place: Change["place"], shortcuts: Settings["shortcuts"]) => {
     setRecording(null)
-    setLast({ place, query, before: settings.shortcuts, after: shortcuts })
+    setLast({ place, before: settings.shortcuts, after: shortcuts })
     void control.changeSettings({ shortcuts }).then((result) => control.report(result))
   }
   /** The button that was pressed goes away, so the one that stays in its place gets the focus. */
@@ -68,13 +69,12 @@ export function Shortcuts() {
       Undo
     </Button>
   )
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = ACTION_IDS.filter((id) => {
-    // A change may end the match, but its row stays to be undone.
-    if (undone && last.place === id && last.query === query) return true
-    const text = `${ACTIONS[id].label} ${keysOf(id, settings).join(" ")}`.toLowerCase()
-    return words.every((word) => text.includes(word))
+  const items = ACTION_IDS.map((id) => {
+    // A row is still found by the keys it had before, to be undone there.
+    const before = undone && last.place === id ? keysOf(id, { ...settings, shortcuts: last.before }) : []
+    return { id, group: ACTIONS[id].group, label: ACTIONS[id].label, terms: [...keysOf(id, settings), ...before].join(" ") }
   })
+  const shown = filterItems(items, query).map(({ id }) => id)
 
   const add = (id: ActionId, keys: string) => {
     const shortcuts = { ...settings.shortcuts }
