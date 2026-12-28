@@ -86,9 +86,12 @@ export const processRows = (processes: Process[]): UsageRow[] =>
   processes.map((process) => ({ key: `${process.pid} ${process.started}`, name: process.name, cpu: process.cpu, memory: process.memory, process }))
 
 /** Matching rows, the busiest first. With `keep` the rows already there hold their places. */
-export function arrange(rows: UsageRow[], sort: Sort, query: string, keep: string[] | null): UsageRow[] {
+export function arrange(rows: UsageRow[], sort: Sort, query: string, keep: string[] | null, more: (row: UsageRow) => string[] = () => []): UsageRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = rows.filter(({ name, process }) => words.every((word) => name.toLowerCase().includes(word) || String(process?.pid) === word))
+  const shown = rows.filter((row) => {
+    const texts = words.length > 0 ? [row.name, ...more(row)].map((text) => text.toLowerCase()) : []
+    return words.every((word) => String(row.process?.pid) === word || texts.some((text) => text.includes(word)))
+  })
   const other = sort === "cpu" ? "memory" : "cpu"
   shown.sort((a, b) => b[sort] - a[sort] || b[other] - a[other] || a.key.localeCompare(b.key))
   if (!keep) return shown

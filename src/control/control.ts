@@ -1,10 +1,38 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type {
+  ContainerUsage,
+  Current,
+  Direction,
+  DockerAction,
+  DockerEvent,
+  DockerKind,
+  DockerState,
+  DockerSwarm,
+  Encoding,
+  FileRead,
+  ImportSummary,
+  Model,
+  Process,
+  ProcessDetail,
+  ProcessRef,
+  Profile,
+  SavedPane,
+  SavedTab,
+  SavedTabs,
+  ServiceChange,
+  SessionEvent,
+  Settings,
+  Stamp,
+  SwarmTask,
+  SyncStatus,
+  SystemSample,
+  Theme,
+} from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { countFrom1, type FileRef, type Files, type FileView, fileName, folderOf, frontFile, sameFile, savedFiles } from "./files"
+import { countFrom1, type FileRef, type Files, type FileView, type Draft, fileName, folderOf, frontFile, sameFile, savedFiles } from "./files"
 import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
@@ -123,12 +151,17 @@ function encodeKey(key: string): string | undefined {
  * The one way to operate the app. The interface, the shortcuts and the command
  * menu all call it, and it answers every request with a value or a clear error.
  */
+type Held = { draft: Draft; version: string; encoding: Encoding; writes: number }
+
 export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
   private readonly views = new Map<string, FileView>()
   /** What was last read of each open file, so that it shows at once when it comes back into view. */
   private readonly texts = new Map<string, Result<FileRead>>()
+  /** The files that are open in an editor, with what they were on disk when last read or written. */
+  private readonly drafts = new Map<string, Held>()
+  private readonly fileSaves = new Map<string, Promise<Result>>()
   /** The terminal of each tab that had the keyboard last. */
   private readonly lastTerminal = new Map<string, string>()
   private readonly startedAt = new Map<string, number>()
@@ -398,7 +431,7 @@ export class Control {
   }
 
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
-    if (!(await this.mayLose(panes, what))) return false
+    if (!(await this.mayLose(panes))) return false
     // A login that is still being tried has nothing to lose.
     // Closing leaves a Zellij session running, so there is nothing to ask about.
     const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id) && !this.store.getState().panes[id].zellij)
@@ -417,13 +450,23 @@ export class Control {
     return answer.finally(stop)
   }
 
-  /** Whether no file has unsaved changes, or the user lets them go. */
-  private async mayLose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
-    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved) ?? [])
+  /** Whether no file has unsaved changes, or the user saves them or lets them go. */
+  private async mayLose(panes: string[], only?: string): Promise<boolean> {
+    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && (only === undefined || file.id === only)) ?? [])
     if (unsaved.length === 0) return true
     const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
-    const detail = names.length === 1 ? `Changes to ${names[0]} aren’t saved. Closing loses them.` : `${names.length} files have changes that aren’t saved: ${names.join(", ")}. Closing loses them.`
-    return this.ask({ title: `Close this ${what}?`, detail, confirm: "Close without saving" })
+    const one = unsaved.length === 1
+    const answer = await this.choose({
+      title: one ? `Save changes to \u2068${fileName(unsaved[0].path)}\u2069?` : `Save changes to ${unsaved.length} files?`,
+      detail: `${one ? `It’s on ${unsaved[0].server ?? "this computer"}` : `${names.join(", ")}`}. Without saving, your changes are lost.`,
+      confirm: "Save",
+      other: "Don’t save",
+      plain: true,
+    })
+    if (answer !== true) return answer === "other"
+    for (const { id } of unsaved) if (!(await this.saveFile(id)).ok) return false
+    // More may have been typed while it was written.
+    return unsaved.every(({ id }) => !this.fileRef(id)?.unsaved)
   }
 
   /* Files */
@@ -443,6 +486,8 @@ export class Control {
       const open = pane.files.open.map((other, index) => (index === at ? { ...other, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
       this.showFiles(pane.id, { open, active: at })
       if (focus) this.focusPane(pane.id)
+      // A click on a name without a line leaves the place as it was.
+      if (file.line > 1 || file.column > 1) this.drafts.get(open[at].id)?.draft.jump(file.line, file.column)
       this.views.get(pane.id)?.reload()
       return done({ pane: pane.id, file: open[at].id })
     }
@@ -458,6 +503,23 @@ export class Control {
     }
     if (focus) this.focusPane(pane)
     return done({ pane, file: file.id })
+  }
+
+  /** Closes one file of a pane, and with the last one the pane. */
+  async closeFile(pane: string, file: string): Promise<Result> {
+    const open = () => this.store.getState().panes[pane]?.files?.open ?? []
+    if (!open().some(({ id }) => id === file)) return failed("notFound", "There is no such file.")
+    if (open().length === 1) return this.closePane(pane)
+    if (!(await this.mayLose([pane], file))) return failed("refused", "The file was kept open.")
+    // The list may have changed while the question was open.
+    const files = this.store.getState().panes[pane]?.files
+    const at = open().findIndex(({ id }) => id === file)
+    if (!files || at < 0) return done()
+    const left = files.open.filter(({ id }) => id !== file)
+    this.texts.delete(file)
+    this.drafts.delete(file)
+    this.showFiles(pane, { open: left, active: Math.min(files.active > at ? files.active - 1 : files.active, left.length - 1) })
+    return done()
   }
 
   /** Brings one of a pane's files to the front, and the pane with it. */
@@ -482,11 +544,137 @@ export class Control {
     const before = this.texts.get(file)
     // A file that was shown in part goes on being shown that way.
     const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
+    const writes = this.drafts.get(file)?.writes
     const read = await this.attempt(() => this.backend.readFile(ref.path, part))
+    const held = this.drafts.get(file)
+    // An answer from before a save says nothing about the file as it is now.
+    if (held && (this.fileSaves.has(file) || held.writes !== writes)) return this.texts.get(file) ?? read
+    if (held) {
+      if (read.ok) this.compare(file, held, read.value)
+      // Unsaved text stays on screen, whatever became of the file.
+      const shown = this.texts.get(file)
+      if (shown && held.draft.changed() && !(read.ok && read.value.type === "text")) return shown
+    }
     if (before && JSON.stringify(before) === JSON.stringify(read)) return before
     // It may have been closed while it was read.
     if (this.fileRef(file)) this.texts.set(file, read)
     return read
+  }
+
+  draftOf(file: string): Draft | undefined {
+    return this.drafts.get(file)?.draft
+  }
+
+  /** An editor made this out of what was read. It stays until the file is closed. */
+  keepDraft(file: string, draft: Draft, { version, encoding }: { version: string; encoding: Encoding }) {
+    this.drafts.set(file, { draft, version, encoding, writes: 0 })
+  }
+
+  /** The text in an editor changed. */
+  edited(file: string) {
+    const held = this.drafts.get(file)
+    const ref = this.fileRef(file)
+    if (held && ref && ref.unsaved !== held.draft.changed()) this.patchFile(file, { unsaved: !ref.unsaved })
+  }
+
+  /** Follows what another program did to a file that is in an editor. */
+  private compare(file: string, held: Held, read: FileRead) {
+    if (read.type === "text" && read.version === held.version) return this.patchFile(file, { stale: undefined })
+    if (held.draft.changed()) return this.patchFile(file, { stale: read.type === "missing" ? "gone" : "changed" })
+    if (read.type !== "text") return void this.drafts.delete(file)
+    this.take(file, held, read)
+  }
+
+  private take(file: string, held: Held, { text, version, encoding }: Extract<FileRead, { type: "text" }>) {
+    Object.assign(held, { version, encoding })
+    held.draft.load(text)
+    this.patchFile(file, { unsaved: false, stale: undefined })
+  }
+
+  /** Gives up the changes for what is on disk. Undo brings them back. */
+  async loadFile(file: string): Promise<Result> {
+    const ref = this.fileRef(file)
+    const held = this.drafts.get(file)
+    if (!ref || !held) return failed("notFound", "There is no such file.")
+    const read = await this.attempt(() => this.backend.readFile(ref.path, false))
+    if (!read.ok) return read
+    if (read.value.type !== "text" || read.value.cut) return this.couldNot(`Couldn’t load ${fileName(ref.path)}. It can’t be edited as it is now.`)
+    this.texts.set(file, read)
+    this.take(file, held, read.value)
+    return done()
+  }
+
+  /** Writes what is in the editor. Nothing that another program wrote is lost without being agreed to. */
+  saveFile(file: string): Promise<Result> {
+    const running = this.fileSaves.get(file)
+    if (running) return running.then((result) => (result.ok ? this.saveFile(file) : result))
+    const held = this.drafts.get(file)
+    const ref = this.fileRef(file)
+    if (!held || !ref || (!held.draft.changed() && !ref.stale)) return Promise.resolve(done())
+    this.patchFile(file, { saving: true })
+    const save = this.write(ref, held).finally(() => {
+      this.fileSaves.delete(file)
+      this.patchFile(file, { saving: false })
+    })
+    this.fileSaves.set(file, save)
+    return save
+  }
+
+  private async write({ id, path }: FileRef, held: Held): Promise<Result> {
+    const name = `\u2068${fileName(path)}\u2069`
+    let expected: string | null = held.version
+    let inPlace = false
+    for (;;) {
+      const text = held.draft.text()
+      const written = await this.attempt(() => this.backend.writeFile(path, text, held.encoding, expected, inPlace))
+      if (!written.ok) return this.couldNot(`Couldn’t save ${name}: ${written.error.message}`)
+      const answer = written.value
+      switch (answer.type) {
+        case "saved": {
+          held.version = answer.version
+          held.writes++
+          const before = this.texts.get(id)
+          if (before?.ok && before.value.type === "text") this.texts.set(id, done({ ...before.value, text, version: answer.version }))
+          this.patchFile(id, { unsaved: held.draft.saved(text), stale: undefined })
+          return done()
+        }
+        case "failed":
+          return this.couldNot(`Couldn’t save ${name}: ${answer.reason}${inPlace ? "" : " The file is unchanged."}`)
+        case "changed": {
+          const choice = await this.choose({
+            title: `${name} changed on this computer since you opened it.`,
+            detail: "Keeping yours writes over what is there now. Loading that one gives up your changes.",
+            confirm: "Keep mine",
+            other: "Load that one",
+          })
+          if (choice === "other") await this.loadFile(id)
+          if (choice !== true) return failed("refused", "Nothing was saved.")
+          expected = null
+          break
+        }
+        case "gone":
+          if (!(await this.ask({ title: `${name} is no longer on this computer.`, detail: "Saving writes it again.", confirm: "Save", plain: true }))) return failed("refused", "Nothing was saved.")
+          expected = null
+          break
+        case "inPlace":
+          if (!(await this.ask({ title: `Save ${name} in place?`, detail: `It can only be written over where it is, because ${answer.reason}. If something goes wrong meanwhile, the file can be damaged.`, confirm: "Save anyway" })))
+            return failed("refused", "Nothing was saved.")
+          inPlace = true
+          break
+      }
+    }
+  }
+
+  private couldNot(reason: string): Result<never> {
+    this.notify(reason, "error")
+    return failed("refused", reason)
+  }
+
+  private patchFile(file: string, patch: Partial<FileRef>) {
+    const pane = Object.values(this.store.getState().panes).find(({ files }) => files?.open.some(({ id }) => id === file))
+    const before = pane?.files?.open.find(({ id }) => id === file)
+    if (!pane?.files || !before || (Object.keys(patch) as (keyof FileRef)[]).every((key) => before[key] === patch[key])) return
+    this.patchPane(pane.id, { files: { ...pane.files, open: pane.files.open.map((other) => (other === before ? { ...other, ...patch } : other)) } })
   }
 
   private fileRef(file: string): FileRef | undefined {
@@ -741,7 +929,10 @@ export class Control {
     this.engines.get(id)?.dispose()
     this.engines.delete(id)
     this.views.delete(id)
-    for (const file of this.store.getState().panes[id]?.files?.open ?? []) this.texts.delete(file.id)
+    for (const file of this.store.getState().panes[id]?.files?.open ?? []) {
+      this.texts.delete(file.id)
+      this.drafts.delete(file.id)
+    }
     this.unfinished.delete(id)
     this.startedAt.delete(id)
     this.ways.delete(id)
@@ -859,6 +1050,16 @@ export class Control {
     const view = this.views.get(pane)
     if (view) return done(view.find(query, direction))
     return this.withEngine(pane, (engine) => engine.find(query, direction))
+  }
+
+  async clipboardText(): Promise<Result<string>> {
+    return this.attempt(() => inTime(this.backend.readClipboard(), CLIPBOARD_TIME, "The clipboard didn’t answer, so nothing was pasted."))
+  }
+
+  /** Only an editor can replace. */
+  replace(pane: string, query: string, insert: string, all: boolean): Result<FindResult> {
+    const view = this.views.get(pane)
+    return view?.replace ? done(view.replace(query, insert, all)) : failed("invalid", "Nothing can be replaced here.")
   }
 
   /** The matches by now, as output goes on. */
@@ -1596,8 +1797,8 @@ export class Control {
     return result
   }
 
-  followService(machine: Machine, service: string, tail: number, receive: (event: DockerEvent) => void): () => void {
-    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, tail, pass), receive)
+  followService(machine: Machine, service: string, task: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, task, tail, pass), receive)
   }
 
   dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {
@@ -1683,9 +1884,13 @@ export class Control {
   }
 
   ask(question: Omit<Question, "answer">): Promise<boolean> {
+    return this.choose(question).then((answer) => answer === true)
+  }
+
+  private choose(question: Omit<Question, "answer">): Promise<boolean | "other"> {
     this.store.getState().question?.answer(false)
     return new Promise((resolve) => {
-      const answer = (accepted: boolean) => {
+      const answer = (accepted: boolean | "other") => {
         this.store.setState({ question: null })
         resolve(accepted)
         this.focusEngine(this.focusedPane())

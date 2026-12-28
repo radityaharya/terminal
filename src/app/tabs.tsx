@@ -258,7 +258,13 @@ export function useTab(tab: Tab) {
     renaming,
     ids: paneIds(tab.root),
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
-    glyph: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
+    // Changes that aren't saved show beside the icon, in any pane of the tab.
+    glyph: (
+      <>
+        <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />
+        {paneIds(tab.root).some((id) => panes[id]?.files?.open.some((file) => file.unsaved)) && <span role="img" aria-label="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
+      </>
+    ),
     button: {
       // The close button takes the place of the status while the pointer is here.
       onPointerEnter: (event: PointerEvent<HTMLElement>) => {

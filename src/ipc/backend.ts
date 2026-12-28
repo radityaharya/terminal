@@ -11,8 +11,10 @@ import type {
   DockerKind,
   DockerState,
   DockerSwarm,
+  Encoding,
   FileChange,
   FileRead,
+  FileSave,
   FoundFolder,
   Imported,
   LeftOver,
@@ -105,6 +107,8 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
+  writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Within this many milliseconds, a second click makes a double click. */
   doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
@@ -145,7 +149,7 @@ export interface Backend {
   dockerSwarm(machine: string | null): Promise<DockerSwarm>
   dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
   dockerService(machine: string | null, service: string, change: ServiceChange): Promise<void>
-  followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
+  followService(id: string, machine: string | null, service: string, task: string | null, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
@@ -192,6 +196,7 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
@@ -221,10 +226,10 @@ export const tauriBackend: Backend = {
   dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
   dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
   dockerService: (machine, service, change) => invoke("docker_service", { machine, service, change }),
-  followService: (id, machine, service, tail, onEvent) => {
+  followService: (id, machine, service, task, tail, onEvent) => {
     const channel = new Channel<DockerEvent>()
     channel.onmessage = onEvent
-    return invoke("follow_service", { id, machine, service, tail, channel })
+    return invoke("follow_service", { id, machine, service, task, tail, channel })
   },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),

@@ -63,6 +63,12 @@ test("the busiest come first, unless rows have to hold still", () => {
   expect(keys(arrange(rows, "cpu", "B", null))).toBe("b")
 })
 
+test("the filter also looks through what a row shows besides its name", () => {
+  const rows = ["maple", "birch"].map((name) => ({ key: name, name, cpu: 0, memory: 0 }))
+  expect(arrange(rows, "cpu", "forest", null, ({ key }) => (key === "birch" ? ["Forest", "/usr/bin/birch --slot 1"] : [])).map(({ key }) => key)).toEqual(["birch"])
+  expect(arrange(rows, "cpu", "slot", null)).toEqual([])
+})
+
 test("small shares keep a decimal", () => {
   expect([percent(0), percent(0.44), percent(9.96), percent(63.4)]).toEqual(["0%", "0.4%", "10%", "63%"])
 })

@@ -7,6 +7,21 @@ export type FileRef = SavedFile & {
   /** The server's connection, if there is one. */
   machine: string | null
   unsaved: boolean
+  /** What happened on disk to a file with unsaved changes. */
+  stale?: "changed" | "gone"
+  saving?: boolean
+}
+
+/** The text of a file as the editor holds it. */
+export type Draft = {
+  text(): string
+  /** Whether it differs from what was last read or written. */
+  changed(): boolean
+  /** `text` is on disk now. Says whether more was typed since. */
+  saved(text: string): boolean
+  /** Takes over what is on disk now. */
+  load(text: string): void
+  jump(line: number, column: number): void
 }
 
 export type Files = { open: FileRef[]; active: number }
@@ -20,6 +35,7 @@ export type FileView = {
   find(query: string, direction: "next" | "previous"): FindResult
   findCount(): FindResult
   endFind(): void
+  replace?(query: string, insert: string, all: boolean): FindResult
 }
 
 export const frontFile = (files: Files | null): FileRef | undefined => files?.open[files.active]
