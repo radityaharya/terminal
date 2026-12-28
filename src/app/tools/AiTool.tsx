@@ -5,11 +5,13 @@ import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
 import type { Conversation, Entry, Mode, StepState } from "@/ai/assistant"
 import { Button } from "@/components/ui/button"
+import { Kbd } from "@/components/ui/kbd"
 import { paneTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useAssistant, useControl } from "../context"
 import { EmptyState } from "../EmptyState"
 import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
+import { isAllowKey, isInSight } from "./allow"
 import { ToolHeader } from "./ToolRail"
 
 /** For a button that goes away or can't be used once it is pressed: the keyboard moves on to the message field. */
@@ -346,29 +348,57 @@ const STATE: Record<StepState, { word: string; icon: ReactNode }> = {
   withdrawn: { word: "Not run, because the terminal changed", icon: <CircleSlash /> },
 }
 
-function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
+function Request({ label, detail }: { label: string; detail?: string }) {
   const assistant = useAssistant()
-  const [open, setOpen] = useState(false)
-  const { label, detail, state, shared } = entry
+  const card = useRef<HTMLDivElement>(null)
+  // With a message written, the same press may be meant to send it.
+  const writing = useConversation((state) => state.draft.trim() !== "")
   const decide = (yes: boolean) => (event: MouseEvent) => {
     handOver(event)
     assistant.decide(yes)
   }
-  if (state === "waiting")
-    return (
-      <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
-        <p className="text-label wrap-anywhere">{label}?</p>
-        {detail && <Exact text={detail} />}
-        <div className="flex gap-2">
-          <Button variant="brand" size="row" onClick={decide(true)}>
-            Allow
-          </Button>
-          <Button variant="outline" size="row" onClick={decide(false)}>
-            Don’t allow
-          </Button>
-        </div>
+  useEffect(() => {
+    if (writing) return
+    const tool = card.current?.closest<HTMLElement>("[data-tool]")
+    // Only here and not in the whole window, so that nothing typed in the terminal can allow it.
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const list = card.current?.closest("[role=log]")
+      if (!card.current || !list || !isAllowKey(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!isInSight(card.current.getBoundingClientRect(), list.getBoundingClientRect())) return card.current.scrollIntoView({ block: "end" })
+      if (card.current.contains(document.activeElement)) tool?.querySelector("textarea")?.focus()
+      assistant.decide(true)
+    }
+    tool?.addEventListener("keydown", onKeyDown)
+    return () => tool?.removeEventListener("keydown", onKeyDown)
+  }, [assistant, writing])
+  return (
+    <div ref={card} role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
+      <p className="text-label wrap-anywhere">{label}?</p>
+      {detail && <Exact text={detail} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="brand" size="row" aria-keyshortcuts="Control+Enter" onClick={decide(true)}>
+          Allow
+        </Button>
+        <Button variant="outline" size="row" onClick={decide(false)}>
+          Don’t allow
+        </Button>
+        {/* It works only while the keyboard is in the sidebar. */}
+        {!writing && (
+          <span className="hidden items-center gap-1 text-caption text-muted-foreground in-[[data-tool]:focus-within]:flex">
+            <Kbd keys="Ctrl+Enter" /> allows
+          </span>
+        )}
       </div>
-    )
+    </div>
+  )
+}
+
+function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
+  const [open, setOpen] = useState(false)
+  const { label, detail, state, shared } = entry
+  if (state === "waiting") return <Request label={label} detail={detail} />
   const { word, icon } = STATE[state]
   const more = Boolean(detail || shared)
   return (
