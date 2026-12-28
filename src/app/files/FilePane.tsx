@@ -1,4 +1,4 @@
-import { Files, Save, Search } from "lucide-react"
+import { Columns2, Eye, Files, Pencil, Save, Search } from "lucide-react"
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Control } from "@/control/control"
@@ -8,6 +8,7 @@ import { isDark, paletteOf, settingsInUse, type Tab, themeOf } from "@/control/s
 import type { FileRead } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { currentMatch, matchColor, mix } from "@/theme/theme"
+import type { Text } from "@codemirror/state"
 import { useApp, useControl, useKeys } from "../context"
 import { placeIn } from "../filter"
 import { FindBar } from "../FindBar"
@@ -16,6 +17,8 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { fontOf } from "../settings/Sample"
 import { keepFocus } from "../tabs"
 import { sizeText } from "./text"
+import { Picture } from "./Picture"
+import { previewKind } from "./links"
 import type { Cursor, EditorHandle } from "./Editor"
 import { endingOf } from "./ending"
 
@@ -53,6 +56,11 @@ function useRead(file: FileRef | undefined) {
 
 /** The editor stays out of the launch. */
 const Editor = loadable("The editor", () => import("./Editor"))
+const Preview = loadable("The preview", () => import("./Preview"))
+
+/** From this width the header names its views, and from the next there is room for two. */
+const NAMED = 560
+const WIDE = 900
 
 /** Why there is no text to show. */
 function whyNot(read: Result<FileRead>): string | null {
@@ -60,6 +68,7 @@ function whyNot(read: Result<FileRead>): string | null {
   const file = read.value
   switch (file.type) {
     case "text":
+    case "picture":
       return null
     case "binary":
       return `This isn’t text, so it can’t be shown here. ${sizeText(file.size)}.`
@@ -99,10 +108,42 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const [others, setOthers] = useState<MenuPoint | null>(null)
   const file = frontFile(pane?.files ?? null)
   const { read, again, showStart } = useRead(file)
+  const section = useRef<HTMLElement>(null)
+  const preview = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const watch = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    watch.observe(section.current!)
+    return () => watch.disconnect()
+  }, [])
+  const [text, setText] = useState<{ id: string; doc: Text }>()
+  const [picture, setPicture] = useState("")
+
+  const shown = read?.ok && read.value.type === "text" ? read.value : null
+  const image = read?.ok && read.value.type === "picture" ? read.value : null
+  const kind = file && shown ? previewKind(file.path) : null
+  // A new, empty file is for writing, and a line was asked for in the text.
+  const single = !kind ? "edit" : (file?.view ?? ((file?.line ?? 1) > 1 || !shown?.text ? "edit" : "preview"))
+  const mode = kind && file?.both && width >= WIDE ? "both" : single
+  const modeNow = useRef(mode)
+  modeNow.current = mode
+  // What was first shown stays, so that saving a new file doesn't turn it into its preview.
+  useEffect(() => {
+    if (file && kind && !file.view) control.setFileView(file.id, { view: single })
+  }, [file?.id, kind, file?.view])
+  const show = (view: "edit" | "preview" | "both") => {
+    if (!file) return
+    if (view === "preview" && finding) control.closeFind()
+    control.setFileView(file.id, view === "both" ? { view: single, both: true } : { view, both: false })
+  }
 
   const readAgain = useRef(again)
   readAgain.current = again
   const giveKeyboard = () => {
+    if (modeNow.current === "preview") {
+      wanted.current = false
+      return (preview.current ?? body.current)?.focus({ preventScroll: true })
+    }
     wanted.current = !editor.current
     if (editor.current) editor.current.focus()
     else body.current?.focus({ preventScroll: true })
@@ -113,9 +154,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
         focus: giveKeyboard,
         reload: () => readAgain.current(),
         selection: () => {
-          if (editor.current) return editor.current.selection()
           const selection = getSelection()
-          return selection && body.current?.contains(selection.anchorNode) ? selection.toString() : ""
+          const outside = selection && preview.current?.contains(selection.anchorNode) ? selection.toString() : ""
+          if (editor.current && modeNow.current !== "preview") return outside || editor.current.selection()
+          return outside || (selection && body.current?.contains(selection.anchorNode) ? selection.toString() : "")
         },
         find: (query, direction) => editor.current?.find(query, direction) ?? { index: -1, count: 0 },
         findCount: () => editor.current?.findCount() ?? { index: -1, count: 0 },
@@ -137,7 +179,18 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   }, [])
   useEffect(() => {
     if (!finding) setReplacing(false)
+    // Finding is done in the text.
+    else if (modeNow.current === "preview") show("edit")
   }, [finding])
+  // The keyboard goes along when what had it goes out of sight.
+  useLayoutEffect(() => {
+    const at = document.activeElement
+    if (control.focusedPane() === id && body.current?.contains(at) && !control.store.getState().finding) giveKeyboard()
+  }, [mode])
+  const goToLine = () => {
+    if (mode === "preview") show("edit")
+    setGoing(true)
+  }
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault()
@@ -145,7 +198,6 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
     setMenu({ x: event.clientX, y: event.clientY })
   }
 
-  const shown = read?.ok && read.value.type === "text" ? read.value : null
   const editable = shown !== null && shown.locked === null
   const save = () => file && void control.saveFile(file.id).then((result) => control.report(result))
   const paste = () =>
@@ -171,7 +223,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
     else if (letter === "h" && editable) {
       setReplacing(true)
       control.openFind(id)
-    } else if (letter === "g" && shown) setGoing(true)
+    } else if (letter === "g" && shown) goToLine()
     else if (key === "F3" && !ctrlKey) {
       if (finding) control.find(id, control.store.getState().findText, shiftKey ? "previous" : "next")
       else control.openFind(id)
@@ -180,7 +232,9 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   }
 
   const ending = shown ? endingOf(shown.text) : "\n"
-  const notes = shown
+  const notes = image
+    ? [image.mime.replace("image/", "").toUpperCase(), picture, sizeText(image.size)].filter(Boolean)
+    : shown
     ? [
         !editable ? "Read-only" : file?.saving ? "Saving…" : file?.stale === "gone" ? "Deleted on disk" : file?.stale ? "Changed on disk" : file?.unsaved ? "Not saved" : "Saved",
         shown.locked,
@@ -200,7 +254,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const open = pane?.files?.open ?? []
 
   return (
-    <section aria-label="File" style={style} className="@container absolute flex flex-col">
+    <section ref={section} aria-label="File" style={style} className="@container absolute flex flex-col">
       {file && (
         <header onMouseDown={keepFocus} className="flex h-10 shrink-0 items-center gap-2 border-b pr-2 pl-4 @max-[12rem]:gap-1 @max-[12rem]:pl-2">
           {file.unsaved && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
@@ -225,6 +279,27 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               {open.length}
             </Button>
           )}
+          {kind && width >= 192 && width < NAMED && (
+            <Button variant="ghost" size="icon" aria-label={mode === "preview" ? "Edit" : "Preview"} title={mode === "preview" ? "Edit" : "Preview"} onClick={() => show(mode === "preview" ? "edit" : "preview")}>
+              {mode === "preview" ? <Pencil /> : <Eye />}
+            </Button>
+          )}
+          {kind && width >= NAMED && (
+            <div role="group" aria-label="View" className="flex shrink-0 gap-1">
+              {(
+                [
+                  ["edit", "Edit", Pencil],
+                  ["preview", "Preview", Eye],
+                  ...(width >= WIDE ? [["both", "Both", Columns2] as const] : []),
+                ] as const
+              ).map(([view, label, Icon]) => (
+                <Button key={view} variant="ghost" size="row" className={cn("px-2", mode === view && "bg-muted")} aria-pressed={mode === view} onClick={() => show(view)}>
+                  <Icon />
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           {shown && (
             <Button variant="ghost" size="icon" aria-label="Find" title={findKeys ? `Find (${findKeys})` : "Find"} onClick={() => control.openFind(id)}>
               <Search />
@@ -246,21 +321,46 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
         >
           {shown && file ? (
-            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight, fontVariantLigatures: ligatures ? "normal" : "none", "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
-              <Editor.View
-                key={file.id}
-                ref={(handle) => {
-                  editor.current = handle
-                  // It loads after the pane was given the keyboard.
-                  if (handle && wanted.current && document.activeElement === body.current) handle.focus()
-                  if (handle) wanted.current = false
-                }}
-                file={file}
-                read={shown}
-                onCursor={setCursor}
-                font={`${family} ${weight} ${size}`}
-              />
+            <div className="relative flex min-h-0 flex-1" style={{ "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
+              {/* Out of sight it keeps its size, and with it the place in the text. */}
+              <div
+                inert={mode === "preview"}
+                className={cn("flex min-h-0 flex-col py-2", mode === "both" ? "w-1/2 border-r" : "w-full", mode === "preview" && "invisible absolute inset-0")}
+                style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight, fontVariantLigatures: ligatures ? "normal" : "none" }}
+              >
+                <Editor.View
+                  key={file.id}
+                  ref={(handle) => {
+                    editor.current = handle
+                    // It loads after the pane was given the keyboard.
+                    if (handle && wanted.current && document.activeElement === body.current) handle.focus()
+                    if (handle) wanted.current = false
+                  }}
+                  file={file}
+                  read={shown}
+                  onCursor={setCursor}
+                  onText={(doc) => setText({ id: file.id, doc })}
+                  font={`${family} ${weight} ${size}`}
+                />
+              </div>
+              {kind && mode !== "edit" && text?.id === file.id && (
+                <div className={cn("flex min-h-0 flex-col font-sans", mode === "both" ? "w-1/2" : "w-full")} style={{ fontSize: size + 1 }}>
+                  <Preview.View
+                    key={file.id}
+                    ref={(element) => {
+                      preview.current = element
+                      if (element && modeNow.current === "preview" && document.activeElement === body.current) element.focus({ preventScroll: true })
+                    }}
+                    pane={id}
+                    file={file}
+                    text={text.doc}
+                    dark={dark}
+                  />
+                </div>
+              )}
             </div>
+          ) : image && file ? (
+            <Picture key={file.id} mime={image.mime} data={image.data} name={fileName(file.path)} onSize={setPicture} />
           ) : (
             (read || !file) && (
               <div className="m-auto flex max-h-full max-w-full flex-col items-center gap-2 overflow-y-auto p-4 text-center font-sans text-ui @max-[12rem]:p-2">
@@ -293,9 +393,11 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           <p role="status" title={notes.join(". ")} className="min-w-0 flex-1 truncate">
             {notes.join(" · ")}
           </p>
-          <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={() => setGoing(true)}>
-            Line {cursor.line}, column {cursor.column}
-          </button>
+          {shown && mode !== "preview" && (
+            <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={goToLine}>
+              Line {cursor.line}, column {cursor.column}
+            </button>
+          )}
           {editable && (file?.unsaved || file?.stale) && (
             <Button variant="ghost" size="row" title="Save (Ctrl+S)" disabled={file.saving} onClick={save}>
               <Save />
@@ -319,7 +421,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           control.focusPane(id)
         }}
         items={[
-          ...(editable
+          ...(kind ? [{ label: mode === "preview" ? "Edit" : "Preview", run: () => show(mode === "preview" ? "edit" : "preview") }, "divider" as const] : []),
+          ...(editable && mode !== "preview"
             ? [
                 {
                   label: "Cut",
@@ -338,10 +441,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
             disabled: !menu || !control.hasSelection(id),
             run: () => void control.copySelection(id).then((result) => control.report(result)),
           },
-          ...(editable ? [{ label: "Paste", run: paste }] : []),
+          ...(editable && mode !== "preview" ? [{ label: "Paste", run: paste }] : []),
           { label: "Select all", disabled: !shown, run: () => editor.current?.selectAll() },
           { label: "Find", action: "find", disabled: !shown, run: () => control.openFind(id) },
-          { label: "Go to line", disabled: !shown, run: () => setGoing(true) },
+          { label: "Go to line", disabled: !shown, run: goToLine },
           ...(file && open.length > 1 ? [{ label: "Close this file", run: () => void control.closeFile(id, file.id) }] : []),
           ...(editable ? [{ label: "Save", disabled: !file?.unsaved, run: save }] : []),
           "divider",

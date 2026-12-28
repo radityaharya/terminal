@@ -6,6 +6,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use aws_lc_rs::digest::{SHA256, digest};
 use base64::prelude::{BASE64_STANDARD, Engine};
@@ -21,6 +22,12 @@ use crate::config::expand_home;
 const WHOLE: u64 = 10 * 1024 * 1024;
 /// How much of such a file.
 const HEAD: u64 = 1024 * 1024;
+/// Larger pictures aren't shown, by their bytes on disk or once unpacked.
+const PICTURE: u64 = 32 * 1024 * 1024;
+const PIXELS: u64 = 100_000_000;
+/// The same for one that comes from the network.
+const FETCHED: usize = 10 * 1024 * 1024;
+const PATIENCE: Duration = Duration::from_secs(20);
 /// As many names as one row of a terminal can stand for.
 const MOST_PATHS: usize = 400;
 
@@ -35,6 +42,8 @@ pub enum FileRead {
     /// `locked` says why it can't be changed.
     Text { text: String, encoding: Encoding, version: String, cut: bool, locked: Option<String> },
     Large { size: f64 },
+    /// `data` is Base64.
+    Picture { mime: String, data: String, size: f64 },
     Binary { size: f64 },
     Missing,
     /// A folder, a pipe or a device.
@@ -112,6 +121,14 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
     // It may be a pipe by now, which would wait for a writer.
     let file = File::options().read(true).custom_flags(OFlag::O_NONBLOCK.bits()).open(path)?;
     let size = file.metadata()?.len();
+    let mut file = file;
+    let mut first = Vec::new();
+    (&mut file).take(32).read_to_end(&mut first)?;
+    if let Some(mime) = picture_kind(&first) {
+        file.take(PICTURE).read_to_end(&mut first)?;
+        return Ok(picture(mime, &first, size.max(first.len() as u64)));
+    }
+    let file = io::Cursor::new(first).chain(file);
     if size > WHOLE && !head {
         return Ok(FileRead::Large { size: size as f64 });
     }
@@ -140,6 +157,90 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
         }
         None => FileRead::Binary { size: size as f64 },
     })
+}
+
+fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Width and height as the file states them, where that can be told.
+fn dimensions(mime: &str, bytes: &[u8]) -> Option<(u64, u64)> {
+    let number = |at: usize, length: usize, little: bool| -> Option<u64> {
+        let part = bytes.get(at..at + length)?;
+        let add = |sum: u64, &byte: &u8| (sum << 8) | u64::from(byte);
+        Some(if little { part.iter().rev().fold(0, add) } else { part.iter().fold(0, add) })
+    };
+    match mime {
+        "image/png" => Some((number(16, 4, false)?, number(20, 4, false)?)),
+        "image/gif" => Some((number(6, 2, true)?, number(8, 2, true)?)),
+        "image/webp" => match bytes.get(12..16)? {
+            b"VP8X" => Some((number(24, 3, true)? + 1, number(27, 3, true)? + 1)),
+            b"VP8L" => number(21, 4, true).map(|both| ((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)),
+            _ => Some((number(26, 2, true)? & 0x3fff, number(28, 2, true)? & 0x3fff)),
+        },
+        "image/jpeg" => {
+            let mut at = 2;
+            while *bytes.get(at)? == 0xff {
+                let marker = *bytes.get(at + 1)?;
+                if marker == 0xff {
+                    at += 1;
+                } else if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+                    return Some((number(at + 7, 2, false)?, number(at + 5, 2, false)?));
+                } else {
+                    at += 2 + usize::try_from(number(at + 2, 2, false)?).ok()?;
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
+    let refused = |reason: &str| FileRead::Refused { reason: reason.into() };
+    if size > PICTURE {
+        return refused("It is a picture of more than 32 MB.");
+    }
+    if dimensions(mime, bytes).is_some_and(|(width, height)| width.saturating_mul(height) > PIXELS) {
+        return refused("It is a picture of more than 100 million pixels.");
+    }
+    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64 }
+}
+
+/// A picture from the web, which is only asked for after a click.
+pub async fn fetch(url: &str) -> FileRead {
+    match fetched(url).await {
+        Ok(read) => read,
+        Err(reason) => FileRead::Refused { reason },
+    }
+}
+
+async fn fetched(url: &str) -> Result<FileRead, String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only pictures from the web can be loaded.".into());
+    }
+    let failed = |error: reqwest::Error| if error.is_timeout() { "It took too long.".into() } else { "It couldn’t be reached.".to_string() };
+    let client = reqwest::Client::builder().timeout(PATIENCE).build().map_err(failed)?;
+    let mut response = client.get(url).send().await.map_err(failed)?;
+    if !response.status().is_success() {
+        return Err(format!("The server answered {}.", response.status()));
+    }
+    let svg = response.headers().get("content-type").and_then(|value| value.to_str().ok()).is_some_and(|value| value.starts_with("image/svg+xml"));
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        if bytes.len() + chunk.len() > FETCHED {
+            return Err("It is more than 10 MB.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let mime = picture_kind(&bytes).or(svg.then_some("image/svg+xml")).ok_or("What came back isn’t a picture.")?;
+    Ok(picture(mime, &bytes, bytes.len() as u64))
 }
 
 /// None for what isn't text. The last value is whether something was lost on the way.
@@ -343,6 +444,38 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    #[test]
+    fn pictures_are_known_by_their_bytes_and_huge_ones_are_refused() {
+        let png = |width: u32, height: u32| [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &width.to_be_bytes(), &height.to_be_bytes(), &[0; 8]].concat();
+        assert!(matches!(read_bytes(&png(4, 3)), FileRead::Picture { mime, size: 32.0, .. } if mime == "image/png"));
+        assert!(matches!(read_bytes(&png(100_000, 100_000)), FileRead::Refused { .. }));
+        let gif = [b"GIF89a".as_slice(), &[0xff; 4], &[0; 4]].concat();
+        assert!(matches!(read_bytes(&gif), FileRead::Refused { .. }));
+        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 30, 0, 40, 3];
+        assert_eq!(dimensions("image/jpeg", &jpeg), Some((40, 30)));
+        assert!(matches!(read_bytes(&jpeg), FileRead::Picture { mime, .. } if mime == "image/jpeg"));
+        assert_eq!(text(read_bytes(b"GIF is a format")).0, "GIF is a format");
+    }
+
+    #[test]
+    fn a_picture_from_the_web_is_taken_only_if_it_is_one() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/a.gif", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for body in [b"GIF89a\x02\0\x01\0".to_vec(), b"<html>".to_vec(), vec![0; FETCHED + 1]] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 2048]);
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(&[head.as_bytes(), &body].concat());
+            }
+        });
+        let get = |url: &str| tauri::async_runtime::block_on(fetch(url));
+        assert!(matches!(get(&url), FileRead::Picture { mime, .. } if mime == "image/gif"));
+        assert_eq!(get(&url), FileRead::Refused { reason: "What came back isn’t a picture.".into() });
+        assert_eq!(get(&url), FileRead::Refused { reason: "It is more than 10 MB.".into() });
+        assert!(matches!(get("file:///etc/passwd"), FileRead::Refused { .. }));
+    }
 
     #[test]
     fn only_files_that_exist_are_found_from_the_folder_given() {
