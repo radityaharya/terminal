@@ -214,7 +214,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
           onMouseLeave={() => setPointed(false)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll"
+          className="soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll"
         >
           <div style={{ height: virtual.getTotalSize() }} className="relative">
             {virtual.getVirtualItems().map(({ index, key, start }) => (

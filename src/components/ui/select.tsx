@@ -38,7 +38,7 @@ export function Choice<T extends string | number>({ id, value, options, onChange
           <Select.Popup
             className={cn(
               "max-w-(--available-width) animate-enter rounded-xl bg-card p-menu shadow-float outline-none",
-              search ? "pointer-events-auto flex max-h-full w-(--anchor-width) flex-col gap-2 data-[side=top]:flex-col-reverse" : "max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto",
+              search ? "pointer-events-auto flex max-h-full w-(--anchor-width) flex-col gap-2 data-[side=top]:flex-col-reverse" : "soft-edges max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto [--above:6px] [--below:6px] [--under:var(--card)]",
             )}
           >
             {search && (
@@ -47,7 +47,7 @@ export function Choice<T extends string | number>({ id, value, options, onChange
                 <Select.Empty className="px-2 py-1 text-ui text-muted-foreground">Nothing matches.</Select.Empty>
               </>
             )}
-            <Select.List className={cn(search && "min-h-0 overflow-y-auto empty:hidden")}>
+            <Select.List className={cn(search && "soft-edges min-h-0 overflow-y-auto [--under:var(--card)] empty:hidden")}>
               {options.map((option) => (
                 <Select.Item
                   key={option.value}

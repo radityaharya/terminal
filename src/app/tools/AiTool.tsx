@@ -150,7 +150,7 @@ function Entries() {
         onPointerDown={({ currentTarget: at, nativeEvent }) => {
           if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
         }}
-        className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
+        className="soft-edges min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
       >
         <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 pt-4 pb-2")}>
           {entries.map((entry) => (

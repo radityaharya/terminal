@@ -74,7 +74,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
         </div>
       </header>
       {/* What has the focus scrolls to below the part that stays at the top. */}
-      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 has-data-pinned:scroll-pt-28">
+      <div key={section} className="soft-edges min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 [--above:12px] [--below:28px] has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>

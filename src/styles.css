@@ -132,6 +132,42 @@
     background: transparent;
   }
 
+  /*
+   * Where a list goes on, its rows fade out. Laid over them, as a mask makes scrolling much slower.
+   * --under is the colour behind the list, --above and --below its own padding, which sticky keeps out of.
+   */
+  .soft-edges {
+    scroll-padding-block: 24px;
+
+    &::before,
+    &::after {
+      content: "";
+      display: block;
+      position: sticky;
+      z-index: 5;
+      height: 24px;
+      pointer-events: none;
+      opacity: 0;
+      animation: appear linear both;
+      animation-timeline: scroll(nearest);
+    }
+
+    &::before {
+      top: calc(-1 * var(--above, 0px));
+      margin-bottom: -24px;
+      background: linear-gradient(var(--under, var(--background)), transparent);
+      animation-range: 0 24px;
+    }
+
+    &::after {
+      bottom: calc(-1 * var(--below, 0px));
+      margin-top: -24px;
+      background: linear-gradient(transparent, var(--under, var(--background)));
+      animation-direction: reverse;
+      animation-range: calc(100% - 24px) 100%;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -139,6 +175,21 @@
       transition-duration: 0s !important;
       animation-duration: 0s !important;
     }
+
+    /* These follow the scrolling, not the time. */
+    .soft-edges::before,
+    .soft-edges::after {
+      animation-duration: auto !important;
+    }
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 

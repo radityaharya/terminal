@@ -13,7 +13,7 @@ export const dialogClass = (className?: string) =>
 export const dialogTitleClass = "font-display text-sub"
 
 /** The scrollbar's 8px are part of the 20px on the right, so fields end where the buttons below do. */
-export const DialogBody = ({ children }: { children: ReactNode }) => <div className="min-h-0 overflow-y-scroll py-5 pr-3 pl-5">{children}</div>
+export const DialogBody = ({ children }: { children: ReactNode }) => <div className="soft-edges min-h-0 overflow-y-scroll py-5 pr-3 pl-5 [--above:20px] [--below:20px] [--under:var(--card)]">{children}</div>
 
 export const DialogFooter = ({ children }: { children: ReactNode }) => (
   <div className="flex shrink-0 justify-end gap-2 border-t px-5 py-4">{children}</div>

@@ -229,7 +229,7 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   // Starts at the model in use, so Enter alone changes nothing.
   const start = typed ? 0 : Math.max(0, rows.indexOf(ai.model))
   const current = Math.min(known < 0 ? start : known, rows.length - 1)
-  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => list.current, estimateSize: () => ROW, overscan: 4 })
+  const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => list.current, estimateSize: () => ROW, overscan: 4, scrollPaddingStart: 24, scrollPaddingEnd: 24 })
   useLayoutEffect(() => virtual.scrollToIndex(current), [query])
 
   const choose = (model: string) => {
@@ -284,7 +284,7 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
         />
       </div>
       <div className="-mx-1.5 my-1 h-px bg-border" />
-      <div ref={list} id={`${id}-list`} role="listbox" aria-label="Models" onMouseDown={(event) => event.preventDefault()} className="max-h-60 overflow-y-auto">
+      <div ref={list} id={`${id}-list`} role="listbox" aria-label="Models" onMouseDown={(event) => event.preventDefault()} className="soft-edges max-h-60 overflow-y-auto [--under:var(--card)]">
         <div style={{ height: virtual.getTotalSize() }} className="relative">
           {virtual.getVirtualItems().map(({ index, start }) => {
             const name = rows[index]

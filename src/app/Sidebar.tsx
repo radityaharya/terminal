@@ -38,31 +38,33 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
         {searchKeys && !waiting && <Kbd keys={searchKeys} />}
         <RowHint action="openSwitcher" />
       </button>
-      <div className="quiet-scrollbar -mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-scroll pb-2 pl-2">
-        <Heading>
-          Open
-          <Button variant="ghost" size="mini" aria-label="New tab" title={newTab} className="relative" onClick={() => control.openSwitcher()}>
-            <Plus />
-            <KeyHint action="newTab" />
-          </Button>
-        </Heading>
-        <TabList axis="y" className="flex flex-col gap-1">
-          {tabs.map((tab, index) => (
-            <TabRow key={tab.id} tab={tab} index={index} />
-          ))}
-        </TabList>
-        {groups.map(([name, members]) => (
-          <section key={name} aria-label={name} className="flex flex-col gap-1">
-            <Heading>
-              <span dir="auto" title={name} className="truncate">
-                {name}
-              </span>
-            </Heading>
-            {members.map((profile) => (
-              <ProfileRow key={profile.id} profile={profile} />
+      <div className="soft-edges quiet-scrollbar -mx-2 -mb-1 min-h-0 flex-1 overflow-y-scroll pb-2 pl-2 [--below:8px] [--under:var(--panel)]">
+        <div className="flex flex-col gap-1">
+          <Heading>
+            Open
+            <Button variant="ghost" size="mini" aria-label="New tab" title={newTab} className="relative" onClick={() => control.openSwitcher()}>
+              <Plus />
+              <KeyHint action="newTab" />
+            </Button>
+          </Heading>
+          <TabList axis="y" className="flex flex-col gap-1">
+            {tabs.map((tab, index) => (
+              <TabRow key={tab.id} tab={tab} index={index} />
             ))}
-          </section>
-        ))}
+          </TabList>
+          {groups.map(([name, members]) => (
+            <section key={name} aria-label={name} className="flex flex-col gap-1">
+              <Heading>
+                <span dir="auto" title={name} className="truncate">
+                  {name}
+                </span>
+              </Heading>
+              {members.map((profile) => (
+                <ProfileRow key={profile.id} profile={profile} />
+              ))}
+            </section>
+          ))}
+        </div>
       </div>
       <div className="-mx-2 border-t px-2 pt-2">
         <button type="button" aria-current={settingsOpen || undefined} onClick={() => control.openSettings()} className={row}>

@@ -329,7 +329,7 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
     return query.trim() ? <EmptyState title={`Nothing matches “${query.trim()}”.`} /> : <EmptyState title={none} detail={hint} />
   }
   return (
-    <div ref={list} data-rows aria-label={`${kind}s`} className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
+    <div ref={list} data-rows aria-label={`${kind}s`} className="soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start, size }) => (
           <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
