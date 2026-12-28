@@ -293,11 +293,13 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
   const finished = useRef(false)
   // The title may change while the field is open.
   const [shown] = useState(title)
-  const finish = (name?: string) => {
+  const finish = (name?: string, next?: EventTarget | null) => {
     if (finished.current) return
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
-    control.startRenaming(null)
+    // Another field that was clicked keeps the keyboard. Otherwise the terminal takes it.
+    if (next) control.store.setState({ renaming: null })
+    else control.startRenaming(null)
   }
   /** A title that was only looked at goes on following the program. */
   const changed = (name: string) => (name === shown ? undefined : name)
@@ -310,7 +312,7 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
       defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}
-      onBlur={(event) => finish(changed(event.target.value))}
+      onBlur={(event) => finish(changed(event.target.value), event.relatedTarget)}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return
         if (event.key === "Enter") finish(changed(event.currentTarget.value))
