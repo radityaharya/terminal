@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
-import { ACTION_IDS, ACTIONS, type Action, isUseful, keysOf, runAction } from "@/control/actions"
+import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -89,6 +89,24 @@ export function Switcher() {
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
 
+/** What other apps call these. */
+const ALSO: Partial<Record<ActionId, string>> = {
+  splitRight: "vertical side by side",
+  splitDown: "horizontal below",
+  maximizePane: "zoom",
+  find: "search",
+  clear: "scrollback reset",
+  restartPane: "retry respawn",
+  toggleAi: "assistant chat",
+  toggleMonitor: "processes cpu memory",
+  toggleDocker: "containers",
+  openSettings: "preferences options configuration",
+  editTheme: "colors colours",
+  zoomIn: "bigger larger font size",
+  zoomOut: "smaller font size",
+  resetZoom: "normal font size",
+}
+
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
@@ -101,6 +119,7 @@ export function Commands() {
           id,
           group: action.group,
           label: action.label,
+          terms: ALSO[id],
           keys: keysOf(id, settings)[0],
           run: () => {
             control.showTerminal()
@@ -113,7 +132,7 @@ export function Commands() {
         group: "Themes",
         label: name,
         detail: inUse ? "In use" : undefined,
-        terms: "use switch theme colours",
+        terms: "use switch theme colors colours",
         run: () => {
           control.showTerminal()
           void control.chooseTheme(id).then((result) => control.report(result))
