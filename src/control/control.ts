@@ -2116,22 +2116,31 @@ export class Control {
     return this.attempt(() => this.backend.dockerVault(machine.id))
   }
 
+  /** Names an item of a machine for a notice. A server keeps its name over a new connection. */
+  aboutDocker = (machine: Machine, id: string) => `docker ${machine.name}\n${id}`
+
   dockerStack(machine: Machine, stack: string): Promise<Result<StackParts>> {
     return this.attempt(() => this.backend.dockerStack(machine.id, stack))
   }
 
   /** Removes these parts and no others. Returns those that are still there. */
-  dockerRemoveStack(machine: Machine, stack: string, parts: StackParts, question: Omit<Question, "answer">): Promise<Result<StackLeft[]>> {
-    return this.changeSwarm(machine, `stack ${stack}`, question, () => this.backend.dockerRemoveStack(machine.id, parts))
+  dockerRemoveStack(machine: Machine, stack: string, parts: StackParts, question: Omit<Question, "answer">, leftNote: (left: StackLeft[]) => string): Promise<Result<StackLeft[]>> {
+    return this.changeSwarm(machine, `stack ${stack}`, question, () => this.backend.dockerRemoveStack(machine.id, parts), (left) => (left.length > 0 ? leftNote(left) : null))
   }
 
-  private async changeSwarm<T>(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<T>): Promise<Result<T>> {
+  /** Says itself what went wrong, also what `wrong` finds in an answer. */
+  private async changeSwarm<T>(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<T>, wrong?: (value: T) => string | null): Promise<Result<T>> {
     if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    const about = this.aboutDocker(machine, id)
+    this.tryingAgain(about)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
     const result = await this.attempt(run)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
+    const said = result.ok ? wrong?.(result.value) : null
+    if (said) this.notify(said, "error", about)
+    this.report(result, about)
     return result
   }
 
@@ -2174,6 +2183,7 @@ export class Control {
     }
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    this.tryingAgain(this.aboutDocker(machine, id))
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
     const result = await this.attempt(() => this.backend.dockerAct(machine.id, kind, action, id))
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
@@ -2237,8 +2247,8 @@ export class Control {
     })
   }
 
-  notify(text: string, tone: Notice["tone"] = "plain") {
-    this.store.setState({ notice: { id: ++this.counter, text, tone } })
+  notify(text: string, tone: Notice["tone"] = "plain", about?: string) {
+    this.store.setState({ notice: { id: ++this.counter, text, tone, about } })
   }
 
   dismissNotice() {
@@ -2246,8 +2256,13 @@ export class Control {
   }
 
   /** Shows a failure the user should know about. */
-  report(result: Result<unknown>) {
-    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error")
+  report(result: Result<unknown>, about?: string) {
+    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error", about)
+  }
+
+  /** Takes away what an earlier attempt at the same thing said, and no other notice. */
+  private tryingAgain(about: string) {
+    if (this.store.getState().notice?.about === about) this.dismissNotice()
   }
 
   /* Start and end */

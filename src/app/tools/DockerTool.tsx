@@ -749,7 +749,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
   const showMenu = useContext(ShowMenu)
   const act: Act = async (kind, action, target, label, after) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
-    control.report(result)
+    control.report(result, control.aboutDocker(machine, target))
     if (!result.ok) return
     setSettled(Number.POSITIVE_INFINITY)
     setSettled((await refetch()).dataUpdatedAt)

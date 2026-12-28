@@ -646,6 +646,32 @@ test("Docker stays on the machine it was started on, and never falls back to thi
   expect(control.placeOf(pane).problem).toContain("isn’t connected")
 })
 
+test("a new attempt takes away what the earlier one said, and nothing else", async () => {
+  const { control, store, backend } = await open()
+  const machine = control.placeOf().machine
+  const parts = { services: [], secrets: [], configs: [], networks: [] }
+  const question = { title: "Remove?", detail: "", confirm: "Remove" }
+  let left = [{ kind: "secret", name: "key", reason: "used" }]
+  backend.dockerRemoveStack = async () => left
+  const remove = async (stack: string, answer = true) => {
+    const removing = control.dockerRemoveStack(machine, stack, parts, question, () => `${stack} is still there`)
+    store.getState().question?.answer(answer)
+    await removing
+  }
+  const said = () => store.getState().notice?.text ?? null
+  await remove("grove")
+  expect(said()).toBe("grove is still there")
+  left = []
+  await remove("forest")
+  await remove("grove", false)
+  expect(said()).toBe("grove is still there")
+  await remove("grove")
+  expect(said()).toBeNull()
+  control.notify("Something else")
+  await remove("grove")
+  expect(said()).toBe("Something else")
+})
+
 test("one look at a machine at a time, and none stands in for another", async () => {
   const { control, backend } = await open()
   const asked: (string | null)[] = []

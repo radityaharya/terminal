@@ -78,7 +78,7 @@ export type Question = {
   answer(accepted: boolean | "other"): void
 }
 
-export type Notice = { id: number; text: string; tone: "plain" | "error" }
+export type Notice = { id: number; text: string; tone: "plain" | "error"; /** What a new attempt at makes it out of date. */ about?: string }
 
 /** A theme being edited. The app shows it while its editor is open. */
 /** `before` is the theme as it was opened, and null for a new one. */
