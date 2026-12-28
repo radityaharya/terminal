@@ -147,6 +147,16 @@ export function Commands() {
 type Selected = { id?: string; index: number; byPointer: boolean }
 const FIRST: Selected = { index: 0, byPointer: false }
 
+type Origin = { focus: Element | null; tab: string | null }
+let origin: Origin = { focus: null, tab: null }
+
+/** What had the keyboard before, and in which tab. Between the search and the commands it stays the same. */
+function findOrigin(tab: string | null): Origin {
+  const focus = document.activeElement
+  if (!focus?.closest("[data-palette]")) origin = { focus, tab }
+  return origin
+}
+
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
@@ -156,8 +166,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const list = useRef<HTMLDivElement>(null)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  /** What had the keyboard before, and in which tab. */
-  const [before] = useState(() => ({ focus: document.activeElement, tab: control.store.getState().activeTab }))
+  const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
   const shown = useMemo(() => filterItems(items, query), [items, query])
   const known = shown.findIndex((item) => item.id === selected.id)
@@ -223,6 +232,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Popup
+          data-palette
           aria-label={label}
           initialFocus={input}
           finalFocus={false}
