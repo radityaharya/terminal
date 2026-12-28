@@ -12,7 +12,7 @@ import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -54,7 +54,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
         {groups.map(([name, members]) => (
           <section key={name} aria-label={name} className="flex flex-col gap-1">
             <Heading>
-              <span title={name} className="truncate">
+              <span dir="auto" title={name} className="truncate">
                 {name}
               </span>
             </Heading>
@@ -140,7 +140,9 @@ function ProfileRow({ profile }: { profile: Profile }) {
         }}
       >
         <ProfileGlyph icon={profile.icon} color={profile.color} />
-        <span className="truncate">{profile.name}</span>
+        <span dir="auto" className="truncate">
+          {profile.name}
+        </span>
       </button>
       <PointMenu
         point={menu}
@@ -158,17 +160,18 @@ function ProfileRow({ profile }: { profile: Profile }) {
 }
 
 /** Tabs are switched and opened by keys too, so the current one comes into view by itself. */
-function useInView<T extends HTMLElement>(current: boolean, place?: number) {
+function useInView<T extends HTMLElement>(current: boolean) {
   const row = useRef<T>(null)
   useLayoutEffect(() => {
     if (current) row.current?.scrollIntoView({ block: "nearest" })
-  }, [current, place])
+  }, [current])
   return row
 }
 
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
-  const inView = useInView<HTMLDivElement>(current, index)
+  const inView = useInView<HTMLDivElement>(current)
+  useWhenMoved(index, () => current && inView.current?.scrollIntoView({ block: "nearest" }))
   const places = useMemo(() => placesOf(tab.root), [tab.root])
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">
@@ -184,7 +187,9 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
         ) : (
           <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
             {glyph}
-            <span className="truncate">{title}</span>
+            <span dir="auto" className="truncate">
+              {title}
+            </span>
           </button>
         )}
         <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />
@@ -218,9 +223,9 @@ function PaneRow({ id, place, tabTitle, current }: { id: string; place: string; 
       )}
     >
       <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />
-      <span className="flex-1 truncate">
-        {place}
-        {title !== tabTitle && <span className="font-normal text-muted-foreground"> {title}</span>}
+      <span className="shrink-0">{place}</span>
+      <span dir="auto" className="mr-auto min-w-0 truncate font-normal text-muted-foreground">
+        {title !== tabTitle && title}
       </span>
       <span className="grid size-mini place-items-center empty:hidden">
         <Status panes={[pane]} />

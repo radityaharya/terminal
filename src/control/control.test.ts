@@ -360,6 +360,33 @@ test("a closed tab comes back to its place", async () => {
   expect(control.listTabs().map(({ title, active }) => [title, active])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]])
 })
 
+test("closed panes and tabs come back in turn, each to its old spot", async () => {
+  const { control, fake, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane: second } = value(control.splitPane(first, "row"))
+  const { pane: third } = value(control.splitPane(second, "column"))
+  await control.sendText(second, "")
+  fake.panes.get(second)?.hooks.session({ type: "workingDirectory", path: "/srv/example" })
+  const [{ id: tab }] = control.listTabs()
+  const { root } = store.getState().tabs[0]
+  if (root.type !== "split") throw new Error("It isn’t split.")
+  value(control.setSplitRatio(tab, root.id, 0.3))
+  value(control.setSplitRatio(tab, root.second.id, 0.8))
+  const shape = () => JSON.stringify(store.getState().tabs[0].root).replace(/"(pane|split)-\d+"/g, "0")
+  const before = shape()
+  value(await control.closePane(second))
+  value(await control.closePane(third))
+  value(await control.closeTab(tab))
+  value(await control.reopenTab())
+  expect(control.listTabs()[0].panes).toHaveLength(1)
+  value(await control.reopenTab())
+  value(await control.reopenTab())
+  expect(shape()).toBe(before)
+  const [, back] = control.listTabs()[0].panes
+  expect(back).toMatchObject({ workingDirectory: "/srv/example", focused: true })
+  expect(code(await control.reopenTab())).toBe("notFound")
+})
+
 test("a new shell starts in the folder of the pane in use, but not in a server's", async () => {
   const { control, fake, store } = await open()
   const first = control.focusedPane() ?? ""
