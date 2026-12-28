@@ -10,6 +10,7 @@ import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
+import { Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
 import { Themes } from "./Themes"
@@ -65,7 +66,8 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
           </Button>
         </div>
       </header>
-      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
+      {/* What has the focus scrolls to below the part that stays at the top. */}
+      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>
@@ -250,6 +252,7 @@ function Appearance() {
         ]}
       />
       <ChoiceSetting setting="theme" label="Theme" options={[defaultTheme, ...themes].map(({ id, name }) => ({ value: id, label: name }))} />
+      <Preview />
       {theme.font ? (
         <Setting label="Font" detail={`${theme.font.family}, size ${theme.font.size}. It belongs to the theme “${theme.name}”.`}>
           {(id) => (
