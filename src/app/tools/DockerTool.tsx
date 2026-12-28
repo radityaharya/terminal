@@ -12,6 +12,8 @@ import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
+import { Trouble } from "./OnMachine"
+import { later, MOST, waitAfter } from "./retry"
 import { ToolHeader } from "./ToolRail"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
@@ -26,12 +28,14 @@ const ROW = 53
 /** A project starting up reports dozens of changes at once. */
 const SETTLE = 200
 
-/** The lists, looked at again whenever Docker says something changed. Nothing runs once the tool closes. */
+/** The lists, looked at again whenever Docker says something changed. While it can't be reached they stay, and it is tried again. Nothing runs once the tool closes. */
 function useDocker(machine: Machine) {
   const control = useControl()
   const [attempt, setAttempt] = useState(0)
-  const [lost, setLost] = useState<string | null>(null)
-  const { data, dataUpdatedAt, error, refetch } = useQuery({
+  const [problem, setProblem] = useState<string | null>(null)
+  const [trying, setTrying] = useState(false)
+  const failures = useRef(0)
+  const { data, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["docker", machine.id],
     enabled: false,
     queryFn: async () => {
@@ -40,27 +44,52 @@ function useDocker(machine: Machine) {
       return state.value
     },
   })
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt connects again.
   useEffect(() => {
-    setLost(null)
+    const opened = Date.now()
+    let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let callOff = () => {}
     let first = true
+    setTrying(failures.current > 0)
+    const end = () => {
+      over = true
+      clearTimeout(timer)
+      stop()
+    }
+    const fail = (message: string) => {
+      if (over) return
+      end()
+      // A connection that opens and breaks off right away counts as failing too.
+      if (Date.now() - opened > MOST) failures.current = 0
+      setTrying(false)
+      setProblem(message)
+      callOff = later(() => setAttempt((attempt) => attempt + 1), waitAfter(++failures.current))
+    }
+    const look = async () => {
+      const { error } = await refetch()
+      if (over) return
+      if (error) return fail(error.message)
+      setTrying(false)
+      setProblem(null)
+    }
     const stop = control.followDocker(machine, (event) => {
-      if (event.type === "ended") setLost(event.error ?? "Docker stopped.")
+      if (event.type === "ended") fail(event.error ?? "Docker stopped.")
       if (event.type !== "changed") return
-      if (first) void refetch()
+      if (first) void look()
       else
         timer ??= setTimeout(() => {
           timer = undefined
-          void refetch()
+          void look()
         }, SETTLE)
       first = false
     })
     return () => {
-      clearTimeout(timer)
-      stop()
+      end()
+      callOff()
     }
   }, [control, machine, refetch, attempt])
-  return { state: data, looked: dataUpdatedAt, problem: lost ?? error?.message ?? null, refetch, retry: () => setAttempt(attempt + 1) }
+  return { state: data, looked: dataUpdatedAt, problem, trying, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
 const OnMachine = createContext(HERE)
@@ -97,7 +126,7 @@ export default function DockerTool() {
 
 function Docker({ machine }: { machine: Machine }) {
   const control = useControl()
-  const { state, looked, problem, refetch, retry } = useDocker(machine)
+  const { state, looked, problem, trying, refetch, retry } = useDocker(machine)
   const look = useMemo(() => ({ looked, refetch }), [looked, refetch])
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
@@ -106,7 +135,7 @@ function Docker({ machine }: { machine: Machine }) {
   const from = useRef<Place | null>(null)
   const container = state?.containers.find(({ id }) => id === open)
   const running = state?.containers.filter(isUp).length ?? 0
-  const detail = problem ? "Not connected" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
+  const detail = problem ? "Trying again" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
@@ -118,10 +147,11 @@ function Docker({ machine }: { machine: Machine }) {
       {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
       <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
         <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
-        {problem ? (
-          <div role="alert" className="m-auto flex flex-col items-center gap-4 p-5 text-center">
-            <p className="text-ui wrap-anywhere">{problem}</p>
-            <Button onClick={retry}>Try again</Button>
+        {problem && !state ? (
+          <div role="alert" className="m-auto">
+            <EmptyState title={problem} detail="This tries again by itself.">
+              <Button onClick={retry}>Try again</Button>
+            </EmptyState>
           </div>
         ) : container ? (
           <>
@@ -134,7 +164,7 @@ function Docker({ machine }: { machine: Machine }) {
               </span>
               <ContainerButtons container={container} logs={null} />
             </div>
-            <DockerLogs key={container.id} machine={machine} container={container} looked={looked} />
+            <DockerLogs key={container.id} machine={machine} container={container} looked={looked} quiet={problem !== null} />
           </>
         ) : (
           <>
@@ -152,6 +182,7 @@ function Docker({ machine }: { machine: Machine }) {
             {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
           </>
         )}
+        {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
       </div>
     </Look>
   )

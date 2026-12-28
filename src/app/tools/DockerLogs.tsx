@@ -20,8 +20,8 @@ function isSelected(at: HTMLElement): boolean {
   return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
 }
 
-/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. */
-export function DockerLogs({ machine, container, looked }: { machine: Machine; container: DockerContainer; looked: number }) {
+/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. With `quiet`, what is below says why the log stands still. */
+export function DockerLogs({ machine, container, looked, quiet }: { machine: Machine; container: DockerContainer; looked: number; quiet: boolean }) {
   const control = useControl()
   const { id } = container
   const up = isUp(container)
@@ -44,8 +44,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   // A log ends with its container. One that is up at a later look has started again, however short the break was.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new look can tell.
   useEffect(() => {
-    if (up && ended) setAttempt(attempt + 1)
-  }, [looked])
+    if (up && ended && !quiet) setAttempt(attempt + 1)
+  }, [looked, quiet])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt reads the log again.
   useEffect(() => {
@@ -142,7 +142,7 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
           </Button>
         )}
       </div>
-      {(over || total === 0 || (wanted && lines.length === 0)) && (
+      {((!quiet && (over || total === 0)) || (wanted && total > 0 && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
           {wanted && lines.length === 0 && total > 0 ? "No line matches." : (over ?? "Nothing was written yet.")}
         </p>
