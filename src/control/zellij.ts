@@ -73,7 +73,7 @@ export type Attached = ZellijAttach & { renamed?: boolean; /** Ended or deleted 
 export type ZellijPlace = { tab: number; pane: number | null }
 
 /**
- * A press of Num Lock, which programs ignore. Zellij shows a tab or pane to whoever typed
+ * A press of Num Lock. Only a program that asked for such keys gets it, and it types nothing. Zellij shows a tab or pane to whoever typed
  * last in the session, so this is typed in the app's pane first, and nobody else's view moves.
  */
 export const I_AM_HERE = "\x1b[57360u"
