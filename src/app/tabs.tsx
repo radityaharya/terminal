@@ -309,6 +309,7 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
+      data-unsaved
       dir="auto"
       defaultValue={shown}
       spellCheck={false}
