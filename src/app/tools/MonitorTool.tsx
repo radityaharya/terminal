@@ -36,6 +36,8 @@ function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
   const [trying, setTrying] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const failures = useRef(0)
+  /** No look has been answered since the monitor opened on this machine. */
+  const opened = useRef(true)
   useEffect(() => {
     if (lost) {
       failures.current = 0
@@ -52,6 +54,9 @@ function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
       setTrying(failures.current > 0)
       const [sample, usage] = await Promise.all([control.systemSample(machine), withContainers ? control.dockerUsage(machine) : null])
       if (!on) return
+      // Only then is an average of the time since the last look about a time it was closed. Any later one is a gap.
+      const fresh = opened.current
+      opened.current = false
       setTrying(false)
       setProblem(sample.ok ? null : sample.error.message)
       if (!sample.ok) {
@@ -67,7 +72,7 @@ function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
       missed = usage?.ok === false ? missed + 1 : 0
       // Docker may miss one look without the list leaving.
       const keeps = missed === 1
-      const history = record(server, sample.value, Date.now())
+      const history = record(server, fresh ? sample.value : { ...sample.value, away: null }, Date.now())
       setSeen((last) => ({ sample: sample.value, containers: keeps && Array.isArray(last?.containers) ? last.containers : containers, history }))
       callOff = later(look, first ? SOON : EVERY)
     }
