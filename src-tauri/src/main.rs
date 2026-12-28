@@ -639,6 +639,8 @@ fn main() {
             sftp::find_server_files,
             sftp::read_server_file,
             sftp::write_server_file,
+            sftp::stop_server_reads,
+            sftp::read_server_picture,
             monitor::details::process_details,
             zellij::zellij_state,
             zellij::zellij_act,

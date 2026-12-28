@@ -1257,8 +1257,10 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   expect(first.ok).toBe(true)
   expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
   // A picture a server's file names is never looked for on this computer.
-  expect(await control.readBeside(file, "/home/me/photo.png")).toMatchObject({ ok: false, error: { message: "Pictures on a server can’t be shown yet." } })
-  expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
+  backend.readServerPicture = async (machine, path, owner) => (calls.push(["picture", machine, path, owner]), { type: "missing" })
+  expect(await control.readBeside(file, "/home/me/photo.png")).toMatchObject({ ok: true, value: { type: "missing" } })
+  expect(calls.at(-1)).toEqual(["picture", "server-1", "/home/me/photo.png", file])
+  backend.stopServerReads = async (owner) => void calls.push(["stop", owner])
   const ref = () => store.getState().panes[pane].files!.open[0]
   unchanged = true
   expect(await control.readFile(file)).toBe(first)
@@ -1276,6 +1278,7 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   expect(store.getState().panes[pane].machine).toBe("server-2")
   expect(calls.at(-1)).toEqual(["keep", "server-2"])
   value(await control.closePane(pane))
+  expect(calls).toContainEqual(["stop", file])
   expect(calls.at(-1)).toEqual(["keep"])
 })
 

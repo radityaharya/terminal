@@ -23,7 +23,7 @@ pub(crate) const WHOLE: u64 = 10 * 1024 * 1024;
 /// How much of such a file.
 pub(crate) const HEAD: u64 = 1024 * 1024;
 /// Larger pictures aren't shown, by their bytes on disk or once unpacked.
-const PICTURE: u64 = 32 * 1024 * 1024;
+pub(crate) const PICTURE: u64 = 32 * 1024 * 1024;
 const PIXELS: u64 = 100_000_000;
 /// The same for one that comes from the network.
 const FETCHED: usize = 10 * 1024 * 1024;
@@ -43,7 +43,7 @@ pub enum FileRead {
     Text { text: String, encoding: Encoding, version: String, cut: bool, locked: Option<String> },
     Large { size: f64 },
     /// `data` is Base64.
-    Picture { mime: String, data: String, size: f64 },
+    Picture { mime: String, data: String, size: f64, version: String },
     Binary { size: f64 },
     Missing,
     /// A folder, a pipe or a device.
@@ -159,7 +159,7 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
     })
 }
 
-fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
@@ -202,7 +202,7 @@ fn dimensions(mime: &str, bytes: &[u8]) -> Option<(u64, u64)> {
     }
 }
 
-fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
+pub(crate) fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     let refused = |reason: &str| FileRead::Refused { reason: reason.into() };
     if size > PICTURE {
         return refused("It is a picture of more than 32 MB.");
@@ -210,7 +210,7 @@ fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     if dimensions(mime, bytes).is_some_and(|(width, height)| width.saturating_mul(height) > PIXELS) {
         return refused("It is a picture of more than 100 million pixels.");
     }
-    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64 }
+    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64, version: version_of(bytes) }
 }
 
 /// A picture from the web, which is only asked for after a click.
