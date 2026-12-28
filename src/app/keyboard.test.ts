@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, expect, test } from "bun:test"
+import type { Control } from "@/control/control"
+import type { SettingsSection, View } from "@/control/store"
+import { createAppStore } from "@/control/store"
+import { listenForShortcuts } from "./keyboard"
+
+const { window: realWindow, HTMLElement: realElement, Element: realBase, getSelection: realSelection } = globalThis
+
+beforeEach(() => {
+  const nothing = class {}
+  Object.assign(globalThis, { window: new EventTarget(), HTMLElement: nothing, Element: nothing, getSelection: () => null })
+})
+afterEach(() => {
+  Object.assign(globalThis, { window: realWindow, HTMLElement: realElement, Element: realBase, getSelection: realSelection })
+})
+
+/** Which calls a key press leads to, in a view. */
+function press(view: View, code: string, key: string) {
+  const calls: string[] = []
+  const store = createAppStore()
+  store.setState({ view, activeTab: "tab", tabs: [{ id: "tab", name: null, root: { type: "pane", id: "pane" }, activePane: "pane", maximized: null }] })
+  const note = (name: string) => () => {
+    calls.push(name)
+  }
+  const control = {
+    store,
+    focusedPane: () => "pane",
+    showTerminal: () => {
+      calls.push("showTerminal")
+      store.setState({ view: { type: "terminal" } })
+    },
+    openTab: note("openTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
+  } as unknown as Control
+  const stop = listenForShortcuts(control)
+  const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false })
+  window.dispatchEvent(event)
+  stop()
+  return calls
+}
+
+const settings: View = { type: "settings", section: "appearance" satisfies SettingsSection }
+
+test("shortcuts do nothing unseen in the terminal behind Settings", () => {
+  expect(press(settings, "KeyT", "T")).toEqual(["showTerminal", "openTab"])
+  expect(press(settings, "KeyW", "W")).toEqual(["showTerminal"])
+  expect(press(settings, "KeyS", "S")).toEqual([])
+  expect(press(settings, "Equal", "=")).toEqual(["zoom"])
+  expect(press(settings, "KeyE", "E")).toEqual(["openSwitcher"])
+})
+
+test("in the terminal they all work", () => {
+  expect(press({ type: "terminal" }, "KeyW", "W")).toEqual(["closeTab"])
+  expect(press({ type: "terminal" }, "KeyS", "S")).toEqual(["splitPane"])
+})

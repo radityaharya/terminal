@@ -8,6 +8,17 @@ const worksInFields = (id: ActionId) => {
   return group === "App" || group === "Tabs" || id === "find"
 }
 
+/** Settings cover the terminal, so nothing may happen in it unseen. Tabs come back into view first, and what looks open is what closes. */
+function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {
+  if (control.store.getState().view.type !== "settings") return runAction(control, id, giveKey)
+  const { group } = ACTIONS[id] as Action
+  if (group === "Tabs") control.showTerminal()
+  else if (group !== "App" && !ZOOMS.includes(id)) return false
+  return id === "closeTab" || runAction(control, id, giveKey)
+}
+
+const ZOOMS: ActionId[] = ["zoomIn", "zoomOut", "resetZoom"]
+
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && !target.closest(".terminal-host") && target.matches("input, textarea, [contenteditable]")
 
@@ -38,7 +49,7 @@ export function listenForShortcuts(control: Control): () => void {
     timedOut: (action) => {
       if (!first) return
       const giveKey = giveBack(first)
-      if (!runAction(control, action, giveKey)) giveKey()
+      if (!runInView(control, action, giveKey)) giveKey()
     },
   })
   sequencer.use(store.getState().settings)
@@ -64,7 +75,7 @@ export function listenForShortcuts(control: Control): () => void {
         return
       }
       const allowed = step.actions.filter((id) => !inField(event.target) || worksInFields(id))
-      const ran = allowed.map((id) => runAction(control, id, giveBack(event)))
+      const ran = allowed.map((id) => runInView(control, id, giveBack(event)))
       if (!ran.includes(true)) used = pressed !== null && !step.pass
     }
     if (!used) return
