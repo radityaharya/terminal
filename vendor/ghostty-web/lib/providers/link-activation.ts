@@ -8,7 +8,10 @@ import type { ITerminalOptions } from '../interfaces';
 import type { ILink } from '../types';
 
 /** Options the built-in providers read on each activation. */
-export type BuiltInLinkOptions = Pick<ITerminalOptions, 'onLinkActivate' | 'linkActivation'>;
+export type BuiltInLinkOptions = Pick<
+  ITerminalOptions,
+  'onLinkActivate' | 'linkActivation' | 'localAddresses'
+>;
 
 /**
  * Open `url` if `event` activates a built-in link under the current

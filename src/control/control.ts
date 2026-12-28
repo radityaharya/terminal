@@ -6,6 +6,7 @@ import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
+import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
@@ -723,6 +724,27 @@ export class Control {
     return this.attempt(() => this.backend.openLink(url))
   }
 
+  /** Whether the pane's own connection to a server is open. */
+  private onServer(pane: string): boolean {
+    const { machine, state } = this.placeOf(pane)
+    return machine !== HERE && state === "running"
+  }
+
+  /** On a server, its own address means that server and not this computer. */
+  private async openLinkFrom(pane: string, url: string): Promise<Result> {
+    const port = ownPort(url)
+    if (port === null || !this.onServer(pane)) return this.openLink(url)
+    const { machine: { id, name }, problem } = this.placeOf(pane)
+    const opened = id === null ? failed("failed", problem ?? "") : await this.attempt(() => this.backend.openPort(id, port))
+    if (!opened.ok) {
+      this.notify(opened.error.message)
+      return failed("refused", opened.error.message)
+    }
+    const shown = await this.openLink(atPort(url, opened.value))
+    if (shown.ok && opened.value !== port) this.notify(`Port ${port} isn’t available on this computer, so ${name}’s page opened on port ${opened.value}.`)
+    return shown
+  }
+
   private hooks(pane: string): PaneHooks {
     return {
       session: (event) => this.sessionEvent(pane, event),
@@ -740,7 +762,8 @@ export class Control {
       },
       clipboard: (text) => void this.copyText(text).then((result) => this.report(result)),
       dragged: () => this.notify("This program uses the mouse. Hold Shift and drag to copy."),
-      link: (url) => void this.openLink(url).then((result) => this.report(result)),
+      link: (url) => void this.openLinkFrom(pane, url).then((result) => this.report(result)),
+      onServer: () => this.onServer(pane),
       focused: () => this.notePaneFocus(pane),
       typed: (text) => this.noteTyping(pane, text),
       fill: () => this.fillPassword(pane),

@@ -18,6 +18,8 @@ export type PaneHooks = {
   /** The user dragged in a program that takes the mouse, and nothing was copied. */
   dragged(): void
   link(url: string): void
+  /** Whether addresses of the machine itself, such as localhost:3000, mean a server. */
+  onServer(): boolean
   focused(): void
   /** The user typed or pasted this. */
   typed(text: string): void

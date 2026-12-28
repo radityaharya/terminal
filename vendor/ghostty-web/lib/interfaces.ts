@@ -84,6 +84,11 @@ export interface ITerminalOptions {
    */
   onLinkActivate?: (url: string, event: MouseEvent) => void;
   /**
+   * Whether addresses of the machine itself without a scheme, such as
+   * localhost:3000, are links too. They open as http://. Read on each scan.
+   */
+  localAddresses?: () => boolean;
+  /**
    * Copy a mouse selection to the system clipboard when the button is
    * released. Set false to leave the clipboard alone; onSelectionChange still
    * fires, and copySelection(), the copy shortcut and onClipboardWrite (OSC 52)
