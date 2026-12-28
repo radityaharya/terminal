@@ -165,7 +165,6 @@ const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
 })
 
 const MARKDOWN: Components = {
-  p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
   h1: ({ children }) => <p className="font-medium">{children}</p>,
   h2: ({ children }) => <p className="font-medium">{children}</p>,
   h3: ({ children }) => <p className="font-medium">{children}</p>,
@@ -177,11 +176,11 @@ const MARKDOWN: Components = {
     </ol>
   ),
   code: ({ children }) => <code className="font-mono text-meta">{children}</code>,
-  pre: ({ children }) => <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-meta">{children}</pre>,
+  pre: ({ children }) => <pre className="rounded-lg bg-muted p-3 font-mono text-meta whitespace-pre-wrap">{children}</pre>,
   blockquote: ({ children }) => <blockquote className="border-l pl-3 text-muted-foreground">{children}</blockquote>,
   hr: () => <hr />,
   table: ({ children }) => (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto wrap-normal">
       <table className="text-left">{children}</table>
     </div>
   ),
@@ -211,7 +210,7 @@ function Link({ href, children }: { href?: string; children?: React.ReactNode })
 }
 
 const Reply = ({ text }: { text: string }) => (
-  <div className="flex flex-col gap-2 text-ui">
+  <div className="flex flex-col gap-2 text-ui wrap-anywhere">
     <Markdown remarkPlugins={PLUGINS} components={MARKDOWN}>
       {text}
     </Markdown>
