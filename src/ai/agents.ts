@@ -11,6 +11,8 @@ export type AgentKind = {
   login: string[]
   /** Under a request that offers to remember the answer. */
   always: string
+  /** What it calls a conversation in which nothing was said. */
+  untitled: RegExp
   /** Whether this model is one the agent hosts itself, which needs no login. */
   hosted(model: string, all: string[]): boolean
 }
@@ -23,6 +25,7 @@ export const OPENCODE: AgentKind = {
   install: "https://opencode.ai/docs",
   login: ["acp", "--login"],
   always: "“Always” is saved by OpenCode for this project, also outside this app.",
+  untitled: /^New session - \d{4}-/,
   // Without a login or a provider of one's own, only its hosted ones are offered.
   hosted: (model, all) => model.startsWith("opencode/") && all.every((other) => other.startsWith("opencode/")),
 }

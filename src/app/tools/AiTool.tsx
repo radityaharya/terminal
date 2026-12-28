@@ -1,18 +1,26 @@
-import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, Plus, Square, Undo2, X } from "lucide-react"
-import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { Popover } from "@base-ui/react/popover"
+import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, MessagesSquare, Plus, Square, X } from "lucide-react"
+import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "zustand"
 import type { Assistant, Conversation, Entry, Mode, StepState } from "@/ai/assistant"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { paneTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
-import { useAgentChats, useApp, useAssistant, useControl } from "../context"
-import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
+import { isWaiting, titleOf } from "@/ai/conversations"
+import { useAgentChats, useApp, useAssistant, useControl, useConversations } from "../context"
+import { EffortMenu, ModelMenu, placement, popupClass, SmallChoice, usePanel } from "./AiMenus"
 import { isAllowKey, isInSight } from "./allow"
 import { Start } from "./ai/AgentPicker"
+import { OPENCODE } from "@/ai/agents"
+import { ServerStart } from "./ai/AgentPicker"
 import { AgentTool } from "./ai/AgentTool"
-import { type Doing, handOver, Log } from "./ai/Log"
+import { type Command, Commands } from "./ai/Commands"
+import { ConversationList, keyOf } from "./ai/ConversationList"
+import { COLUMN, type Doing, handOver, Log } from "./ai/Log"
+import { Sides } from "./ai/Sides"
 import { Exact, Reply } from "./ai/Text"
+import { useRoom } from "./room"
 import { ToolHeader } from "./ToolRail"
 
 function useConversation<T>(select: (state: Conversation) => T): T {
@@ -23,6 +31,14 @@ export default function AiTool() {
   const chats = useAgentChats()
   const shown = useStore(chats.store, (state) => state.shown)
   const agent = useStore(chats.store, (state) => state.agent)
+  const choosing = useStore(chats.store, (state) => state.choosing)
+  if (shown === "agent" && choosing)
+    return (
+      <>
+        <ToolHeader title={OPENCODE.name} detail={choosing.server.name} />
+        <ServerStart key={choosing.server.machine} />
+      </>
+    )
   // A new session is a new view, with nothing left over from the one before.
   return shown === "agent" && agent ? <AgentTool key={agentKey(agent)} agent={agent} /> : <AppTool />
 }
@@ -36,11 +52,28 @@ function AppTool() {
   const pane = useConversation((state) => state.pane)
   const empty = useConversation((state) => state.entries.length === 0)
   const title = useApp((state) => (pane && state.panes[pane] ? paneTitle(state.panes[pane], state.settings) : null))
+  const conversations = useConversations()
   const startOver = (event: MouseEvent) => {
     handOver(event)
-    assistant.clear()
+    conversations.start()
   }
   const control = useControl()
+  const { width } = useRoom()
+  const commandCount = useCommandCount()
+  const [query, setQuery] = useState("")
+  const search = useRef<HTMLInputElement>(null)
+  const tool = useRef<HTMLDivElement>(null)
+  const message = () => tool.current?.querySelector<HTMLElement>("[data-message]")
+  const open = (next: Assistant) => {
+    conversations.open(next)
+    // A click in the list leaves the keyboard in the terminal.
+    if (tool.current?.contains(document.activeElement)) message()?.focus()
+  }
+  const remove = async (gone: Assistant) => {
+    const before = document.activeElement
+    await conversations.remove(gone)
+    if (before instanceof HTMLElement && tool.current?.contains(before)) before.focus()
+  }
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
   const onKeyDown = (event: KeyboardEvent) => {
     // Keys pressed in a menu bubble up to here too, but not as the sidebar's own.
@@ -52,20 +85,158 @@ function AppTool() {
   // A server that is set up while the sidebar is open must not take the keyboard from the settings.
   const [atOpening] = useState(connected)
   return (
-    <div className="contents" onKeyDown={onKeyDown}>
+    <div ref={tool} className="contents" onKeyDown={onKeyDown}>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
+        {connected && width !== "wide" && <ConversationsButton />}
         <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={startOver}>
           <Plus />
         </Button>
       </ToolHeader>
       {connected ? (
-        <>
-          {empty ? <Welcome /> : <Entries />}
+        <Sides conversations={<ConversationList search={search} query={query} onQuery={setQuery} onOpen={open} onRemove={(gone) => void remove(gone)} />} commands={<OwnCommands />} count={commandCount}>
+          {empty ? <Welcome /> : <Entries key={keyOf(assistant)} />}
+          <Elsewhere />
+          {width !== "compact" && <Reads title={title} />}
           <Composer takesKeys={atOpening} />
-        </>
+        </Sides>
       ) : (
         <Connect />
       )}
+    </div>
+  )
+}
+
+const RAN: StepState[] = ["running", "done", "failed", "left", "perhapsLeft"]
+const ranOf = (entries: Entry[]) => entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step" && entry.ran !== undefined && RAN.includes(entry.state))
+const useCommandCount = () => useConversation(({ entries }) => ranOf(entries).length)
+
+function OwnCommands() {
+  const entries = useConversation((state) => state.entries)
+  const commands: Command[] = ranOf(entries).map(({ id, state, ran }) => ({ id, command: ran!.command, where: ran!.where, running: state === "running", code: ran!.code, output: ran!.output }))
+  return <Commands commands={commands} />
+}
+
+/** The list behind a button, where there is no room for it beside the conversation. */
+function ConversationsButton() {
+  const conversations = useConversations()
+  const [panel, button] = usePanel()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const search = useRef<HTMLInputElement>(null)
+  const before = useRef<Element | null>(null)
+  const opened = useRef(false)
+  const medium = useRoom().width === "medium"
+  const message = () => panel?.querySelector<HTMLElement>("[data-message]")
+  const change = (next: boolean) => {
+    if (next) {
+      before.current = document.activeElement
+      opened.current = false
+      setQuery("")
+    }
+    setOpen(next)
+  }
+  const finalFocus = () => (opened.current ? (message() ?? true) : before.current instanceof HTMLElement && before.current !== document.body ? before.current : true)
+  // At wide the column takes its place, and the keyboard mustn't go with it.
+  const isOpen = useRef(open)
+  isOpen.current = open
+  const own = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(
+    () => () => {
+      const at = own.current
+      if (isOpen.current || document.activeElement === at) queueMicrotask(() => at && !at.isConnected && document.querySelector<HTMLElement>("[data-tool] [data-message]")?.focus())
+    },
+    [],
+  )
+  return (
+    <Popover.Root open={open} onOpenChange={change}>
+      <Popover.Trigger
+        ref={(at: HTMLButtonElement | null) => {
+          button(at)
+          if (at) own.current = at
+        }}
+        render={<Button variant="ghost" size={medium ? "row" : "icon"} aria-label="Conversations" title="Conversations" />}>
+        <MessagesSquare />
+        {medium && "Conversations"}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner {...placement} side="bottom" align="end" collisionBoundary={panel} className="z-50">
+          <Popover.Popup aria-label="Conversations" initialFocus={search} finalFocus={finalFocus} className={cn(popupClass, "flex max-h-96 w-80 flex-col px-0")}>
+            <ConversationList
+              search={search}
+              query={query}
+              onQuery={setQuery}
+              onOpen={(next) => {
+                opened.current = true
+                conversations.open(next)
+                setOpen(false)
+              }}
+              onRemove={(gone) => {
+                opened.current = true
+                setOpen(false)
+                // Back to the list afterwards, where it was asked from.
+                void conversations.remove(gone).then(() => change(true))
+              }}
+            />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** A reply that runs or waits in a conversation that isn't the one in view. */
+function Elsewhere() {
+  const conversations = useConversations()
+  const { list, shown } = useStore(conversations.store)
+  const other = list.find((assistant) => assistant !== shown && assistant.store.getState().running)
+  if (!other) return null
+  const state = other.store.getState()
+  const title = titleOf(state.entries)
+  return (
+    <div className="shrink-0 px-4 pb-2">
+      <div className={cn(COLUMN, "flex items-center gap-2 text-caption text-muted-foreground")}>
+        {isWaiting(state) && <span className="size-2 shrink-0 rounded-full bg-peach" />}
+        <p role="status" title={title} className="min-w-0 flex-1 wrap-anywhere">
+          {isWaiting(state) ? `“${short(title)}” is waiting for you.` : `A reply is still running in “${short(title)}”.`}
+        </p>
+        <Button variant="outline" size="row" className="shrink-0" onClick={(event) => (handOver(event), conversations.open(other))}>
+          Go to it
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+const short = (title: string) => ([...title].length > 40 ? `${[...title].slice(0, 39).join("")}…` : title)
+
+/** What it sees without a yes, and the way to say no to that. */
+function Reads({ title }: { title: string | null }) {
+  const conversations = useConversations()
+  const mode = useConversation((state) => state.mode)
+  const asks = useConversation((state) => state.askReads)
+  const full = mode === "full"
+  if (!full && !asks && title === null) return null
+  const set = (askReads: boolean) => (event: MouseEvent) => {
+    handOver(event)
+    conversations.setAskReads(askReads)
+  }
+  return (
+    <div className="shrink-0 px-4 pb-1.5">
+      <div className={cn(COLUMN, "flex h-mini items-center gap-1 text-caption text-muted-foreground")}>
+        <p title={!full && !asks ? title! : undefined} className="min-w-0 truncate">
+          {full ? "Reads and acts in every terminal without asking" : asks ? "Asks before reading any terminal" : <>Reads without asking: <bdi>{title}</bdi></>}
+        </p>
+        {!full &&
+          (asks ? (
+            <Button variant="ghost" size="mini" className="w-auto shrink-0 px-2 text-caption" onClick={set(false)}>
+              Stop asking
+            </Button>
+          ) : (
+            <Button variant="ghost" size="mini" className="shrink-0" aria-label="Ask before reading this terminal" title="Ask before reading this terminal" onClick={set(true)}>
+              <X />
+            </Button>
+          ))}
+      </div>
     </div>
   )
 }
@@ -84,8 +255,6 @@ function Connect() {
 }
 
 function Welcome() {
-  const assistant = useAssistant()
-  const previous = useConversation((state) => state.previous !== null)
   return (
     <Start>
       <div>
@@ -94,12 +263,6 @@ function Welcome() {
           It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
         </p>
       </div>
-      {previous && (
-        <Button variant="outline" size="row" onClick={(event) => (handOver(event), assistant.bringBack())}>
-          <Undo2 />
-          Bring back the last conversation
-        </Button>
-      )}
     </Start>
   )
 }
@@ -135,7 +298,7 @@ function Entries() {
 const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
   switch (entry.type) {
     case "user":
-      return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
+      return <p dir="auto" className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
     case "reply":
       return <Reply text={entry.text} />
     case "step":
@@ -285,6 +448,7 @@ const MODES: { value: Mode; label: string; detail: string }[] = [
 
 function Composer({ takesKeys }: { takesKeys: boolean }) {
   const control = useControl()
+  const conversations = useConversations()
   const assistant = useAssistant()
   const draft = useConversation((state) => state.draft)
   const running = useConversation((state) => state.running)
@@ -339,7 +503,7 @@ function Composer({ takesKeys }: { takesKeys: boolean }) {
           <ModelMenu open={choosing} needed={!model && draft.trim() !== ""} onOpenChange={setChoosing} />
           <EffortMenu />
           <div className="flex shrink-0 grow items-center justify-between gap-1">
-            <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
+            <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => conversations.setMode(next)} />
             {running ? (
               <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={(event) => (handOver(event), assistant.stop())}>
                 <Square className="fill-current" />

@@ -66,7 +66,7 @@ fn said(done: &Output, start: &str) -> Option<String> {
     Some(value.to_owned()).filter(|value| !value.is_empty())
 }
 
-fn script(text: &str, args: impl IntoIterator<Item = String>) -> Vec<String> {
+pub fn script(text: &str, args: impl IntoIterator<Item = String>) -> Vec<String> {
     ["sh", "-c", text, "sh"].map(String::from).into_iter().chain(args).collect()
 }
 

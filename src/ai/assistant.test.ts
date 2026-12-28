@@ -5,7 +5,8 @@ import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
 import type { ChatEvent, ChatRequest, Settings, Startup, SystemSample } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
-import { Assistant, type Entry, explained, shortened } from "./assistant"
+import { type Entry, explained, shortened } from "./assistant"
+import { Conversations } from "./conversations"
 import { TOOL_LIST, TOOLS } from "./tools"
 
 type Reply = ChatEvent[] | "hang"
@@ -84,12 +85,13 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
     }
   }
   const control = new Control(createAppStore(), backend as Backend, engine)
-  const assistant = new Assistant(control, backend as Backend)
+  const conversations = new Conversations(control, backend as Backend)
+  const assistant = conversations.store.getState().shown
   await control.load()
   const pane = control.focusedPane() ?? ""
   await control.sendText(pane, "")
   const steps = () => assistant.store.getState().entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step")
-  return { control, assistant, requests, stopped, docker, ended, sent, hooks, happened, pane, steps }
+  return { control, conversations, assistant, requests, stopped, docker, ended, sent, hooks, happened, pane, steps }
 }
 const toolAnswers = (request: ChatRequest) =>
   (request.messages as { role: string; content: string }[]).filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content))
@@ -241,7 +243,7 @@ test("asking why sends the exit code and leaves reading to a visible step", asyn
 })
 
 test("asking why and a new conversation keep what is being written", async () => {
-  const { control, assistant, hooks, pane } = await open([say("Because."), "hang"])
+  const { control, conversations, assistant, hooks, pane } = await open([say("Because."), "hang"])
   const fail = () => {
     hooks[pane].session({ type: "commandStarted" })
     hooks[pane].session({ type: "commandFinished", code: 2 })
@@ -251,8 +253,11 @@ test("asking why and a new conversation keep what is being written", async () =>
   control.askWhy(pane)
   await settled()
   expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", running: false })
-  assistant.clear()
-  expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", entries: [] })
+  conversations.start()
+  const next = conversations.store.getState().shown
+  expect(next.store.getState()).toMatchObject({ draft: "half a thought", entries: [] })
+  expect(assistant.store.getState().draft).toBe("")
+  conversations.open(assistant)
 
   const sending = assistant.send("half a thought")
   expect(assistant.store.getState().draft).toBe("")
@@ -396,45 +401,6 @@ test("code goes to the prompt as a paste, and never where it could run", async (
   expect((await assistant.putAtPrompt("ls")).ok).toBe(false)
 })
 
-test("a new conversation starts empty, also while a request waits", async () => {
-  const { assistant, requests, sent, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("Hello.")])
-  const sending = assistant.send("go")
-  await settled()
-  assistant.clear()
-  await sending
-  await assistant.send("hello")
-  expect(sent[pane]).toBe("")
-  expect((requests[1].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user"])
-  expect(assistant.store.getState().entries).toHaveLength(2)
-})
-
-test("a new conversation can be taken back until something is said in it", async () => {
-  const { assistant, requests, steps } = await open([say("Hello."), call(["run_command", { pane: "pane-1", command: "one" }]), say("Again.")])
-  await assistant.send("first")
-  const sending = assistant.send("go")
-  await settled()
-  assistant.clear()
-  await sending
-  expect(assistant.store.getState().entries).toEqual([])
-  assistant.bringBack()
-  expect(assistant.store.getState().previous).toBeNull()
-  expect(steps()).toMatchObject([{ state: "stopped" }])
-  await assistant.send("more")
-  expect((requests[2].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user", "assistant", "user", "assistant", "tool", "user"])
-  assistant.clear()
-  await assistant.send("new")
-  assistant.bringBack()
-  expect(assistant.store.getState().entries).toHaveLength(2)
-
-  const cut = await open(["hang"])
-  const talking = cut.assistant.send("talk")
-  await settled()
-  cut.assistant.clear()
-  await talking
-  cut.assistant.bringBack()
-  expect(cut.assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
-})
-
 test("a request says which pane it means when several have the same title", async () => {
   const { control, assistant, steps } = await open([...asking, call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")])
   assistant.setMode("full")
@@ -575,4 +541,70 @@ test("Docker tools act on the machine of the pane they name, and say which", asy
   expect(docker).toHaveLength(2)
   expect(toolAnswers(requests[5]).at(-1).error).toContain("isn’t connected")
   expect(toolAnswers(requests[7]).at(-1).error).toBe("There is no such pane.")
+})
+
+test("several conversations: one runs at a time, and each keeps what is written in it", async () => {
+  const { control, conversations, assistant, requests } = await open(["hang", say("Second.")])
+  const running = assistant.send("first question")
+  await settled()
+  conversations.start()
+  const next = conversations.store.getState().shown
+  expect(next).not.toBe(assistant)
+  expect((await next.send("second question")).ok).toBe(false)
+  expect(next.store.getState().draft).toBe("second question")
+  expect(requests).toHaveLength(1)
+  conversations.open(assistant)
+  assistant.setDraft("more")
+  conversations.open(next)
+  expect(next.store.getState().draft).toBe("second question")
+  assistant.stop()
+  await running
+  expect((await next.send("second question")).ok).toBe(true)
+  // Removing asks first, and the one in view is replaced by a new one.
+  const removing = conversations.remove(next)
+  control.store.getState().question?.answer(true)
+  expect(await removing).toBe(true)
+  expect(conversations.store.getState().list).not.toContain(next)
+  expect(conversations.store.getState().shown.store.getState().entries).toEqual([])
+})
+
+test("another model server only gets the conversation after a yes", async () => {
+  const { control, assistant, requests } = await open([say("One."), say("Two.")])
+  await assistant.send("one")
+  const { ai } = control.store.getState().settings
+  await control.changeSettings({ ai: { ...ai, baseUrl: "http://other.test/v1" } })
+  const refused = assistant.send("two")
+  await settled()
+  control.store.getState().question?.answer(false)
+  expect((await refused).ok).toBe(false)
+  expect([requests.length, assistant.store.getState().draft]).toEqual([1, "two"])
+  const sent = assistant.send("two")
+  await settled()
+  control.store.getState().question?.answer(true)
+  expect((await sent).ok).toBe(true)
+  expect(requests).toHaveLength(2)
+})
+
+test("a new conversation leaves a waiting request waiting, and it can't be allowed from elsewhere", async () => {
+  const { conversations, assistant, sent, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("Done.")])
+  const sending = assistant.send("go")
+  await settled()
+  conversations.start()
+  conversations.store.getState().shown.decide(true)
+  await settled()
+  expect(steps()).toMatchObject([{ state: "waiting", ran: { command: "one", pane: "pane-1" } }])
+  expect(sent[pane]).toBe("")
+  assistant.decide(true)
+  await sending
+  expect(steps()).toMatchObject([{ state: "done", ran: { code: 3, output: "one\nits output" } }])
+})
+
+test("after the x, reading the terminal in use asks too", async () => {
+  const { conversations, assistant, steps } = await open([call(["read_terminal", { pane: "pane-1" }])])
+  conversations.setAskReads(true)
+  const sending = assistant.send("look")
+  await settled()
+  expect(steps()).toMatchObject([{ state: "waiting" }])
+  assistant.stop()
+  await sending
 })
