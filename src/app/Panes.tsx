@@ -31,14 +31,21 @@ export function Panes({ tab }: { tab: Tab }) {
     () => arrange(tab.maximized ? { type: "pane", id: tab.maximized } : tab.root),
     [tab.root, tab.maximized],
   )
+  const active = panes.size > 1 && panes.get(tab.activePane)
   return (
-    <div ref={area} className="relative min-h-0 flex-1">
+    <div ref={area} className="group/panes relative min-h-0 flex-1">
       {[...panes].map(([id, rect]) => (
         <PaneView key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
       ))}
       {dividers.map((divider) => (
         <DividerHandle key={divider.split.id} tab={tab.id} divider={divider} area={area} />
       ))}
+      {active && (
+        // Quieter while the keyboard is somewhere else, such as in a tool.
+        <div style={{ ...place(active), height: undefined }} className="pointer-events-none absolute z-10 px-4">
+          <div className="h-0.5 rounded-full bg-input group-focus-within/panes:bg-ring" />
+        </div>
+      )}
     </div>
   )
 }
