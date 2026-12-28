@@ -99,7 +99,14 @@ export function Profiles() {
               value={query}
               data-unsaved={query ? "" : undefined}
               onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === "Escape") setQuery("")
+                const first = found[0]?.[1][0]
+                if (event.key !== "Enter" || !query.trim() || !first) return
+                event.preventDefault()
+                setEditing({ profile: first, before: first })
+              }}
               className="flex-1 basis-60"
             />
           )}
