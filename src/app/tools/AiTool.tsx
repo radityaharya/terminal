@@ -3,7 +3,7 @@ import { isValidElement, type KeyboardEvent, memo, type MouseEvent, type ReactNo
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
-import type { Conversation, Entry, Mode, StepState } from "@/ai/assistant"
+import type { Assistant, Conversation, Entry, Mode, StepState } from "@/ai/assistant"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { paneTitle } from "@/control/store"
@@ -111,7 +111,13 @@ function doingNow(last: Entry | undefined, away: boolean): { word: string; turns
   return last.state === "waiting" ? { word: "Waiting for you", turns: false } : { word: "Working", turns: true }
 }
 
+/** Where someone had scrolled up to, and the steps they opened, for when the sidebar is back. */
+const places = new WeakMap<Assistant, { asked: number | undefined; id: string; top: number }>()
+const opened = new WeakMap<Assistant, Set<number>>()
+const lastAsked = (entries: Entry[]) => entries.findLast((entry) => entry.type === "user")?.id
+
 function Entries() {
+  const assistant = useAssistant()
   const entries = useConversation((state) => state.entries)
   const running = useConversation((state) => state.running)
   const list = useRef<HTMLDivElement>(null)
@@ -132,7 +138,7 @@ function Entries() {
     return () => observer.disconnect()
   }, [])
   // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
-  const asked = entries.findLast((entry) => entry.type === "user")?.id
+  const asked = lastAsked(entries)
   const goToEnd = () => {
     following.current = true
     setAway(false)
@@ -140,7 +146,25 @@ function Entries() {
     if (isSelecting(list.current)) getSelection()?.removeAllRanges()
     list.current.scrollTop = list.current.scrollHeight
   }
-  useLayoutEffect(goToEnd, [asked])
+  useLayoutEffect(() => {
+    const place = places.get(assistant)
+    const at = list.current
+    const entry = place && place.asked === asked && at?.querySelector(`[data-entry="${place.id}"]`)
+    if (!at || !entry) return goToEnd()
+    following.current = false
+    setAway(true)
+    at.scrollTop += entry.getBoundingClientRect().top - at.getBoundingClientRect().top - place.top
+  }, [asked])
+  useLayoutEffect(() => {
+    const at = list.current
+    return () => {
+      if (!at) return
+      const { top } = at.getBoundingClientRect()
+      const first = !following.current && [...at.querySelectorAll<HTMLElement>("[data-entry]")].find((entry) => entry.getBoundingClientRect().bottom > top)
+      if (!first) return void places.delete(assistant)
+      places.set(assistant, { asked: lastAsked(assistant.store.getState().entries), id: first.dataset.entry!, top: first.getBoundingClientRect().top - top })
+    }
+  }, [])
   const last = entries.at(-1)
   const doing = running ? doingNow(last, away) : null
   return (
@@ -167,7 +191,7 @@ function Entries() {
         <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 pt-4 pb-2")}>
           {entries.map((entry) => (
             // Entries out of view are neither laid out nor painted.
-            <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+            <div key={entry.id} data-entry={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
               <EntryView entry={entry} />
             </div>
           ))}
@@ -408,7 +432,15 @@ function Request({ label, detail }: { label: string; detail?: string }) {
 }
 
 function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
-  const [open, setOpen] = useState(false)
+  const assistant = useAssistant()
+  const [open, setOpen] = useState(() => opened.get(assistant)?.has(entry.id) ?? false)
+  const toggle = () => {
+    const steps = opened.get(assistant) ?? new Set<number>()
+    opened.set(assistant, steps)
+    if (open) steps.delete(entry.id)
+    else steps.add(entry.id)
+    setOpen(!open)
+  }
   const { label, detail, state, shared } = entry
   if (state === "waiting") return <Request label={label} detail={detail} />
   const { word, icon } = STATE[state]
@@ -420,7 +452,7 @@ function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
         aria-expanded={more ? open : undefined}
         disabled={!more}
         title={more ? "Show exactly what was done and shared" : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         className="flex h-mini w-full items-center gap-2 rounded-xs text-left text-caption text-muted-foreground enabled:hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
         {icon}
