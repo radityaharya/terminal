@@ -252,7 +252,7 @@ const Loading = ({ on }: { on: string }) => (
   </p>
 )
 
-export function SearchField({ label, value, onChange, children }: { label: string; value: string; onChange(value: string): void; children?: ReactNode }) {
+export function SearchField({ label, value, onChange, className, children }: { label: string; value: string; onChange(value: string): void; className?: string; children?: ReactNode }) {
   const field = useRef<HTMLInputElement>(null)
   const clear = ({ currentTarget }: MouseEvent) => {
     // The button leaves now, so the keyboard goes back to the field.
@@ -260,7 +260,7 @@ export function SearchField({ label, value, onChange, children }: { label: strin
     onChange("")
   }
   return (
-    <div className="shrink-0 border-b p-2">
+    <div className={cn("shrink-0 border-b p-2", className)}>
       <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <input
