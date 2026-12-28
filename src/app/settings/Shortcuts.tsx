@@ -79,7 +79,7 @@ export function Shortcuts() {
                   size="mini"
                   aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
                   title={`Remove ${keys.replaceAll("+", " ")}`}
-                  className="mx-0.5 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
+                  className="mx-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
                   onClick={() => save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })}
                 >
                   <X />

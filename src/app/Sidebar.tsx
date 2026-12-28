@@ -167,7 +167,7 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
         control.focusPane(id)
       }}
       className={cn(
-        "flex h-8 w-full items-center gap-2 rounded-sm pr-1 pl-6 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+        "flex h-8 w-full items-center gap-2 rounded-sm pr-1 pl-5 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
         current && "text-foreground",
       )}
     >
