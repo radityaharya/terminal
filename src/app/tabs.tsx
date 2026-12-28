@@ -299,7 +299,7 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
     // Another field that was clicked keeps the keyboard. Otherwise the terminal takes it.
-    if (next) control.store.setState({ renaming: null })
+    if (next instanceof Element && next.matches("input, textarea")) control.store.setState({ renaming: null })
     else control.startRenaming(null)
   }
   /** A title that was only looked at goes on following the program. */
