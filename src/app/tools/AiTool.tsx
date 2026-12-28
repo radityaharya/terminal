@@ -73,6 +73,12 @@ const Welcome = () => (
   </div>
 )
 
+/** Text being selected must not move away under the pointer. */
+const isSelecting = (list: Element) => {
+  const selection = getSelection()
+  return selection?.type === "Range" && list.contains(selection.anchorNode)
+}
+
 function Entries() {
   const entries = useConversation((state) => state.entries)
   const running = useConversation((state) => state.running)
@@ -83,7 +89,7 @@ function Entries() {
   useLayoutEffect(() => {
     if (!list.current || !content.current) return
     const observer = new ResizeObserver(() => {
-      if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
+      if (following.current && list.current && !isSelecting(list.current)) list.current.scrollTop = list.current.scrollHeight
     })
     observer.observe(list.current)
     observer.observe(content.current)
@@ -106,8 +112,8 @@ function Entries() {
         if (at.scrollHeight - at.scrollTop - at.clientHeight < 4) following.current = true
       }}
       // Only the user's own scrolling counts: the list also moves when an entry changes its size.
-      onWheel={({ deltaY }) => {
-        if (deltaY < 0) following.current = false
+      onWheel={({ currentTarget: at, deltaY }) => {
+        if (deltaY < 0 && at.scrollTop > 0) following.current = false
       }}
       onPointerDown={({ currentTarget: at, nativeEvent }) => {
         if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
