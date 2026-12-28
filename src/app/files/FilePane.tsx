@@ -286,7 +286,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           <p role="status" title={notes.join(". ")} className="min-w-0 flex-1 truncate">
             {notes.join(" · ")}
           </p>
-          <button type="button" title="Go to line (Ctrl+G)" className="shrink-0 tabular-nums @max-xs:hidden" onClick={() => setGoing(true)}>
+          <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={() => setGoing(true)}>
             Line {cursor.line}, column {cursor.column}
           </button>
           {editable && (file?.unsaved || file?.stale) && (
