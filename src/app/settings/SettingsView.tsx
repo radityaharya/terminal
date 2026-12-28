@@ -119,6 +119,15 @@ function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: s
   )
 }
 
+/** Runs when the page goes away. A field that is removed by a shortcut never loses the focus first. */
+export function useLeaving(run: () => void) {
+  const latest = useRef(run)
+  useEffect(() => {
+    latest.current = run
+  })
+  useEffect(() => () => latest.current(), [])
+}
+
 type NumberProps = { value: number; onChange(value: number): void; label: string; detail?: string; min: number; max: number; step?: number }
 
 export function NumberRow({ value, onChange: change, label, detail, min, max, step = 1 }: NumberProps) {
@@ -129,6 +138,7 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
     if (draft !== null && valid && number !== value) change(number)
     setDraft(null)
   }
+  useLeaving(commit)
   return (
     <Setting label={label} detail={valid ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
       {(id) => (

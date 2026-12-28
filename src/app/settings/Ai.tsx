@@ -3,6 +3,7 @@ import { type ReactNode, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
+import { useLeaving } from "./SettingsView"
 
 export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
   <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
@@ -37,6 +38,7 @@ export function Ai() {
     setAddress(null)
     if (typed !== ai.baseUrl) void control.changeSettings({ ai: { ...ai, baseUrl: typed } }).then((result) => control.report(result))
   }
+  useLeaving(saveAddress)
   const saveKey = async (next: string) => {
     const result = await control.saveAiKey(next)
     control.report(result)
