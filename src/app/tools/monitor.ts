@@ -22,6 +22,11 @@ export function remember(history: History, sample: SystemSample): History {
 }
 
 export const share = ({ used, total }: { used: number; total: number }) => (total > 0 ? (used / total) * 100 : 0)
+/** Both sizes, with the unit once when they share it. */
+export function usedOf({ used, total }: { used: number; total: number }): string {
+  const [[amount, unit], all] = [sizeOf(used).split(" "), sizeOf(total)]
+  return `${all.endsWith(` ${unit}`) ? amount : `${amount} ${unit}`} of ${all}`
+}
 export const percent = (value: number) => `${value > 0 && value < 9.95 ? value.toFixed(1) : Math.round(value)}%`
 export const rate = (bytes: number) => `${sizeOf(bytes)}/s`
 

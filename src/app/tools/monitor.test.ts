@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, KEPT, linePath, noHistory, percent, remember, type UsageRow } from "./monitor"
+import { arrange, containerRows, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
+
+test("a unit that both sizes share is written once", () => {
+  expect(usedOf({ used: 19e9, total: 34e9 })).toBe("19 of 34 GB")
+  expect(usedOf({ used: 429e6, total: 34e9 })).toBe("429 MB of 34 GB")
+})
 
 test("history keeps the newest samples only", () => {
   const sample = { cpu: 1, memory: { used: 1, total: 4 }, received: 2, sent: 3, diskRead: 4, diskWritten: 5 } as SystemSample

@@ -12,7 +12,7 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow } from "./monitor"
+import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
 import { heading, OnMachine } from "./OnMachine"
 import { ToolHeader } from "./ToolRail"
 
@@ -115,17 +115,16 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
 function Figures({ sample, history }: Seen) {
   const { memory, swap, disks } = sample
   const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
-  const of = ({ used, total }: { used: number; total: number }) => `${sizeOf(used)} of ${sizeOf(total)}`
   return (
     <dl className="shrink-0 py-2">
       <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
-      <Figure name="Memory" value={percent(share(memory))} detail={`${of(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
+      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
       <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
       <Figure
         name="Disk"
         value={rate(sample.diskRead + sample.diskWritten)}
         detail={fullest && `${fullest.mount} is ${percent(share(fullest.space))} full`}
-        title={disks.map(({ mount, space }) => `${mount}: ${of(space)}`).join("\n")}
+        title={disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")}
         values={history.disk}
         top={1_000_000}
       />
