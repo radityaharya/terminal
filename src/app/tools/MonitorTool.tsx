@@ -112,11 +112,12 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
   )
 }
 
+/** In a low window only the numbers stay, so that the list below has room. The rest is in their tooltips. */
 function Figures({ sample, history }: Seen) {
   const { memory, swap, disks } = sample
   const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
   return (
-    <dl className="shrink-0 py-2">
+    <dl className="shrink-0 py-2 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
       <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
       <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
       <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
@@ -134,12 +135,12 @@ function Figures({ sample, history }: Seen) {
 
 function Figure({ name, value, detail, title = detail, values, top }: { name: string; value: string; detail?: string; title?: string; values: number[]; top: number }) {
   return (
-    <div data-figure={name} title={title} className="flex h-10 items-center gap-3 px-4">
+    <div data-figure={name} title={title} className="flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:h-8 [@media(max-height:600px)]:gap-2">
       <dt className="flex min-w-0 flex-1 flex-col">
         <span className="text-label">{name}</span>
-        {detail && <span className="truncate text-caption text-muted-foreground">{detail}</span>}
+        {detail && <span className="truncate text-caption text-muted-foreground [@media(max-height:600px)]:hidden">{detail}</span>}
       </dt>
-      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible">
+      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible [@media(max-height:600px)]:hidden">
         <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
       <dd className="w-18 shrink-0 text-right font-mono text-meta">{value}</dd>
