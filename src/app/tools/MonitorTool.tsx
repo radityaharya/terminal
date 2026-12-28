@@ -11,7 +11,7 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, fullest, type History, isFull, isSwapping, linePath, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, type History, isFull, isSwapping, linePath, percent, processRows, rate, remember, type Sort, share, topOf, type UsageRow, usedOf } from "./monitor"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, waitAfter } from "./retry"
 
@@ -76,23 +76,28 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
-/** Below this height the list needs the room of the charts. */
+/** Below this height the list needs the room of the charts, and from this width it has a column of its own. */
 const LOW = 560
+const WIDE = 640
 
 /** What fits in the room below the header. */
 function useRoom() {
   const at = useRef<HTMLDivElement>(null)
   const [low, setLow] = useState(false)
+  const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
     const box = at.current
     if (!box) return
-    const look = () => setLow(box.clientHeight < LOW)
+    const look = () => {
+      setLow(box.clientHeight < LOW)
+      setWide(box.clientWidth >= WIDE)
+    }
     look()
     const observer = new ResizeObserver(look)
     observer.observe(box)
     return () => observer.disconnect()
   }, [])
-  return { at, low }
+  return { at, low, wide }
 }
 
 type List = "processes" | "containers"
@@ -109,7 +114,8 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
   const control = useControl()
   const [query, setQuery] = useState("")
   const { machine, lost } = site
-  const { at, low } = useRoom()
+  const { at, low, wide } = useRoom()
+  const tight = low && !wide
   const { seen, problem, trying, retry } = useSamples(site, list === "containers")
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -135,18 +141,22 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
           </p>
         ) : (
           <>
-            <Figures {...seen} low={low} current={!lost && !problem} />
-            <div className={cn("flex shrink-0 border-t border-b", low ? "items-center" : "flex-col")}>
-              <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !low && "pt-2")}>
-                {(["processes", "containers"] as const).map((id) => (
-                  <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
-                    {id === "processes" ? "Processes" : "Containers"}
-                  </Button>
-                ))}
-              </nav>
-              <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} className={cn("border-b-0", low && "min-w-0 flex-1")} />
+            <div className={cn("flex min-h-0 flex-1", !wide && "flex-col")}>
+              <Figures {...seen} low={low} wide={wide} current={!lost && !problem} />
+              <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", wide && "border-l")}>
+                <div className={cn("flex shrink-0 border-t border-b", tight ? "items-center" : "flex-col", wide && "border-t-0")}>
+                  <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !tight && "pt-2")}>
+                    {(["processes", "containers"] as const).map((id) => (
+                      <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
+                        {id === "processes" ? "Processes" : "Containers"}
+                      </Button>
+                    ))}
+                  </nav>
+                  <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} className={cn("border-b-0", tight && "min-w-0 flex-1")} />
+                </div>
+                <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+              </div>
             </div>
-            <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
             {lost && <Lost text={lost} below />}
             {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </>
@@ -156,17 +166,31 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
   )
 }
 
-function Figures({ sample, history, low, current }: Seen & { low: boolean; /** What is shown is from now. */ current: boolean }) {
-  const { memory, swap, disks } = sample
+const most = (processes: Process[], by: Sort) => processes.reduce<Process | null>((most, process) => (most && most[by] >= process[by] ? most : process), null)
+
+/** In a low window only the numbers and warnings stay, so that the list below has room. A wide one has every chart, and names what uses the most whatever the list is sorted by. */
+function Figures({ sample, history, low, wide, current }: Seen & { low: boolean; wide: boolean; /** What is shown is from now. */ current: boolean }) {
+  const { memory, swap, disks, processes } = sample
   const all = disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")
+  const tight = low && !wide
+  const [busiest, largest] = wide ? [most(processes, "cpu"), most(processes, "memory")] : []
+  const [network, disk] = (["network", "disk"] as const).map((figure) => {
+    if (!wide || low) return null
+    const top = topOf(history.map((point) => point[figure]), figure === "network" ? 100_000 : 1_000_000)
+    return <Chart key={figure} history={history} figures={[figure]} top={top} label={rate} current={current} className="h-14" />
+  })
   return (
-    <dl className={cn("shrink-0", low ? "grid grid-cols-2 py-1" : "py-2")}>
-      <Figure name="CPU" value={percent(sample.cpu)} low={low} line={LINES.cpu} />
-      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} low={low} line={LINES.memory} />
-      {!low && <Chart history={history} figures={["cpu", "memory"]} top={100} label={percent} current={current} className="h-24" />}
-      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} low={low} />
-      <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} low={low} />
-      {fullest(disks, true).map(({ mount, space }) => (
+    <dl className={cn("shrink-0", tight ? "grid grid-cols-2 py-1" : "py-2", wide && "corner-scrollbar w-2/5 overflow-y-auto")}>
+      <Figure name="CPU" value={percent(sample.cpu)} low={tight} line={LINES.cpu} />
+      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} low={tight} line={LINES.memory} />
+      {!tight && <Chart history={history} figures={["cpu", "memory"]} top={100} label={percent} current={current} className={wide && !low ? "h-40" : "h-24"} />}
+      {busiest && <Figure name="Most CPU" value={percent(busiest.cpu)} detail={busiest.name} low={false} />}
+      {largest && <Figure name="Most memory" value={sizeOf(largest.memory)} detail={largest.name} low={false} />}
+      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} low={tight} />
+      {network}
+      <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} low={tight} />
+      {disk}
+      {fullest(disks, !wide).map(({ mount, space }) => (
         <Fill key={mount} name={mount} space={space} warns={isFull(space)} title={all} />
       ))}
       {isSwapping(swap) && <Fill name="Swap" space={swap} warns />}
@@ -175,7 +199,7 @@ function Figures({ sample, history, low, current }: Seen & { low: boolean; /** W
 }
 
 /** Memory is dashed, so that the two are told apart without their colours. */
-const LINES = { cpu: "stroke-foreground", memory: "stroke-brand-text [stroke-dasharray:4_3]" }
+const LINES = { cpu: "stroke-foreground", memory: "stroke-brand-text [stroke-dasharray:4_3]", network: "stroke-foreground", disk: "stroke-foreground" }
 
 /** The last two minutes. Only the lines change with a new sample, and nothing moves in between. */
 function Chart({ history, figures, top, label, current, className }: { history: History; figures: (keyof typeof LINES)[]; top: number; label(value: number): string; current: boolean; className: string }) {
@@ -190,7 +214,8 @@ function Chart({ history, figures, top, label, current, className }: { history: 
           ))}
         </svg>
       </div>
-      <div className="flex flex-col justify-between text-right tabular-nums">
+      {/* Rates need this much, and then charts below each other end at the same place. */}
+      <div className={cn("flex flex-col justify-between text-right tabular-nums", label === rate && "min-w-16")}>
         <span>{label(top)}</span>
         <span>{label(top / 2)}</span>
         <span>0</span>
