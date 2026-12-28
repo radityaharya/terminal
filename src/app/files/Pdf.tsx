@@ -1,7 +1,9 @@
-import { AnnotationMode, getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs"
+import { AnnotationMode, getDocument, GlobalWorkerOptions, PasswordResponses, type PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs"
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import type { FileRef } from "@/control/files"
 import type { FindResult } from "@/engine/types"
 import { useControl } from "../context"
@@ -26,7 +28,8 @@ type Props = {
   pane: string
   file: FileRef
   version: string
-  onPlace: (place: PdfPlace) => void
+  /** Nothing where no page can be shown. */
+  onPlace: (place: PdfPlace | null) => void
 }
 
 /** Where each file was left: how far down which page, which holds at any width. */
@@ -34,11 +37,16 @@ const places = new Map<string, { scale: string; page: number; down: number; left
 
 const pageOf = (pages: HTMLElement, page: number) => pages.children[page - 1] as HTMLElement | undefined
 
+const ASKS = {
+  first: "This PDF is protected by a password.",
+  wrong: "That password doesn’t open it. Try again.",
+  changed: "It was written again, and the password no longer opens it.",
+}
+
 const NOTHING: FindResult = { index: -1, count: 0 }
 
 function whyNot(error: unknown): string {
   const name = error instanceof Error ? error.name : ""
-  if (name === "PasswordException") return "This PDF is protected by a password, which can’t be entered here yet."
   if (name === "InvalidPDFException") return "This PDF is damaged, so it can’t be shown."
   return `Couldn’t show this PDF. ${error instanceof Error ? error.message : String(error)}`
 }
@@ -50,12 +58,20 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
   const open = useRef<{ viewer: PDFViewer; events: EventBus } | null>(null)
   const found = useRef(NOTHING)
   const query = useRef("")
-  const [state, setState] = useState<"loading" | "shown" | { failed: string }>("loading")
+  const [state, setState] = useState<"loading" | "checking" | "shown" | { failed: string } | { asks: keyof typeof ASKS }>("loading")
+  const asks = typeof state === "object" && "asks" in state ? state.asks : null
+  const field = useRef<HTMLInputElement>(null)
+  const answer = useRef<(password: string) => void>(undefined)
   const [tries, setTries] = useState(0)
   // What a lost connection stopped is asked for again once it is back.
   useEffect(() => {
-    if (!file.offline && typeof state === "object") setTries((tries) => tries + 1)
+    if (!file.offline && typeof state === "object" && "failed" in state) setTries((tries) => tries + 1)
   }, [file.offline, file.machine])
+  // Asked for in the pane that has the keyboard, it is typed straight away.
+  useEffect(() => {
+    const at = document.activeElement
+    if (asks && control.focusedPane() === pane && (at === document.body || container.current!.closest("[data-file]")?.contains(at))) field.current?.focus()
+  }, [asks])
 
   const zoom = (step: number | "reset") => {
     const viewer = open.current?.viewer
@@ -66,7 +82,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
   }
 
   useImperativeHandle(ref, () => ({
-    focus: () => container.current?.focus({ preventScroll: true }),
+    focus: () => (field.current ?? container.current)?.focus({ preventScroll: true }),
     find: (text, direction) => {
       const events = open.current?.events
       if (!events) return NOTHING
@@ -138,6 +154,8 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       const page = place && pageOf(column, Math.min(place.page, viewer.pagesCount))
       if (page) box.scrollTo(place.left, page.offsetTop + place.down * page.offsetHeight)
       placed = true
+      // The box the keyboard was in went with the load before.
+      if (control.focusedPane() === pane && document.activeElement === document.body && !control.store.getState().finding) box.focus({ preventScroll: true })
       setState("shown")
       tell()
     })
@@ -154,7 +172,10 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       if (gone.signal.aborted) return
       if (!bytes.ok) return setState({ failed: bytes.error.message })
       try {
+        let password = control.pdfPassword(file.id)
+        let typed = false
         task = getDocument({
+          password,
           data: new Uint8Array(bytes.value),
           cMapUrl: "/pdfjs/cmaps/",
           standardFontDataUrl: "/pdfjs/standard_fonts/",
@@ -163,8 +184,19 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
           enableXfa: false,
           maxImageSize: 100_000_000,
         })
+        task.onPassword = (give: (password: string) => void, reason: number) => {
+          answer.current = (entered) => {
+            password = entered
+            typed = true
+            setState("checking")
+            give(entered)
+          }
+          onPlace(null)
+          setState({ asks: reason === PasswordResponses.NEED_PASSWORD ? "first" : typed ? "wrong" : "changed" })
+        }
         const document = await task.promise
         if (gone.signal.aborted) return
+        if (password !== undefined) control.keepPdfPassword(file.id, password)
         open.current = { viewer, events }
         links.setDocument(document)
         viewer.setDocument(document)
@@ -194,6 +226,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     return () => {
       note()
       open.current = null
+      answer.current = undefined
       found.current = NOTHING
       query.current = ""
       watch.disconnect()
@@ -213,9 +246,29 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       </div>
       {state !== "shown" && (
         <div className="absolute inset-0 flex items-center justify-center p-4 text-center font-sans text-ui">
-          <p role="status" className="max-w-full wrap-anywhere select-text">
-            {state !== "loading" ? state.failed : file.server === null ? "Opening…" : `Loading from ${file.server}…`}
-          </p>
+          {asks ? (
+            <form
+              className="flex w-full max-w-80 flex-col items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const entered = field.current!.value
+                if (!entered) return
+                // The field goes while the password is tried, and the keyboard stays in the pane.
+                container.current!.focus({ preventScroll: true })
+                answer.current?.(entered)
+              }}
+            >
+              <p role="status" className="max-w-full wrap-anywhere">
+                {ASKS[asks]}
+              </p>
+              <Input ref={field} type="password" aria-label="Password" placeholder="Password" aria-invalid={asks !== "first"} />
+              <Button type="submit">Open</Button>
+            </form>
+          ) : (
+            <p role="status" className="max-w-full wrap-anywhere select-text">
+              {typeof state === "object" ? ("failed" in state ? state.failed : null) : state === "loading" && file.server !== null ? `Loading from ${file.server}…` : "Opening…"}
+            </p>
+          )}
         </div>
       )}
     </div>

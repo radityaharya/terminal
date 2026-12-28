@@ -173,6 +173,8 @@ export class Control {
   /** The bytes of the servers' PDFs that are open, with what they were read from. */
   private readonly pdfs = new Map<string, { version: string; bytes: Promise<Result<ArrayBuffer>> }>()
   private readonly loading = new Map<string, Promise<Result<FileRead>>>()
+  /** What opened a protected PDF. Only here, never in what is stored or shown, and only while the file is open. */
+  private readonly pdfPasswords = new Map<string, string>()
   /** The files that are open in an editor, with what they were on disk when last read or written. */
   private readonly drafts = new Map<string, Held>()
   private readonly fileSaves = new Map<string, Promise<Result>>()
@@ -696,6 +698,14 @@ export class Control {
     return done(read.value.slice(0))
   }
 
+  pdfPassword(file: string): string | undefined {
+    return this.pdfPasswords.get(file)
+  }
+
+  keepPdfPassword(file: string, password: string) {
+    if (this.fileRef(file)) this.pdfPasswords.set(file, password)
+  }
+
   /** A file that an open one refers to, such as a picture in Markdown. */
   async readBeside(file: string, path: string): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
@@ -715,6 +725,7 @@ export class Control {
     this.texts.delete(id)
     this.drafts.delete(id)
     this.pdfs.delete(id)
+    this.pdfPasswords.delete(id)
     if (server !== null) void this.backend.stopServerReads(id)
   }
 
