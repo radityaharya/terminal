@@ -28,7 +28,7 @@ function selectsAtPrompt(control: Control, target: EventTarget | null, keys: str
 }
 
 /** The search and the list of commands stay open for these. Everything else would happen behind them. */
-const STAYS: ActionId[] = ["openSwitcher", "openCommands", "openSettings", "toggleFullscreen"]
+const STAYS: ActionId[] = ["openSwitcher", "openCommands", "findFile", "openSettings", "toggleFullscreen"]
 
 /** Settings cover the terminal, so nothing may happen in it unseen. Tabs come back into view first, and what looks open is what closes. */
 function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {

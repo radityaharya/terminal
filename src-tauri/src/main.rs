@@ -4,6 +4,7 @@ mod config;
 mod desktop;
 mod docker;
 mod files;
+mod listing;
 mod launch;
 mod marks;
 mod monitor;
@@ -534,6 +535,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
     app.manage(sftp::ServerFiles::default());
+    app.manage(listing::Listings::default());
     let saved = Arc::new(Saved::new(store));
     app.manage(sync::commands::start(app.handle(), saved.clone()));
     app.manage(App {
@@ -647,6 +649,8 @@ fn main() {
             sftp::write_server_file,
             sftp::stop_server_reads,
             sftp::read_server_picture,
+            listing::list_files,
+            listing::stop_listing,
             monitor::details::process_details,
             zellij::zellij_state,
             zellij::zellij_act,
