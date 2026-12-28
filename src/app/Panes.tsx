@@ -1,4 +1,5 @@
-import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
+import { type LucideIcon, Pencil, RotateCw, X } from "lucide-react"
+import { type ComponentProps, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { arrange, type Divider, type Rect } from "@/control/layout"
@@ -107,7 +108,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   }
 
   return (
-    <section aria-label="Terminal" style={place(rect)} className="absolute flex flex-col">
+    <section aria-label="Terminal" style={place(rect)} className="@container absolute flex flex-col">
       <div
         onContextMenuCapture={onContextMenu}
         onMouseDown={(event) => {
@@ -164,6 +165,17 @@ function endedText(pane: Pane, remote: boolean, name: string, route: string[]): 
   return `The program ended with code ${pane.exit?.code ?? "unknown"}.`
 }
 
+/** In a narrow pane only its icon is left, so that every button and the message fit. */
+function FooterButton({ label, keys, icon: Icon, children, ...props }: ComponentProps<typeof Button> & { label: string; keys?: string; icon: LucideIcon }) {
+  return (
+    <Button size="row" aria-label={label} title={keys ? `${label} (${keys})` : label} className="max-w-full @max-[12rem]:w-8 @max-[12rem]:px-0" {...props}>
+      <Icon className="hidden @max-[12rem]:block" />
+      <span className="@max-[12rem]:hidden">{label}</span>
+      {children}
+    </Button>
+  )
+}
+
 function PaneFooter({ pane }: { pane: Pane }) {
   const control = useControl()
   const profile = useApp((state) => profileOf(state.settings, pane.profile))
@@ -175,33 +187,27 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const connecting = `Connecting to ${pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}`
   if (pane.state === "connecting")
     return (
-      <p role="status" title={connecting} className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
+      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] rounded-sm bg-muted px-3 py-2 text-caption wrap-anywhere text-muted-foreground @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:overflow-y-auto @max-[12rem]:px-2">
         {connecting}
       </p>
     )
   if (pane.state !== "ended") return null
+  const start = pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"
   return (
     <div
       role="status"
       // Its text can be selected. A plain click leaves Enter with the terminal, which starts it again.
       onClick={() => getSelection()?.isCollapsed && control.focusPane(pane.id)}
-      className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui"
+      className="flex flex-wrap items-center gap-2 overflow-y-auto border-t bg-card pt-2 pr-2 pl-4 text-ui @max-[12rem]:px-1"
     >
-      <span className="size-2 shrink-0 rounded-full bg-peach" />
-      <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
-      <div className="ml-auto flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
-          Close
-        </Button>
-        {remote && !pane.connected && profile && (
-          <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
-            Edit server
-          </Button>
-        )}
-        <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
-          {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
-          <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
-        </Button>
+      <span className="size-2 shrink-0 rounded-full bg-peach @max-[12rem]:hidden" />
+      <span className="min-w-32 flex-1 wrap-anywhere select-text @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-1">{endedText(pane, remote, name, route)}</span>
+      <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:gap-1 @max-[12rem]:pb-1">
+        <FooterButton variant="ghost" label="Close" keys={closeKeys} icon={X} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))} />
+        {remote && !pane.connected && profile && <FooterButton variant="ghost" label="Edit server" icon={Pencil} onClick={() => control.editProfile(profile.id)} />}
+        <FooterButton label={start} keys="Enter" icon={RotateCw} onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
+          <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0 @max-xs:hidden" />
+        </FooterButton>
       </div>
     </div>
   )
