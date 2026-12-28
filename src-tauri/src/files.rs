@@ -1,11 +1,13 @@
 //! Files of this computer that the app shows. Nothing in them is ever run.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, Metadata, Permissions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use aws_lc_rs::digest::{SHA256, digest};
@@ -339,6 +341,8 @@ pub fn write(path: &Path, text: &str, encoding: Encoding, expected: Option<&str>
         Ok(bytes) => bytes,
         Err(reason) => return FileSave::Failed { reason },
     };
+    // By where a link leads, and as a server's files are named: a login may lead back here.
+    let Some(_turn) = turn(&target_of(path).to_string_lossy()) else { return FileSave::Failed { reason: BUSY.into() } };
     replace(path, &bytes, expected, in_place).unwrap_or_else(|error| {
         let reason = match error.kind() {
             io::ErrorKind::PermissionDenied => "You may not write in its folder.".into(),
@@ -348,6 +352,33 @@ pub fn write(path: &Path, text: &str, encoding: Encoding, expected: Option<&str>
             _ => error.to_string(),
         };
         FileSave::Failed { reason }
+    })
+}
+
+pub(crate) const BUSY: &str = "Another save to this file or path hasn’t finished yet.";
+/// How long a save waits for another before it says so.
+const TURN_WAIT: Duration = Duration::from_secs(3);
+
+static TAKEN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static FREED: Condvar = Condvar::new();
+
+pub(crate) struct Turn(String);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        TAKEN.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.0);
+        FREED.notify_all();
+    }
+}
+
+/// Saves of one file take turns: two at once would both look at it before either had written, and
+/// one text would be lost unasked. `None` if the other one takes too long.
+pub(crate) fn turn(file: &str) -> Option<Turn> {
+    let taken = TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut taken, waited) = FREED.wait_timeout_while(taken, TURN_WAIT, |taken| taken.contains(file)).unwrap_or_else(PoisonError::into_inner);
+    (!waited.timed_out()).then(|| {
+        taken.insert(file.into());
+        Turn(file.into())
     })
 }
 
@@ -478,6 +509,15 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    #[test]
+    fn a_save_that_waits_too_long_for_another_is_told() {
+        let first = turn("/srv/turns.txt").unwrap();
+        assert!(turn("/srv/turns.txt").is_none());
+        assert!(turn("/srv/other.txt").is_some());
+        drop(first);
+        assert!(turn("/srv/turns.txt").is_some());
+    }
 
     #[test]
     fn pictures_are_known_by_their_bytes_and_huge_ones_are_refused() {
