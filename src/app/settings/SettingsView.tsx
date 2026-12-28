@@ -41,7 +41,8 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
-      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing) control.showTerminal()
+      const { recording } = control.store.getState()
+      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing && !recording) control.showTerminal()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
