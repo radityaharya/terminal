@@ -137,6 +137,22 @@ function Entries() {
     observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
+  // From the message field too, as nothing else scrolls the conversation without the pointer.
+  useEffect(() => {
+    const tool = list.current?.closest<HTMLElement>("[data-tool]")
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const turn = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0
+      const field = event.target instanceof HTMLTextAreaElement ? event.target : null
+      const held = event.ctrlKey || event.shiftKey || event.altKey || event.metaKey
+      // A message long enough to scroll keeps these for itself.
+      if (!turn || held || !list.current || (field && field.scrollHeight > field.clientHeight)) return
+      event.preventDefault()
+      if (turn < 0) following.current = false
+      list.current.scrollTop += turn * (list.current.clientHeight - 40)
+    }
+    tool?.addEventListener("keydown", onKeyDown)
+    return () => tool?.removeEventListener("keydown", onKeyDown)
+  }, [])
   // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
   const asked = lastAsked(entries)
   const goToEnd = () => {
