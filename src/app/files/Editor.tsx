@@ -171,7 +171,8 @@ export default function Editor({ ref, file, read, onCursor, onText, font }: Prop
         listen.reconfigure(
           EditorView.updateListener.of((update) => {
             held.state = update.state
-            if (update.docChanged) {
+            // Undoing a load can change nothing but the line ending.
+            if (update.docChanged || update.startState.lineBreak !== update.state.lineBreak) {
               control.edited(file.id)
               tell.current(update.state.doc)
             }
