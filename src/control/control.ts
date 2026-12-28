@@ -70,6 +70,14 @@ function inTime<T>(work: Promise<T>, time: number, late: string): Promise<T> {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer))
 }
 
+const OPPOSITE: Record<Side, Side> = { left: "right", right: "left", up: "down", down: "up" }
+
+/** The last pane on the way to a side, where the focus goes on after the other edge. */
+function farthest(root: LayoutNode, pane: string, side: Side): string | undefined {
+  const next = neighbour(root, pane, side)
+  return next && (farthest(root, next, side) ?? next)
+}
+
 export const isFailure = (code: number | null): code is number => code !== null && code !== 0 && code !== INTERRUPTED
 
 /** Escape sequences for keys that `sendKeys` names. */
@@ -376,8 +384,11 @@ export class Control {
   focusNeighbour(pane: string, side: Side): Result {
     const tab = this.tabOf(pane)
     if (!tab) return failed("notFound", "There is no such pane.")
-    const next = neighbour(tab.root, pane, side)
-    return next ? this.focusPane(next) : failed("notFound", "There is no pane on that side.")
+    const next = neighbour(tab.root, pane, side) ?? farthest(tab.root, pane, OPPOSITE[side])
+    if (next) return this.focusPane(next)
+    const reason = "There is no other pane in that direction."
+    this.notify(reason, "plain", "top")
+    return failed("notFound", reason)
   }
 
   cyclePane(step: number): Result {

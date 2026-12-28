@@ -706,3 +706,18 @@ test("the last used tab is one key away, back and forth, also after a tab closed
   value(control.focusLastTab())
   expect(active()).toBe(b)
 })
+
+test("moving past the last pane goes on at the other side, and says so when there is none", async () => {
+  const { control, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane: second } = value(control.splitPane(first, "row"))
+  const { pane: third } = value(control.splitPane(second, "row"))
+  value(control.focusNeighbour(third, "right"))
+  expect(control.focusedPane()).toBe(first)
+  value(control.focusNeighbour(first, "left"))
+  expect(control.focusedPane()).toBe(third)
+  expect(store.getState().notice).toBeNull()
+  expect(code(control.focusNeighbour(third, "up"))).toBe("notFound")
+  expect(control.focusedPane()).toBe(third)
+  expect(store.getState().notice?.text).toBe("There is no other pane in that direction.")
+})
