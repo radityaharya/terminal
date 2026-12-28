@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Import, X } from "lucide-react"
-import { type ReactNode, useEffect, useId, useState } from "react"
+import { type ReactNode, useEffect, useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
@@ -28,6 +28,10 @@ const SECTIONS: Record<SettingsSection, string> = {
 
 export default function SettingsView({ section }: { section: SettingsSection }) {
   const control = useControl()
+  const view = useRef<HTMLDivElement>(null)
+  // The view itself takes the focus, so the first Tab shows where it is and a click shows no ring.
+  useEffect(() => view.current?.focus(), [])
+  useEffect(() => view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [section])
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.
     const onKeyDown = (event: KeyboardEvent) => {
@@ -40,13 +44,13 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   }, [control])
   const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync }[section]
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={view} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       <header className="shrink-0 border-b pr-7 pl-5">
         <div className={cn(column, "flex h-bar items-center gap-2")}>
           {/* The buttons' text, not their edge, lines up with the rows below. */}
-          <nav key={section} aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0 [&::-webkit-scrollbar]:hidden">
+          <nav aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0 [&::-webkit-scrollbar]:hidden">
             {(Object.keys(SECTIONS) as SettingsSection[]).map((id) => (
-              <Button key={id} variant="ghost" size="row" autoFocus={id === section} aria-pressed={id === section} onClick={() => control.openSettings(id)}>
+              <Button key={id} variant="ghost" size="row" aria-pressed={id === section} onClick={() => control.openSettings(id)}>
                 {SECTIONS[id]}
               </Button>
             ))}
