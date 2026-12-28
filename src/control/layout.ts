@@ -16,10 +16,14 @@ export type Side = "left" | "right" | "up" | "down"
 /** Fractions of the tab's area. */
 export type Rect = { left: number; top: number; width: number; height: number }
 
+/** The tab's area in pixels. */
+export type Room = { width: number; height: number }
+
+/** What a divider leaves a pane, in pixels, so that the bars inside it fit. */
+export const LEAST: Room = { width: 120, height: 136 }
+/** The share it leaves while the room isn't known. */
 const MIN_RATIO = 0.08
 const WHOLE: Rect = { left: 0, top: 0, width: 1, height: 1 }
-
-export const clampRatio = (ratio: number) => Math.min(1 - MIN_RATIO, Math.max(MIN_RATIO, ratio))
 
 export function paneIds(node: LayoutNode): string[] {
   return node.type === "pane" ? [node.id] : [...paneIds(node.first), ...paneIds(node.second)]
@@ -91,11 +95,30 @@ export function heirOf(node: LayoutNode, target: string): string | undefined {
   return neighbour(node, target, side)
 }
 
-export function setRatio(node: LayoutNode, split: string, ratio: number): LayoutNode {
+/** The pixels a part needs for each of its panes to have `LEAST`, with its own shares as they are. */
+function leastOf(node: LayoutNode, direction: Direction): number {
+  if (node.type === "pane") return direction === "row" ? LEAST.width : LEAST.height
+  const [first, second] = [leastOf(node.first, direction), leastOf(node.second, direction)]
+  return node.direction === direction ? Math.max(first / node.ratio, second / (1 - node.ratio)) : Math.max(first, second)
+}
+
+/** A part that is too small already, as in a small window, stays as it is or grows. */
+function limitRatio({ direction, ratio: current, first, second }: SplitNode, ratio: number, room?: Room): number {
+  const extent = direction === "row" ? room?.width : room?.height
+  const least = (part: LayoutNode) => (extent ? leastOf(part, direction) / extent : MIN_RATIO)
+  const low = Math.min(current, least(first))
+  const high = Math.max(current, 1 - least(second))
+  return Math.max(low, Math.min(high, ratio))
+}
+
+/** Moves a divider as far as the panes on both sides allow. `room` is what the whole layout has. */
+export function setRatio(node: LayoutNode, split: string, ratio: number, room?: Room): LayoutNode {
   if (node.type === "pane") return node
-  if (node.id === split) return { ...node, ratio: clampRatio(ratio) }
-  const first = setRatio(node.first, split, ratio)
-  const second = first === node.first ? setRatio(node.second, split, ratio) : node.second
+  if (node.id === split) return { ...node, ratio: limitRatio(node, ratio, room) }
+  const part = (share: number): Room | undefined =>
+    room && (node.direction === "row" ? { ...room, width: room.width * share } : { ...room, height: room.height * share })
+  const first = setRatio(node.first, split, ratio, part(node.ratio))
+  const second = first === node.first ? setRatio(node.second, split, ratio, part(1 - node.ratio)) : node.second
   return first === node.first && second === node.second ? node : { ...node, first, second }
 }
 
@@ -105,6 +128,7 @@ export function growPane(
   target: string,
   direction: Direction,
   amount: number,
+  room?: Room,
 ): LayoutNode {
   let nearest: { split: SplitNode; inFirst: boolean; extent: number } | undefined
   const visit = (current: LayoutNode, extent: number) => {
@@ -120,7 +144,7 @@ export function growPane(
   visit(node, 1)
   if (!nearest) return node
   const step = (nearest.inFirst ? amount : -amount) / nearest.extent
-  return setRatio(node, nearest.split.id, nearest.split.ratio + step)
+  return setRatio(node, nearest.split.id, nearest.split.ratio + step, room)
 }
 
 export type Divider = { split: SplitNode; area: Rect }
