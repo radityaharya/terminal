@@ -11,7 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -139,6 +139,7 @@ function useInView<T extends HTMLElement>(current: boolean) {
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
   const inView = useInView<HTMLDivElement>(current)
+  const places = useMemo(() => placesOf(tab.root), [tab.root])
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">
       <div
@@ -158,12 +159,13 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
         )}
         <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />
       </div>
-      {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} current={current && tab.activePane === id} />)}
+      {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} place={places.get(id) ?? ""} tabTitle={title} current={current && tab.activePane === id} />)}
     </div>
   )
 }
 
-function PaneRow({ id, current }: { id: string; current: boolean }) {
+/** Named by its place, and by its title where that says more than the tab's own. */
+function PaneRow({ id, place, tabTitle, current }: { id: string; place: string; tabTitle: string; current: boolean }) {
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
   const title = useApp((state) => (state.panes[id] ? paneTitle(state.panes[id], state.settings) : ""))
@@ -186,7 +188,10 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
       )}
     >
       <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />
-      <span className="flex-1 truncate">{title}</span>
+      <span className="flex-1 truncate">
+        {place}
+        {title !== tabTitle && <span className="font-normal text-muted-foreground"> {title}</span>}
+      </span>
       <span className="grid size-mini place-items-center empty:hidden">
         <Status panes={[pane]} />
       </span>

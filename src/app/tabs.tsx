@@ -3,7 +3,7 @@ import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } 
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
-import { paneIds } from "@/control/layout"
+import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
 import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
@@ -156,6 +156,28 @@ export function useNewTabTitle() {
 export function titleWhenCut({ currentTarget }: PointerEvent<HTMLElement>) {
   const label = currentTarget.querySelector(".truncate")
   currentTarget.title = label && label.scrollWidth > label.clientWidth ? (label.textContent ?? "") : ""
+}
+
+/** Where each pane of a split is, in words. Panes often share a folder, and so a name. */
+export function placesOf(root: LayoutNode): Map<string, string> {
+  const side = (start: number, size: number, [first, last]: [string, string]) => {
+    const [atStart, atEnd] = [start < 1e-6, start + size > 1 - 1e-6]
+    if (atStart && atEnd) return ""
+    return atStart ? first : atEnd ? last : "middle"
+  }
+  const words = [...arrange(root).panes].map(([id, { left, top, width, height }]) => {
+    const both = new Set([side(top, height, ["top", "bottom"]), side(left, width, ["left", "right"])])
+    const place = [...both].filter(Boolean).join(" ")
+    return [id, place.charAt(0).toUpperCase() + place.slice(1)] as const
+  })
+  const seen = new Map<string, number>()
+  return new Map(
+    words.map(([id, place]) => {
+      const number = (seen.get(place) ?? 0) + 1
+      seen.set(place, number)
+      return [id, words.filter(([, other]) => other === place).length > 1 ? `${place} ${number}` : place]
+    }),
+  )
 }
 
 /** Everything a tab shows and does, for either layout. */
