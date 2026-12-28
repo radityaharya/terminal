@@ -143,7 +143,7 @@ export interface Backend {
   dockerSwarm(machine: string | null): Promise<DockerSwarm>
   dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
   dockerService(machine: string | null, service: string, change: ServiceChange): Promise<void>
-  followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
+  followService(id: string, machine: string | null, service: string, task: string | null, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
@@ -217,10 +217,10 @@ export const tauriBackend: Backend = {
   dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
   dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
   dockerService: (machine, service, change) => invoke("docker_service", { machine, service, change }),
-  followService: (id, machine, service, tail, onEvent) => {
+  followService: (id, machine, service, task, tail, onEvent) => {
     const channel = new Channel<DockerEvent>()
     channel.onmessage = onEvent
-    return invoke("follow_service", { id, machine, service, tail, channel })
+    return invoke("follow_service", { id, machine, service, task, tail, channel })
   },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
