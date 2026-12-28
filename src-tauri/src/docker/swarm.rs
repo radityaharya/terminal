@@ -508,6 +508,19 @@ pub async fn docker_stack(shares: State<'_, Shares>, machine: Option<String>, st
 /// How long a network may stay in use by tasks that are still stopping.
 const LETTING_GO: Duration = Duration::from_secs(20);
 
+fn users_of(services: &Value, network: &str) -> Vec<String> {
+    items(services)
+        .filter(|service| items(&service["Spec"]["TaskTemplate"]["Networks"]).any(|joined| joined["Target"] == network))
+        .map(|service| text(&service["Spec"]["Name"]))
+        .collect()
+}
+
+/// Who uses a secret or a config, as Docker names them when it refuses.
+fn used_by(error: &str) -> Option<String> {
+    let (_, users) = error.split_once("is in use by the following service")?;
+    Some(format!("used by {}", users.trim_start_matches('s').trim_start_matches(':').trim().trim_end_matches('.')))
+}
+
 /// Removes what was asked about and nothing else, by ID. Returns what is still there.
 #[tauri::command]
 pub async fn docker_remove_stack(shares: State<'_, Shares>, machine: Option<String>, parts: StackParts) -> Result<Vec<StackLeft>, String> {
@@ -523,15 +536,22 @@ pub async fn docker_remove_stack(shares: State<'_, Shares>, machine: Option<Stri
                 if error.ends_with("not found") {
                     break;
                 }
-                if kind == "network" && error.contains("in use") && Instant::now() < until {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    continue;
+                let mut reason = used_by(&error).unwrap_or_else(|| plain(error.clone()));
+                if kind == "network" && error.contains("in use") {
+                    // A service that stays won't let go of it, and tasks that stop will.
+                    let users = list(&place, "/services").await.map(|services| users_of(&services, &part.id)).unwrap_or_default();
+                    if !users.is_empty() {
+                        reason = format!("used by {}", users.join(", "));
+                    } else if Instant::now() < until {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        continue;
+                    }
                 }
                 // Docker refusing one thing is told at the end. Not reaching Docker ends it here.
                 if list(&place, "/info").await.is_err() {
                     return Err("The connection broke off. Part of the stack may have been removed. Look, then try again.".into());
                 }
-                left.push(StackLeft { name: part.name, reason: plain(error), kind: kind.into() });
+                left.push(StackLeft { name: part.name, reason, kind: kind.into() });
                 break;
             }
         }
@@ -623,6 +643,16 @@ mod tests {
         assert!(!all.contains("aHVudGVyMg"));
         assert_eq!((found.services.len(), found.secrets.len(), found.configs.len(), found.networks.len()), (1, 0, 1, 1));
         assert_eq!(stored(&configs)[0].name, "forest_settings");
+    }
+
+    #[test]
+    fn says_who_still_uses_it() {
+        let services = json!([{ "Spec": { "Name": "neighbour", "TaskTemplate": { "Networks": [{ "Target": "n1" }] } } }]);
+        assert_eq!(users_of(&services, "n1"), ["neighbour"]);
+        assert!(users_of(&services, "n2").is_empty());
+        assert_eq!(used_by("rpc error: code = InvalidArgument desc = secret 'key' is in use by the following service: neighbour").as_deref(), Some("used by neighbour"));
+        assert_eq!(used_by("config 'c' is in use by the following services: a, b").as_deref(), Some("used by a, b"));
+        assert_eq!(used_by("no"), None);
     }
 
     #[test]
