@@ -1384,6 +1384,57 @@ test("the file in front always has a tab", () => {
   expect(shownTabs(6, 4, 0)).toEqual([4])
 })
 
+test("Compare writes over, or takes, only the version that was seen", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.text = "theirs"
+  disk.version = "v9"
+  await control.readFile(file)
+  const ref = () => store.getState().panes[control.focusedPane()!].files!.open[0]
+  expect(control.compareFile(file).ok).toBe(true)
+  expect([ref().comparing, ref().stale]).toEqual([true, "changed"])
+
+  // It changed again after v9 was shown: nothing is written or taken, and nothing is asked.
+  disk.answers.push({ type: "changed" })
+  expect((await control.saveFile(file, "v9")).ok).toBe(false)
+  expect([disk.wrote.at(-1), store.getState().question, ref().comparing]).toEqual([["mine", "v9", false], null, true])
+  disk.version = "v10"
+  expect((await control.loadFile(file, "v9")).ok).toBe(false)
+  expect(control.draftOf(file)!.text()).toBe("mine")
+
+  expect((await control.loadFile(file, "v10")).ok).toBe(true)
+  expect([control.draftOf(file)!.text(), ref().comparing, ref().unsaved]).toEqual(["theirs", undefined, false])
+})
+
+test("Compare writes a file that is gone again without asking, but not over one that came back", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, "v1")).ok).toBe(false)
+  expect([store.getState().question, disk.wrote.length]).toEqual([null, 1])
+
+  disk.answers.push({ type: "changed" })
+  expect((await control.saveFile(file, null)).ok).toBe(false)
+  expect(disk.wrote.at(-1)).toEqual(["mine", "v1", false])
+
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, null)).ok).toBe(true)
+  expect([store.getState().question, disk.wrote.at(-1)]).toEqual([null, ["mine", null, false]])
+})
+
+test("a save of a file that changed on disk can be looked into first", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.answers.push({ type: "changed" })
+  const saving = control.saveFile(file)
+  await settled()
+  expect(store.getState().question).toMatchObject({ confirm: "Keep mine", other: "Load that one", look: "Compare" })
+  store.getState().question!.answer("look")
+  expect((await saving).ok).toBe(false)
+  expect(store.getState().panes[control.focusedPane()!].files!.open[0].comparing).toBe(true)
+  expect(disk.wrote.length).toBe(1)
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {

@@ -19,10 +19,11 @@ import { fontOf } from "../settings/Sample"
 import { keepFocus } from "../tabs"
 import { sizeText } from "./text"
 import { Picture } from "./Picture"
-import { FileTabs } from "./FileTabs"
+import { FileTabs, nameAmong } from "./FileTabs"
 import { previewKind } from "./links"
 import type { Cursor, EditorHandle } from "./Editor"
 import type { PdfHandle, PdfPlace } from "./Pdf"
+import type { CompareHandle } from "./Compare"
 import { endingOf } from "./ending"
 
 /** What the menu of any pane can do with its place. */
@@ -61,6 +62,7 @@ function useRead(file: FileRef | undefined) {
 const Editor = loadable("The editor", () => import("./Editor"))
 const Preview = loadable("The preview", () => import("./Preview"))
 const Pdf = loadable("The PDF viewer", () => import("./Pdf"))
+const Compare = loadable("Compare", () => import("./Compare"))
 
 /** From this width the header names its views, and from the next there is room for two. */
 const NAMED = 560
@@ -131,6 +133,9 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const paged = read?.ok && read.value.type === "pdf" ? read.value : null
   const pdf = useRef<PdfHandle | null>(null)
   const [place, setPlace] = useState<PdfPlace & { id: string }>()
+  const compared = !!(file?.comparing && shown)
+  const comparing = useRef(compared)
+  comparing.current = compared
   const at = paged && place?.id === file?.id ? place : undefined
   // A new, empty file is for writing, and a line was asked for in the text.
   const single = !kind ? "edit" : (file?.view ?? ((file?.line ?? 1) > 1 || !shown?.text ? "edit" : "preview"))
@@ -149,7 +154,13 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
 
   const readAgain = useRef(again)
   readAgain.current = again
+  const comparison = useRef<CompareHandle | null>(null)
   const giveKeyboard = () => {
+    if (comparing.current) {
+      wanted.current = false
+      body.current?.focus({ preventScroll: true })
+      return comparison.current?.focus()
+    }
     if (pdf.current) {
       wanted.current = false
       return pdf.current.focus()
@@ -204,7 +215,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   useLayoutEffect(() => {
     const at = document.activeElement
     if (control.focusedPane() === id && (at === document.body || body.current?.contains(at)) && !control.store.getState().finding) giveKeyboard()
-  }, [mode])
+  }, [mode, compared])
+  useEffect(() => {
+    if (finding && compared) control.closeFind()
+  }, [finding, compared])
   /** To a page of a PDF, and to a line of anything else. */
   const goToLine = () => {
     if (mode === "preview") show("edit")
@@ -236,10 +250,14 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
         setGoing(false)
         editor.current?.focus()
       } else if (finding) control.closeFind()
+      else if (compared) control.endCompare(file!.id)
       else control.backToTerminal(id)
-    } else if (letter === "s") save()
+    } else if (letter === "s") {
+      // There the choice is made by its buttons.
+      if (!compared) save()
+    }
     else if (letter === "w" && file) void control.closeFile(id, file.id).then((result) => control.report(result))
-    else if (letter === "f") control.openFind(id)
+    else if (letter === "f" && !compared) control.openFind(id)
     else if (letter === "h" && editable) {
       setReplacing(true)
       control.openFind(id)
@@ -298,6 +316,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const colours = { ...diagram, background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
   const folder = file ? (folderOf(file.path) ?? "") : ""
   const open = pane?.files?.open ?? []
+  // Too narrow for a tab to hold a name: the header names the file, and its menu has the others.
+  const tabbed = open.length > 1 && width >= 192
   /** What the menu of one open file offers. `close` is what closing it is called there. */
   const fileItems = (target: string, close: string) => {
     const ref = open.find((other) => other.id === target)
@@ -315,22 +335,22 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
 
   return (
     <section ref={section} aria-label="File" style={style} className="@container absolute flex flex-col">
-      {pane?.files && open.length > 1 && <FileTabs pane={id} files={pane.files} width={width} onMenu={(file, point) => setFileMenu({ ...point, file })} />}
+      {pane?.files && tabbed && <FileTabs pane={id} files={pane.files} width={width} onMenu={(file, point) => setFileMenu({ ...point, file })} />}
       {file && (
         <header onMouseDown={keepFocus} className="flex h-10 shrink-0 items-center gap-2 border-b pr-2 pl-4 @max-[12rem]:gap-1 @max-[12rem]:pl-2">
-          {file.unsaved && open.length === 1 && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
+          {file.unsaved && !tabbed && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
           <p className="flex min-w-0 flex-1 items-baseline gap-2" title={`${file.path} on ${file.server ?? "this computer"}`}>
-            {open.length === 1 && <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>}
-            <span className={cn("min-w-0 truncate text-caption text-muted-foreground", open.length === 1 && "@max-[12rem]:hidden")}>
+            {!tabbed && <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>}
+            <span className={cn("min-w-0 truncate text-caption text-muted-foreground", !tabbed && "@max-[12rem]:hidden")}>
               <bdi>{file.server ?? "This computer"}</bdi> · <bdi>{file.server === null ? placeIn({ server: null, cwd: folder }, home) : folder}</bdi>
             </span>
           </p>
-          {kind && width >= 192 && width < NAMED && (
+          {kind && !compared && width >= 192 && width < NAMED && (
             <Button variant="ghost" size="icon" aria-label={mode === "preview" ? "Edit" : "Preview"} title={mode === "preview" ? "Edit" : "Preview"} onClick={() => show(mode === "preview" ? "edit" : "preview")}>
               {mode === "preview" ? <Pencil /> : <Eye />}
             </Button>
           )}
-          {kind && width >= NAMED && (
+          {kind && !compared && width >= NAMED && (
             <div role="group" aria-label="View" className="flex shrink-0 gap-1">
               {(
                 [
@@ -346,7 +366,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               ))}
             </div>
           )}
-          {(shown || paged) && width >= 192 && (
+          {(shown || paged) && !compared && width >= 192 && (
             <Button variant="ghost" size="icon" aria-label="Find" title={findKeys ? `Find (${findKeys})` : "Find"} onClick={() => control.openFind(id)}>
               <Search />
             </Button>
@@ -378,7 +398,19 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           style={colours}
           className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
         >
-          {shown && file ? (
+          {compared && file ? (
+            <div className="flex min-h-0 flex-1" style={{ "--line": `${Math.round(size * 1.5)}px`, "--code": `${size}px`, "--file-font": fontOf(family), fontVariantLigatures: ligatures ? "normal" : "none" } as CSSProperties}>
+              <Compare.View
+                key={file.id}
+                ref={(handle) => {
+                  comparison.current = handle
+                }}
+                pane={id}
+                file={file}
+                width={width}
+              />
+            </div>
+          ) : shown && file ? (
             <div className="relative flex min-h-0 flex-1" style={{ "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
               {/* Out of sight it keeps its size, and with it the place in the text. */}
               <div
@@ -472,7 +504,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           <p role="status" title={[...notes, file && file.server !== null && editable && "Saving keeps permissions, but not access lists (ACLs)"].filter(Boolean).join(". ")} className="min-w-0 flex-1 truncate">
             {notes.join(" · ")}
           </p>
-          {shown && mode !== "preview" && (
+          {shown && mode !== "preview" && !compared && (
             <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={goToLine}>
               Line {cursor.line}, column {cursor.column}
             </button>
@@ -500,7 +532,12 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               Reconnect
             </Button>
           )}
-          {editable && !file?.offline && (file?.unsaved || file?.stale) && (
+          {editable && !compared && file?.unsaved && file.stale === "changed" && (
+            <Button variant="ghost" size="row" title="See what changed on disk" onClick={() => control.report(control.compareFile(file.id))}>
+              Compare
+            </Button>
+          )}
+          {editable && !compared && !file?.offline && (file?.unsaved || file?.stale) && (
             <Button variant="ghost" size="row" title="Save (Ctrl+S)" disabled={file.saving} onClick={save}>
               <Save />
               Save
@@ -515,7 +552,16 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           setFileMenu(null)
           control.focusPane(id)
         }}
-        items={fileMenu ? fileItems(fileMenu.file, "Close") : []}
+        items={
+          fileMenu
+            ? [
+                ...(tabbed || open.length < 2
+                  ? []
+                  : [...open.flatMap((other) => (other.id === fileMenu.file ? [] : [{ label: `${other.unsaved ? "• " : ""}${nameAmong(other, open)}`, run: () => void control.showFile(id, other.id) }])), "divider" as const]),
+                ...fileItems(fileMenu.file, "Close"),
+              ]
+            : []
+        }
       />
       <PointMenu
         point={menu}

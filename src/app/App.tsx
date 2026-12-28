@@ -150,6 +150,11 @@ function QuestionView({ question }: { question: Question }) {
             <Button variant="outline" autoFocus onClick={() => question.answer(false)}>
               Cancel
             </Button>
+            {question.look && (
+              <Button variant="outline" onClick={() => question.answer("look")}>
+                {question.look}
+              </Button>
+            )}
             {question.other && (
               <Button variant="destructive" onClick={() => question.answer("other")}>
                 {question.other}
