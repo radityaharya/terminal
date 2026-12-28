@@ -405,6 +405,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
                 ref={(handle) => {
                   comparison.current = handle
                 }}
+                pane={id}
                 file={file}
                 width={width}
               />

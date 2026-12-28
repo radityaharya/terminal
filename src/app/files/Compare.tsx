@@ -32,7 +32,8 @@ const look = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "var(--line)" },
   ".cm-content": { caretColor: "var(--caret)", padding: "0" },
-  ".cm-line, .cm-deletedLine": { padding: "0 8px", unicodeBidi: "plaintext" },
+  ".cm-line, div.cm-deletedLine": { padding: "0 8px", unicodeBidi: "plaintext" },
+  ".cm-deletedChunk": { paddingLeft: "0" },
   ".cm-gutters": { backgroundColor: "var(--file-paper)", color: "inherit", border: "none" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 1ch", minWidth: "4ch", opacity: "0.6" },
   ".cm-cursor": { borderLeftColor: "var(--caret)", borderLeftWidth: "2px" },
@@ -47,12 +48,13 @@ const look = EditorView.theme({
 
 type Props = {
   ref: Ref<CompareHandle>
+  pane: string
   file: FileRef
   /** The pane's. */
   width: number
 }
 
-export default function Compare({ ref, file, width }: Props) {
+export default function Compare({ ref, pane, file, width }: Props) {
   const control = useControl()
   const host = useRef<HTMLDivElement>(null)
   const shownIn = useRef<EditorView>(null)
@@ -123,7 +125,9 @@ export default function Compare({ ref, file, width }: Props) {
       destroy = () => one.destroy()
     }
     shownIn.current = views[0]
-    if (host.current!.closest("[data-file]")?.contains(document.activeElement)) views[0].focus()
+    // What had the keyboard may have gone just now, with the view or the button that had it.
+    const at = document.activeElement
+    if (control.focusedPane() === pane && (at === document.body || host.current!.closest("[data-file]")?.contains(at))) views[0].focus()
     let wanted = true
     const description = mine.length <= 2 * 1024 * 1024 && languageFor(fileName(file.path), views[0].state.doc.line(1).text)
     if (description)
