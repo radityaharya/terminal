@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import type {
+  Listed,
   AgentEvent,
   BucketKey,
   ChatEvent,
@@ -117,6 +118,9 @@ export interface Backend {
   readServerFile(machine: string, path: string, head: boolean, known: string | null, owner: string): Promise<FileRead | null>
   /** A picture that the open file `owner` names, from its server. */
   readServerPicture(machine: string, path: string, owner: string): Promise<FileRead>
+  /** The files below a folder, told as they are found. Without a folder, that of the server's shell. */
+  listFiles(id: string, machine: string | null, folder: string | null, receive: (listed: Listed) => void): Promise<void>
+  stopListing(id: string): Promise<void>
   /** Leaves what the open file `owner` still waits for. */
   stopServerReads(owner: string): Promise<void>
   writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
@@ -215,6 +219,8 @@ export const tauriBackend: Backend = {
   findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
   readServerFile: (machine, path, head, known, owner) => invoke("read_server_file", { machine, path, head, known, owner }),
   readServerPicture: (machine, path, owner) => invoke("read_server_picture", { machine, path, owner }),
+  listFiles: (id, machine, folder, receive) => invoke("list_files", { id, machine, folder, events: new Channel<Listed>(receive) }),
+  stopListing: (id) => invoke("stop_listing", { id }),
   stopServerReads: (owner) => invoke("stop_server_reads", { owner }),
   writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
   keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),

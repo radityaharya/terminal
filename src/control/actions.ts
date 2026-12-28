@@ -130,6 +130,7 @@ export const ACTIONS = {
   deleteLine: { label: "Delete the line", group: "Typing", keys: [], run: type("\x05\x15") },
   openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: toggleView("switcher", (control) => control.openSwitcher()) },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: toggleView("commands", (control) => control.openCommands()) },
+  findFile: { label: "Open a file", group: "App", keys: ["Ctrl+Shift+G"], run: toggleView("files", (control) => control.openFileList()) },
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
   stopAgent: {
     label: "Stop the agent",
@@ -233,7 +234,7 @@ export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom, settings }:
 }
 
 /** Newer than many settings files, so they leave a key alone that is in use there. */
-const NEWER: ActionId[] = ["pasteOrGiveKey", "lastTab", "toggleZellij"]
+const NEWER: ActionId[] = ["pasteOrGiveKey", "lastTab", "toggleZellij", "findFile"]
 
 export function keysOf(id: ActionId, settings: Settings): string[] {
   const own = settings.shortcuts[id]

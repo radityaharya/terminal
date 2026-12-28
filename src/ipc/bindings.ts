@@ -181,10 +181,14 @@ export type Jump = { "type": "profile", id: string, } | { "type": "address", hos
 
 export type LeftOver = { pid: number, command: string, };
 
+export type Limit = "names" | "time";
+
 /**
  * The line at a prompt that can select text.
  */
 export type Line = "none" | "empty" | "text" | "selected";
+
+export type Listed = { "type": "folder", folder: string, } | { "type": "files", names: Array<string>, } | { "type": "done", short: Limit | null, unread: boolean, } | { "type": "noFolder" } | { "type": "failed", reason: string, };
 
 export type LocalKey = { fingerprint: string, path: string, kind: string, encrypted: boolean, };
 

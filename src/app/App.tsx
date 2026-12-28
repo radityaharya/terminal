@@ -13,6 +13,7 @@ import { KeyHintBar } from "./KeyHints"
 import { loadable } from "./loadable"
 import { placeOfNotice } from "./noticePlace"
 import { Commands, Switcher } from "./Palette"
+import { OpenFile } from "./files/OpenFile"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
 import { keepFocus } from "./tabs"
@@ -90,6 +91,7 @@ export function App() {
       </div>
       {view.type === "switcher" && <Switcher />}
       {view.type === "commands" && <Commands />}
+      {view.type === "files" && <OpenFile />}
       <QuestionDialog />
       <NoticeBar />
     </div>

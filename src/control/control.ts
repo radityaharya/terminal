@@ -1,6 +1,7 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
 import type {
+  Listed,
   ContainerUsage,
   Current,
   Direction,
@@ -1739,6 +1740,49 @@ export class Control {
 
   openCommands() {
     this.setView({ type: "commands" })
+  }
+
+  openFileList() {
+    this.setView({ type: "files" })
+  }
+
+  /**
+   * Whose files to list: those of the terminal in use. From a file, those of its tab's terminal, or else
+   * of the file's own folder. No `folder` for a server's terminal, whose shell is asked.
+   */
+  fileSource(): { pane: string; server: string | null; folder: string | null; machine: string | null } | null {
+    const { panes, home } = this.store.getState()
+    const focused = this.focusedPane() ?? ""
+    const tab = focused ? this.tabOf(focused) : undefined
+    if (!tab) return null
+    const terminals = paneIds(tab.root).filter((id) => !this.isFile(id))
+    const last = this.lastTerminal.get(tab.id)
+    const pane = panes[this.isFile(focused) ? (terminals.find((id) => id === last) ?? terminals[0] ?? focused) : focused]
+    if (!pane) return null
+    const file = frontFile(pane.files)
+    if (file) return { pane: pane.id, server: file.server, folder: folderOf(file.path), machine: file.server === null ? null : this.machineOf(file) }
+    if (pane.server === null) return { pane: pane.id, server: null, folder: pane.cwd || home, machine: null }
+    const on = pane.connected && pane.state === "running" ? pane.machine : null
+    return { pane: pane.id, server: pane.server, folder: null, machine: on }
+  }
+
+  /** Tells of the files below the folder, as they are found. Returns what stops the looking. */
+  listFiles({ server, machine, folder }: { server: string | null; machine: string | null; folder: string | null }, receive: (listed: Listed) => void): () => void {
+    const gone = () => receive({ type: "failed", reason: `\u2068${server}\u2069 isn’t connected.` })
+    if (server !== null && !machine) {
+      gone()
+      return () => {}
+    }
+    const id = this.nextId("list")
+    this.backend.listFiles(id, machine, folder, receive).catch((error) => receive({ type: "failed", reason: isClosed(messageOf(error)) ? `\u2068${server}\u2069 isn’t connected.` : messageOf(error) }))
+    return () => void this.backend.stopListing(id)
+  }
+
+  /** The full path of a typed one, if a file is there, on that machine. */
+  async fileAt({ server, machine }: { server: string | null; machine: string | null }, path: string): Promise<string | null> {
+    if (server !== null && !machine) return null
+    const found = await this.attempt(() => (server === null ? this.backend.findFiles("", null, [path]) : this.backend.findServerFiles(machine!, [path])))
+    return found.ok ? (found.value[0] ?? null) : null
   }
 
   /** Leaves the search or the commands without a choice, for the settings page they were opened on or the terminal. */
