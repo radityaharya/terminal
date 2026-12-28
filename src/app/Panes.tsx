@@ -21,7 +21,12 @@ const place = ({ left, top, width, height }: Rect) => ({
 
 /** Only the active tab is mounted, so hidden terminals draw nothing. */
 export function Panes({ tab }: { tab: Tab }) {
+  const control = useControl()
   const area = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = area.current
+    return element ? control.measurePanes(() => ({ width: element.clientWidth, height: element.clientHeight })) : undefined
+  }, [control])
   const { panes, dividers } = useMemo(
     () => arrange(tab.maximized ? { type: "pane", id: tab.maximized } : tab.root),
     [tab.root, tab.maximized],

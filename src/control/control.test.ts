@@ -388,6 +388,30 @@ test("closed panes and tabs come back in turn, each to its old spot", async () =
   expect(code(await control.reopenTab())).toBe("notFound")
 })
 
+test("mouse and keys stop a divider at the same place, and only they change shares", async () => {
+  const { control, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const size = { width: 1000, height: 600 }
+  control.measurePanes(() => size)
+  value(control.splitPane(first, "row"))
+  const [{ id: tab }] = control.listTabs()
+  const split = () => {
+    const { root } = store.getState().tabs[0]
+    if (root.type !== "split") throw new Error("It isn’t split.")
+    return root
+  }
+  value(control.setSplitRatio(tab, split().id, 0))
+  expect(split().ratio).toBeCloseTo(0.12)
+  value(control.setSplitRatio(tab, split().id, 0.5))
+  for (let press = 0; press < 20; press++) value(control.resizePane(first, "row", -1))
+  expect(split().ratio).toBeCloseTo(0.12)
+  size.width = 500
+  value(control.resizePane(first, "row", -1))
+  expect(split().ratio).toBeCloseTo(0.12)
+  value(control.splitPane(first, "row"))
+  expect(split().ratio).toBeCloseTo(0.12)
+})
+
 test("a new shell starts in the folder of the pane in use, but not in a server's", async () => {
   const { control, fake, store } = await open()
   const first = control.focusedPane() ?? ""

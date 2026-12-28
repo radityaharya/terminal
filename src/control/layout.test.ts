@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, setRatio, splitPane, spotOf } from "./layout"
+import { arrange, growPane, heirOf, LEAST, type LayoutNode, neighbour, paneIds, putBack, removePane, setRatio, splitPane, spotOf } from "./layout"
 
 const pane = (id: string): LayoutNode => ({ type: "pane", id })
 
@@ -65,4 +65,32 @@ test("growing moves the nearest divider the right way", () => {
 test("a pane never shrinks away", () => {
   expect(arrange(setRatio(nested, "s1", -3)).panes.get("a")?.width).toBeCloseTo(0.08)
   expect(arrange(growPane(nested, "a", "row", 5)).panes.get("b")?.width).toBeCloseTo(0.08)
+})
+
+const room = { width: 1000, height: 600 }
+const sizes = (node: LayoutNode, { width, height } = room) =>
+  Object.fromEntries([...arrange(node).panes].map(([id, rect]) => [id, [Math.round(rect.width * width), Math.round(rect.height * height)]]))
+
+test("a divider stops where a pane would get too small", () => {
+  expect(sizes(setRatio(nested, "s1", -3, room)).a[0]).toBe(LEAST.width)
+  expect(sizes(setRatio(nested, "s1", 3, room)).b[0]).toBe(LEAST.width)
+  expect(sizes(setRatio(nested, "s2", 0, room)).b[1]).toBe(LEAST.height)
+  expect(sizes(growPane(nested, "c", "column", 5, room)).b[1]).toBe(LEAST.height)
+  expect(sizes(growPane(nested, "a", "row", -5, room)).a[0]).toBe(LEAST.width)
+})
+
+test("a divider also stops for a pane deeper in", () => {
+  const three = setRatio(splitPane(nested, "b", "row", { split: "s3", pane: "d" }), "s3", 0.75, room)
+  const moved = sizes(setRatio(three, "s1", 1, room))
+  expect(moved.d[0]).toBe(LEAST.width)
+  expect(moved.b[0]).toBe(LEAST.width * 3)
+})
+
+test("panes that are too small already never jump, and can only grow", () => {
+  const small = { width: 200, height: 200 }
+  expect(setRatio(nested, "s1", 0.1, small)).toEqual(nested)
+  expect(setRatio(nested, "s1", 0.9, small)).toEqual(nested)
+  const uneven = setRatio(nested, "s1", 0.1)
+  expect(setRatio(uneven, "s1", 0.05, room)).toEqual(uneven)
+  expect(sizes(setRatio(uneven, "s1", 0.11, room)).a[0]).toBe(110)
 })

@@ -4,7 +4,7 @@ import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, Doc
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
+import { growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
@@ -126,6 +126,7 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
   /** The settings as Rust last had them. */
@@ -436,10 +437,18 @@ export class Control {
     return this.focusPane(ids[(ids.indexOf(pane) + step + ids.length) % ids.length])
   }
 
+  /** Tells how large the area of the panes is, which limits their dividers. */
+  measurePanes(room: () => Room): () => void {
+    this.room = room
+    return () => {
+      if (this.room === room) this.room = undefined
+    }
+  }
+
   resizePane(pane: string, direction: Direction, steps: number): Result {
     const tab = this.tabOf(pane)
     if (!tab) return failed("notFound", "There is no such pane.")
-    this.patchTab(tab.id, { root: growPane(tab.root, pane, direction, steps * RESIZE_STEP) })
+    this.patchTab(tab.id, { root: growPane(tab.root, pane, direction, steps * RESIZE_STEP, this.room?.()) })
     this.scheduleSave()
     return done()
   }
@@ -448,7 +457,7 @@ export class Control {
     const target = this.tab(tab)
     if (!target) return failed("notFound", "There is no such tab.")
     if (!Number.isFinite(ratio)) return failed("invalid", "The ratio must be a number.")
-    this.patchTab(tab, { root: setRatio(target.root, split, ratio) })
+    this.patchTab(tab, { root: setRatio(target.root, split, ratio, this.room?.()) })
     this.scheduleSave()
     return done()
   }
