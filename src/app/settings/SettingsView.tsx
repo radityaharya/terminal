@@ -88,7 +88,7 @@ export function Setting({ label, detail, children }: { label: string; detail?: s
   const id = useId()
   return (
     <div className={cn(rowClass, "justify-between gap-5")}>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <label htmlFor={id} className="text-ui">
           {label}
         </label>
