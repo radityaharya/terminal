@@ -70,7 +70,7 @@ export default function Diagram({ source, dark }: { source: string; dark: boolea
   return (
     <div className="flex flex-col gap-2">
       <p className="text-destructive-text">{now.mistake}</p>
-      <pre className="overflow-x-auto rounded-lg bg-current/8 p-3 font-mono text-(length:--code) whitespace-pre">{source}</pre>
+      <pre className="overflow-x-auto rounded-lg bg-current/5 p-3 font-mono text-(length:--code) whitespace-pre">{source}</pre>
     </div>
   )
 }
