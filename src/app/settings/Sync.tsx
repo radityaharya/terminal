@@ -281,6 +281,9 @@ type Open = "token" | "passphrase" | "code" | "over"
 /** Trouble that a new sync alone can’t end. */
 const REMEDIES: Partial<Record<Code, "join" | Open>> = { refused: "token", vault_changed: "join", vault_gone: "join" }
 
+/** Trouble that ends by itself. */
+const PASSING: Code[] = ["offline", "busy"]
+
 function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): void }) {
   const control = useControl()
   const { busy, error, run, forget } = useWork()
@@ -331,7 +334,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
     <>
       <div className={cn(rowClass, "justify-between gap-5")}>
         <div className="min-w-0" role="status">
-          <p className={cn("text-ui", trouble && !syncing && "text-destructive-text")}>{syncing ? "Syncing…" : trouble ? inWords(trouble) : lastSync ? "Everything is synced" : "Waiting for the first sync"}</p>
+          <p className={cn("text-ui", trouble && !syncing && !PASSING.includes(trouble.code) && "text-destructive-text")}>{syncing ? "Syncing…" : trouble ? inWords(trouble) : lastSync ? "Everything is synced" : "Waiting for the first sync"}</p>
           <p className="truncate text-caption text-muted-foreground" title={status.address}>
             {lastSync ? `Last synced ${timeOf(lastSync)}` : "Not synced yet"}, bucket {status.address.split("/").at(-1)}
           </p>
