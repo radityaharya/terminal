@@ -26,9 +26,11 @@ type Props = {
   /** The one whose details and log are shown in place of the list. */
   open: Service | null
   onOpen(service: Service | null): void
+  /** The monitor says below what is wrong, so it isn't said twice. */
+  troubled: boolean
 }
 
-export function Services({ machine, lost, services, problem, onRetry, query, open, onOpen }: Props) {
+export function Services({ machine, lost, services, problem, onRetry, query, open, onOpen, troubled }: Props) {
   const list = useRef<HTMLDivElement>(null)
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -48,7 +50,7 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
     list.current?.querySelector<HTMLElement>("[tabindex='0']")?.focus()
   }, [open])
 
-  if (open) return <Report key={serviceKey(open)} machine={machine} lost={lost} service={open} takeFocus={keyed.current} onClose={() => onOpen(null)} />
+  if (open) return <Report key={serviceKey(open)} machine={machine} lost={lost} service={open} takeFocus={keyed.current} onClose={() => onOpen(null)} troubled={troubled} />
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
@@ -112,7 +114,7 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
           ))}
         </div>
       )}
-      {!lost && problem && services && <Trouble text={problem} trying={false} onRetry={onRetry} />}
+      {!lost && !troubled && problem && services && <Trouble text={problem} trying={false} onRetry={onRetry} />}
     </>
   )
 }
@@ -125,7 +127,7 @@ const State = ({ state }: { state: Service["state"] }) => (
 )
 
 /** One service and the end of its log, which leaves with it. */
-function Report({ machine, lost, service: { name, user, state: listed }, takeFocus, onClose }: { machine: Machine; lost: boolean; service: Service; takeFocus: boolean; onClose(): void }) {
+function Report({ machine, lost, service: { name, user, state: listed }, takeFocus, onClose, troubled }: { machine: Machine; lost: boolean; service: Service; takeFocus: boolean; onClose(): void; troubled: boolean }) {
   const control = useControl()
   const { value, problem, retry } = usePoll(() => control.serviceReport(machine, name, user), AGAIN, !lost, `${user} ${name}`)
   const state = value?.state ?? listed
@@ -205,7 +207,7 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
           )}
         </>
       )}
-      {!lost && problem && value && <Trouble text={problem} trying={false} onRetry={retry} />}
+      {!lost && !troubled && problem && value && <Trouble text={problem} trying={false} onRetry={retry} />}
     </div>
   )
 }
