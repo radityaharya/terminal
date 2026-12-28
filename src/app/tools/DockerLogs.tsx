@@ -1,5 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ArrowDown } from "lucide-react"
+import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
 import type { DockerContainer } from "@/ipc/bindings"
 import { useControl } from "../context"
@@ -33,6 +35,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   const paper = useRef<HTMLDivElement>(null)
   /** Lines go on past the right edge. */
   const [cut, setCut] = useState(false)
+  /** The newest line is out of sight. */
+  const [away, setAway] = useState(false)
 
   // A log ends with its container. One that is up at a later look has started again, however short the break was.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new look can tell.
@@ -43,12 +47,14 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt reads the log again.
   useEffect(() => {
     let first = true
-    setEnded(null)
+    // Why it couldn't be read stays until it can.
+    setEnded((last) => (last?.error ? last : null))
     return control.followContainer(machine, id, TAIL, (event) => {
       if (event.type === "ended") setEnded(event)
       if (event.type !== "lines") return
       // What was there stays until there is something newer to show.
       if (first) book.current = book.current.again()
+      if (first) setEnded(null)
       first = false
       const gone = book.current.add(event.lines, event.skipped)
       // Someone reading further up or selecting keeps the same lines before their eyes.
@@ -72,7 +78,20 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
     if (following.current && list.current && !isSelected(list.current)) list.current.scrollTop = list.current.scrollHeight
   }, [version, wanted, lines.length])
 
-  const look = (at: HTMLElement) => setCut(at.scrollWidth - at.scrollLeft - at.clientWidth > 1)
+  const isAway = (at: HTMLElement) => at.scrollHeight - at.scrollTop - at.clientHeight >= LINE
+  const look = (at: HTMLElement) => {
+    setCut(at.scrollWidth - at.scrollLeft - at.clientWidth > 1)
+    setAway(isAway(at))
+  }
+  const toNewest = ({ currentTarget }: MouseEvent) => {
+    const at = list.current
+    if (!at) return
+    if (isSelected(at)) getSelection()?.removeAllRanges()
+    following.current = true
+    at.scrollTop = at.scrollHeight
+    // The button leaves now, so the keyboard goes on in the log.
+    if (document.activeElement === currentTarget) at.focus()
+  }
   useLayoutEffect(() => {
     const at = list.current
     if (!at || !paper.current) return
@@ -96,7 +115,7 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
           aria-label={`Log of ${container.name}`}
           tabIndex={0}
           onScroll={({ currentTarget: at }) => {
-            following.current = at.scrollHeight - at.scrollTop - at.clientHeight < LINE
+            following.current = !isAway(at)
             look(at)
           }}
           className="corner-scrollbar min-h-0 flex-1 overflow-x-auto overflow-y-scroll px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -114,6 +133,11 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
         </div>
         {/* Beside both scrollbars, which are 8px wide. */}
         {cut && <span aria-hidden="true" className="pointer-events-none absolute top-0 right-2 bottom-2 w-7 bg-linear-to-l from-background to-transparent" />}
+        {away && (
+          <Button variant="outline" size="icon" aria-label="Go to the newest line" title="Go to the newest line" onClick={toNewest} className="absolute right-4 bottom-4 bg-card shadow-float hover:bg-muted">
+            <ArrowDown />
+          </Button>
+        )}
       </div>
       {(over || total === 0 || (wanted && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
