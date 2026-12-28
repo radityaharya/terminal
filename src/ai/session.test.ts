@@ -145,6 +145,20 @@ test("a folder that can't be recorded says so before the first message", async (
   expect(state().noUndo).toBe("git isn’t installed on this computer")
 })
 
+test("closing removes the store, also one that is still being made", async () => {
+  let made = () => {}
+  let ended = 0
+  const keeper = { start: () => new Promise<void>((resolve) => (made = resolve)), take: async () => "tree", changes: async () => [], undo: async () => {}, end: () => void ended++ }
+  const { session } = fake({ keeper })
+  await session.open()
+  session.close()
+  await settled()
+  expect(ended).toBe(0)
+  made()
+  await settled()
+  expect(ended).toBe(1)
+})
+
 test("a program that ends is told, and starting again takes the conversation up", async () => {
   const { session, got, exit, closed, state } = fake()
   await session.open()

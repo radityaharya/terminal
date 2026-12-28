@@ -342,7 +342,9 @@ export class AgentSession {
   close() {
     this.attempt++
     this.closed = true
-    this.keeper?.end()
+    // Not before the store is there, or it would be left behind.
+    const keeper = this.keeper
+    if (keeper) void Promise.resolve(this.recording).then(() => keeper.end())
     this.store.setState({ phase: "ended", running: false })
     this.drop()
   }
