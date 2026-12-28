@@ -81,7 +81,8 @@ export class SearchAddon implements ITerminalAddon {
       this.session ??= { host, search: host.createSearch() };
       result = this.session.search.find(needle, direction);
     }
-    if (!result) this.release();
+    // Without a match the session stays, so that `count` sees a later one.
+    if (!needle) this.release();
     // Scroll listeners may already have started a different search.
     this.results.fire(
       result ?? { resultIndex: -1, resultCount: 0 },
