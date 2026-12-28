@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::thread::sleep;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{Between, Counters, Disk, LONGEST, Process, SHORTEST, Seen, Space, SystemSample, core_ticks, cpu_ticks, full_name, load, memory, numbers, parse_process, uptime};
 
@@ -14,36 +14,71 @@ pub const LIMIT: usize = 4 << 20;
 const MARK: &str = "@rh ";
 const NO_ANSWER: &str = "The monitor couldn’t read this server.";
 
+/// Disk space, the user and the page size hardly change, and cost the server a program each.
+const SLOW: Duration = Duration::from_secs(30);
+/// The kernel cuts names at this many bytes.
+const SHORT: usize = 15;
+/// More names than this wait for the next reading, as a command can't be endlessly long.
+const MOST_NAMES: usize = 1000;
+
+/// Leaves of each line of /proc/*/stat only what is used: the pid, the name in brackets, the parent, both
+/// times, the start and the memory. Processes without memory are the kernel's own. A name may hold brackets
+/// and line breaks, so the fields count from the last bracket, and what follows a broken line is its other half.
+const TRIM: &str = concat!(
+    r#"awk "{ n = split(\$0, part, /[)]/); k = split(part[n], f, \" \"); "#,
+    r#"if (k < 22 || n < 2) broken = 1; else if (broken) broken = 0; "#,
+    r#"else if (f[22] > 0 && \$0 ~ /^[0-9]+ [(]/) print substr(\$0, 1, length(\$0) - length(part[n])), f[2], f[12], f[13], f[20], f[22] }""#
+);
+
 /// Prints one reading. The login shell that gets it may be fish or csh, so it is one line that
 /// hands plain `sh` a text without single quotes, double backslashes or exclamation marks.
 /// What processes call themselves comes last: it may hold line breaks, and so could pose as a later part.
-pub const COMMAND: &str = concat!(
-    "exec sh -c '",
-    r#"exec 2>/dev/null; export LC_ALL=C; s() { echo "@rh $1"; }; k=$(uname -s); "#,
-    r#"if [ "$k" = Linux ] && [ -r /proc/stat ]; then "#,
-    r#"s uptime; cat /proc/uptime /proc/loadavg; "#,
-    r#"s cpu; grep "^cpu" /proc/stat; "#,
-    r#"s disk; cat /proc/diskstats; "#,
-    r#"s network; cat /proc/net/dev; "#,
-    r#"s memory; cat /proc/meminfo; "#,
-    r#"s devices; ls -d /sys/block/*/device /sys/class/net/*/device; "#,
-    r#"s page; getconf PAGESIZE || sed -n "/^KernelPageSize/{p;q;}" /proc/self/smaps; "#,
-    r#"s me; echo "$(id -u) $$"; "#,
-    r#"s owners; ls -ldn /proc/[0-9]*; "#,
-    // Only real disks are asked for their space, because a lost network one would never answer.
-    r#"s space; while read -r d m t r; do "#,
-    r#"case "$d" in /dev/loop*) continue;; /dev/*) ;; *) continue;; esac; "#,
-    r#"case "$t $m" in squashfs*|*" /boot"*) continue;; esac; "#,
-    r#"case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"; "#,
-    r#"p=$(printf "%b" "$(printf "%s" "$m" | sed "s/[\]/&0/g")"); "#,
-    r#"printf "%s %s\n" "$m" "$(df -Pk "$p" | sed -n 2p)"; done < /proc/self/mounts; "#,
-    r#"s processes; cat /proc/[0-9]*/stat; "#,
-    // The kernel cuts names at 15 bytes, so only those of that length need their command line.
-    r#"s names; f=$(grep -l "^...............$" /proc/[0-9]*/comm | sed "s/comm$/cmdline/"); "#,
-    r#"head -n 1 /proc/$$/cmdline $f | tr "\000" "\011" | cut -b 1-300; "#,
-    r#"echo; s end; else s other; echo "$k"; fi"#,
-    "'"
-);
+/// Only numbers go into the text, so nothing the server said can.
+fn command(slow: bool, names: &[i32]) -> String {
+    let mut parts = vec![
+        "exec sh -c '",
+        r#"exec 2>/dev/null; export LC_ALL=C; s() { echo "@rh $1"; }; "#,
+        if slow { r#"k=$(uname -s); [ "$k" = Linux ] && [ -r /proc/stat ] || { s other; echo "$k"; exit; }; "# } else { "" },
+        "cd /proc; ",
+        r#"s uptime; cat uptime loadavg; "#,
+        r#"s cpu; grep "^cpu" stat; "#,
+        r#"s disk; cat diskstats; "#,
+        r#"s network; cat net/dev; "#,
+        r#"s memory; grep -E "^(Mem|Swap)" meminfo; "#,
+        r#"s devices; ls -d /sys/block/*/device /sys/class/net/*/device; "#,
+        r#"s shell; echo $$; "#,
+        r#"s owners; o=$(stat -c "%u %n" [0-9]*); if [ -n "$o" ]; then echo "$o"; else ls -ldn [0-9]*; fi; "#,
+    ];
+    if slow {
+        parts.extend([
+            r#"s user; id -u; "#,
+            r#"s page; getconf PAGESIZE || sed -n "/^KernelPageSize/{p;q;}" self/smaps; "#,
+            // Only real disks are asked for their space, because a lost network one would never answer.
+            r#"s space; while read -r d m t r; do "#,
+            r#"case "$d" in /dev/loop*) continue;; /dev/*) ;; *) continue;; esac; "#,
+            r#"case "$t $m" in squashfs*|*" /boot"*) continue;; esac; "#,
+            r#"case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"; "#,
+            r#"p=$(printf "%b" "$(printf "%s" "$m" | sed "s/[\]/&0/g")"); "#,
+            r#"printf "%s %s\n" "$m" "$(df -Pk "$p" | sed -n 2p)"; done < self/mounts; "#,
+        ]);
+    }
+    parts.extend([r#"if command -v awk >/dev/null; then s trimmed; cat [0-9]*/stat | "#, TRIM, r#"; else s processes; cat [0-9]*/stat; fi; "#]);
+    let files: String = names.iter().map(|pid| format!("{pid}/cmdline ")).collect();
+    if !names.is_empty() {
+        parts.extend([r#"s names; head -n 1 $$/cmdline "#, &files, r#"| tr "\000" "\011" | cut -b 1-300; echo; "#]);
+    }
+    parts.push("s end'");
+    parts.concat()
+}
+
+/// What only some readings ask for. The others take it over from the one before.
+#[derive(Clone)]
+struct Slow {
+    at: Instant,
+    page: u64,
+    user: Option<u32>,
+    disks: Vec<Disk>,
+}
 
 /// One answer of the server. Each server needs its own.
 pub struct Reading {
@@ -55,13 +90,22 @@ pub struct Reading {
     memory: Space,
     memory_free: u64,
     swap: Space,
-    disks: Vec<Disk>,
+    slow: Slow,
     processes: Vec<Seen>,
-    names: HashMap<i32, String>,
+    /// The cut and the whole name of each process whose command line was asked for.
+    names: HashMap<(i32, u64), (String, String)>,
     owners: HashMap<i32, u32>,
-    user: Option<u32>,
     /// The shell that made this reading.
     shell: i32,
+}
+
+impl Reading {
+    /// The processes whose names may be cut, and that weren't asked about yet.
+    fn unnamed(&self) -> Vec<i32> {
+        let cut = self.processes.iter().filter(|process| process.name.len() == SHORT);
+        let new = cut.filter(|process| self.names.get(&(process.pid, process.started)).is_none_or(|(short, _)| *short != process.name));
+        new.map(|process| process.pid).take(MOST_NAMES).collect()
+    }
 }
 
 /// The parts of an output by name. What a login script prints before the first is left out.
@@ -95,11 +139,42 @@ fn disk(line: &str) -> Option<Disk> {
 
 /// Lines of `head`: the file's name, then the start of its command line.
 fn command_lines(lines: &[&str]) -> HashMap<i32, String> {
-    let pid = |line: &str| line.strip_prefix("==> /proc/")?.strip_suffix("/cmdline <==")?.parse().ok();
+    let pid = |line: &str| line.strip_prefix("==> ")?.strip_suffix("/cmdline <==")?.parse().ok();
     lines.windows(2).filter_map(|pair| Some((pid(pair[0])?, pair[1].split('\t').next()?.to_owned()))).collect()
 }
 
-fn read(output: &[u8]) -> Result<Reading, String> {
+/// Whole lines of /proc/*/stat, from a server that has no awk to trim them.
+fn whole(lines: &[&str], page: u64) -> Vec<Seen> {
+    let mut broken = false;
+    let mut found = Vec::new();
+    for line in lines {
+        if line.rsplit_once(')').is_none_or(|(_, rest)| rest.split_whitespace().count() < 22) {
+            broken = true;
+        } else if !std::mem::take(&mut broken) {
+            found.extend(line.split_once(" (").and_then(|(pid, _)| parse_process(pid.parse().ok()?, line, page)));
+        }
+    }
+    found.retain(|process| process.memory > 0);
+    found
+}
+
+/// A line that `TRIM` has left.
+fn trimmed(line: &str, page: u64) -> Option<Seen> {
+    let (pid, rest) = line.split_once(" (")?;
+    let (name, fields) = rest.rsplit_once(')')?;
+    let [parent, user, system, started, memory] = numbers(fields)[..] else { return None };
+    Some(Seen {
+        pid: pid.parse().ok()?,
+        parent: parent.try_into().ok()?,
+        started,
+        name: name.to_owned(),
+        ticks: user.saturating_add(system),
+        memory: memory.saturating_mul(page),
+    })
+}
+
+/// Without `old` everything that is slow was asked for too, and `asked` are the processes whose names were.
+fn read(output: &[u8], old: Option<&Reading>, slow: bool, asked: &[i32]) -> Result<Reading, String> {
     if output.len() > LIMIT {
         return Err("This server’s answer is too long for the monitor.".into());
     }
@@ -118,23 +193,38 @@ fn read(output: &[u8]) -> Result<Reading, String> {
     let (busy, ticks) = cpu_ticks(first("cpu"));
     let (Some(uptime), true, true) = (uptime(first("uptime")), ticks > 0, parts.contains_key("end")) else { return Err(NO_ANSWER.into()) };
 
-    // Bytes from getconf, and "KernelPageSize: 4 kB" where there is none.
-    let page = numbers(first("page")).first().map_or(4096, |&size| if first("page").ends_with("kB") { size.saturating_mul(1024) } else { size });
+    let slow = match old {
+        Some(old) if !slow => old.slow.clone(),
+        _ => Slow {
+            at: Instant::now(),
+            // Bytes from getconf, and "KernelPageSize: 4 kB" where there is none.
+            page: numbers(first("page")).first().map_or(4096, |&size| if first("page").ends_with("kB") { size.saturating_mul(1024) } else { size }),
+            user: first("user").parse().ok(),
+            disks: lines("space").iter().filter_map(|line| disk(line)).collect(),
+        },
+    };
     let devices: HashSet<&str> = lines("devices").iter().filter_map(|line| line.strip_suffix("/device")).collect();
     let is_disk = |name: &str| devices.contains(format!("/sys/block/{name}").as_str());
     let is_card = |name: &str| devices.contains(format!("/sys/class/net/{name}").as_str());
     // In a container no card is a real one, but what it has is its own.
     let no_cards = !devices.iter().any(|device| device.starts_with("/sys/class/net/"));
-    let processes: Vec<Seen> = lines("processes")
-        .iter()
-        .filter_map(|line| parse_process(line.split(' ').next()?.parse().ok()?, line, page))
-        .filter(|process| process.memory > 0)
-        .collect();
+    let mut processes = whole(lines("processes"), slow.page);
+    processes.extend(lines("trimmed").iter().filter_map(|line| trimmed(line, slow.page)));
     let owner = |line: &&str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        Some((words.last()?.strip_prefix("/proc/")?.parse().ok()?, words.get(2)?.parse().ok()?))
+        let (owner, pid) = if words.len() == 2 { (words[0], words[1]) } else { (*words.get(2)?, *words.last()?) };
+        Some((pid.parse().ok()?, owner.parse().ok()?))
     };
-    let me = numbers(first("me"));
+    let lines_of = if asked.is_empty() { HashMap::new() } else { command_lines(lines("names")) };
+    let name = |process: &Seen| {
+        let key = (process.pid, process.started);
+        let known = old.and_then(|old| old.names.get(&key)).filter(|(short, _)| *short == process.name).cloned();
+        let answer = || {
+            let line = lines_of.get(&process.pid).map(String::as_bytes).unwrap_or_default();
+            (process.name.clone(), full_name(process.name.clone(), line))
+        };
+        Some((key, known.or_else(|| asked.contains(&process.pid).then(answer))?))
+    };
     let (memory, memory_free, swap) = memory(&lines("memory").join("\n"));
     Ok(Reading {
         counters: Counters {
@@ -152,11 +242,10 @@ fn read(output: &[u8]) -> Result<Reading, String> {
         memory,
         memory_free,
         swap,
-        disks: lines("space").iter().filter_map(|line| disk(line)).collect(),
-        names: command_lines(lines("names")),
+        slow,
+        names: processes.iter().filter_map(name).collect(),
         owners: lines("owners").iter().filter_map(owner).collect(),
-        user: me.first().and_then(|&id| id.try_into().ok()),
-        shell: me.get(1).and_then(|&pid| pid.try_into().ok()).unwrap_or_default(),
+        shell: first("shell").parse().unwrap_or_default(),
         processes,
     })
 }
@@ -187,9 +276,10 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         .map(|process| {
             let &Seen { pid, started, ticks, memory, .. } = process;
             let used = ticks.saturating_sub(old.processes.get(&(pid, started)).copied().unwrap_or(0));
-            let can_end = pid > 1 && now.user.is_some() && now.owners.get(&pid).copied() == now.user && !connection.contains(&pid);
-            let line = now.names.get(&pid).map(String::as_bytes).unwrap_or_default();
-            Process { pid, started, name: full_name(process.name.clone(), line), cpu: share(used), memory, can_end }
+            let can_end = pid > 1 && now.slow.user.is_some() && now.owners.get(&pid).copied() == now.slow.user && !connection.contains(&pid);
+            let known = now.names.get(&(pid, started)).filter(|(short, _)| *short == process.name);
+            let name = known.map_or(&process.name, |(_, whole)| whole).clone();
+            Process { pid, started, name, cpu: share(used), memory, can_end }
         })
         .collect();
     SystemSample {
@@ -201,7 +291,7 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         memory: now.memory,
         memory_free: now.memory_free,
         swap: now.swap,
-        disks: now.disks.clone(),
+        disks: now.slow.disks.clone(),
         disk_read: drives.iter().map(|drive| drive.read).sum(),
         disk_written: drives.iter().map(|drive| drive.written).sum(),
         received: cards.iter().map(|card| card.received).sum(),
@@ -212,15 +302,17 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
     }
 }
 
-/// A sample since the reading before, which stays in `last` for the next. Blocks, and runs the
+/// A sample since the reading before, which stays in `last` for the next. Blocks, and runs a
 /// command twice when there is no recent reading. `run` returns what the command printed.
 pub fn sample(last: &mut Option<Reading>, mut run: impl FnMut(&str) -> Result<Vec<u8>, String>) -> Result<SystemSample, String> {
     let before = match last.take().filter(|last| last.counters.at.elapsed() < LONGEST) {
         Some(before) => before,
-        None => read(&run(COMMAND)?)?,
+        None => read(&run(&command(true, &[]))?, None, true, &[])?,
     };
     sleep(SHORTEST.saturating_sub(before.counters.at.elapsed()));
-    let now = read(&run(COMMAND)?)?;
+    let slow = before.slow.at.elapsed() >= SLOW;
+    let names = before.unnamed();
+    let now = read(&run(&command(slow, &names))?, Some(&before), slow, &names)?;
     let result = between(&before, &now);
     *last = Some(now);
     Ok(result)
@@ -274,13 +366,13 @@ mod tests {
         @rh disk\n 8 0 sda 1 0 10 0 1 0 20 0 0 0 0\n 8 1 sda1 1 0 10 0 1 0 20 0 0 0 0\n\
         @rh network\n    lo: 7 0 0 0 0 0 0 0 7 0\n  eth0: 100 0 0 0 0 0 0 0 200 0\n\
         @rh memory\nMemTotal: 100 kB\nMemAvailable: 60 kB\nSwapTotal: 8 kB\nSwapFree: 6 kB\n\
-        @rh devices\n/sys/block/sda/device\n/sys/class/net/eth0/device\n@rh page\n4096\n@rh me\n1000 50\n\
-        @rh owners\ndr-xr-xr-x 9 0 0 0 Dec 27 09:00 /proc/1\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 /proc/40\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 /proc/50\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 /proc/60\n\
+        @rh devices\n/sys/block/sda/device\n/sys/class/net/eth0/device\n@rh shell\n50\n@rh user\n1000\n@rh page\n4096\n\
+        @rh owners\ndr-xr-xr-x 9 0 0 0 Dec 27 09:00 1\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 40\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 50\ndr-xr-xr-x 9 1000 1000 0 Dec 27 09:00 60\n\
         @rh space\n/ /dev/sda1 1000 400 600 40% /\n/media/my\\040stick /dev/sdb1 10 5 5 50% /media/my stick\n/gone \n\
         @rh processes\n1 (init) S 0 1 1 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 1 1000 10 0\n2 (kthreadd) S 0 0 0 0 -1 0 0 0 0 0 5 5 0 0 20 0 1 0 1 0 0 0\n\
         40 (sshd-session) S 1 1 1 0 -1 0 0 0 0 0 1 1 0 0 20 0 1 0 7 1000 10 0\n50 (sh) S 40 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 90 1000 1 0\n\
         51 (cat) R 50 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 90 1000 1 0\n60 (a-name-that-is-) S 1 1 1 0 -1 0 0 0 0 0 10 10 0 0 20 0 1 0 555 1000 3 0\n\
-        @rh names\n==> /proc/50/cmdline <==\nsh\t-c\n\n==> /proc/60/cmdline <==\n/opt/a-name-that-is-long\t-x\n@rh cpu\n\n@rh end\n";
+        @rh names\n==> 50/cmdline <==\nsh\t-c\n\n==> 60/cmdline <==\n/opt/a-name-that-is-long\t-x\n@rh cpu\n\n@rh end\n";
 
     fn after() -> String {
         BEFORE
@@ -291,9 +383,14 @@ mod tests {
             .replace("0 0 0 0 0 10 10 0 0 20 0 1 0 555", "0 0 0 0 0 20 15 0 0 20 0 1 0 555")
     }
 
+    /// A reading of its own, with every part asked for.
+    fn first(output: &[u8]) -> Result<Reading, String> {
+        read(output, None, true, &[50, 60])
+    }
+
     #[test]
     fn two_readings_make_a_sample() {
-        let sample = between(&read(BEFORE.as_bytes()).unwrap(), &read(after().as_bytes()).unwrap());
+        let sample = between(&first(BEFORE.as_bytes()).unwrap(), &first(after().as_bytes()).unwrap());
         assert_eq!((sample.cpu, sample.cores), (40.0, 2));
         assert_eq!((sample.memory, sample.swap), (Space { used: 40 << 10, total: 100 << 10 }, Space { used: 2 << 10, total: 8 << 10 }));
         assert_eq!((sample.load, sample.uptime, sample.core_shares.len()), (Some([0.5, 0.4, 0.3]), Some(102.0), 2));
@@ -308,37 +405,37 @@ mod tests {
 
     #[test]
     fn a_container_counts_the_card_it_has() {
-        let reading = read(BEFORE.replace("/sys/class/net/eth0/device\n", "").as_bytes()).unwrap();
+        let reading = first(BEFORE.replace("/sys/class/net/eth0/device\n", "").as_bytes()).unwrap();
         assert_eq!(reading.counters.cards, [super::super::Card { name: "eth0".into(), received: 100, sent: 200 }]);
     }
 
     #[test]
     fn reads_the_page_size_without_getconf() {
-        let reading = read(BEFORE.replace("@rh page\n4096", "@rh page\nKernelPageSize:       16 kB").as_bytes()).unwrap();
+        let reading = first(BEFORE.replace("@rh page\n4096", "@rh page\nKernelPageSize:       16 kB").as_bytes()).unwrap();
         assert_eq!(reading.processes[0].memory, 10 * 16384);
     }
 
     #[test]
     fn a_process_cannot_pose_as_another_part() {
         let posing = BEFORE.replace("50 (sh)", "49 (x\n@rh space\n/ /dev/x 1 1 1\n@rh other\nDarwin) S 1\n@rh processes\n50 (sh)");
-        let reading = read(posing.as_bytes()).unwrap();
-        assert_eq!(reading.disks.len(), 2);
+        let reading = first(posing.as_bytes()).unwrap();
+        assert_eq!(reading.slow.disks.len(), 2);
     }
 
     #[test]
     fn says_what_is_missing() {
-        let error = |text: &str| read(text.as_bytes()).err().unwrap();
+        let error = |text: &str| first(text.as_bytes()).err().unwrap();
         assert_eq!(error("@rh other\nDarwin\n"), "The monitor needs Linux. This server runs Darwin.");
         assert_eq!(error("hello\n@rh other\nLinux\n"), "The monitor needs /proc, which can’t be read on this server.");
         for text in ["", "sh: not found", "@rh other\n", &BEFORE.replace("@rh end", ""), &BEFORE.replace("100.00", "NaN")] {
             assert_eq!(error(text), NO_ANSWER);
         }
-        assert!(read(&vec![b'x'; LIMIT + 1]).err().unwrap().contains("too long"));
+        assert!(first(&vec![b'x'; LIMIT + 1]).err().unwrap().contains("too long"));
     }
 
     #[test]
     fn odd_answers_never_panic() {
-        let whole = read(BEFORE.as_bytes()).unwrap();
+        let whole = first(BEFORE.as_bytes()).unwrap();
         let mut odd = vec![BEFORE.replace("(a-name-that-is-)", ")x("), BEFORE.replace("50 (sh) S 40", "50 (sh) S 50")];
         for number in ["18446744073709551615", "-1", "99999999999999999999999", "é", ""] {
             odd.extend(["10", "100", "4096", "1000", "555", "80", "60"].map(|old| BEFORE.replace(old, number)));
@@ -347,21 +444,99 @@ mod tests {
         odd.extend((0..lines.len()).map(|gone| [&lines[..gone], &lines[gone + 1..]].concat().join("\n")));
         odd.extend(BEFORE.char_indices().map(|(end, _)| format!("{}\n@rh end\n", &BEFORE[..end])));
         for text in odd {
-            if let Ok(reading) = read(text.as_bytes()) {
+            if let Ok(reading) = first(text.as_bytes()) {
                 for sample in [between(&whole, &reading), between(&reading, &whole), between(&reading, &reading)] {
                     assert!((0.0..=100.0).contains(&sample.cpu) && sample.received.is_finite());
                 }
             }
         }
-        assert!(read(&[0xff; 100]).is_err());
+        assert!(first(&[0xff; 100]).is_err());
     }
 
     #[test]
     fn commands_pass_through_any_login_shell() {
-        for command in [COMMAND, &end_command(i32::MAX, u64::MAX, true)] {
+        for command in [command(true, &[1, i32::MAX]), command(false, &[]), end_command(i32::MAX, u64::MAX, true)] {
             let inner = command.strip_prefix("exec sh -c '").unwrap().strip_suffix('\'').unwrap();
             assert!(!inner.contains(['\'', '\n', '!']) && !inner.contains("\\\\"));
         }
+    }
+
+    /// Names that hold brackets, spaces, line breaks and what looks like another process or part.
+    const HOSTILE: [&str; 9] = ["bash", "a) b (c", ") S 1 1 1", "x\n1 (init", "y)\n1 (init", "\n\n2 (z", "\n@rh end", "\u{202e}مرحبا", "(((" ];
+
+    fn hostile() -> String {
+        let line = |(index, name): (usize, &&str)| {
+            let (pid, memory) = (100 + index, if index == 0 { 0 } else { 40 + index });
+            format!("{pid} ({name}) S 7 1 1 0 -1 0 0 0 0 0 {index} 18446744073709551615 0 0 20 0 1 0 555{index} 1000 {memory} 0 9 9\n900 (after) S 1 1 1 0 -1 0 0 0 0 0 3 4 0 0 20 0 1 0 9 1000 5 0\n")
+        };
+        HOSTILE.iter().enumerate().map(line).collect()
+    }
+
+    fn trims_like_the_whole(path: Option<String>) {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("stat");
+        let real: Vec<u8> = Command::new("sh").args(["-c", "cat /proc/[0-9]*/stat 2>/dev/null"]).output().unwrap().stdout;
+        for text in [hostile().into_bytes(), real, b"7 (cut".to_vec(), b"\xff\xfe (\xff) S".to_vec(), Vec::new()] {
+            std::fs::write(&file, &text).unwrap();
+            let out = runner(path.clone())(&format!("export LC_ALL=C; cat {} | {TRIM}", file.display())).unwrap();
+            let (text, out) = (String::from_utf8_lossy(&text), String::from_utf8_lossy(&out));
+            let fields = |seen: Seen| (seen.pid, seen.parent, seen.started, seen.name, seen.ticks, seen.memory);
+            let short: Vec<_> = out.lines().map(|line| fields(trimmed(line, 4096).expect(line))).collect();
+            let long: Vec<_> = whole(&text.lines().collect::<Vec<_>>(), 4096).into_iter().map(fields).collect();
+            assert_eq!(short, long);
+            assert!(!out.contains(MARK));
+        }
+    }
+
+    #[test]
+    fn trimmed_lines_say_the_same_as_whole_ones() {
+        trims_like_the_whole(None);
+        if let Some((_folder, path)) = busybox() {
+            trims_like_the_whole(Some(path));
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_cannot_pose_as_another_process() {
+        let text = hostile();
+        let found = whole(&text.lines().collect::<Vec<_>>(), 1);
+        let names: Vec<_> = found.iter().map(|process| (process.pid, process.name.as_str())).filter(|(pid, _)| *pid != 900).collect();
+        assert_eq!(names, [(101, "a) b (c"), (102, ") S 1 1 1"), (107, "\u{202e}مرحبا"), (108, "(((")]);
+        assert_eq!(found.iter().filter(|process| process.pid == 900).count(), HOSTILE.len());
+    }
+
+    #[test]
+    fn what_changes_slowly_is_read_first_and_then_seldom() {
+        let mut last = None;
+        let mut asked = Vec::new();
+        let mut look = |last: &mut Option<Reading>| {
+            sample(last, |line| {
+                asked.push(line.contains("s space;"));
+                runner(None)(line)
+            })
+            .unwrap()
+        };
+        let first = look(&mut last);
+        assert!(!first.disks.is_empty());
+        assert_eq!(look(&mut last).disks, first.disks);
+        let slow = &mut last.as_mut().unwrap().slow;
+        slow.at = slow.at.checked_sub(SLOW).unwrap();
+        slow.disks.clear();
+        assert!(!look(&mut last).disks.is_empty());
+        assert_eq!(asked, [true, false, false, true]);
+    }
+
+    #[test]
+    fn a_cut_name_is_asked_for_once_and_again_when_it_changes() {
+        let before = read(BEFORE.as_bytes(), None, true, &[]).unwrap();
+        assert_eq!(before.unnamed(), [60]);
+        let now = read(after().as_bytes(), Some(&before), false, &[60]).unwrap();
+        assert!(now.unnamed().is_empty());
+        let bare = BEFORE.split("@rh names").next().unwrap().to_owned() + "@rh end\n";
+        let later = read(bare.as_bytes(), Some(&now), false, &[]).unwrap();
+        assert_eq!(between(&now, &later).processes[2].name, "a-name-that-is-long");
+        let other = read(bare.replace("(a-name-that-is-)", "(b-name-that-is-)").as_bytes(), Some(&now), false, &[]).unwrap();
+        assert_eq!((other.unnamed(), between(&now, &other).processes[2].name.as_str()), (vec![60], "b-name-that-is-"));
     }
 
     /// Runs commands as a server would, in a shell that finds only the programs in `path`.
@@ -433,6 +608,15 @@ mod tests {
             assert!(!known[&(other.pid, other.started)].can_end);
         }
         assert!(sample(&mut last, &run).is_ok());
+    }
+
+    #[test]
+    fn a_server_without_awk_or_stat_agrees_too() {
+        let Some((folder, path)) = busybox() else { return eprintln!("busybox isn't installed") };
+        for name in ["awk", "stat"] {
+            std::fs::remove_file(folder.path().join(name)).unwrap();
+        }
+        agrees_with_the_local_monitor(runner(Some(path)));
     }
 
     #[test]
