@@ -55,7 +55,6 @@ function File({ agent, turn, file }: { agent: AgentSession; turn: number; file: 
         )}
       </div>
       {!file.undo && <p className="pl-5 text-caption text-muted-foreground">{file.outside ? "Outside the project, so it can’t be undone here." : "Not recorded, so it can’t be undone here."}</p>}
-      {file.unnamed && file.undo && !file.undone && <p className="pl-5 text-caption text-muted-foreground">Not one of the agent’s edits: a command did it, or someone else meanwhile.</p>}
       {file.problem && (
         <p role="alert" className="flex items-start gap-2 pl-5 text-caption wrap-anywhere">
           <span className="mt-1 size-2 shrink-0 rounded-full bg-peach" />
@@ -69,14 +68,20 @@ function File({ agent, turn, file }: { agent: AgentSession; turn: number; file: 
 
 export function Changes({ agent, turn }: { agent: AgentSession; turn: Turn }) {
   const count = turn.files.length
+  const file = (file: Change) => <File key={file.path} agent={agent} turn={turn.id} file={file} />
+  const others = turn.files.filter((file) => file.unnamed)
   return (
     <section aria-label="Files changed" className="flex flex-col gap-2 rounded-lg border p-3">
       <p className="text-label">{count === 1 ? "1 file changed" : `${count} files changed`} in this turn</p>
       <ul className="flex flex-col gap-2">
-        {turn.files.map((file) => (
-          <File key={file.path} agent={agent} turn={turn.id} file={file} />
-        ))}
+        {turn.files.filter((file) => !file.unnamed).map(file)}
       </ul>
+      {others.length > 0 && (
+        <>
+          <p className="text-caption text-muted-foreground">Also changed, by a command or by someone else meanwhile:</p>
+          <ul className="flex flex-col gap-2">{others.map(file)}</ul>
+        </>
+      )}
       <p className="text-caption text-muted-foreground">Not listed: ignored files, nested repositories, very large files, and what a command changed outside the project.</p>
     </section>
   )

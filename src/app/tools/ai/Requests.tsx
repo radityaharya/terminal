@@ -6,6 +6,7 @@ import { toolWords } from "@/ai/shown"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { cn } from "@/lib/utils"
+import { useApp } from "../../context"
 import { isAllowKey, isInSight } from "../allow"
 import { handOver } from "./Log"
 import { Exact } from "./Text"
@@ -25,7 +26,8 @@ export function PermissionCard({ agent, request, first }: { agent: AgentSession;
   const writing = useStore(agent.store, (state) => state.draft.trim() !== "")
   const once = request.options.find((option) => option.kind === "allow_once")
   const keys = first && !writing && once !== undefined
-  const { verb, what, outside } = toolWords(request.tool, agent.folder)
+  const home = useApp((state) => state.home)
+  const { verb, what, outside } = toolWords(request.tool, agent.folder, home)
   const choose = (id: string) => (event: MouseEvent) => {
     handOver(event)
     agent.choose(request.id, id)
