@@ -214,6 +214,18 @@ impl Connection {
         }
     }
 
+    /// An ssh that speaks SFTP with this server over its input and output.
+    pub fn sftp(&self) -> Command {
+        let mut command = by(&self.ssh, &self.control);
+        command.args(["-T", "-s", "--", "server", "sftp"]);
+        command
+    }
+
+    /// Whether the connection's own process still runs.
+    pub fn alive(&self) -> bool {
+        ask(&self.control, "check", None)
+    }
+
     /// Runs a command on the server, read by its login shell.
     pub fn run(&self, line: &str, most: u64, time: Duration) -> Result<Output, String> {
         let mut command = by(&self.ssh, &self.control);

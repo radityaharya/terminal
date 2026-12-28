@@ -10,7 +10,12 @@ export type FileRef = SavedFile & {
   /** What happened on disk to a file with unsaved changes. */
   stale?: "changed" | "gone"
   saving?: boolean
+  /** Its server's connection was lost, and no other leads there yet. */
+  offline?: boolean
 }
+
+/** As the app says it of a connection that is gone. */
+export const isClosed = (reason: string) => reason.includes("connection to this server has closed")
 
 /** The text of a file as the editor holds it. */
 export type Draft = {
