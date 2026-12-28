@@ -9,6 +9,11 @@ type Press = Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey" | "altKey" | "me
 export const isTyped = ({ key, ctrlKey, shiftKey, altKey, metaKey }: Press) =>
   !ctrlKey && !altKey && !metaKey && !(shiftKey && /^(Arrow|Page|Home$|End$)/.test(key)) && !["Tab", "Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "NumLock"].includes(key)
 
+let place = (): HTMLElement | null => null
+
+/** The field or terminal that typed text goes to, while the keyboard is on selected text or nowhere. */
+export const placeOfTyping = () => place()
+
 /**
  * A click in text that can be selected takes the keyboard away from where someone types. A plain click gives it
  * back at once. With text selected that would drop the selection, so then the next typed key does.
@@ -22,13 +27,15 @@ export function keepTyping(control: Control): () => void {
     const at = document.activeElement
     return !at || at === document.body || (text !== null && at instanceof HTMLElement && at.tabIndex === -1 && !at.matches(FIELD) && !at.closest(".terminal-host") && at.contains(text))
   }
-  const goBack = () => {
+  place = () => {
     const popup = document.querySelector(POPUP)
-    const home = last
-    if (popup && !(home && popup.contains(home))) return
-    if (home?.isConnected) return home.focus({ preventScroll: true })
+    return last?.isConnected && (!popup || popup.contains(last)) && isAway() ? last : null
+  }
+  const goBack = () => {
+    const home = place()
+    if (home) return home.focus({ preventScroll: true })
     const pane = control.focusedPane()
-    if (pane && document.activeElement === document.body) control.focusPane(pane)
+    if (pane && !document.querySelector(POPUP) && document.activeElement === document.body) control.focusPane(pane)
   }
 
   const onFocus = ({ target }: FocusEvent) => {
@@ -58,6 +65,7 @@ export function keepTyping(control: Control): () => void {
   document.addEventListener("click", onClick)
   document.addEventListener("keydown", onKeyDown)
   return () => {
+    place = () => null
     document.removeEventListener("focusin", onFocus)
     document.removeEventListener("mousedown", onMouseDown)
     document.removeEventListener("click", onClick)
