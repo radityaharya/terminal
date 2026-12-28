@@ -22,6 +22,7 @@ use crate::share::{Connection, Shares};
 
 pub mod details;
 mod remote;
+pub mod sensors;
 pub mod services;
 
 /// Rates over less than this jump about; over more they no longer say what happens now.

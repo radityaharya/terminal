@@ -33,6 +33,7 @@ import type {
   SwarmTask,
   SyncStatus,
   Service,
+  Sensors,
   ServiceReport,
   SystemSample,
   Theme,
@@ -2260,6 +2261,10 @@ export class Control {
   /** Whose processes are and their whole command lines, which may hold passwords: for the screen only. */
   processDetails({ id }: Machine, processes: ProcessRef[]): Promise<Result<ProcessDetail[]>> {
     return this.attempt(() => this.backend.processDetails(id, processes))
+  }
+
+  machineSensors({ id }: Machine, gpus: boolean, temperatures: boolean): Promise<Result<Sensors>> {
+    return this.attempt(() => this.backend.machineSensors(id, gpus, temperatures))
   }
 
   /** The failed services, or all of them. Nothing on a machine without systemd. */

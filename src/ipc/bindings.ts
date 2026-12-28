@@ -169,6 +169,16 @@ export type FileSave = { "type": "saved", version: string, } | { "type": "change
 
 export type FoundFolder = { folder: string, home: string, };
 
+export type Gpu = { 
+/**
+ * It sleeps, and nothing else was read.
+ */
+asleep: boolean, 
+/**
+ * Percent of the time it had something to do.
+ */
+busy: number | null, memory: Space | null, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.
@@ -212,6 +222,11 @@ export type PaneSize = { cols: number, rows: number,
  * Device pixels.
  */
 width: number, height: number, };
+
+/**
+ * Percent of the last ten seconds in which at least one program had to wait for it.
+ */
+export type Pressure = { cpu: number, memory: number, disk: number, };
 
 export type Previous = { image: string, wanted: number | null, };
 
@@ -288,6 +303,15 @@ export type SavedTab = {
 name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
+
+/**
+ * What a machine can't tell is left empty.
+ */
+export type Sensors = { 
+/**
+ * Nothing when they weren't asked for.
+ */
+temperatures: Array<Temperature> | null, gpus: Array<Gpu>, pressure: Pressure | null, };
 
 export type Service = { name: string, 
 /**
@@ -583,6 +607,12 @@ host: string, user: string, port: number | null, identityFiles: Array<string>,
  * Servers to go through, nearest first.
  */
 jumps: Array<Jump>, };
+
+export type Temperature = { name: string, celsius: number, 
+/**
+ * At or above what the sensor itself calls too hot.
+ */
+hot: boolean, };
 
 export type Theme = { id: string, name: string, dark: Palette, light: Palette, 
 /**

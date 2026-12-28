@@ -41,6 +41,7 @@ import type {
   SyncPreview,
   SyncStatus,
   Service,
+  Sensors,
   ServiceReport,
   SystemSample,
   Theme,
@@ -182,6 +183,8 @@ export interface Backend {
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
+  /** Pressure, and on request graphics cards and temperatures. */
+  machineSensors(machine: string | null, gpus: boolean, temperatures: boolean): Promise<Sensors>
   serviceList(machine: string | null, all: boolean): Promise<Service[] | null>
   serviceReport(machine: string | null, name: string, user: boolean): Promise<ServiceReport>
   /** Null when Zellij isn't there. */
@@ -281,6 +284,7 @@ export const tauriBackend: Backend = {
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
+  machineSensors: (machine, gpus, temperatures) => invoke("machine_sensors", { machine, gpus, temperatures }),
   serviceList: (machine, all) => invoke("service_list", { machine, all }),
   serviceReport: (machine, name, user) => invoke("service_report", { machine, name, user }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
