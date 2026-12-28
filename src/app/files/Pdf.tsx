@@ -92,6 +92,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
 
   useLayoutEffect(() => {
     const box = container.current!
+    const column = pages.current!
     const gone = new AbortController()
     let task: PDFDocumentLoadingTask | undefined
     const events = new EventBus()
@@ -109,7 +110,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     const finder = new PDFFindController({ eventBus: events, linkService: links })
     const viewer = new PDFViewer({
       container: box,
-      viewer: pages.current!,
+      viewer: column,
       eventBus: events,
       linkService: links,
       findController: finder,
@@ -117,8 +118,6 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       annotationMode: AnnotationMode.ENABLE,
       annotationEditorMode: -1,
       maxCanvasPixels: 2 ** 25,
-      // Missing in its types: it takes the viewer's listeners off.
-      ...({ abortSignal: gone.signal } as object),
     })
     links.setViewer(viewer)
 
@@ -126,7 +125,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     events.on("pagesinit", () => {
       const place = places.get(file.id)
       viewer.currentScaleValue = place?.scale ?? "page-width"
-      const page = place && pageOf(pages.current!, place.page)
+      const page = place && pageOf(column, place.page)
       if (page) box.scrollTo(place.left, page.offsetTop + place.down * page.offsetHeight)
       setState("shown")
       tell()
@@ -182,7 +181,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     )
 
     return () => {
-      const page = pageOf(pages.current!, viewer.currentPageNumber)
+      const page = pageOf(column, viewer.currentPageNumber)
       if (open.current && page) places.set(file.id, { scale: viewer.currentScaleValue, page: viewer.currentPageNumber, down: (box.scrollTop - page.offsetTop) / page.offsetHeight, left: box.scrollLeft })
       open.current = null
       found.current = NOTHING
@@ -197,7 +196,9 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={container} data-pdf tabIndex={-1} className="absolute inset-0 overflow-auto pt-2 outline-none">
+      {/* A new one for each load, as a viewer leaves its listeners on it. It isn't given a signal
+          to take them off: with one, WebKit keeps PDF.js's selection listener after its pages are gone. */}
+      <div key={`${version} ${tries}`} ref={container} data-pdf tabIndex={-1} className="absolute inset-0 overflow-auto pt-2 outline-none">
         <div ref={pages} className="pdfViewer" />
       </div>
       {state !== "shown" && (
