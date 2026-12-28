@@ -148,7 +148,7 @@ export function Switcher() {
           detail: `${onMachine(group)}${session.ended ? ", ended" : ""}`,
           icon: <PanelsRightBottom className="size-4" />,
           hint: opens,
-          run: (split) => void control.openZellij({ program, name: session.name, create: false }, group, split),
+          run: (split) => void control.openZellij({ program, name: session.name, create: false, revive: session.ended }, group, split),
         })
       }
     return list
