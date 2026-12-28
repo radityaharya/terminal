@@ -40,7 +40,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.
     const onKeyDown = (event: KeyboardEvent) => {
-      const open = document.querySelector("[role=dialog], [role=alertdialog], [role=listbox]")
+      const open = document.querySelector("[role=dialog], [role=alertdialog], [role=listbox], [role=menu]")
       const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
