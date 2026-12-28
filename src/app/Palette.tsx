@@ -12,7 +12,7 @@ import { useApp, useControl } from "./context"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
-import { ProfileGlyph } from "./tabs"
+import { iconOf, ProfileGlyph } from "./tabs"
 
 type Item = Findable & {
   id: string
@@ -70,7 +70,7 @@ export function Switcher() {
         label,
         ...about[index],
         terms: searchTerms(paneIds(tab.root).flatMap((id) => panes[id]?.files?.open ?? [])),
-        icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
+        icon: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
         run: (_, query) => {
