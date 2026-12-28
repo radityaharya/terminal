@@ -11,7 +11,8 @@ test("paths are found with their line and column, without the signs around them"
   expect(linked("  --> src/main.rs:9:24", "src/main.rs")).toEqual([["src/main.rs", 9, 24, "src/main.rs:9:24"]])
   expect(linked("src/a.ts(12,3): error", "src/a.ts")).toEqual([["src/a.ts", 12, 3, "src/a.ts(12,3)"]])
   expect(linked("see (docs/x.md:7), or 'y.md'.", "docs/x.md", "y.md")).toEqual([["docs/x.md", 7, 1, "docs/x.md:7"], ["y.md", 1, 1, "y.md"]])
-  expect(linked("grep.ts:3:const x", "grep.ts")).toEqual([])
+  expect(linked("grep.ts:3:const x", "grep.ts")).toEqual([["grep.ts", 3, 1, "grep.ts:3"]])
+  expect(linked("src/a.ts:3:12:  return x", "src/a.ts")).toEqual([["src/a.ts", 3, 12, "src/a.ts:3:12"]])
   expect(linked("open FILE=/etc/hosts now", "/etc/hosts")).toEqual([["/etc/hosts", 1, 1, "/etc/hosts"]])
 })
 

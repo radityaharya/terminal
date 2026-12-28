@@ -14,6 +14,8 @@ export type TextHandle = {
   findCount(): FindResult
   endFind(): void
   selectAll(): void
+  /** Scrolls as the key says, and tells whether it is a key for that. */
+  scrollKey(key: string): boolean
 }
 
 type Found = { query: string; matches: Match[]; index: number }
@@ -60,6 +62,25 @@ export function TextView({ ref, file, text, height, onClipped }: { ref: Ref<Text
     findCount: count,
     endFind: () => show(NONE),
     selectAll: () => content.current && getSelection()?.selectAllChildren(content.current),
+    // The keyboard is with the pane, around what scrolls.
+    scrollKey(key) {
+      const element = scroller.current
+      if (!element) return false
+      const page = element.clientHeight - height
+      const by: Record<string, [left: number, top: number]> = {
+        ArrowUp: [0, -height],
+        ArrowDown: [0, height],
+        ArrowLeft: [-height * 2, 0],
+        ArrowRight: [height * 2, 0],
+        PageUp: [0, -page],
+        PageDown: [0, page],
+        Home: [0, -element.scrollHeight],
+        End: [0, element.scrollHeight],
+      }
+      if (!Object.hasOwn(by, key)) return false
+      element.scrollBy(...by[key])
+      return true
+    },
   }))
 
   useLayoutEffect(() => {
@@ -120,8 +141,8 @@ const Block = memo(function Block({ lines, from, height, digits, widest, marks }
       <pre aria-hidden style={{ width: `${digits + 4}ch`, background: "var(--file-paper)" }} className="sticky left-0 z-10 shrink-0 pr-[2ch] text-right [font-family:inherit] opacity-50 select-none">
         {part.map((_, index) => from + index + 1).join("\n")}
       </pre>
-      {/* Each line takes the direction of its own first strong letter. */}
-      <pre className="pr-4 [font-family:inherit] [tab-size:4] [unicode-bidi:plaintext]">{marks ? marked(part, from, marks) : part.join("\n")}</pre>
+      {/* Each line takes the direction of its own first strong letter. The last one ends too, or a blank one would be lost. */}
+      <pre className="pr-4 text-left [font-family:inherit] [tab-size:4] [unicode-bidi:plaintext]">{marks ? marked(part, from, marks) : `${part.join("\n")}\n`}</pre>
     </div>
   )
 })
@@ -140,7 +161,7 @@ function marked(part: string[], from: number, marks: (Match & { current: boolean
           </span>
         ))}
         {line.slice(here.at(-1)?.to ?? 0)}
-        {index < part.length - 1 && "\n"}
+        {"\n"}
       </span>
     )
   })

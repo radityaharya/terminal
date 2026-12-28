@@ -211,7 +211,8 @@ class GhosttyPane implements PaneEngine {
     if (event.shiftKey || event.altKey) return
     this.cancelOpen?.()
     if (event.detail > 1) return
-    this.cancelOpen = singleClick(window, this.doubleClickTime(), open)
+    // A selection made meanwhile means the click was the start of something else.
+    this.cancelOpen = singleClick(window, this.doubleClickTime(), () => !this.terminal?.hasSelection() && open())
   }
 
   private doubleClickTime() {

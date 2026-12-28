@@ -121,7 +121,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
       if (finding) control.closeFind()
       else control.backToTerminal(id)
     } else if (ctrlKey && key.toLowerCase() === "a") text.current?.selectAll()
-    else return
+    else if (ctrlKey || !text.current?.scrollKey(key)) return
     event.preventDefault()
   }
 
@@ -165,35 +165,37 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           )}
         </header>
       )}
-      <div
-        ref={body}
-        data-file={id}
-        tabIndex={-1}
-        onFocus={() => control.notePaneFocus(id)}
-        onKeyDown={onKeyDown}
-        onContextMenu={onContextMenu}
-        style={colours}
-        className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
-      >
-        {shown && file ? (
-          <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight }}>
-            <TextView key={file.id} ref={text} file={file} text={shown.text} height={Math.round(size * 1.5)} onClipped={setClipped} />
-          </div>
-        ) : (
-          (read || !file) && (
-            <div className="m-auto flex max-h-full max-w-full flex-col items-center gap-2 overflow-y-auto p-4 text-center font-sans text-ui @max-[12rem]:p-2">
-              <p className="max-w-full wrap-anywhere select-text">{read ? whyNot(read) : "The files this pane had open couldn’t be read from the last session."}</p>
-              {read?.ok && read.value.type === "large" && <Button onClick={showStart}>Show it</Button>}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={body}
+          data-file={id}
+          tabIndex={-1}
+          onFocus={() => control.notePaneFocus(id)}
+          onKeyDown={onKeyDown}
+          onContextMenu={onContextMenu}
+          style={colours}
+          className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
+        >
+          {shown && file ? (
+            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight }}>
+              <TextView key={file.id} ref={text} file={file} text={shown.text} height={Math.round(size * 1.5)} onClipped={setClipped} />
             </div>
-          )
-        )}
+          ) : (
+            (read || !file) && (
+              <div className="m-auto flex max-h-full max-w-full flex-col items-center gap-2 overflow-y-auto p-4 text-center font-sans text-ui @max-[12rem]:p-2">
+                <p className="max-w-full wrap-anywhere select-text">{read ? whyNot(read) : "The files this pane had open couldn’t be read from the last session."}</p>
+                {read?.ok && read.value.type === "large" && <Button onClick={showStart}>Show it</Button>}
+              </div>
+            )
+          )}
+        </div>
+        {finding && <FindBar pane={id} file />}
       </div>
       {notes.length > 0 && (
         <p role="status" title={notes.join(". ")} className="shrink-0 truncate border-t px-4 py-1 text-caption text-muted-foreground @max-[12rem]:px-2">
           {notes.join(" · ")}
         </p>
       )}
-      {finding && <FindBar pane={id} file />}
       <PointMenu
         point={others}
         onClose={() => {

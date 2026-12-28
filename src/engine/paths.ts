@@ -10,6 +10,8 @@ const OPENERS = /^[([{<"'`«“‘=]/
 const CLOSERS = /[)\]}>"'`»”’.,;:!?…|*]$/
 /** `:9`, `:9:24` and `(9,24)`. */
 const PLACE = /(?::(\d+)(?::(\d+))?|\((\d+)(?:,\s?(\d+))?\))$/
+/** A name and place with what was found there right after, as `grep -n` prints it. */
+const FOUND_AT = /^.*?[^:\s]:\d+(?::\d+)?(?=:)/
 
 /** How many signs can be taken off one end. Names have such signs too, so each step is tried. */
 function steps(text: string, sign: RegExp, cut: (text: string) => string): number {
@@ -44,8 +46,11 @@ export function candidatesIn(text: string): Candidate[] {
       const whole = text.slice(words[first][0], words[last][1])
       const left = steps(whole, OPENERS, (rest) => rest.slice(1))
       const right = steps(whole, CLOSERS, (rest) => rest.slice(0, -1))
-      for (let start = 0; start <= left; start++)
+      for (let start = 0; start <= left; start++) {
         for (let end = 0; end <= right; end++) add(words[first][0] + start, whole.slice(start, whole.length - end))
+        const before = FOUND_AT.exec(whole.slice(start))
+        if (before) add(words[first][0] + start, before[0])
+      }
     }
   return [...found.values()]
 }
