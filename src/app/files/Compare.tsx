@@ -212,7 +212,7 @@ export default function Compare({ ref, pane, file, width }: Props) {
         <Button variant="outline" size="row" disabled={!!stale} onClick={() => void choose(() => control.loadFile(file.id, shown!.version))}>
           Load that one
         </Button>
-        <Button size="row" disabled={busy || (!!stale && now?.type !== "missing")} onClick={() => void choose(() => control.saveFile(file.id, shown?.version))}>
+        <Button size="row" disabled={busy || (!!stale && now?.type !== "missing")} onClick={() => void choose(() => control.saveFile(file.id, now?.type === "missing" ? null : shown?.version))}>
           Keep mine
         </Button>
       </div>

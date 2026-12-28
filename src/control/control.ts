@@ -782,9 +782,9 @@ export class Control {
 
   /**
    * Writes what is in the editor. Nothing that another program wrote is lost without being agreed to.
-   * With `seen`, only that version is written over.
+   * With `seen`, only that version is written over, and with null only a file that isn't there.
    */
-  saveFile(file: string, seen?: string): Promise<Result> {
+  saveFile(file: string, seen?: string | null): Promise<Result> {
     const running = this.fileSaves.get(file)
     if (running) return running.then((result) => (result.ok ? this.saveFile(file, seen) : result))
     const held = this.drafts.get(file)
@@ -799,7 +799,7 @@ export class Control {
     return save
   }
 
-  private async write(ref: FileRef, held: Held, seen?: string): Promise<Result> {
+  private async write(ref: FileRef, held: Held, seen?: string | null): Promise<Result> {
     const { id, path } = ref
     const where = ref.server === null ? "this computer" : `\u2068${ref.server}\u2069`
     const name = `\u2068${fileName(path)}\u2069`
@@ -839,6 +839,11 @@ export class Control {
           break
         }
         case "gone":
+          if (seen === null) {
+            expected = null
+            break
+          }
+          if (seen !== undefined) return failed("refused", "It changed again.")
           if (!(await this.ask({ title: `${name} is no longer on ${where}.`, detail: "Saving writes it again.", confirm: "Save", plain: true }))) return failed("refused", "Nothing was saved.")
           expected = null
           break

@@ -1406,6 +1406,22 @@ test("Compare writes over, or takes, only the version that was seen", async () =
   expect([control.draftOf(file)!.text(), ref().comparing, ref().unsaved]).toEqual(["theirs", undefined, false])
 })
 
+test("Compare writes a file that is gone again without asking, but not over one that came back", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, "v1")).ok).toBe(false)
+  expect([store.getState().question, disk.wrote.length]).toEqual([null, 1])
+
+  disk.answers.push({ type: "changed" })
+  expect((await control.saveFile(file, null)).ok).toBe(false)
+  expect(disk.wrote.at(-1)).toEqual(["mine", "v1", false])
+
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, null)).ok).toBe(true)
+  expect([store.getState().question, disk.wrote.at(-1)]).toEqual([null, ["mine", null, false]])
+})
+
 test("a save of a file that changed on disk can be looked into first", async () => {
   const { control, store, file, disk, type } = await editing()
   type("mine")
