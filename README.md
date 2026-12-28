@@ -4,7 +4,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 
 ![A terminal beside the file that was opened from it, with saved servers on the left](screenshots/files.png)
 
-Click a file name in the output, such as `invoice.py:22`, and it opens beside the terminal at that line.
+Click a file name in the output, such as `invoice.py:22`, and it opens beside the terminal at that line, ready to edit and save.
 
 ## What's in it
 
@@ -97,7 +97,7 @@ You can change them in Settings.
 
 ## Status
 
-Early. It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider. Files are read-only for now, and only open from this computer. OpenCode also only works on this computer, from version 2.6. Zellij needs 0.39 or newer. Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
+Early. It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider. Files only open from this computer for now, and unsaved changes are lost if the app crashes. OpenCode also only works on this computer, from version 2.6. Zellij needs 0.39 or newer. Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
 
 In full control mode, the AI can run commands without asking.
 
