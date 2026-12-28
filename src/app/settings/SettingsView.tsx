@@ -148,6 +148,8 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
             if (event.key === "Enter" && valid) commit()
             if (event.key === "Escape") setDraft(null)
           }}
+          // On release, so a held key saves once.
+          onKeyUp={(event) => ["ArrowUp", "ArrowDown"].includes(event.key) && valid && commit()}
           className="w-28 shrink-0 text-right font-mono text-meta"
         />
       )}
