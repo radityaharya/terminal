@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { ZellijAction, ZellijOutcome, ZellijState } from "@/ipc/bindings"
 import { createAppStore, type Pane, type Question } from "./store"
-import { HERE_KEY, nameProblem, shownName, sitesOf, useOf, Zellij } from "./zellij"
+import { attachedIn, freeName, HERE_KEY, keyOfPane, leftText, nameProblem, shownName, sitesOf, useOf, Zellij } from "./zellij"
 
 const session = (name: string, ended = false) => ({ name, ended, clients: ended ? null : 0 })
 const state = (saves: boolean, ...sessions: ZellijState["sessions"]): ZellijState => ({ program: "/opt/zellij", version: saves ? "0.46.2" : "0.41.2", tooOld: false, saves, sessions })
@@ -147,6 +147,40 @@ test("a connection that breaks during an action is not said to have failed or wo
   const asked = zellij.delete("server-1", "old")
   connect()
   expect(await asked).toEqual({ ok: false, error: { code: "failed", message: "The connection broke off. “old” may or may not have been deleted." } })
+})
+
+test("after a client leaves, a look says whether it was detached or the session ended", async () => {
+  const { app, zellij, fake } = open({ [HERE_KEY]: state(true, session("forest")) })
+  zellij.follow()
+  await settled()
+  const attached = { id: "p", server: null, profile: null, way: null, machine: null, state: "ended", zellij: { program: "/opt/zellij", name: "forest", create: false } } as unknown as Pane
+  app.setState({ panes: { p: attached } })
+  const after = () => app.getState().panes.p.zellij?.after
+  for (const [sessions, expected] of [[[session("forest")], "running"], [[session("forest", true)], "ended"], [[], "gone"]] as const) {
+    fake.machines[HERE_KEY] = state(true, ...sessions)
+    await zellij.left("p")
+    expect(after()).toBe(expected)
+  }
+})
+
+test("what is said below a pane fits why its client left", () => {
+  const left = (code: number, server: string | null = "cedar", after?: "running" | "ended" | "gone") =>
+    leftText({ zellij: { program: "z", name: "forest", create: false, after }, server, exit: { code, signal: null }, error: null })
+  expect(left(255)).toEqual({ text: "The connection to cedar was lost. “forest” may still be running there.", button: "Reconnect" })
+  expect(left(0, "cedar", "running")).toEqual({ text: "Detached from “forest” on cedar. It is still running.", button: "Attach" })
+  expect(left(0, null, "ended")).toEqual({ text: "“forest” on this computer has ended.", button: "Bring back" })
+  expect(left(0, "cedar", "gone").button).toBeNull()
+  expect(left(3)).toEqual({ text: "“forest” isn’t on cedar any more.", button: null })
+  expect(left(0).text).toBe("Left “forest” on cedar.")
+})
+
+test("a pane is known by the server and session it is on", () => {
+  const on = (id: string, server: string | null, state = "running") =>
+    ({ id, server, profile: server, way: server && "w", state, zellij: { program: "z", name: "forest", create: false } }) as unknown as Pane
+  const panes = { a: on("a", null, "ended"), b: on("b", "cedar"), c: on("c", "birch") }
+  expect(attachedIn(panes, keyOfPane(panes.c), "forest")).toBe("c")
+  expect(attachedIn(panes, HERE_KEY, "forest")).toBeUndefined()
+  expect(freeName(["session-1", "session-3"])).toBe("session-2")
 })
 
 test("names that can't be used are told apart", () => {

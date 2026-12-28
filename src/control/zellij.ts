@@ -5,9 +5,9 @@
 import { createStore } from "zustand/vanilla"
 import { later, waitAfter } from "@/app/tools/retry"
 import type { Backend } from "@/ipc/backend"
-import type { ZellijAction, ZellijOutcome, ZellijSession, ZellijState } from "@/ipc/bindings"
+import type { ZellijAction, ZellijAttach, ZellijOutcome, ZellijSession, ZellijState } from "@/ipc/bindings"
 import { done, failed, messageOf, type Result } from "./result"
-import type { AppState, AppStore, Question } from "./store"
+import type { AppState, AppStore, Pane, Question } from "./store"
 
 /** A computer to look at. The `key` is the same for every connection to one server. */
 export type Site = { key: string; name: string; /** The connection to it, and null for this computer. */ machine: string | null; /** What a new connection to it is opened with. */ profile: string | null }
@@ -65,6 +65,60 @@ export function nameProblem(name: string, taken: string[], on: string): string |
 export const onMachine = ({ machine, name }: Pick<Site, "machine" | "name">) => `on ${machine === null ? "this computer" : name}`
 
 export const busyWith = (key: string, name: string) => JSON.stringify([key, name])
+
+/** What a pane is attached to. */
+export type Attached = ZellijAttach & { renamed?: boolean }
+
+export const keyOfPane = ({ server, profile, way }: Pick<Pane, "server" | "profile" | "way">) => (server === null ? HERE_KEY : JSON.stringify([profile, way]))
+
+/** The pane that is attached to this session now. */
+export const attachedIn = (panes: AppState["panes"], key: string, name: string): string | undefined =>
+  Object.values(panes).find((pane) => pane.zellij?.name === name && pane.state !== "ended" && keyOfPane(pane) === key)?.id
+
+/** A name to offer for a new session, which is selected, so that typing replaces it. */
+export function freeName(taken: string[]): string {
+  let number = 1
+  while (taken.includes(`session-${number}`)) number++
+  return `session-${number}`
+}
+
+/** The codes an attach ends with, from the script. Any other is Zellij's own. */
+const LEFT_RUNNING = 0
+const NOT_THERE = 3
+const TAKEN = 4
+const NO_ZELLIJ = 5
+const ENDED = 6
+const GONE = 7
+/** ssh's own failure: the connection is gone. */
+const SSH_FAILED = 255
+const APPEARS = 1500
+
+/** What the bar below a pane says of its session, and what its button does. No button when there is nothing to go back to. */
+export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | "server" | "exit" | "error">): { text: string; button: string | null } {
+  const session = `“${shownName(zellij!.name)}”`
+  const on = onMachine({ machine: server, name: server ?? "" })
+  const code = exit?.code ?? null
+  if (error) return { text: error, button: "Attach" }
+  if (server !== null && code === SSH_FAILED) return { text: `The connection to ${server} was lost. ${session} may still be running there.`, button: "Reconnect" }
+  // The script asked for the name it started with, which says nothing of a session renamed since.
+  if (zellij!.renamed && (code === ENDED || code === GONE)) return { text: `Left ${session} ${on}.`, button: "Attach" }
+  switch (code) {
+    case LEFT_RUNNING:
+      return { text: `Detached from ${session} ${on}. It is still running.`, button: "Attach" }
+    case NOT_THERE:
+      return { text: `${session} isn’t ${on} any more.`, button: null }
+    case TAKEN:
+      return { text: `There is already a session called ${session} ${on}.`, button: "Attach" }
+    case NO_ZELLIJ:
+      return { text: `Zellij wasn’t found ${on}.`, button: null }
+    case ENDED:
+      return { text: `${session} ${on} has ended.`, button: "Bring back" }
+    case GONE:
+      return { text: `${session} ${on} has ended.`, button: null }
+    default:
+      return { text: exit?.signal ? `Zellij was stopped by signal ${exit.signal}.` : `Zellij ended with code ${code ?? "unknown"}.`, button: "Attach" }
+  }
+}
 
 export type ZellijHost = {
   app: AppStore
@@ -178,6 +232,16 @@ export class Zellij {
     }
   }
 
+  /** The open connection to a server, if there is one. */
+  connectionTo(key: string): string | null {
+    return sitesOf(this.host.app.getState()).find((site) => site.key === key)?.machine ?? null
+  }
+
+  /** A new session shows in the list a moment after its terminal started. */
+  made(key: string) {
+    ;(this.host.later ?? later)(() => void this.look(key), APPEARS)
+  }
+
   private session(key: string, name: string): { group: Group; session: ZellijSession } | undefined {
     const group = this.group(key)
     const session = group?.state?.sessions.find((session) => session.name === name)
@@ -225,7 +289,17 @@ export class Zellij {
     const problem = nameProblem(to, group.state!.sessions.map((session) => session.name), onMachine(group))
     if (problem) return failed("failed", problem)
     const broke = `The connection broke off. “${shownName(name)}” may or may not have been renamed.`
-    return this.act(group, name, { type: "rename", to }, broke, async (outcome) => this.outcome(group, to, outcome))
+    return this.act(group, name, { type: "rename", to }, broke, async (outcome) => {
+      if (outcome.type === "done") this.renamed(key, name, to)
+      return this.outcome(group, to, outcome)
+    })
+  }
+
+  /** The panes attached to it go on under the new name. */
+  private renamed(key: string, name: string, to: string) {
+    this.host.app.setState(({ panes }) => ({
+      panes: Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.zellij?.name === name && keyOfPane(pane) === key ? { ...pane, zellij: { ...pane.zellij, name: to, renamed: true } } : pane])),
+    }))
   }
 
   private outcome(group: Group, name: string, outcome: ZellijOutcome): Result {

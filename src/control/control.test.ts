@@ -135,6 +135,31 @@ function value<T>(result: Result<T>): T {
 }
 const code = (result: Result<unknown>) => (result.ok ? "ok" : result.error.code)
 
+test("a Zellij session opens in a tab once, closes without a question and keeps the word keys", async () => {
+  const { control, fake, store } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const session = { program: "/opt/zellij", name: "forest", create: true }
+  const { pane } = value(control.openZellij(session, group))
+  await control.sendText(pane, "")
+  // It is made once. Starting it again only attaches.
+  expect(store.getState().panes[pane].zellij).toEqual({ ...session, create: false })
+  expect(control.listTabs().at(-1)?.title).toBe("forest")
+  const tabs = store.getState().tabs.length
+  expect(value(control.openZellij({ ...session, create: false }, group)).pane).toBe(pane)
+  expect(store.getState().tabs.length).toBe(tabs)
+  expect(value(control.openZellij({ ...session, create: false }, group, true)).pane).not.toBe(pane)
+  // Detached from, it stays to say so.
+  const other = control.focusedPane()!
+  await control.sendText(other, "")
+  fake.panes.get(other)?.hooks.session({ type: "exited", code: 0, signal: null })
+  expect(store.getState().panes[other]?.state).toBe("ended")
+  // Not used, so the key goes to the program itself.
+  expect(runAction(control, "nextWord")).toBe(false)
+  fake.busy.push(pane)
+  value(await control.closePane(pane))
+  expect(store.getState().question).toBeNull()
+})
+
 test("a background pane can be typed into and read without taking the focus", async () => {
   const { control, fake } = await open()
   const front = control.focusedPane()

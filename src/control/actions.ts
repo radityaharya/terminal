@@ -58,6 +58,9 @@ const toggleView = (type: View["type"], open: (control: Control) => void) => (co
 
 const type = (text: string) => terminal((control, id) => control.sendText(id, text))
 
+/** Zellij has its own use for what these send, so an attached session gets the key itself. */
+const word = (text: string) => terminal((control, id) => (control.store.getState().panes[id]?.zellij ? false : control.sendText(id, text)))
+
 export const ACTIONS = {
   newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openShell() },
   closeTab: { label: "Close tab", group: "Tabs", keys: ["Ctrl+Shift+W"], run: tab((control, id) => control.closeTab(id)) },
@@ -119,10 +122,10 @@ export const ACTIONS = {
   scrollPageDown: { label: "Scroll one page down", group: "Terminal", keys: ["Shift+PageDown"], run: terminal((control, id) => control.scroll(id, { pages: 1 })) },
   scrollUp: { label: "Scroll one line up", group: "Terminal", keys: ["Ctrl+Shift+Up"], run: terminal((control, id) => control.scroll(id, { lines: -1 })) },
   scrollDown: { label: "Scroll one line down", group: "Terminal", keys: ["Ctrl+Shift+Down"], run: terminal((control, id) => control.scroll(id, { lines: 1 })) },
-  previousWord: { label: "Move one word left", group: "Typing", keys: ["Ctrl+Left"], run: type("\x1bb") },
-  nextWord: { label: "Move one word right", group: "Typing", keys: ["Ctrl+Right"], run: type("\x1bf") },
-  deletePreviousWord: { label: "Delete previous word", group: "Typing", keys: ["Ctrl+Backspace"], run: type("\x17") },
-  deleteNextWord: { label: "Delete next word", group: "Typing", keys: ["Ctrl+Delete"], run: type("\x1bd") },
+  previousWord: { label: "Move one word left", group: "Typing", keys: ["Ctrl+Left"], run: word("\x1bb") },
+  nextWord: { label: "Move one word right", group: "Typing", keys: ["Ctrl+Right"], run: word("\x1bf") },
+  deletePreviousWord: { label: "Delete previous word", group: "Typing", keys: ["Ctrl+Backspace"], run: word("\x17") },
+  deleteNextWord: { label: "Delete next word", group: "Typing", keys: ["Ctrl+Delete"], run: word("\x1bd") },
   deleteLine: { label: "Delete the line", group: "Typing", keys: [], run: type("\x05\x15") },
   openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: toggleView("switcher", (control) => control.openSwitcher()) },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: toggleView("commands", (control) => control.openCommands()) },

@@ -4,11 +4,14 @@ import type { PaneState } from "./events"
 import { fileName, type Files, frontFile } from "./files"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
+import type { Attached } from "./zellij"
 
 export type Pane = {
   id: string
   /** A file pane never has a program: it is "running" from the start, and its other fields are those of the file in front. */
   kind: "terminal" | "file"
+  /** The Zellij session it is attached to. */
+  zellij: Attached | null
   files: Files | null
   profile: string | null
   /** The command it was opened with. Never saved, so a restart can't run it again. */
@@ -283,6 +286,8 @@ export function paneTitle(pane: Pane, settings: Settings): string {
     const file = frontFile(pane.files)
     return file ? fileName(file.path) : "File"
   }
+  // A session is known by its own name, whatever Zellij calls the window.
+  if (pane.zellij) return pane.server === null ? pane.zellij.name : `${pane.zellij.name} on ${pane.server}`
   const profile = profileOf(settings, pane.profile)
   if (profile?.fixedTitle) return profile.name
   // A restored pane that hasn't started yet is known by its folder.
