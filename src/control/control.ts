@@ -798,7 +798,9 @@ export class Control {
 
   /** Whether the user typed something at the prompt that a command would be added to. */
   hasUnfinishedInput(pane: string): boolean {
-    return this.unfinished.has(pane)
+    // A shell that reports its line knows best: an arrow key, say, leaves an empty one empty.
+    const line = this.store.getState().panes[pane]?.line ?? "none"
+    return line === "none" ? this.unfinished.has(pane) : line !== "empty"
   }
 
   private sessionEvent(pane: string, event: SessionEvent) {
