@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
@@ -218,6 +219,9 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   const [tried, setTried] = useState(false)
   const groupList = useId()
   const titleSwitch = useId()
+  const form = useRef<HTMLFormElement>(null)
+  const nameField = useRef<HTMLInputElement>(null)
+  const hostField = useRef<HTMLInputElement>(null)
   const change = (next: Partial<Profile>) => setDraft((current) => ({ ...current, ...next }))
   const { target } = draft
 
@@ -227,8 +231,16 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   const old = profile.target.type === "ssh" ? profile.target : null
   const badHost = target.type === "ssh" && target.host !== old?.host && !isAddress(target.host.trim())
   const badUser = target.type === "ssh" && target.user !== old?.user && !isAddress(target.user.trim())
+  /** A whole address may be typed or pasted as the host. Its parts go to their own fields. */
+  const splitHost = () => {
+    const address = target.type === "ssh" && target.host !== old?.host && parseAddress(target.host)
+    if (!address || (!address.user && !address.port)) return
+    change({ target: { ...target, host: address.host, user: address.user || target.user } })
+    if (address.port) setPort(String(address.port))
+  }
   const submit = () => {
-    setTried(true)
+    flushSync(() => setTried(true))
+    form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort)) return
     const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
     onSave({
@@ -239,17 +251,22 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     })
   }
 
+  const save = useRef(submit)
+  save.current = submit
+
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
+    <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && onCancel()}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdropClass} />
-        <Dialog.Popup className={dialogClass("w-120")}>
+        <Dialog.Popup initialFocus={profile.name ? nameField : hostField} className={dialogClass("w-120")}>
           <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
           <form
+            ref={form}
             noValidate
             onSubmit={(event) => {
               event.preventDefault()
-              submit()
+              flushSync(splitHost)
+              save.current()
             }}
             className="flex min-h-0 flex-col"
           >
@@ -269,12 +286,12 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
                 />
               )}
             </Field>
-            <Field label="Name">{(id) => <Input id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
+            <Field label="Name">{(id) => <Input ref={nameField} id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
                 <Field label="Host" detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
-                    <Input id={id} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
+                    <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
                 </Field>
                 <Field label="User" detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
