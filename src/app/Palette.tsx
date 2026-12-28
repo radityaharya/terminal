@@ -197,7 +197,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-auto p-2">
+          {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
+          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && item.group !== "New" && (
