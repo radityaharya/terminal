@@ -159,7 +159,7 @@ struct Imported {
 struct App {
     saved: Arc<Saved>,
     sessions: Mutex<HashMap<String, Session>>,
-    zsh: PathBuf,
+    shells: PathBuf,
     opened_with: Mutex<Option<CommandLine>>,
 }
 
@@ -235,7 +235,7 @@ fn open_session(
             }
             _ => Some(Place::here()),
         };
-        let mut launch = launch::launch(target, profiles, cwd, &state.zsh)?;
+        let mut launch = launch::launch(target, profiles, cwd, &state.shells)?;
         if let (Some(words), Some(Target::Ssh { .. })) = (&request.command, target) {
             launch::and_run(&mut launch, words);
         }
@@ -526,7 +526,7 @@ fn remember_window(app: &AppHandle, store: &Store) {
 fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), Box<dyn std::error::Error>> {
     let directory = app.path().app_config_dir()?;
     let store = Store::new(directory)?;
-    let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
+    let shells = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
     app.manage(agent::Agents::default());
     app.manage(snapshot::Snapshots::new(app.path().app_data_dir()?.join("undo")));
@@ -541,7 +541,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(App {
         saved,
         sessions: Mutex::default(),
-        zsh,
+        shells,
         opened_with: Mutex::new(opened_with),
     });
     desktop::keep_caret_still();
