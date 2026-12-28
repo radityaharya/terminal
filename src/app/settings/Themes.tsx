@@ -95,9 +95,13 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
               <Button variant="ghost" size="icon" aria-label={`Export ${theme.name}`} title="Export to a file" onClick={() => void control.exportTheme(theme.id).then(report)}>
                 <Download />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={`Delete ${theme.name}`} title={builtIn ? "The built-in theme always stays" : "Delete"} disabled={builtIn} onClick={() => void remove(theme)}>
-                <Trash2 />
-              </Button>
+              {builtIn ? (
+                <span className="size-8 shrink-0" />
+              ) : (
+                <Button variant="ghost" size="icon" aria-label={`Delete ${theme.name}`} title="Delete" onClick={() => void remove(theme)}>
+                  <Trash2 />
+                </Button>
+              )}
             </div>
           )
         })}
@@ -116,7 +120,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
   const problems = useMemo(() => problemsOf(theme), [theme])
   const blocking = problems.find(({ blocks }) => blocks)
   const others = problems.filter((problem) => problem !== blocking)
-  const reason = theme.name.trim() ? blocking && `${blocking.text} Change it to save the theme.` : "The theme needs a name."
+  const reason = theme.name.trim() ? blocking && `Can’t save yet: ${blocking.text}` : "The theme needs a name."
   const change = (part: Partial<Palette>) => control.changeDraft({ [mode]: { ...palette, ...part } })
   const { terminal } = palette
   const save = () =>
@@ -167,7 +171,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         <p
           role="status"
           title={problems.map(({ text }) => text).join("\n") || undefined}
-          className={cn("min-h-4 basis-full text-caption", reason ? "text-destructive-text" : "truncate text-muted-foreground")}
+          className={cn("min-h-4 min-w-0 basis-full truncate text-caption", reason ? "text-destructive-text" : "text-muted-foreground")}
         >
           {reason ?? (others.length > 0 && `${others.length > 1 ? `1 of ${others.length}: ` : ""}${others[0].text}`)}
         </p>

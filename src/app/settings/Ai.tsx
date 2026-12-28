@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
@@ -20,8 +20,14 @@ export function Ai() {
   const queries = useQueryClient()
   const ai = useApp((state) => state.settings.ai)
   const [address, setAddress] = useState<string | null>(null)
+  const [refused, setRefused] = useState(false)
   const [key, setKey] = useState("")
   const keyField = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Whoever goes through the pages by keyboard stays among them.
+    if (!ai.baseUrl && !document.activeElement?.closest("nav")) addressField.current?.focus()
+  }, [])
   const saved = useQuery({
     queryKey: ["ai-key", ai.baseUrl],
     enabled: ai.baseUrl !== "",
@@ -34,6 +40,7 @@ export function Ai() {
   const typed = address?.trim() ?? ai.baseUrl
   const valid = typed === "" || /^https?:\/\/[^\s/@]+(\/\S*)?$/.test(typed)
   const saveAddress = () => {
+    setRefused(!valid)
     if (!valid) return
     setAddress(null)
     if (typed !== ai.baseUrl) void control.changeSettings({ ai: { ...ai, baseUrl: typed } }).then((result) => control.report(result))
@@ -66,19 +73,25 @@ export function Ai() {
       <FieldRow
         id="ai-address"
         label="Server address"
-        detail={valid ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
+        detail={!refused ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
       >
         <Input
+          ref={addressField}
           id="ai-address"
           placeholder="http://127.0.0.1:11434/v1"
           value={address ?? ai.baseUrl}
-          aria-invalid={!valid}
+          aria-invalid={refused}
           data-unsaved={address === null || address === ai.baseUrl ? undefined : ""}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => {
+            setAddress(event.target.value)
+            setRefused(false)
+          }}
           onBlur={saveAddress}
           onKeyDown={(event) => {
             if (event.key === "Enter") saveAddress()
-            if (event.key === "Escape") setAddress(null)
+            if (event.key !== "Escape") return
+            setAddress(null)
+            setRefused(false)
           }}
           className="font-mono text-meta"
         />

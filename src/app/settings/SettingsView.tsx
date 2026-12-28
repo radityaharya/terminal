@@ -30,7 +30,9 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   const control = useControl()
   const view = useRef<HTMLDivElement>(null)
   // The view itself takes the focus, so the first Tab shows where it is and a click shows no ring.
-  useEffect(() => view.current?.focus(), [])
+  useEffect(() => {
+    if (!view.current?.contains(document.activeElement)) view.current?.focus()
+  }, [])
   useEffect(() => view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [section])
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.
@@ -134,13 +136,20 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
   const [draft, setDraft] = useState<string | null>(null)
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
+  const [tried, setTried] = useState(false)
+  /** A small number may only be the start of a longer one. */
+  const refused = !valid && (tried || number > max)
   const commit = () => {
     if (draft !== null && valid && number !== value) change(number)
     setDraft(null)
   }
-  useLeaving(commit)
+  const finish = () => {
+    if (valid || draft?.trim() === "") commit()
+    else setTried(true)
+  }
+  useLeaving(() => valid && commit())
   return (
-    <Setting label={label} detail={valid ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
+    <Setting label={label} detail={!refused ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
       {(id) => (
         <Input
           id={id}
@@ -149,13 +158,16 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
           max={max}
           step={step}
           value={draft ?? value}
-          aria-invalid={!valid}
+          aria-invalid={refused}
           data-unsaved={draft === null ? undefined : ""}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setTried(false)
+          }}
+          onBlur={finish}
           onKeyDown={(event) => {
             // A number that can't be used stays there with the reason, to be corrected.
-            if (event.key === "Enter" && valid) commit()
+            if (event.key === "Enter") finish()
             if (event.key === "Escape") setDraft(null)
           }}
           // On release, so a held key saves once.
@@ -189,7 +201,14 @@ function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, optio
   )
 }
 
-export const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+export const WEIGHTS = [
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semibold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extra bold" },
+]
 
 /** Comes with the app, so it is there on every computer. */
 const BUNDLED_FONT = "JetBrains Mono"
@@ -270,7 +289,7 @@ function Terminal() {
       <ChoiceSetting
         setting="rightClick"
         label="Right click"
-        detail="Also in programs that use the mouse, where Shift and a right click goes to the program"
+        detail="In programs that use the mouse too. Hold Shift to give them the click."
         options={[
           { value: "paste", label: "Pastes" },
           { value: "menu", label: "Opens a menu" },
@@ -300,6 +319,7 @@ function TabbyImport() {
         <Button
           variant="outline"
           disabled={!found || busy}
+          focusableWhenDisabled={busy}
           onClick={async () => {
             setBusy(true)
             setSkipped(await importFromTabby(control))

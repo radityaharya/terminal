@@ -1,4 +1,4 @@
-import { Plus, RotateCcw, X } from "lucide-react"
+import { Plus, RotateCcw, Undo2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,11 +9,15 @@ import type { Settings } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
 import { cn } from "@/lib/utils"
 import { GroupHeading, rowClass, Toolbar } from "./SettingsView"
+import { withoutChange } from "./undo"
 
 const MAX_PRESSES = 4
 
 /** A first key must not be one that types, or typing would stop working. */
 const canStart = (keys: string) => /^(?:.*(?:Ctrl|Alt|Meta)\+.+|(?:Shift\+)?(?:F\d+|Insert|Home|End|PageUp|PageDown))$/.test(keys)
+
+/** The last change here: where it was made, what was looked for then, and the shortcuts on both sides of it. */
+type Change = { place: ActionId | "first"; query: string; before: Settings["shortcuts"]; after: Settings["shortcuts"] }
 
 export function Shortcuts() {
   const control = useControl()
@@ -27,14 +31,47 @@ export function Shortcuts() {
     setRecording(id)
   }
 
-  const save = (shortcuts: Settings["shortcuts"]) => {
+  const [last, setLast] = useState<Change | null>(null)
+  const undone = last && withoutChange(settings.shortcuts, last.before, last.after)
+  const view = useRef<HTMLDivElement>(null)
+
+  const save = (place: Change["place"], shortcuts: Settings["shortcuts"]) => {
     setRecording(null)
+    setLast({ place, query, before: settings.shortcuts, after: shortcuts })
     void control.changeSettings({ shortcuts }).then((result) => control.report(result))
   }
-  /** The button that was pressed goes away, so the one that stays in its row gets the focus. */
-  const focusAdd = (pressed: HTMLElement) => pressed.closest("[data-action]")?.querySelector<HTMLElement>("[data-add]")?.focus()
+  /** The button that was pressed goes away, so the one that stays in its place gets the focus. */
+  const focusAdd = (place: Change["place"]) => view.current?.querySelector<HTMLElement>(`[data-place="${place}"] [data-add]`)?.focus()
+  const undo = () => {
+    if (!last || !undone) return
+    focusAdd(last.place)
+    setLast(null)
+    void control.changeSettings({ shortcuts: undone }).then((result) => control.report(result))
+  }
+  const undoLatest = useRef(undo)
+  useEffect(() => {
+    undoLatest.current = undo
+  })
+  useEffect(() => {
+    // On the window, because focus may be nowhere. Fields, tools and questions keep the key.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shortcutOf(event) !== "Ctrl+Z" || event.repeat || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest("input, textarea, [data-tool], [role=dialog], [role=alertdialog]")) return
+      event.preventDefault()
+      undoLatest.current()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+  const undoButton = (
+    <Button variant="ghost" size="mini" aria-label="Undo the last shortcut change" title="Undo (Ctrl Z)" onClick={undo}>
+      <Undo2 />
+    </Button>
+  )
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = ACTION_IDS.filter((id) => {
+    // A change may end the match, but its row stays to be undone.
+    if (undone && last.place === id && last.query === query) return true
     const text = `${ACTIONS[id].label} ${keysOf(id, settings).join(" ")}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })
@@ -44,11 +81,11 @@ export function Shortcuts() {
     for (const conflict of conflictsWith(keys, id, settings))
       if (conflict.kind === "same") shortcuts[conflict.action] = keysOf(conflict.action, settings).filter((other) => other !== keys)
     shortcuts[id] = [...new Set([...keysOf(id, settings), keys])]
-    save(shortcuts)
+    save(id, shortcuts)
   }
 
   return (
-    <>
+    <div ref={view}>
       <Toolbar>
         <Input
           value={query}
@@ -63,17 +100,21 @@ export function Shortcuts() {
           onKeyDown={(event) => event.key === "Escape" && setQuery("")}
         />
       </Toolbar>
-      <div data-two-step className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
+      <div data-two-step data-place="first" className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
         <div className="min-w-0 flex-1 basis-60">
           <p className="text-ui">Two-step shortcuts</p>
           <p className="text-caption text-muted-foreground">Pick a first key, and common actions get a second one. You can change each below.</p>
         </div>
         {recording === "first" ? (
-          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save(withTwoStepKeys(keys, settings))} />
+          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
         ) : (
-          <Button variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
-            Pick a first key
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Kept free, so the text beside it never wraps anew. */}
+            <span className="size-mini">{undone && last.place === "first" && undoButton}</span>
+            <Button data-add variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
+              Pick a first key
+            </Button>
+          </div>
         )}
       </div>
       {shown.map((id, index) => (
@@ -81,7 +122,7 @@ export function Shortcuts() {
           {ACTIONS[id].group !== (shown[index - 1] && ACTIONS[shown[index - 1]].group) && (
             <GroupHeading>{(ACTIONS[id] as Action).group}</GroupHeading>
           )}
-          <div data-action={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
+          <div data-place={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center">
             {keysOf(id, settings).map((keys, index, all) => (
@@ -98,9 +139,9 @@ export function Shortcuts() {
                     aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
                     title={`Remove ${keys.replaceAll("+", " ")}`}
                     className="col-start-1 row-start-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
-                    onClick={(event) => {
-                      focusAdd(event.currentTarget)
-                      save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })
+                    onClick={() => {
+                      focusAdd(id)
+                      save(id, { ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })
                     }}
                   >
                     <X />
@@ -109,16 +150,19 @@ export function Shortcuts() {
               </span>
             ))}
             </span>
-            {settings.shortcuts[id] && (
+            {/* Undo takes the place of the reset button, so the keys keep their room. */}
+            {undone && last.place === id ? (
+              undoButton
+            ) : settings.shortcuts[id] && (
               <Button
                 variant="ghost"
                 size="mini"
                 aria-label={`Reset ${ACTIONS[id].label}`}
                 title="Back to the default"
-                onClick={(event) => {
-                  focusAdd(event.currentTarget)
+                onClick={() => {
+                  focusAdd(id)
                   const { [id]: _, ...shortcuts } = settings.shortcuts
-                  save(shortcuts)
+                  save(id, shortcuts)
                 }}
               >
                 <RotateCcw />
@@ -135,7 +179,7 @@ export function Shortcuts() {
         </div>
       ))}
       {shown.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No action matches “{query}”.</p>}
-    </>
+    </div>
   )
 }
 
