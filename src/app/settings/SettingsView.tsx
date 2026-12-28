@@ -37,7 +37,9 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
     const onKeyDown = (event: KeyboardEvent) => {
       const open = document.querySelector("[role=dialog], [role=alertdialog], [role=listbox]")
       const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
-      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool) control.showTerminal()
+      // The first Escape only takes back what is being typed there.
+      const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
+      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing) control.showTerminal()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
@@ -138,9 +140,14 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
           step={step}
           value={draft ?? value}
           aria-invalid={!valid}
+          data-unsaved={draft === null ? undefined : ""}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
-          onKeyDown={(event) => event.key === "Enter" && commit()}
+          onKeyDown={(event) => {
+            // A number that can't be used stays there with the reason, to be corrected.
+            if (event.key === "Enter" && valid) commit()
+            if (event.key === "Escape") setDraft(null)
+          }}
           className="w-28 shrink-0 text-right font-mono text-meta"
         />
       )}
