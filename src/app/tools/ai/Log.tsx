@@ -44,13 +44,26 @@ export function Log<T extends { id: number }>({ owner, items, render, asked, wai
   // Stays at the end while it grows, until the user scrolls up.
   const following = useRef(true)
   const [away, setAway] = useState(false)
+  /** The first entry in view and where it is, to stay there when another width lays the text out anew. */
+  const top = useRef<{ entry: Element; at: number } | null>(null)
+  const width = useRef(0)
+  const note = (at: Element) => {
+    if (at.clientWidth !== width.current) return
+    const edge = at.getBoundingClientRect().top
+    const entry = !following.current && [...at.querySelectorAll("[data-entry]")].find((entry) => entry.getBoundingClientRect().bottom > edge)
+    top.current = entry ? { entry, at: entry.getBoundingClientRect().top - edge } : null
+  }
   useLayoutEffect(() => {
     if (!list.current || !content.current) return
+    width.current = list.current.clientWidth
     const observer = new ResizeObserver(() => {
-      if (!list.current) return
-      const follows = following.current && !isSelecting(list.current)
-      if (follows) list.current.scrollTop = list.current.scrollHeight
-      setAway(!follows && !isAtEnd(list.current))
+      const at = list.current
+      if (!at) return
+      const follows = following.current && !isSelecting(at)
+      if (follows) at.scrollTop = at.scrollHeight
+      else if (at.clientWidth !== width.current && top.current?.entry.isConnected) at.scrollTop += top.current.entry.getBoundingClientRect().top - at.getBoundingClientRect().top - top.current.at
+      width.current = at.clientWidth
+      setAway(!follows && !isAtEnd(at))
     })
     observer.observe(list.current)
     observer.observe(content.current)
@@ -63,14 +76,26 @@ export function Log<T extends { id: number }>({ owner, items, render, asked, wai
       const turn = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0
       const field = event.target instanceof HTMLTextAreaElement ? event.target : null
       const held = event.ctrlKey || event.shiftKey || event.altKey || event.metaKey
-      // A message long enough to scroll keeps these for itself.
-      if (!turn || held || !list.current || (field && field.scrollHeight > field.clientHeight)) return
+      // A message long enough to scroll keeps these for itself, and a search field has its own list.
+      if (!turn || held || !list.current || event.target instanceof HTMLInputElement || (field && field.scrollHeight > field.clientHeight)) return
       event.preventDefault()
       if (turn < 0) following.current = false
       list.current.scrollTop += turn * (list.current.clientHeight - 40)
     }
     tool?.addEventListener("keydown", onKeyDown)
     return () => tool?.removeEventListener("keydown", onKeyDown)
+  }, [])
+  useEffect(() => {
+    const at = list.current
+    const show = (event: Event) => {
+      const entry = at?.querySelector(`[data-entry="${(event as CustomEvent<number>).detail}"]`)
+      if (!entry) return
+      following.current = false
+      setAway(true)
+      entry.scrollIntoView({ block: "center" })
+    }
+    at?.addEventListener("show-entry", show)
+    return () => at?.removeEventListener("show-entry", show)
   }, [])
   const latest = useRef(asked)
   latest.current = asked
@@ -122,6 +147,7 @@ export function Log<T extends { id: number }>({ owner, items, render, asked, wai
         onScroll={({ currentTarget: at }) => {
           if (isAtEnd(at)) following.current = true
           setAway(!following.current)
+          note(at)
         }}
         // Only the user's own scrolling counts: the list also moves when an entry changes its size.
         onWheel={({ currentTarget: at, deltaY }) => {
