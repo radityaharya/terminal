@@ -1,10 +1,12 @@
-import { Activity, Container, Maximize2, Minimize2, Sparkles, PanelsRightBottom, X } from "lucide-react"
-import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useState } from "react"
+import { Activity, Container, Fullscreen, Maximize2, Minimize2, Sparkles, PanelsRightBottom, X } from "lucide-react"
+import { type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
+import { paneIds } from "@/control/layout"
 import { paneToAskAbout, type ToolId } from "@/control/store"
 import { TERMINAL, WIDTHS } from "@/control/widths"
+import { cn } from "@/lib/utils"
 import { useAgentChats, useApp, useAssistant, useControl, useKeys } from "../context"
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
@@ -125,26 +127,71 @@ function keepFocusInTool(event: MouseEvent) {
 
 /** The open tool, in a sheet like the terminal's. */
 export function ToolSheet() {
+  const control = useControl()
   const tool = useApp((state) => state.tool)
   const expanded = useApp((state) => state.toolExpanded)
+  const full = useApp((state) => state.toolFull)
+  const was = useRef(false)
+  const wrote = useRef(false)
+  // Nobody types into a terminal they can't see.
+  useLayoutEffect(() => {
+    const sheet = document.querySelector<HTMLElement>("aside[data-tool]")
+    if (full) {
+      if (!was.current) wrote.current = !!sheet?.contains(document.activeElement)
+      if (sheet && !sheet.contains(document.activeElement)) {
+        const field = [...sheet.querySelectorAll<HTMLElement>("textarea, input")].find((item) => !item.matches(":disabled") && !item.closest("[inert]") && item.checkVisibility())
+        ;(field ?? sheet).focus({ preventScroll: true })
+      }
+    } else if (was.current) control.afterFull(wrote.current && !!sheet?.contains(document.activeElement))
+    was.current = full
+  }, [control, full, tool])
   if (!tool) return null
   const { name, View } = TOOLS[tool]
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (full && event.key === "Escape" && event.target === event.currentTarget) control.showTerminal()
+  }
   return (
-    <Sized expanded={expanded}>
-      <RoomSheet data-tool={tool} aria-label={name} onMouseDown={keepFocusInTool} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+    <Sized expanded={expanded} full={full}>
+      <RoomSheet
+        data-tool={tool}
+        aria-label={name}
+        tabIndex={full ? -1 : undefined}
+        onKeyDown={onKeyDown}
+        onMouseDown={keepFocusInTool}
+        className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background outline-none", full ? "absolute top-0 right-12 bottom-2 left-(--edge) z-20" : "flex-1")}
+      >
         <View />
+        {full && <Waiting />}
       </RoomSheet>
     </Sized>
   )
 }
 
+/** A covered terminal that asks for a password would else wait unnoticed. */
+function Waiting() {
+  const control = useControl()
+  const pane = useApp((state) => {
+    const tab = state.tabs.find((other) => other.id === state.activeTab)
+    return tab && paneIds(tab.root).find((id) => state.panes[id]?.sudo)
+  })
+  return (
+    <div role="status" className={cn("flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption", !pane && "hidden")}>
+      <span className="size-2 shrink-0 rounded-full bg-peach" />
+      <span className="min-w-0 flex-1">The terminal behind this is waiting for a password</span>
+      <Button variant="ghost" size="row" onClick={() => pane && control.focusPane(pane)}>
+        Go to it
+      </Button>
+    </div>
+  )
+}
+
 /** On its own, so a drag of its edge draws nothing inside it again. The rail and the gaps take 48px. */
-function Sized({ expanded, children }: { expanded: boolean; children: ReactNode }) {
+function Sized({ expanded, full, children }: { expanded: boolean; full: boolean; children: ReactNode }) {
   const width = useWidth("toolWidth")
   return (
-    <div style={{ width: expanded ? "60%" : `clamp(${WIDTHS.toolWidth.min}px, ${width}px, 100% - ${TERMINAL + 48}px)` }} className="relative flex shrink-0">
+    <div style={{ width: expanded ? "60%" : `clamp(${WIDTHS.toolWidth.min}px, ${width}px, 100% - ${TERMINAL + 48}px)` }} className={cn("flex shrink-0", !full && "relative")}>
       {children}
-      {!expanded && (
+      {!expanded && !full && (
         <Resizer
           part="toolWidth"
           label="Resize the tool"
@@ -167,7 +214,9 @@ type HeaderProps = { title: string; /** Cut last, when a `name` stands before it
 export function ToolHeader({ title, detail, name, hint = detail, lead, children }: HeaderProps) {
   const control = useControl()
   const expanded = useApp((state) => state.toolExpanded)
+  const full = useApp((state) => state.toolFull)
   const { label } = ACTIONS.toggleToolSize
+  const large = expanded || full
   return (
     <header className="flex h-bar shrink-0 items-center gap-1 border-b pr-2 pl-4">
       <h2 className="text-label">{title}</h2>
@@ -177,8 +226,14 @@ export function ToolHeader({ title, detail, name, hint = detail, lead, children 
         <span className={name ? "shrink-0 whitespace-pre" : "truncate"}>{name ? ` · ${detail}` : detail}</span>
       </span>
       {children}
-      <Button variant="ghost" size="icon" aria-label={label} title={expanded ? "Shrink" : "Expand"} onClick={() => control.toggleToolSize()}>
-        {expanded ? <Minimize2 /> : <Maximize2 />}
+      {/* Left of the others, so that they stay where they are. */}
+      {expanded && !full && (
+        <Button variant="ghost" size="icon" aria-label="Fill the window" title="Fill the window" onClick={() => control.toggleToolFull()}>
+          <Fullscreen />
+        </Button>
+      )}
+      <Button variant="ghost" size="icon" aria-label={label} title={large ? "Shrink" : "Expand"} onClick={() => control.toggleToolSize()}>
+        {large ? <Minimize2 /> : <Maximize2 />}
       </Button>
       <Button variant="ghost" size="icon" aria-label={`Close ${title}`} title="Close" onClick={() => control.closeTool()}>
         <X />

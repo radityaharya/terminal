@@ -166,6 +166,7 @@ function leaveFor(control: Control, id: ActionId) {
 
 /** What other apps call these. */
 const ALSO: Partial<Record<ActionId, string>> = {
+  toggleToolFull: "full screen maximise",
   splitRight: "vertical side by side",
   splitDown: "horizontal below",
   maximizePane: "zoom",

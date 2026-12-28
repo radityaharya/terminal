@@ -352,6 +352,7 @@ export class Control {
   focusTab(id: string): Result {
     const tab = this.tab(id)
     if (!tab) return failed("notFound", "There is no such tab.")
+    this.leaveFull()
     this.recent = [id, ...this.recent.filter((other) => other !== id)]
     this.store.setState((state) => ({
       activeTab: id,
@@ -430,7 +431,7 @@ export class Control {
       activeTab: activeTab === tab.id ? null : activeTab,
       renaming: state.renaming === tab.id ? null : state.renaming,
     }))
-    if (activeTab === tab.id && next.length > 0) this.focusTab(next[Math.min(at, next.length - 1)].id)
+    if (activeTab === tab.id && next.length > 0) this.behindTool(() => this.focusTab(next[Math.min(at, next.length - 1)].id))
     this.scheduleSave()
   }
 
@@ -560,7 +561,7 @@ export class Control {
 
   private sayStillSaving(files: FileRef[]): number {
     const what = files.length === 1 ? `\u2068${fileName(files[0].path)}\u2069` : `${files.length} files`
-    return this.notify(`Still saving ${what}. Nothing closes until that is done.`, "plain", true)
+    return this.notify(`Still saving ${what}. Nothing closes until that is done.`, "plain", { lasting: true })
   }
 
   /* Files */
@@ -1252,7 +1253,7 @@ export class Control {
     this.releasePane(pane)
     const activePane = current.activePane === pane ? (heirOf(current.root, pane) ?? paneIds(root)[0]) : current.activePane
     this.patchTab(current.id, { root, activePane, maximized: null })
-    if (this.store.getState().activeTab === current.id) this.focusTab(current.id)
+    if (this.store.getState().activeTab === current.id) this.behindTool(() => this.focusTab(current.id))
     this.scheduleSave()
     return done()
   }
@@ -1949,6 +1950,8 @@ export class Control {
     const before = shownDraft(state)
     const behind = view.type === "terminal" || view.type === "settings" ? null : settingsPage(state)
     this.store.setState({ view, behind })
+    // The page is where the terminal is, which a tool may cover.
+    if (view.type === "settings") this.leaveFull()
     if (!draft) return
     if (before && !shownDraft({ draft, view, behind })) {
       if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
@@ -2039,6 +2042,8 @@ export class Control {
   closeSearch() {
     const { behind } = this.store.getState()
     if (behind) this.setView(behind)
+    // Nothing was chosen, so a tool that fills the window goes on doing so.
+    else if (this.store.getState().toolFull) this.setView({ type: "terminal" })
     else this.showTerminal()
   }
 
@@ -2053,6 +2058,7 @@ export class Control {
   }
 
   showTerminal() {
+    this.leaveFull()
     this.setView({ type: "terminal" })
     this.focusEngine(this.focusedPane())
   }
@@ -2062,7 +2068,7 @@ export class Control {
   }
 
   closeTool() {
-    this.store.setState({ tool: null })
+    this.store.setState({ tool: null, toolFull: false })
     this.focusEngine(this.focusedPane())
   }
 
@@ -2071,8 +2077,41 @@ export class Control {
     else this.openTool(tool)
   }
 
+  /** Shrinking a tool that fills the window brings it back to the size it had. */
   toggleToolSize() {
-    this.store.setState(({ toolExpanded }) => ({ toolExpanded: !toolExpanded }))
+    this.store.setState(({ toolExpanded, toolFull }) => (toolFull ? { toolFull: false } : { toolExpanded: !toolExpanded }))
+  }
+
+  toggleToolFull() {
+    this.wentBehind = false
+    this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
+  }
+
+  /** Set when something was gone to, so that the keyboard follows there. */
+  private wentBehind = false
+
+  private leaveFull() {
+    if (!this.store.getState().toolFull) return
+    this.wentBehind = true
+    this.store.setState({ toolFull: false })
+  }
+
+  /** What takes the place of something closed isn't gone to, so a tool that fills the window stays. */
+  private behindTool(change: () => void) {
+    const { toolFull } = this.store.getState()
+    const went = this.wentBehind
+    change()
+    this.wentBehind = went
+    this.store.setState({ toolFull })
+  }
+
+  /**
+   * Back to the pane in use, once it can be seen again. One who wrote in the tool before it filled the
+   * window goes on there after shrinking it.
+   */
+  afterFull(wroteInTool: boolean) {
+    if (this.wentBehind || !wroteInTool) this.focusEngine(this.focusedPane())
+    this.wentBehind = false
   }
 
   /** Keeps Docker and the monitor on the machine they show, or lets them follow the pane in use again. */
@@ -2243,22 +2282,31 @@ export class Control {
     return this.attempt(() => this.backend.dockerVault(machine.id))
   }
 
+  /** Names an item of a machine for a notice. A server keeps its name over a new connection. */
+  aboutDocker = (machine: Machine, id: string) => `docker ${machine.name}\n${id}`
+
   dockerStack(machine: Machine, stack: string): Promise<Result<StackParts>> {
     return this.attempt(() => this.backend.dockerStack(machine.id, stack))
   }
 
   /** Removes these parts and no others. Returns those that are still there. */
-  dockerRemoveStack(machine: Machine, stack: string, parts: StackParts, question: Omit<Question, "answer">): Promise<Result<StackLeft[]>> {
-    return this.changeSwarm(machine, `stack ${stack}`, question, () => this.backend.dockerRemoveStack(machine.id, parts))
+  dockerRemoveStack(machine: Machine, stack: string, parts: StackParts, question: Omit<Question, "answer">, leftNote: (left: StackLeft[]) => string): Promise<Result<StackLeft[]>> {
+    return this.changeSwarm(machine, `stack ${stack}`, question, () => this.backend.dockerRemoveStack(machine.id, parts), (left) => (left.length > 0 ? leftNote(left) : null))
   }
 
-  private async changeSwarm<T>(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<T>): Promise<Result<T>> {
+  /** Says itself what went wrong, also what `wrong` finds in an answer. */
+  private async changeSwarm<T>(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<T>, wrong?: (value: T) => string | null): Promise<Result<T>> {
     if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    const about = this.aboutDocker(machine, id)
+    this.tryingAgain(about)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
     const result = await this.attempt(run)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
+    const said = result.ok ? wrong?.(result.value) : null
+    if (said) this.notify(said, "error", { about })
+    this.report(result, about)
     return result
   }
 
@@ -2301,6 +2349,7 @@ export class Control {
     }
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    this.tryingAgain(this.aboutDocker(machine, id))
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
     const result = await this.attempt(() => this.backend.dockerAct(machine.id, kind, action, id))
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
@@ -2412,9 +2461,9 @@ export class Control {
     })
   }
 
-  notify(text: string, tone: Notice["tone"] = "plain", lasting = false): number {
+  notify(text: string, tone: Notice["tone"] = "plain", more: Pick<Notice, "lasting" | "about"> = {}): number {
     const id = ++this.counter
-    this.store.setState({ notice: { id, text, tone, lasting } })
+    this.store.setState({ notice: { id, text, tone, ...more } })
     return id
   }
 
@@ -2423,8 +2472,13 @@ export class Control {
   }
 
   /** Shows a failure the user should know about. */
-  report(result: Result<unknown>) {
-    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error")
+  report(result: Result<unknown>, about?: string) {
+    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error", { about })
+  }
+
+  /** Takes away what an earlier attempt at the same thing said, and no other notice. */
+  private tryingAgain(about: string) {
+    if (this.store.getState().notice?.about === about) this.dismissNotice()
   }
 
   /* Start and end */

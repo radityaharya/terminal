@@ -18,7 +18,6 @@ export function useChange(machine: Machine, changed: () => Promise<unknown>) {
   return async (service: SwarmService, change: ServiceChange) => {
     const result = await control.dockerService(machine, service.id, change, questionFor(change, service, machine.name))
     if (!result.ok && result.error.code === "refused") return false
-    control.report(result)
     await changed()
     return result.ok
   }
@@ -29,7 +28,6 @@ export function useNodeChange(machine: Machine, changed: () => Promise<unknown>)
   return async (swarm: Manager, node: SwarmNode, change: NodeChange) => {
     const result = await control.dockerNode(machine, node.id, change, nodeQuestion(change, node, swarm, machine.name))
     if (!result.ok && result.error.code === "refused") return false
-    control.report(result)
     await changed()
     return result.ok
   }
@@ -54,10 +52,8 @@ export function useStackRemoval(machine: Machine, changed: () => Promise<unknown
       control.report(parts)
       return false
     }
-    const result = await control.dockerRemoveStack(machine, stack, parts.value, stackQuestion(stack, parts.value, machine.name))
+    const result = await control.dockerRemoveStack(machine, stack, parts.value, stackQuestion(stack, parts.value, machine.name), (left) => stackLeftNote(stack, parts.value, left))
     if (!result.ok && result.error.code === "refused") return false
-    control.report(result)
-    if (result.ok && result.value.length > 0) control.notify(stackLeftNote(stack, parts.value, result.value), "error")
     await changed()
     return result.ok
   }

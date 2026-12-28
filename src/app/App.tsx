@@ -32,7 +32,7 @@ function wrapFocus(event: KeyboardEvent<HTMLElement>) {
   // Shift+Tab has no name in WebKitGTK, only a code.
   if (event.code !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return
   const all = [...event.currentTarget.querySelectorAll<HTMLElement>("a[href], button, input, textarea, [tabindex]")].filter(
-    (item) => item.tabIndex >= 0 && !item.matches(":disabled") && item.checkVisibility({ visibilityProperty: true }),
+    (item) => item.tabIndex >= 0 && !item.matches(":disabled") && !item.closest("[inert]") && item.checkVisibility({ visibilityProperty: true }),
   )
   if (event.target !== (event.shiftKey ? all[0] : all.at(-1))) return
   event.preventDefault()
@@ -49,6 +49,7 @@ export function App() {
   const page = useApp(settingsPage)
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
   const toolOpen = useApp((state) => state.tool !== null)
+  const toolFull = useApp((state) => state.toolFull)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
 
   // Before the frame is drawn, so page and terminal change together.
@@ -70,8 +71,9 @@ export function App() {
       {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className={cn("flex min-h-0 flex-1 gap-2 px-2 pb-2", sidebar && (toolOpen ? "min-[1000px]:pl-0" : "pl-0"))}>
+        <main className={cn("relative flex min-h-0 flex-1 gap-2 px-2 pb-2 [--edge:8px]", sidebar && (toolOpen ? "min-[1000px]:pl-0 min-[1000px]:[--edge:0px]" : "pl-0"))}>
           <div
+            inert={toolFull}
             // The sheet takes the terminal's own colour, so no edge shows around the text.
             style={!page && tab ? { background: paper } : undefined}
             className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"

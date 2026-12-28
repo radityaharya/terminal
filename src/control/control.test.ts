@@ -709,6 +709,32 @@ test("Docker stays on the machine it was started on, and never falls back to thi
   expect(control.placeOf(pane).problem).toContain("isn’t connected")
 })
 
+test("a new attempt takes away what the earlier one said, and nothing else", async () => {
+  const { control, store, backend } = await open()
+  const machine = control.placeOf().machine
+  const parts = { services: [], secrets: [], configs: [], networks: [] }
+  const question = { title: "Remove?", detail: "", confirm: "Remove" }
+  let left = [{ kind: "secret", name: "key", reason: "used" }]
+  backend.dockerRemoveStack = async () => left
+  const remove = async (stack: string, answer = true) => {
+    const removing = control.dockerRemoveStack(machine, stack, parts, question, () => `${stack} is still there`)
+    store.getState().question?.answer(answer)
+    await removing
+  }
+  const said = () => store.getState().notice?.text ?? null
+  await remove("grove")
+  expect(said()).toBe("grove is still there")
+  left = []
+  await remove("forest")
+  await remove("grove", false)
+  expect(said()).toBe("grove is still there")
+  await remove("grove")
+  expect(said()).toBeNull()
+  control.notify("Something else")
+  await remove("grove")
+  expect(said()).toBe("Something else")
+})
+
 test("one look at a machine at a time, and none stands in for another", async () => {
   const { control, backend } = await open()
   const asked: (string | null)[] = []
@@ -1753,6 +1779,38 @@ test("closing one file of several asks about its changes only, and the last one 
   await asked("other")
   value(await closing)
   expect(store.getState().panes[pane]).toBeUndefined()
+})
+
+test("a tool goes on filling the window when a tab or pane closes behind it", async () => {
+  const { control, store } = await open()
+  const first = value(control.openTab()).pane
+  const second = value(control.openTab()).pane
+  const split = value(control.splitPane(second, "row")).pane
+  control.openTool("docker")
+  control.toggleToolFull()
+  value(await control.closePane(split, { force: true }))
+  value(await control.closePane(second, { force: true }))
+  expect(store.getState().panes[first]).toBeDefined()
+  expect(store.getState().toolFull).toBe(true)
+})
+
+test("a tool that fills the window makes way for what is gone to", async () => {
+  const { control, store } = await open()
+  control.openTool("docker")
+  const full = () => store.getState().toolFull
+  control.toggleToolFull()
+  control.openCommands()
+  control.closeSearch()
+  expect(full()).toBe(true)
+  control.toggleToolSize()
+  expect([full(), store.getState().toolExpanded]).toEqual([false, false])
+  for (const leave of [() => control.showTerminal(), () => control.openTab(), () => control.openSettings(), () => control.closeTool()]) {
+    control.openTool("docker")
+    control.showTerminal()
+    control.toggleToolFull()
+    leave()
+    expect(full()).toBe(false)
+  }
 })
 
 test("acting on a service asks first, and leaves sudo to a tab of its own", async () => {

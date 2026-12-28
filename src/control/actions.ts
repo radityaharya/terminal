@@ -144,6 +144,7 @@ export const ACTIONS = {
   toggleZellij: { label: "Open or close Zellij", group: "App", keys: ["Ctrl+Shift+K"], run: (control) => control.store.getState().zellijFound && void control.toggleTool("zellij") },
   askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },
   toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
+  toggleToolFull: { label: "Fill the window with the tool, or go back", group: "App", keys: [], run: (control) => control.toggleToolFull() },
   togglePin: { label: "Pin or unpin Docker and the monitor", group: "App", keys: [], run: (control) => control.togglePin() },
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
@@ -211,7 +212,7 @@ export function isUseful(id: ActionId, state: AppState): boolean {
   if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
   if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
-  if (id === "toggleToolSize") return tool !== null
+  if (id === "toggleToolSize" || id === "toggleToolFull") return tool !== null
   if (id === "toggleZellij") return state.zellijFound
   if (id === "togglePin") return pin !== null || ((tool === "docker" || tool === "monitor") && toolPlace(state).problem === null)
   return id !== "toggleSidebar" || settings.tabLayout === "left"
