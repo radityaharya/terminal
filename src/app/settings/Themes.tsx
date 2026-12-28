@@ -238,7 +238,7 @@ function Font({ font }: { font: ThemeFont | null }) {
       {font && (
         <>
           <Setting label="Font">
-            {(id) => <Choice id={id} className="w-72" value={font.family} options={families.map((value) => ({ value, label: value }))} onChange={(family) => change({ family })} />}
+            {(id) => <Choice id={id} className="w-72" search="Find a font" value={font.family} options={families.map((value) => ({ value, label: value }))} onChange={(family) => change({ family })} />}
           </Setting>
           <NumberRow label="Font size" min={6} max={48} step={0.5} value={font.size} onChange={(size) => change({ size })} />
           <Setting label="Text weight">{(id) => <Choice id={id} value={font.weight} options={WEIGHTS} onChange={(weight) => change({ weight })} />}</Setting>

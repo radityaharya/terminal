@@ -207,13 +207,14 @@ type ChoiceProps<K extends keyof Settings> = {
   detail?: string
   options: { value: Settings[K] & (string | number); label: string }[]
   className?: string
+  search?: string
 }
 
-function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, options, className }: ChoiceProps<K>) {
+function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, options, className, search }: ChoiceProps<K>) {
   const [value, change] = useSetting(setting)
   return (
     <Setting label={label} detail={detail}>
-      {(id) => <Choice id={id} value={value as Settings[K] & (string | number)} options={options} className={className} onChange={(next) => change(next as Settings[K])} />}
+      {(id) => <Choice id={id} value={value as Settings[K] & (string | number)} options={options} className={className} search={search} onChange={(next) => change(next as Settings[K])} />}
     </Setting>
   )
 }
@@ -278,7 +279,7 @@ function Appearance() {
         </Setting>
       ) : (
         <>
-          <ChoiceSetting setting="fontFamily" label="Font" detail={absent ? `Not among your monospace fonts. If it isn’t installed, ${BUNDLED_FONT} is used.` : undefined} className="w-72" options={families.map((value) => ({ value, label: value }))} />
+          <ChoiceSetting setting="fontFamily" label="Font" detail={absent ? `Not among your monospace fonts. If it isn’t installed, ${BUNDLED_FONT} is used.` : undefined} className="w-72" search="Find a font" options={families.map((value) => ({ value, label: value }))} />
           <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
           <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
           <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />
