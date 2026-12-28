@@ -348,11 +348,18 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
             {trouble?.code === "vault_gone" ? "Set up again" : "Enter passphrase"}
           </Button>
         ) : remedy ? (
-          <Button onClick={() => show(remedy)}>Replace token</Button>
+          <Button disabled={open === remedy} onClick={() => show(remedy)}>Replace token</Button>
         ) : (
-          <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
-            Sync now
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
+              Sync now
+            </Button>
+            {trouble?.code === "damaged" && (
+              <Button variant="outline" disabled={open === "over"} onClick={() => show("over")}>
+                Start over
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
