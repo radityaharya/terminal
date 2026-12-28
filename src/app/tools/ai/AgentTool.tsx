@@ -1,11 +1,13 @@
 import { Folder, LoaderCircle, Plus, Square } from "lucide-react"
 import { type KeyboardEvent, useState } from "react"
 import { useStore } from "zustand"
+import { useShallow } from "zustand/react/shallow"
 import type { Agent, AgentSession, Item, Problem } from "@/ai/session"
 import { visible } from "@/ai/diff"
-import { atHome, toolWords } from "@/ai/shown"
+import { atHome, inside, toolWords } from "@/ai/shown"
 import { Button } from "@/components/ui/button"
-import { useAgentChats, useControl } from "../../context"
+import { fileName, isOn } from "@/control/files"
+import { useAgentChats, useApp, useControl } from "../../context"
 import { ToolHeader } from "../ToolRail"
 import { AgentComposer } from "./AgentComposer"
 import { AgentStart, useHome } from "./AgentPicker"
@@ -35,6 +37,16 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
   const { items, requests, running, problem, phase, title } = state
   const empty = items.length === 0 && requests.length === 0 && !running
   const [atOpening] = useState(true)
+  const server = useStore(chats.store, (state) => state.server)
+  const unsaved = useApp(
+    useShallow((app) => {
+      const on = chats.filesOn(server)
+      return Object.values(app.panes)
+        .flatMap((pane) => pane.files?.open ?? [])
+        .filter((file) => file.unsaved && isOn(file, on) && inside(file.path, agent.folder))
+        .map((file) => fileName(file.path))
+    }),
+  )
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
     event.preventDefault()
@@ -161,6 +173,11 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
           <p role="status" className="flex shrink-0 items-center justify-center gap-2 px-4 pb-2 text-caption text-muted-foreground">
             <LoaderCircle className="size-3.5 animate-spin" />
             Starting {agent.agent.name}
+          </p>
+        )}
+        {!running && unsaved.length > 0 && (
+          <p role="status" className="shrink-0 px-4 pb-2 text-caption wrap-anywhere">
+            {unsaved.length === 1 ? `${visible(unsaved[0])} isn’t saved.` : `${unsaved.length} files of this folder aren’t saved.`} {agent.agent.name} only reads what is on disk.
           </p>
         )}
         <AgentComposer agent={agent} takesKeys={atOpening} />

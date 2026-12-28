@@ -23,10 +23,10 @@ pub(crate) const WHOLE: u64 = 10 * 1024 * 1024;
 /// How much of such a file.
 pub(crate) const HEAD: u64 = 1024 * 1024;
 /// Larger pictures aren't shown, by their bytes on disk or once unpacked.
-const PICTURE: u64 = 32 * 1024 * 1024;
+pub(crate) const PICTURE: u64 = 32 * 1024 * 1024;
 const PIXELS: u64 = 100_000_000;
 /// A PDF is held whole in memory while it is shown.
-const PDF: u64 = 200 * 1024 * 1024;
+pub(crate) const PDF: u64 = 200 * 1024 * 1024;
 /// The same for one that comes from the network.
 const FETCHED: usize = 10 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -45,7 +45,7 @@ pub enum FileRead {
     Text { text: String, encoding: Encoding, version: String, cut: bool, locked: Option<String> },
     Large { size: f64 },
     /// `data` is Base64.
-    Picture { mime: String, data: String, size: f64 },
+    Picture { mime: String, data: String, size: f64, version: String },
     /// Its bytes are asked for apart. `version` changes when the file does.
     Pdf { size: f64, version: String },
     Binary { size: f64 },
@@ -134,12 +134,8 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
         return Ok(picture(mime, &first, size.max(first.len() as u64)));
     }
     // By its name too, so that a damaged one is called that and not shown as text.
-    if first.starts_with(b"%PDF-") || path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pdf")) {
-        return Ok(if size > PDF {
-            FileRead::Refused { reason: "It is a PDF of more than 200 MB.".into() }
-        } else {
-            FileRead::Pdf { size: size as f64, version: format!("{size}-{}-{}", meta.mtime(), meta.mtime_nsec()) }
-        });
+    if is_pdf(path, &first) {
+        return Ok(pdf_of(size, format!("{size}-{}-{}", meta.mtime(), meta.mtime_nsec())));
     }
     let file = io::Cursor::new(first).chain(file);
     if size > WHOLE && !head {
@@ -172,6 +168,16 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
     })
 }
 
+pub(crate) const TOO_LARGE_PDF: &str = "It is a PDF of more than 200 MB.";
+
+pub(crate) fn is_pdf(path: &Path, first: &[u8]) -> bool {
+    first.starts_with(b"%PDF-") || path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+}
+
+pub(crate) fn pdf_of(size: u64, version: String) -> FileRead {
+    if size > PDF { FileRead::Refused { reason: TOO_LARGE_PDF.into() } } else { FileRead::Pdf { size: size as f64, version } }
+}
+
 /// The bytes of a file that `read` called a PDF.
 pub fn pdf(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |error: io::Error| error.to_string();
@@ -182,12 +188,12 @@ pub fn pdf(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(PDF + 1).read_to_end(&mut bytes).map_err(failed)?;
     if bytes.len() as u64 > PDF {
-        return Err("It is a PDF of more than 200 MB.".into());
+        return Err(TOO_LARGE_PDF.into());
     }
     Ok(bytes)
 }
 
-fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
@@ -230,7 +236,7 @@ fn dimensions(mime: &str, bytes: &[u8]) -> Option<(u64, u64)> {
     }
 }
 
-fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
+pub(crate) fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     let refused = |reason: &str| FileRead::Refused { reason: reason.into() };
     if size > PICTURE {
         return refused("It is a picture of more than 32 MB.");
@@ -238,7 +244,7 @@ fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     if dimensions(mime, bytes).is_some_and(|(width, height)| width.saturating_mul(height) > PIXELS) {
         return refused("It is a picture of more than 100 million pixels.");
     }
-    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64 }
+    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64, version: version_of(bytes) }
 }
 
 /// A picture from the web, which is only asked for after a click.

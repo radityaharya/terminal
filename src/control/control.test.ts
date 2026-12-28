@@ -1211,12 +1211,12 @@ test("a click on a path looks on the machine that the screen is of", async () =>
   expect(asked.length).toBe(1)
 })
 
-test("a PDF is read only from this computer, and takes the zoom keys", async () => {
+test("a PDF of this computer is read from here, and takes the zoom keys", async () => {
   const { control, backend } = await open()
   const asked: string[] = []
   backend.readPdf = async (path: string) => (asked.push(path), new ArrayBuffer(4))
   const { pane, file } = value(control.openFile("/tmp/a.pdf"))
-  expect(value(await control.readPdf(file)).byteLength).toBe(4)
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
   expect(asked).toEqual(["/tmp/a.pdf"])
   const steps: (number | "reset")[] = []
   control.attachView(pane, { focus() {}, reload() {}, selection: () => "", find: () => ({ index: -1, count: 0 }), findCount: () => ({ index: -1, count: 0 }), endFind() {}, zoom: (step: number | "reset") => (steps.push(step), true) })
@@ -1255,9 +1255,11 @@ test("a server's file goes over its connection, is held by it, and goes on over 
     const said = JSON.stringify(["keep", ...machines])
     if (said !== JSON.stringify(calls.findLast((call) => (call as string[])[0] === "keep") ?? ["keep"])) calls.push(JSON.parse(said))
   }
-  backend.readServerFile = async (machine) => {
+  let unchanged = false
+  backend.readServerFile = async (machine, _path, _head, known) => {
     calls.push(["read", machine])
     if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    if (unchanged && known === "v1") return null
     return { type: "text", text: "one", encoding: "utf8", version: "v1", cut: false, locked: null }
   }
   const { pane: login } = value(control.openTab({ profile: "server" }))
@@ -1268,9 +1270,13 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   expect(first.ok).toBe(true)
   expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
   // A picture a server's file names is never looked for on this computer.
-  expect(await control.readBeside(file, "/home/me/photo.png")).toMatchObject({ ok: false, error: { message: "Pictures on a server can’t be shown yet." } })
-  expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
+  backend.readServerPicture = async (machine, path, owner) => (calls.push(["picture", machine, path, owner]), { type: "missing" })
+  expect(await control.readBeside(file, "/home/me/photo.png")).toMatchObject({ ok: true, value: { type: "missing" } })
+  expect(calls.at(-1)).toEqual(["picture", "server-1", "/home/me/photo.png", file])
+  backend.stopServerReads = async (owner) => void calls.push(["stop", owner])
   const ref = () => store.getState().panes[pane].files!.open[0]
+  unchanged = true
+  expect(await control.readFile(file)).toBe(first)
 
   lost = true
   fake.panes.get(login)!.hooks.session({ type: "exited", code: 255, signal: null })
@@ -1285,7 +1291,35 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   expect(store.getState().panes[pane].machine).toBe("server-2")
   expect(calls.at(-1)).toEqual(["keep", "server-2"])
   value(await control.closePane(pane))
+  expect(calls).toContainEqual(["stop", file])
   expect(calls.at(-1)).toEqual(["keep"])
+})
+
+test("a server's PDF is fetched once over its own connection, and dropped with its file", async () => {
+  const { control, fake, backend } = await open()
+  backend.readPdf = async () => {
+    throw new Error("touched this computer's file")
+  }
+  const asked: unknown[] = []
+  let lost = false
+  backend.readServerPdf = async (machine, path, owner) => {
+    if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    asked.push([machine, path, owner])
+    return new ArrayBuffer(4)
+  }
+  backend.stopServerReads = async (owner) => void asked.push(["stop", owner])
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  const { file, pane } = value(control.openFile("/srv/plan.pdf", { from: login }))
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(asked).toEqual([["server-1", "/srv/plan.pdf", file]])
+  lost = true
+  expect((await control.readPdf(file, "2")).ok).toBe(false)
+  expect(control.store.getState().panes[pane].files!.open[0].offline).toBe(true)
+  value(await control.closePane(pane))
+  expect(asked.at(-1)).toEqual(["stop", file])
 })
 
 test("Settings open on the page that was shown last", async () => {

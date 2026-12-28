@@ -158,7 +158,7 @@ path: string, kind: ChangeKind,
  */
 before: string | null, after: string | null, undo: boolean, };
 
-export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "picture", mime: string, data: string, size: number, } | { "type": "pdf", size: number, version: string, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "picture", mime: string, data: string, size: number, version: string, } | { "type": "pdf", size: number, version: string, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
 
 export type FileSave = { "type": "saved", version: string, } | { "type": "changed" } | { "type": "gone" } | { "type": "inPlace", reason: string, } | { "type": "failed", reason: string, };
 

@@ -115,7 +115,12 @@ export interface Backend {
   fetchPicture(url: string): Promise<FileRead>
   /** Which of these names are files on the server, from the folder its shell is in if that is certain. */
   findServerFiles(machine: string, paths: string[]): Promise<(string | null)[]>
-  readServerFile(machine: string, path: string, head: boolean): Promise<FileRead>
+  readServerFile(machine: string, path: string, head: boolean, known: string | null, owner: string): Promise<FileRead | null>
+  /** A picture that the open file `owner` names, from its server. */
+  readServerPicture(machine: string, path: string, owner: string): Promise<FileRead>
+  /** Leaves what the open file `owner` still waits for. */
+  readServerPdf(machine: string, path: string, owner: string): Promise<ArrayBuffer>
+  stopServerReads(owner: string): Promise<void>
   writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Holds these servers' connections for their open files. Only `terminals` keep anything besides. */
   keepServerFiles(machines: string[], terminals: string[]): Promise<void>
@@ -211,7 +216,10 @@ export const tauriBackend: Backend = {
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   fetchPicture: (url) => invoke("fetch_picture", { url }),
   findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
-  readServerFile: (machine, path, head) => invoke("read_server_file", { machine, path, head }),
+  readServerFile: (machine, path, head, known, owner) => invoke("read_server_file", { machine, path, head, known, owner }),
+  readServerPicture: (machine, path, owner) => invoke("read_server_picture", { machine, path, owner }),
+  readServerPdf: (machine, path, owner) => invoke("read_server_pdf", { machine, path, owner }),
+  stopServerReads: (owner) => invoke("stop_server_reads", { owner }),
   writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
   keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),
   doubleClickTime: () => invoke("double_click_time"),

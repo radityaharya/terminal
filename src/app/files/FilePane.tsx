@@ -60,14 +60,12 @@ const Editor = loadable("The editor", () => import("./Editor"))
 const Preview = loadable("The preview", () => import("./Preview"))
 const Pdf = loadable("The PDF viewer", () => import("./Pdf"))
 
-const PICTURES = /\.(png|jpe?g|gif|webp)$/i
-
 /** From this width the header names its views, and from the next there is room for two. */
 const NAMED = 560
 const WIDE = 900
 
 /** Why there is no text to show. */
-function whyNot(read: Result<FileRead>, ref: FileRef | undefined): string | null {
+function whyNot(read: Result<FileRead>): string | null {
   if (!read.ok) return read.error.message
   const file = read.value
   switch (file.type) {
@@ -76,8 +74,6 @@ function whyNot(read: Result<FileRead>, ref: FileRef | undefined): string | null
     case "pdf":
       return null
     case "binary":
-      if (ref && ref.server !== null && PICTURES.test(ref.path)) return "Pictures on a server can’t be shown yet."
-      if (ref && ref.server !== null && /\.pdf$/i.test(ref.path)) return "PDFs on a server can’t be shown yet."
       return `This isn’t text, so it can’t be shown here. ${sizeText(file.size)}.`
     case "large":
       return `This file is ${sizeText(file.size)}. Files over 10 MB open read-only, and only their first 1 MB.`
@@ -253,10 +249,11 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   }
 
   const ending = shown ? endingOf(shown.text) : "\n"
+  const offline = file?.offline && `${file.server} isn’t connected`
   const notes = paged
-    ? ["PDF", sizeText(paged.size)]
+    ? [offline, "PDF", sizeText(paged.size)].filter(Boolean)
     : image
-    ? [image.mime.replace("image/", "").toUpperCase(), picture, sizeText(image.size)].filter(Boolean)
+    ? [offline, image.mime.replace("image/", "").toUpperCase(), picture, sizeText(image.size)].filter(Boolean)
     : shown
     ? [
         file?.offline && `${file.server} isn’t connected${file.unsaved ? ", your changes are kept here" : ""}`,
@@ -415,10 +412,15 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
             />
           ) : image && file ? (
             <Picture key={file.id} mime={image.mime} data={image.data} name={fileName(file.path)} onSize={setPicture} />
+          ) : !read && file && file.server !== null ? (
+            // Only shown once it takes a moment.
+            <p role="status" className="m-auto max-w-full animate-[enter_150ms_ease-out_300ms_both] p-4 text-center font-sans text-ui wrap-anywhere text-muted-foreground">
+              Loading from <bdi>{file.server}</bdi>…
+            </p>
           ) : (
             (read || !file) && (
               <div className="m-auto flex max-h-full max-w-full flex-col items-center gap-2 overflow-y-auto p-4 text-center font-sans text-ui @max-[12rem]:p-2">
-                <p className="max-w-full wrap-anywhere select-text">{read ? whyNot(read, file) : "The files this pane had open couldn’t be read from the last session."}</p>
+                <p className="max-w-full wrap-anywhere select-text">{read ? whyNot(read) : "The files this pane had open couldn’t be read from the last session."}</p>
                 {file?.offline && <Button onClick={reconnect}>Reconnect</Button>}
                 {read?.ok && read.value.type === "large" && <Button onClick={showStart}>Show it</Button>}
               </div>

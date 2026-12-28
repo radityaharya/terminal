@@ -1,7 +1,7 @@
 import { AnnotationMode, getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs"
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"
-import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
 import type { FileRef } from "@/control/files"
 import type { FindResult } from "@/engine/types"
 import { useControl } from "../context"
@@ -49,6 +49,11 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
   const found = useRef(NOTHING)
   const query = useRef("")
   const [state, setState] = useState<"loading" | "shown" | { failed: string }>("loading")
+  const [tries, setTries] = useState(0)
+  // What a lost connection stopped is asked for again once it is back.
+  useEffect(() => {
+    if (!file.offline && typeof state === "object") setTries((tries) => tries + 1)
+  }, [file.offline, file.machine])
 
   const zoom = (step: number | "reset") => {
     const viewer = open.current?.viewer
@@ -132,7 +137,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     events.on("updatefindcontrolstate", count)
 
     void (async () => {
-      const bytes = await control.readPdf(file.id)
+      const bytes = await control.readPdf(file.id, version)
       if (gone.signal.aborted) return
       if (!bytes.ok) return setState({ failed: bytes.error.message })
       try {
@@ -184,7 +189,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       void task?.destroy()
       setState("loading")
     }
-  }, [file.id, version])
+  }, [file.id, version, tries])
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -194,7 +199,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
       {state !== "shown" && (
         <div className="absolute inset-0 flex items-center justify-center p-4 text-center font-sans text-ui">
           <p role="status" className="max-w-full wrap-anywhere select-text">
-            {state === "loading" ? "Opening…" : state.failed}
+            {state !== "loading" ? state.failed : file.server === null ? "Opening…" : `Loading from ${file.server}…`}
           </p>
         </div>
       )}

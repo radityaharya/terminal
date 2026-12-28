@@ -34,6 +34,15 @@ function changed(before: string[], after: string[]): DiffLine[] {
   return lines
 }
 
+/** The first line that differs, counted from 1, as the text is now. */
+export function firstChange(before: string, after: string): number {
+  const old = linesOf(before)
+  const now = linesOf(after)
+  let same = 0
+  while (same < old.length && same < now.length && old[same] === now[same]) same++
+  return Math.min(same, Math.max(0, now.length - 1)) + 1
+}
+
 /** The changed lines with a few around them. */
 export function diffLines(before: string, after: string): { lines: DiffLine[]; added: number; removed: number } {
   const old = linesOf(before)
