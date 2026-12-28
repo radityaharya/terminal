@@ -12,7 +12,7 @@ export const FieldRow = ({ id, label, detail, children }: { id: string; label: s
       {label}
     </label>
     <div className="flex items-center gap-2">{children}</div>
-    <p className="text-caption text-muted-foreground">{detail}</p>
+    <p className="text-caption wrap-anywhere text-muted-foreground">{detail}</p>
   </div>
 )
 

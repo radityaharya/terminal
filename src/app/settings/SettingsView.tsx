@@ -351,7 +351,7 @@ function TabbyImport() {
       {skipped.length > 0 && (
         <div className="py-3 text-ui">
           <p>Not carried over</p>
-          <ul className="mt-1 list-disc pl-4 text-caption text-muted-foreground select-text">
+          <ul className="mt-1 list-disc pl-4 text-caption wrap-anywhere text-muted-foreground select-text">
             {skipped.map((note) => (
               <li key={note}>{note}</li>
             ))}
