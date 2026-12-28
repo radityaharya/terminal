@@ -1,10 +1,13 @@
 //! What the desktop provides: fonts, the clipboard, links and the colour preference.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use gtk::gio::prelude::*;
 use gtk::glib::Variant;
 use gtk::pango::prelude::*;
 use gtk::prelude::*;
-use gtk::{Clipboard, gdk, gio, glib};
+use gtk::{Clipboard, FileChooserAction, FileChooserNative, ResponseType, gdk, gio, glib};
 use tauri::{AppHandle, WebviewWindow};
 use tokio::sync::oneshot;
 
