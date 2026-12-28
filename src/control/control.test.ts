@@ -1674,6 +1674,19 @@ test("closing one file of several asks about its changes only, and the last one 
   expect(store.getState().panes[pane]).toBeUndefined()
 })
 
+test("a tool goes on filling the window when a tab or pane closes behind it", async () => {
+  const { control, store } = await open()
+  const first = value(control.openTab()).pane
+  const second = value(control.openTab()).pane
+  const split = value(control.splitPane(second, "row")).pane
+  control.openTool("docker")
+  control.toggleToolFull()
+  value(await control.closePane(split, { force: true }))
+  value(await control.closePane(second, { force: true }))
+  expect(store.getState().panes[first]).toBeDefined()
+  expect(store.getState().toolFull).toBe(true)
+})
+
 test("a tool that fills the window makes way for what is gone to", async () => {
   const { control, store } = await open()
   control.openTool("docker")

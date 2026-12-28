@@ -419,7 +419,7 @@ export class Control {
       activeTab: activeTab === tab.id ? null : activeTab,
       renaming: state.renaming === tab.id ? null : state.renaming,
     }))
-    if (activeTab === tab.id && next.length > 0) this.focusTab(next[Math.min(at, next.length - 1)].id)
+    if (activeTab === tab.id && next.length > 0) this.behindTool(() => this.focusTab(next[Math.min(at, next.length - 1)].id))
     this.scheduleSave()
   }
 
@@ -1192,10 +1192,7 @@ export class Control {
     this.releasePane(pane)
     const activePane = current.activePane === pane ? (heirOf(current.root, pane) ?? paneIds(root)[0]) : current.activePane
     this.patchTab(current.id, { root, activePane, maximized: null })
-    // One that goes behind a tool isn't gone to.
-    const { toolFull } = this.store.getState()
-    if (this.store.getState().activeTab === current.id) this.focusTab(current.id)
-    this.store.setState({ toolFull })
+    if (this.store.getState().activeTab === current.id) this.behindTool(() => this.focusTab(current.id))
     this.scheduleSave()
     return done()
   }
@@ -2036,6 +2033,15 @@ export class Control {
     if (!this.store.getState().toolFull) return
     this.wentBehind = true
     this.store.setState({ toolFull: false })
+  }
+
+  /** What takes the place of something closed isn't gone to, so a tool that fills the window stays. */
+  private behindTool(change: () => void) {
+    const { toolFull } = this.store.getState()
+    const went = this.wentBehind
+    change()
+    this.wentBehind = went
+    this.store.setState({ toolFull })
   }
 
   /**
