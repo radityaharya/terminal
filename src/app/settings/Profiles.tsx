@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { isSame } from "@/control/merge"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
@@ -243,8 +244,10 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
 type DialogProps = { profile: Profile; groups: string[]; onSave(profile: Profile): void; onCancel(): void }
 
 function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
+  const control = useControl()
   const [draft, setDraft] = useState(profile)
-  const [port, setPort] = useState(profile.target.type === "ssh" ? String(profile.target.port ?? "") : "")
+  const savedPort = profile.target.type === "ssh" ? String(profile.target.port ?? "") : ""
+  const [port, setPort] = useState(savedPort)
   const [tried, setTried] = useState(false)
   const [typedJump, setTypedJump] = useState(NOTHING_TYPED)
   const [jumpRefused, setJumpRefused] = useState(false)
@@ -295,11 +298,19 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     })
   }
 
+  const cancel = async () => {
+    const focused = document.activeElement
+    const changed = !isSame(draft, profile) || port !== savedPort || !isSame(typedJump, NOTHING_TYPED)
+    const question = { title: "Discard your changes?", detail: "What you filled in here isn’t saved.", confirm: "Discard changes", safe: true }
+    if (!changed || (await control.ask(question))) onCancel()
+    else if (focused instanceof HTMLElement) focused.focus()
+  }
+
   const save = useRef(submit)
   save.current = submit
 
   return (
-    <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && onCancel()}>
+    <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && void cancel()}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdropClass} />
         <Dialog.Popup initialFocus={profile.name ? nameField : hostField} className={dialogClass("w-120")}>
@@ -414,7 +425,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
               </div>
             </DialogBody>
             <DialogFooter>
-              <Button variant="outline" onClick={onCancel}>
+              <Button variant="outline" onClick={() => void cancel()}>
                 Cancel
               </Button>
               <Button type="submit">Save profile</Button>
