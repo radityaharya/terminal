@@ -166,9 +166,13 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   )
 }
 
-function endedText(pane: Pane, remote: boolean, name: string, route: string[]): string {
+/** The signal of Ctrl+C, which Cancel sends too. */
+const INTERRUPT = 2
+
+export function endedText(pane: Pane, remote: boolean, name: string, route: string[]): string {
   if (pane.error) return pane.error
   if (remote && pane.connected) return `The connection to ${name} closed.`
+  if (remote && pane.exit?.signal === INTERRUPT) return `Connecting to ${name} was cancelled.`
   // ssh has already printed its reason in the pane.
   if (remote && pane.hops < route.length) return `Couldn’t get through jump host ${pane.hops + 1} of ${route.length}, ${route[pane.hops]}.`
   if (remote && route.length > 0) return `Got through ${route.join(" and ")}, but couldn’t connect to ${name}.`
@@ -188,9 +192,16 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const connecting = `Connecting to ${pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}`
   if (pane.state === "connecting")
     return (
-      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] rounded-sm bg-muted px-3 py-2 text-caption wrap-anywhere text-muted-foreground @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:overflow-y-auto @max-[12rem]:px-2">
-        {connecting}
-      </p>
+      <div
+        role="status"
+        onMouseDown={keepFocus}
+        className="absolute right-4 bottom-3 flex max-w-[calc(100%-32px)] items-center gap-1 rounded-sm bg-muted py-1 pr-1 pl-3 text-caption text-muted-foreground @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:flex-wrap @max-[12rem]:overflow-y-auto @max-[12rem]:pt-2 @max-[12rem]:pb-0 @max-[12rem]:pl-2"
+      >
+        <span className="wrap-anywhere @max-[12rem]:basis-full">{connecting}</span>
+        <div className="sticky bottom-0 ml-auto shrink-0 bg-muted @max-[12rem]:pb-1">
+          <FooterButton variant="ghost" label="Cancel" icon={X} onClick={() => void control.sendKeys(pane.id, ["Ctrl+C"]).then(() => control.focusPane(pane.id))} />
+        </div>
+      </div>
     )
   if (pane.state !== "ended") return null
   const start = pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"
