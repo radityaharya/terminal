@@ -44,12 +44,15 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
-      const { recording } = control.store.getState()
-      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing && !recording) control.showTerminal()
+      const { recording, draft } = control.store.getState()
+      if (event.key !== "Escape" || event.defaultPrevented || open || inTool || typing || recording) return
+      // From a theme being edited it leads back to the list.
+      if (section === "themes" && draft) void control.discardDraft()
+      else control.showTerminal()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
-  }, [control])
+  }, [control, section])
   const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync }[section]
   return (
     <div ref={view} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
