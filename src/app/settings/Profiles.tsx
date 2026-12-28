@@ -374,6 +374,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     if (server.port) setPort(String(server.port))
     if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
   }
+  const nameWhenEmpty = target.type === "ssh" ? target.host.trim() : target.program || "Shell"
   const submit = async () => {
     if (saving) return
     // One that was typed but not added yet belongs to the profile as well.
@@ -384,7 +385,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     })
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
-    const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
+    const name = draft.name.trim() || nameWhenEmpty
     setSaving(true)
     const problem = await onSave({
       ...draft,
@@ -439,7 +440,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                 />
               )}
             </Field>
-            <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
+            <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" placeholder={nameWhenEmpty} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
                 <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? hostProblem : "Or an alias from ~/.ssh/config"}>
