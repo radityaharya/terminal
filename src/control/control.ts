@@ -1117,6 +1117,8 @@ export class Control {
     return this.start(pane)
   }
 
+  private readonly keptWhenFailed = new Set<string>()
+
   private addPane(profile: string | null, cwd: string | null, command: string[] | null = null, machine = HERE, way: string | null = null): string {
     const id = this.nextId("pane")
     const own = profileOf(this.store.getState().settings, profile)
@@ -1530,7 +1532,7 @@ export class Control {
     const login = pane.server !== null && pane.command === null
     if (lost && pane.machine) for (const file of this.filesOn(pane.machine)) this.patchFile(file, { offline: true })
     // What became of its session is said below it.
-    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
+    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT && !this.keptWhenFailed.has(id))
     if (finished) void this.closePane(id, { force: true })
     else this.markUnseen(id)
   }
@@ -2178,6 +2180,8 @@ export class Control {
     // Words of their own, after \`--\`, so that a name is neither an option nor a command.
     const opened = this.openTab({ command: ["sudo", "systemctl", verb, "--", name], title: `${word} ${name} on ${machine.name}`, machine })
     if (!opened.ok) return opened
+    // It stays if the command fails, so that the reason can be read.
+    this.keptWhenFailed.add(opened.value.pane)
     // Over the whole window the tab would be hidden.
     if (this.store.getState().toolExpanded) this.toggleToolSize()
     this.showTerminal()
