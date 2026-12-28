@@ -11,7 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
-import { keepFocus, RenameField, TabEnd, TabList, useTab } from "./tabs"
+import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab } from "./tabs"
 
 export function TopBar() {
   const control = useControl()
@@ -50,11 +50,11 @@ export function TopBar() {
   )
 }
 
-function BarButton({ action, pressed, onClick, children }: { action: ActionId; pressed?: boolean; onClick(): void; children: ReactNode }) {
+function BarButton({ action, title, pressed, onClick, children }: { action: ActionId; title?: string; pressed?: boolean; onClick(): void; children: ReactNode }) {
   const keys = useKeys(action)
   const { label } = ACTIONS[action]
   return (
-    <Button variant="ghost" size="icon" aria-label={label} aria-pressed={pressed} title={keys ? `${label} (${keys})` : label} onClick={onClick} className="relative">
+    <Button variant="ghost" size="icon" aria-label={label} aria-pressed={pressed} title={title ?? (keys ? `${label} (${keys})` : label)} onClick={onClick} className="relative">
       {children}
       <KeyHint action={action} />
     </Button>
@@ -106,6 +106,7 @@ function TabStrip() {
   const [overflow, setOverflow] = useState<Overflow | null>(null)
   const { length } = tabs
   const chosen = useWidth("tabWidth")
+  const newTab = useNewTabTitle()
 
   const measure = useCallback(() => {
     const element = strip.current
@@ -157,7 +158,7 @@ function TabStrip() {
         </TabList>
       </div>
       {overflow && <HiddenTabs count={overflow.after} side="after" onClick={() => move(page, true)} />}
-      <BarButton action="newTab" onClick={() => control.openSwitcher()}>
+      <BarButton action="newTab" title={newTab} onClick={() => control.openSwitcher()}>
         <Plus />
       </BarButton>
     </>

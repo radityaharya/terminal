@@ -7,7 +7,7 @@ import { paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
 import type { ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
-import { useApp, useControl } from "./context"
+import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 
@@ -129,6 +129,12 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
  */
 export function keepFocus(event: MouseEvent) {
   if (!(event.target as HTMLElement).closest("input")) event.preventDefault()
+}
+
+/** The button lets you choose, while the keys open a shell at once. */
+export function useNewTabTitle() {
+  const keys = useKeys("newTab")
+  return `Choose what to open in a new tab${keys ? `. ${keys} opens a shell at once.` : ""}`
 }
 
 /** A tooltip that repeats a name in full view is only in the way. */

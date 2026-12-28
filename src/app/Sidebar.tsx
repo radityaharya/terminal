@@ -11,7 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useTab } from "./tabs"
+import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -19,6 +19,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
   const tabs = useApp((state) => state.tabs)
   const profiles = useApp((state) => state.settings.profiles)
   const settingsOpen = useApp((state) => state.view.type === "settings")
+  const newTab = useNewTabTitle()
   const searchKeys = useKeys("openSwitcher")
   const waiting = useApp((state) => state.pressed !== null)
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
@@ -39,7 +40,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
       <div className="quiet-scrollbar -mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-scroll pb-2 pl-2">
         <Heading>
           Open
-          <Button variant="ghost" size="mini" aria-label="New tab" title="New tab" className="relative" onClick={() => control.openSwitcher()}>
+          <Button variant="ghost" size="mini" aria-label="New tab" title={newTab} className="relative" onClick={() => control.openSwitcher()}>
             <Plus />
             <KeyHint action="newTab" />
           </Button>
