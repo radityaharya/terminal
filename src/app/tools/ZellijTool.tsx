@@ -326,17 +326,20 @@ function Tabs({ group, name }: { group: Group; name: string }) {
               )}
             </span>
             <span className="flex min-w-0 flex-1 flex-wrap font-mono">
-              {tab.panes.map((pane) =>
-                go && group.state!.focuses ? (
-                  <button key={pane.id} type="button" dir="auto" aria-label={`Go to ${label(pane)} in the tab ${named}`} title={`Go to ${label(pane)}`} onClick={() => go({ tab: tab.id, pane: pane.id })} className={cn("py-0.5", press)}>
-                    {label(pane)}
-                  </button>
-                ) : (
-                  <span key={pane.id} dir="auto" title={label(pane)} className="max-w-full truncate px-1 py-0.5">
-                    {label(pane)}
-                  </span>
-                ),
-              )}
+              {tab.panes.map((pane, at) => (
+                <span key={pane.id} className="flex max-w-full items-center">
+                  {at > 0 && <span aria-hidden>·</span>}
+                  {go && group.state!.focuses ? (
+                    <button type="button" dir="auto" aria-label={`Go to ${label(pane)} in the tab ${named}`} title={`Go to ${label(pane)}`} onClick={() => go({ tab: tab.id, pane: pane.id })} className={cn("py-0.5", press)}>
+                      {label(pane)}
+                    </button>
+                  ) : (
+                    <span dir="auto" title={label(pane)} className="truncate px-1 py-0.5">
+                      {label(pane)}
+                    </span>
+                  )}
+                </span>
+              ))}
             </span>
           </li>
         )
@@ -359,6 +362,7 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
   const use = useOf(name)
   const off = busy || group.lost
   const go = useGo(group, name)
+  const attached = useApp((app) => attachedIn(app.panes, group.key, name) !== undefined)
   const tabs = detail?.tabs ?? []
   const at = picked !== null && picked < tabs.length ? picked : Math.max(0, tabs.findIndex((tab) => tab.active))
   const attach = (split: boolean) => {
@@ -376,7 +380,7 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="row" disabled={off || use !== "all"} onClick={() => attach(false)}>
-          {ended ? "Bring back in a tab" : "Attach in a tab"}
+          {attached ? "Go to" : ended ? "Bring back in a tab" : "Attach in a tab"}
         </Button>
         <Button variant="ghost" size="row" disabled={off || use !== "all"} onClick={() => attach(true)}>
           In a split
