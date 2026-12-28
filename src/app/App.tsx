@@ -134,7 +134,8 @@ function QuestionDialog() {
 function QuestionView({ question }: { question: Question }) {
   // Whoever was writing somewhere goes on there. Otherwise the terminal has the keyboard already.
   const [before] = useState(() => document.activeElement)
-  const finalFocus = () => before instanceof HTMLElement && before !== document.body && before.isConnected && !before.closest(".terminal-host") && before
+  // A tool that fills the window takes it in place of the terminal it covers.
+  const finalFocus = () => (before instanceof HTMLElement && before !== document.body && before.isConnected && !before.closest(".terminal-host") ? before : (document.querySelector<HTMLElement>("[data-rest]") ?? false))
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
