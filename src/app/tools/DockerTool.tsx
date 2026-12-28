@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronDown, CirclePlay, CircleStop, Ellipsis, LoaderCircle,
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { busyKey, HERE } from "@/control/store"
-import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
+import type { DockerAction, DockerContainer, DockerKind, DockerState, NodeChange, ServiceChange, SwarmNode, SwarmService } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { EmptyState } from "../EmptyState"
@@ -16,7 +16,7 @@ import { later, MOST, waitAfter } from "./retry"
 import { useRoom } from "./room"
 import { type Leads, type Opened, type SwarmKind, overviewRows, stackServices, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
 import { type Spot, SwarmList, useSwarm, useTasks } from "./SwarmList"
-import { ServiceButtons, serviceItems, ServiceViews, useChange } from "./SwarmService"
+import { NodeButtons, nodeItems, ServiceButtons, serviceItems, ServiceViews, useChange, useNodeChange } from "./SwarmService"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -241,13 +241,36 @@ function Docker(site: Site) {
   const clock = reachable && !swarmProblem && !tasksProblem ? now : null
   const trouble = manager && troubleOf(manager, now)
   const swarmTrouble = swarmProblem ?? tasksProblem ?? (swarm?.type === "broken" ? swarm.error : null)
-  const change = useChange(machine, lookAtSwarm)
+  const changeService = useChange(machine, lookAtSwarm)
+  const changeNode = useNodeChange(machine, lookAtSwarm)
+  /** Something was removed, and with it what may have had the keyboard. */
+  const [removed, setRemoved] = useState(0)
+  const change = async (service: SwarmService, what: ServiceChange) => {
+    const done = await changeService(service, what)
+    if (done && what.type === "remove") left(service.id)
+    return done
+  }
+  const onNode = async (node: SwarmNode, what: NodeChange) => {
+    if (manager && (await changeNode(manager, node, what)) && what === "remove") left(node.id)
+  }
+  const left = (id: string) => {
+    setPath((path) => (path.some((opened) => opened.id === id) ? path.slice(0, path.findIndex((opened) => opened.id === id)) : path))
+    setRemoved((times) => times + 1)
+  }
+  useEffect(() => {
+    // Once the question and the menu have given the keyboard back, which may be to nothing.
+    const frame = requestAnimationFrame(() => {
+      if (removed && document.activeElement === document.body) listColumn.current?.querySelector<HTMLElement>("button[data-row], input")?.focus()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [removed])
   /** Nothing is changed on what can't be read anew. */
   const off = stale || swarmProblem !== null || tasksProblem !== null
   /** A right click on a name of the swarm. `id` is given for a row, which may be a service. */
   const onMenu = (event: MouseEvent, name: string, id?: string) => {
     event.preventDefault()
     const service = manager?.services.find((service) => service.id === id)
+    const node = manager?.nodes.find((node) => node.id === id)
     const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }
     const list = event.currentTarget.closest("[data-rows]")
     const rootward = listColumn.current?.contains(event.currentTarget)
@@ -258,7 +281,12 @@ function Docker(site: Site) {
       setScaling(service.id)
       show({ type: "service", id: service.id }, rootward ? [] : path)
     }
-    const items: MenuItem[] = service && !off ? [{ label: "Scale", disabled: service.mode !== "replicated", run: scale }, ...serviceItems(service, (what) => void change(service, what), off), "divider", copy] : [copy]
+    const items: MenuItem[] =
+      service && !off
+        ? [{ label: "Scale", disabled: service.mode !== "replicated", run: scale }, ...serviceItems(service, (what) => void change(service, what), off), "divider", copy]
+        : node && !off
+          ? [...nodeItems(node, (what) => void onNode(node, what), off), "divider", copy]
+          : [copy]
     setMenu({ x: event.clientX, y: event.clientY, align: "start", views: true, items })
   }
   const onMoreService = ({ currentTarget }: MouseEvent, items: MenuItem[]) => {
@@ -371,6 +399,7 @@ function Docker(site: Site) {
             <bdi>{name}</bdi>
           </span>
           {found && <ServiceButtons key={found.id} machine={machine} service={found} off={off} change={change} focus={scaling === found.id} onMore={onMoreService} />}
+          {node && <NodeButtons machine={machine} node={node} off={off} change={(what) => void onNode(node, what)} onMore={onMoreService} />}
         </div>
         {about.length > 0 && <p className="shrink-0 border-b px-4 py-2 text-caption wrap-anywhere text-muted-foreground select-text">{about.filter(Boolean).join(" · ")}</p>}
       </>

@@ -203,6 +203,8 @@ export type Model = { id: string,
  */
 efforts: Array<string> | null, };
 
+export type NodeChange = "drain" | "activate" | "remove";
+
 export type Palette = { interface: InterfaceColors, terminal: ColorScheme, };
 
 export type PaneSize = { cols: number, rows: number, 
@@ -280,7 +282,7 @@ export type Service = { name: string,
  */
 user: boolean, state: ServiceState, description: string, };
 
-export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
+export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" } | { "type": "remove" };
 
 export type ServiceDetail = { 
 /**
