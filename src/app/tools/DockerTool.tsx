@@ -64,8 +64,8 @@ function useDocker(machine: Machine) {
 }
 
 const OnMachine = createContext(HERE)
-/** Looks at the lists again, and is done once they show. */
-const Refresh = createContext<() => Promise<unknown>>(async () => {})
+/** When the lists shown were read, and a way to read them again. */
+const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
 const heading = (name: string) => (name === HERE.name ? "This computer" : name)
 
 /** Docker on the machine of the pane in use. Another machine starts from the beginning. */
@@ -98,6 +98,7 @@ export default function DockerTool() {
 function Docker({ machine }: { machine: Machine }) {
   const control = useControl()
   const { state, looked, problem, refetch, retry } = useDocker(machine)
+  const look = useMemo(() => ({ looked, refetch }), [looked, refetch])
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
@@ -113,7 +114,7 @@ function Docker({ machine }: { machine: Machine }) {
     else control.showTerminal()
   }
   return (
-    <Refresh value={refetch}>
+    <Look value={look}>
       {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
       <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
         <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
@@ -152,7 +153,7 @@ function Docker({ machine }: { machine: Machine }) {
           </>
         )}
       </div>
-    </Refresh>
+    </Look>
   )
 }
 
@@ -298,19 +299,18 @@ type Act = (kind: DockerKind, action: DockerAction, id: string, name: string) =>
 function Actions({ id, name, direct, items }: { id: string; name: string; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
   const machine = useContext(OnMachine)
-  const refresh = useContext(Refresh)
+  const { looked, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
-  /** Docker is done, but the list still shows how it was. */
-  const [settling, setSettling] = useState(false)
-  const busy = acting || settling
+  /** Docker is done, but the list shows how it was until it was read at this time. */
+  const [settled, setSettled] = useState(0)
+  const busy = acting || looked < settled
   const [menu, setMenu] = useState<MenuPoint | null>(null)
   const act: Act = async (kind, action, target, label) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
     control.report(result)
     if (!result.ok) return
-    setSettling(true)
-    await refresh()
-    setSettling(false)
+    setSettled(Number.POSITIVE_INFINITY)
+    setSettled((await refetch()).dataUpdatedAt)
   }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { right, bottom } = currentTarget.getBoundingClientRect()
