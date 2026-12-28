@@ -50,7 +50,18 @@ export function Shortcuts() {
   return (
     <>
       <Toolbar>
-        <Input value={query} aria-label="Find an action" placeholder="Find an action" onChange={(event) => setQuery(event.target.value)} />
+        <Input
+          value={query}
+          aria-label="Find an action"
+          placeholder="Find an action"
+          data-unsaved={query === "" ? undefined : ""}
+          onChange={(event) => {
+            // Rows come back while typing, and none of them may take the keyboard.
+            setRecorded(null)
+            setQuery(event.target.value)
+          }}
+          onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+        />
       </Toolbar>
       <div data-two-step className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
         <div className="min-w-0 flex-1 basis-60">
@@ -123,7 +134,7 @@ export function Shortcuts() {
           </div>
         </div>
       ))}
-      {shown.length === 0 && <p className="py-5 text-center text-ui text-muted-foreground">No action matches “{query}”.</p>}
+      {shown.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No action matches “{query}”.</p>}
     </>
   )
 }
