@@ -1,6 +1,6 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { CircleAlert, X } from "lucide-react"
-import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
@@ -11,6 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { EmptyState } from "./EmptyState"
 import { KeyHintBar } from "./KeyHints"
 import { loadable } from "./loadable"
+import { placeOfNotice } from "./noticePlace"
 import { Commands, Switcher } from "./Palette"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
@@ -22,6 +23,7 @@ const Settings = loadable("Settings", () => import("./settings/SettingsView"))
 /** Views outside the launch are there before anyone opens them. */
 const PRELOAD_DELAY = 1000
 const NOTICE_TIME = 6000
+const NOTICE_WIDTH = 560
 
 /** At either end of the page the web view hands the focus to the window, and one press lands on nothing. */
 function wrapFocus(event: KeyboardEvent<HTMLElement>) {
@@ -161,7 +163,7 @@ function NoticeView({ notice }: { notice: Notice }) {
   /** It stays while someone points at it or has the keyboard in it. */
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
-  /** An error that had its time over the tabs waits at the foot of the tool rail, where nothing is. */
+  /** An error that had its time over the terminal waits at the foot of the tool rail, where nothing is. */
   const [folded, setFolded] = useState<number | null>(null)
   const [openedByKeys, setOpenedByKeys] = useState(false)
   const isFolded = folded === notice.id
@@ -176,6 +178,39 @@ function NoticeView({ notice }: { notice: Notice }) {
     const timer = setTimeout(pass, NOTICE_TIME)
     return () => clearTimeout(timer)
   }, [control, notice, isFolded, pointed, focused])
+  const bar = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState<ReturnType<typeof placeOfNotice>>(null)
+  useLayoutEffect(() => {
+    if (isFolded) return
+    let frame = 0
+    const update = () => {
+      frame = 0
+      if (!bar.current) return
+      const { offsetHeight } = bar.current
+      setPlace((last) => {
+        const next = placeOfNotice(offsetHeight, control.focusedPane(), last?.top)
+        return next?.top === last?.top && next?.left === last?.left && next?.width === last?.width ? last : next
+      })
+    }
+    const queue = () => {
+      frame ||= requestAnimationFrame(update)
+    }
+    update()
+    const sizes = new ResizeObserver(queue)
+    if (bar.current) sizes.observe(bar.current)
+    const main = document.querySelector("main")
+    if (main?.firstElementChild) sizes.observe(main.firstElementChild)
+    // The cursor moves by the style of the terminal's input.
+    const changes = new MutationObserver(queue)
+    if (main) changes.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ["style"] })
+    document.addEventListener("focusin", queue)
+    return () => {
+      cancelAnimationFrame(frame)
+      sizes.disconnect()
+      changes.disconnect()
+      document.removeEventListener("focusin", queue)
+    }
+  }, [control, notice, isFolded])
   if (isFolded) {
     const unfold = ({ currentTarget }: { currentTarget: Element }) => {
       setOpenedByKeys(document.activeElement === currentTarget)
@@ -200,11 +235,12 @@ function NoticeView({ notice }: { notice: Notice }) {
       onPointerLeave={() => setPointed(false)}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      // Two lines fit in the bar at the top, so no text of the terminal is covered, nor a field. The window's buttons stay free.
-      className="group fixed top-1 left-1/2 z-50 flex min-h-10 w-max max-w-[min(720px,calc(100vw-240px))] -translate-x-1/2 animate-enter items-center gap-2 rounded-xl bg-card py-0.5 pr-2 pl-4 text-ui shadow-float"
+      ref={bar}
+      style={place ? { top: place.top, left: place.left, maxWidth: Math.min(place.width, NOTICE_WIDTH) } : undefined}
+      className="fixed z-50 flex w-max -translate-x-1/2 animate-enter items-start gap-2 rounded-xl bg-card py-1 pr-1 pl-4 text-ui shadow-float"
     >
-      {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
-      <span className="line-clamp-2 min-w-0 select-text wrap-anywhere group-hover:line-clamp-none group-has-[:focus-visible]:line-clamp-none">{notice.text}</span>
+      {notice.tone === "error" && <span className="mt-3 size-2 shrink-0 rounded-full bg-peach" />}
+      <span className="max-h-40 min-w-0 overflow-y-auto py-1.5 select-text wrap-anywhere">{notice.text}</span>
       <Button variant="ghost" size="icon" autoFocus={openedByKeys} aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
