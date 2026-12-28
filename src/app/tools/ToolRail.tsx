@@ -9,6 +9,7 @@ import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
 import { Resizer, roomFor, useWidth } from "../Resizer"
 import { keepFocus } from "../tabs"
+import { RoomSheet } from "./room"
 
 const AiTool = loadable("The AI sidebar", () => import("./AiTool"))
 const DockerTool = loadable("Docker", () => import("./DockerTool"))
@@ -96,9 +97,9 @@ export function ToolSheet() {
   const { name, View } = TOOLS[tool]
   return (
     <Sized expanded={expanded}>
-      <aside data-tool={tool} aria-label={name} onMouseDown={keepFocusInTool} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+      <RoomSheet data-tool={tool} aria-label={name} onMouseDown={keepFocusInTool} className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
         <View />
-      </aside>
+      </RoomSheet>
     </Sized>
   )
 }
