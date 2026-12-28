@@ -293,7 +293,11 @@ export class Control {
 
   async reopenTab(): Promise<Result> {
     const saved = this.closed.pop()
-    if (!saved) return failed("notFound", "No tab was closed yet.")
+    if (!saved) {
+      const reason = "There is no closed tab to reopen."
+      this.notify(reason, "plain", "top")
+      return failed("notFound", reason)
+    }
     const tab = this.restoreTab(saved)
     this.moveTab(tab, saved.at)
     return this.focusTab(tab)
