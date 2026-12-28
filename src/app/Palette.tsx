@@ -7,7 +7,7 @@ import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runA
 import type { Control } from "@/control/control"
 import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
-import { paneTitle, profileOf, tabTitle } from "@/control/store"
+import { type AppState, paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
@@ -22,6 +22,8 @@ type Item = Findable & {
   keys?: string
   /** What the keys do with it, shown while it is the current one. */
   hint?: string
+  /** Why it can’t be chosen now. */
+  unavailable?: string
   run(split: boolean, query: string): void
 }
 
@@ -126,6 +128,13 @@ const ALSO: Partial<Record<ActionId, string>> = {
   resetZoom: "normal font size",
 }
 
+/** Why an action that is listed would do nothing now. */
+function reasonAgainst(id: ActionId, { tabs, activeTab }: AppState): string | undefined {
+  const at = tabs.findIndex((tab) => tab.id === activeTab)
+  if (id === "moveTabLeft" && at === 0) return "This is already the first tab."
+  if (id === "moveTabRight" && at === tabs.length - 1) return "This is already the last tab."
+}
+
 /** The commands last chosen here, the newest first. They last until the app closes. */
 let lastUsed: string[] = []
 const LAST_USED = 3
@@ -138,8 +147,11 @@ export function Commands() {
     () => [
       ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState()) && canRun(id, control.store.getState())).map((id): Item => {
         const action: Action = ACTIONS[id]
+        const unavailable = reasonAgainst(id, control.store.getState())
         return {
           id,
+          unavailable,
+          hint: unavailable,
           group: action.group,
           label: action.label,
           terms: ALSO[id],
@@ -241,7 +253,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }, [control, before])
 
   const run = (item: Item | undefined, split: boolean) => {
-    if (!item) return
+    if (!item || item.unavailable) return
     chosen.current = true
     item.run(split, query)
   }
@@ -334,6 +346,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   id={`${id}-${index}`}
                   role="option"
                   aria-selected={index === current}
+                  aria-disabled={item.unavailable !== undefined || undefined}
                   // The web view also reports a move when the list scrolls under a pointer at rest.
                   onPointerMove={({ clientX, clientY }) => {
                     const last = pointer.current
@@ -341,7 +354,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                     if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
                   }}
                   onClick={(event) => run(item, event.ctrlKey)}
-                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
+                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover", item.unavailable && "text-muted-foreground")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
                   <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
