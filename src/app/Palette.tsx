@@ -8,6 +8,7 @@ import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
 import { describeTab, type Findable, filterItems } from "./filter"
+import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
 
@@ -94,7 +95,7 @@ export function Commands() {
   const defaultTheme = useApp((state) => state.defaultTheme)
   const items = useMemo(
     () => [
-      ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState())).map((id): Item => {
+      ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState()) && canRun(id, control.store.getState())).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,

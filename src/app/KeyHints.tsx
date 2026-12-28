@@ -36,8 +36,8 @@ export function KeyHint({ action }: { action: ActionId }) {
 
 const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ?? 0)
 
-/** Whether the key would do something now. */
-function canRun(action: ActionId, state: AppState): boolean {
+/** Whether the action would do something now. */
+export function canRun(action: ActionId, state: AppState): boolean {
   const { group } = ACTIONS[action] as Action
   if (action === "askWhy") return isFailure(state.panes[state.tabs.find((tab) => tab.id === state.activeTab)?.activePane ?? ""]?.lastCode ?? null)
   if (action === "closeTab" || action === "renameTab") return state.tabs.length > 0
