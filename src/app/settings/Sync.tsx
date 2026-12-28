@@ -206,7 +206,7 @@ function KnownPassphrase({ busy, error, onCancel, onDone }: PassphraseProps) {
   )
 }
 
-function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: PassphraseProps & { confirm: string; dangerous?: boolean }) {
+function NewPassphrase({ busy, error, onCancel, onDone, confirm, inItem, dangerous }: PassphraseProps & { confirm: string; /** The button that opened it cancels it too. */ inItem?: boolean; dangerous?: boolean }) {
   const control = useControl()
   const [passphrase, setPassphrase] = useState("")
   const [again, setAgain] = useState("")
@@ -263,9 +263,11 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
         <Button type="submit" variant={dangerous ? "destructive" : "default"} disabled={!ready} focusableWhenDisabled={busy}>
           {busy ? "Working…" : confirm}
         </Button>
-        <Button variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+        {!inItem && (
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </Actions>
     </form>
   )
@@ -373,13 +375,13 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
         {open === "token" && <Token onDone={close} />}
       </Item>
       <Item label="Passphrase" detail="Changing it doesn’t lock out someone who knew the old one. Starting over does." button={open === "passphrase" ? "Cancel" : "Change"} onClick={() => toggle("passphrase")}>
-        {open === "passphrase" && <NewPassphrase confirm="Change passphrase" busy={busy} error={error} onCancel={close} onDone={(passphrase) => void changePassphrase(passphrase)} />}
+        {open === "passphrase" && <NewPassphrase inItem confirm="Change passphrase" busy={busy} error={error} onCancel={close} onDone={(passphrase) => void changePassphrase(passphrase)} />}
       </Item>
 
       <GroupHeading>Stop</GroupHeading>
       <Item label="Turn off on this computer" detail="Forgets the bucket here. Nothing is deleted, here or there." button="Turn off" onClick={() => void turnOff()} />
       <Item label="Start over" detail="Replaces the synced data with what is on this computer. Other devices have to join again." button={open === "over" ? "Cancel" : "Start over"} onClick={() => toggle("over")}>
-        {open === "over" && <NewPassphrase confirm="Start over" dangerous busy={busy} error={error} onCancel={close} onDone={(passphrase) => void startOver(passphrase)} />}
+        {open === "over" && <NewPassphrase inItem confirm="Start over" dangerous busy={busy} error={error} onCancel={close} onDone={(passphrase) => void startOver(passphrase)} />}
       </Item>
     </>
   )
