@@ -74,10 +74,20 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
 
   if (open) return <Report key={serviceKey(open)} machine={machine} lost={lost} service={open} takeFocus={keyed.current} onClose={() => onOpen(null)} troubled={troubled} busy={acting.has(serviceKey(open))} onAct={act} />
 
+  const menuUnder = (row: Element, service: Service) => {
+    const { left, bottom } = row.getBoundingClientRect()
+    setMenu({ x: left + 16, y: bottom, service })
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
     const rows = [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])]
     const here = rows.indexOf(event.target as HTMLElement)
+    if (here >= 0 && (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))) {
+      event.preventDefault()
+      menuUnder(rows[here]!, shown[here]!)
+      return
+    }
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
     const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: rows.length - 1, PageDown: here + 10, PageUp: here - 10 }[event.key]
     if (here < 0 || to === undefined) return
     event.preventDefault()
@@ -119,11 +129,10 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
               data-service={serviceKey(service)}
               tabIndex={index === at ? 0 : -1}
               title={`${service.name}${service.description ? `\n${service.description}` : ""}`}
-              // Also what the Menu key and Shift+F10 send.
               onContextMenu={(event) => {
                 event.preventDefault()
-                const { left, bottom } = event.currentTarget.getBoundingClientRect()
-                setMenu({ ...(event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: left + 16, y: bottom }), service })
+                if (event.clientX || event.clientY) setMenu({ x: event.clientX, y: event.clientY, service })
+                else menuUnder(event.currentTarget, service)
               }}
               onClick={(event) => {
                 // A click by the keyboard counts no clicks.
@@ -240,7 +249,7 @@ function Report({ machine, lost, service, takeFocus, onClose, troubled, busy, on
         )
       ) : (
         <>
-          <dl data-details className="corner-scrollbar grid max-h-2/5 shrink-0 grid-cols-[auto_1fr] gap-x-3 overflow-y-auto border-b px-4 py-2 text-caption select-text">
+          <dl data-details className="corner-scrollbar grid max-h-2/5 min-h-0 grid-cols-[auto_1fr] gap-x-3 overflow-y-auto border-b px-4 py-2 text-caption select-text">
             {detailRows(value.details, sizeOf).map(({ label, value }) => (
               <div key={label} className="contents">
                 <dt className="text-muted-foreground">{label}</dt>
@@ -257,7 +266,7 @@ function Report({ machine, lost, service, takeFocus, onClose, troubled, busy, on
             aria-live="off"
             tabIndex={0}
             onScroll={({ currentTarget: at }) => (following.current = at.scrollHeight - at.scrollTop - at.clientHeight < 18)}
-            className="corner-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="corner-scrollbar min-h-20 flex-1 overflow-y-auto px-4 py-2 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             {value.lines.map(({ text, left }, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: lines have no name of their own.
