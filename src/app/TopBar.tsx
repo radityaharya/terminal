@@ -11,12 +11,14 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
-import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
+import { keepFocus, RenameField, renamingClass, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 export function TopBar() {
   const control = useControl()
   const layout = useApp((state) => state.settings.tabLayout)
   const settingsOpen = useApp((state) => settingsPage(state) !== null)
+  const sidebar = useApp((state) => state.settings.sidebar)
+  const toolOpen = useApp((state) => state.tool !== null)
   return (
     <header data-tauri-drag-region onMouseDown={keepFocus} className="flex h-bar shrink-0 items-center gap-1 px-2">
       {layout === "top" ? (
@@ -31,8 +33,9 @@ export function TopBar() {
       )}
       <div data-tauri-drag-region className="h-full min-w-7 flex-1" />
       <HiddenPanes />
-      {layout === "top" && (
-        <>
+      {/* The sidebar has these too, unless it is off or gives way to a tool in a small window. */}
+      {(layout === "top" || !sidebar || toolOpen) && (
+        <div className={cn("flex gap-1", layout === "left" && sidebar && "min-[1000px]:hidden")}>
           <BarButton action="openSwitcher" onClick={() => control.openSwitcher()}>
             <Search />
           </BarButton>
@@ -43,7 +46,7 @@ export function TopBar() {
           >
             <Settings2 />
           </BarButton>
-        </>
+        </div>
       )}
       <WindowButtons />
     </header>
@@ -91,7 +94,7 @@ function CurrentTitle() {
   })
   if (renaming && tab)
     return (
-      <div className="flex w-56 min-w-0">
+      <div className={cn("flex h-8 w-56 min-w-0 rounded-sm text-label", renamingClass)}>
         <RenameField tab={tab} title={title} />
       </div>
     )
@@ -207,12 +210,12 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
       data-tab={tab.id}
       style={width === undefined ? { width: chosen, minWidth: leastTab(chosen) } : { width, flexShrink: 0 }}
       className={cn(
-        "group relative flex h-8 shrink items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
-        current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
+        "group relative flex h-8 shrink items-center rounded-sm text-label transition-colors",
+        renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-input" : "text-muted-foreground hover:bg-hover",
       )}
     >
       {renaming ? (
-        <RenameField tab={tab.id} title={title} />
+        <RenameField tab={tab.id} title={title} glyph={glyph} />
       ) : (
         <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
           {glyph}
@@ -221,7 +224,7 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
           </span>
         </button>
       )}
-      <TabEnd tab={tab.id} title={title} index={index} panes={panes} />
+      {!renaming && <TabEnd tab={tab.id} title={title} index={index} panes={panes} />}
       <Resizer
         part="tabWidth"
         label="Resize tabs"

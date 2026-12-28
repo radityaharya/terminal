@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { routeOf } from "@/control/store"
 import type { Jump, Settings } from "@/ipc/bindings"
-import { copyName, formatAddress, parseAddress, parseServer, withTypedJump } from "./profiles"
+import { copyName, formatAddress, nameFromHost, parseAddress, parseServer, withTypedJump } from "./profiles"
 
 test("addresses are read and written the same way", () => {
   for (const text of ["host", "me@host", "me@host:2222", "me@[::1]:22", "fe80::1"]) {
@@ -54,4 +54,9 @@ test("a pasted ssh command fills in the server", () => {
   })
   for (const text of ["", "ssh web uptime", "ssh -p x web", "ssh -p", "ssh -i 'my key' web", "ssh -J a;b web", "my server"]) expect(parseServer(text)).toBeNull()
   for (const [text, unknown] of [["ssh -A web", "-A"], ["ssh -p 22 web -L 80:db:80", "-L"], ["ssh -oPort=22 web", "-o"]]) expect(parseServer(text)).toEqual({ unknown })
+})
+
+test("a server is named after its host, never after a command that can't be used", () => {
+  for (const text of ["web", " web ", "me@web:2222", "ssh -p 2222 me@web"]) expect(nameFromHost(text)).toBe("web")
+  for (const text of ["", "ssh -A me@web", "ssh web uptime", "my server"]) expect(nameFromHost(text)).toBe("")
 })
