@@ -1,5 +1,5 @@
 import { Files, Save, Search } from "lucide-react"
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from "react"
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Control } from "@/control/control"
 import { fileName, folderOf, frontFile, type FileRef } from "@/control/files"
@@ -124,6 +124,11 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
       }),
     [control, id],
   )
+  // Another file takes the keyboard over from the editor that goes with the one before.
+  useLayoutEffect(() => {
+    const at = document.activeElement
+    if (control.focusedPane() === id && (at === document.body || body.current?.contains(at))) giveKeyboard()
+  }, [file?.id])
   // Another program may have changed it while the window was away.
   useEffect(() => {
     const look = () => readAgain.current()
