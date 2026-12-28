@@ -2152,8 +2152,8 @@ export class Control {
   }
 
   /** A service and the end of its log, which may hold secrets: for the screen only. */
-  serviceReport({ id }: Machine, name: string, user: boolean): Promise<Result<ServiceReport>> {
-    return this.attempt(() => this.backend.serviceReport(id, name, user))
+  serviceReport({ id }: Machine, name: string, user: boolean, after: string | null = null): Promise<Result<ServiceReport>> {
+    return this.attempt(() => this.backend.serviceReport(id, name, user, after))
   }
 
   dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {

@@ -175,7 +175,7 @@ export interface Backend {
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
   serviceList(machine: string | null, all: boolean): Promise<Service[] | null>
-  serviceReport(machine: string | null, name: string, user: boolean): Promise<ServiceReport>
+  serviceReport(machine: string | null, name: string, user: boolean, after: string | null): Promise<ServiceReport>
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
@@ -270,7 +270,7 @@ export const tauriBackend: Backend = {
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   serviceList: (machine, all) => invoke("service_list", { machine, all }),
-  serviceReport: (machine, name, user) => invoke("service_report", { machine, name, user }),
+  serviceReport: (machine, name, user, after) => invoke("service_report", { machine, name, user, after }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),

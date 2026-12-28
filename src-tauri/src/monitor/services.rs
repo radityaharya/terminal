@@ -13,6 +13,9 @@ use crate::share::{Connection, Shares, run_on};
 /// Lines of a log, and bytes of each.
 const LINES: usize = 500;
 const LONGEST: usize = 2000;
+/// Bytes of a log, and of the details, that one answer may hold. The server cuts it, so no more is sent.
+const MOST_LOG: usize = 64 * 1024;
+const MOST_DETAILS: usize = 16 * 1024;
 /// The user's own services are asked of their manager, which a connection without a login session has to be told of.
 const START: &str = r#"exec 2>/dev/null; export LC_ALL=C.UTF-8 SYSTEMD_COLORS=0; [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR=/run/user/$(id -u); "#;
 const DETAILS: &str = "Description,ActiveState,SubState,UnitFileState,MainPID,MemoryCurrent,NRestarts,StateChangeTimestamp,Result,FragmentPath";
@@ -52,8 +55,13 @@ pub struct ServiceReport {
     /// As it is now, unless systemd didn't say.
     state: Option<ServiceState>,
     details: Vec<ServiceDetail>,
+    /// Only what came after the cursor that was asked from.
     log: Vec<String>,
-    /// The user may not read all of it.
+    /// Where to ask from next, unless nothing was there.
+    cursor: Option<String>,
+    /// Lines between the cursor and these were left out.
+    cut: bool,
+    /// The user may not read all of it. Only said when asked without a cursor.
     denied: bool,
 }
 
@@ -113,22 +121,36 @@ fn parse_list(output: &[u8]) -> Result<Option<Vec<Service>>, String> {
     Ok(answered.then_some(found))
 }
 
-fn report_script(name: &str, user: bool) -> String {
+/// As journalctl writes one.
+fn is_cursor(cursor: &str) -> bool {
+    cursor.len() <= 256 && !cursor.is_empty() && cursor.chars().all(|char| char.is_ascii_alphanumeric() || char == '=' || char == ';')
+}
+
+fn report_script(name: &str, user: bool, after: Option<&str>) -> String {
     let scope = if user { "--user" } else { "--system" };
+    // With a cursor, `-n` would give the oldest after it, so `tail` takes the newest: one line more than is
+    // kept, so that it shows when something was left out, and the line with the cursor.
+    let (from, newest) = match after {
+        Some(cursor) => (format!(r#"--after-cursor="{cursor}""#), format!("tail -n {} | ", LINES + 2)),
+        None => (format!("-n {LINES}"), String::new()),
+    };
+    // journalctl says by itself that it may not show everything.
+    let hint = if after.is_some() { String::new() } else { format!(r#"echo "@rh hint"; journalctl {scope} -n 0 --no-pager 2>&1 | head -c 4096; "#) };
     [
         START,
-        &format!(r#"echo "@rh details"; systemctl {scope} show --no-pager --property={DETAILS} -- "{name}"; "#),
-        // journalctl says by itself that it may not show everything.
-        &format!(r#"echo "@rh hint"; journalctl {scope} -n 0 --no-pager 2>&1; "#),
-        &format!(r#"echo "@rh log"; journalctl {scope} --unit="{name}" -n {LINES} --no-pager -q --output=short-iso | cut -b 1-{LONGEST}; echo "@rh end""#),
+        &format!(r#"echo "@rh details"; systemctl {scope} show --no-pager --property={DETAILS} -- "{name}" | head -c {MOST_DETAILS}; echo; "#),
+        &hint,
+        // The end is what is kept, where the newest lines and the cursor are. One byte more tells that it was cut.
+        &format!(r#"echo "@rh log"; journalctl {scope} --unit="{name}" {from} --show-cursor --no-pager -q --output=short-iso | {newest}cut -b 1-{LONGEST} | tail -c {}; echo "@rh end""#, MOST_LOG + 1),
     ]
     .concat()
 }
 
-fn parse_report(output: &[u8]) -> Result<ServiceReport, String> {
+fn parse_report(output: &[u8], after: Option<&str>) -> Result<ServiceReport, String> {
     let text = String::from_utf8_lossy(output);
     let mut part = "";
-    let mut report = ServiceReport { state: None, details: Vec::new(), log: Vec::new(), denied: false };
+    let mut report = ServiceReport { state: None, details: Vec::new(), log: Vec::new(), cursor: None, cut: false, denied: false };
+    let mut bytes = 0;
     for line in text.lines() {
         // A line of the log starts with its time, or with spaces when a message goes on.
         if let Some(next) = line.strip_prefix("@rh ") {
@@ -142,12 +164,26 @@ fn parse_report(output: &[u8]) -> Result<ServiceReport, String> {
                 }
             }
             "hint" => report.denied |= line.contains("insufficient permissions") || line.contains("not seeing messages"),
-            "log" => report.log.push(line.to_owned()),
+            "log" => {
+                bytes += line.len() + 1;
+                match line.strip_prefix("-- cursor: ") {
+                    Some(cursor) => report.cursor = is_cursor(cursor).then(|| cursor.to_owned()),
+                    None => report.log.push(line.to_owned()),
+                }
+            }
             _ => {}
         }
     }
     if part != "end" {
         return Err("The monitor couldn’t read this service.".into());
+    }
+    if bytes > MOST_LOG {
+        // Its beginning was cut away.
+        report.log.drain(..report.log.len().min(1));
+        report.cut = true;
+    } else if report.log.len() > LINES {
+        report.log.drain(..report.log.len() - LINES);
+        report.cut = true;
     }
     let said = |name: &str| report.details.iter().find(|detail| detail.name == name).map(|detail| detail.value.as_str());
     report.state = said("ActiveState").map(|active| state(active, said("SubState").unwrap_or_default()));
@@ -170,12 +206,15 @@ pub async fn service_list(shares: State<'_, Shares>, machine: Option<String>, al
 }
 
 #[tauri::command]
-pub async fn service_report(shares: State<'_, Shares>, machine: Option<String>, name: String, user: bool) -> Result<ServiceReport, String> {
+pub async fn service_report(shares: State<'_, Shares>, machine: Option<String>, name: String, user: bool, after: Option<String>) -> Result<ServiceReport, String> {
+    if after.as_deref().is_some_and(|cursor| !is_cursor(cursor)) {
+        return Err("The monitor couldn’t read this service.".into());
+    }
     if !is_service(&name) {
         return Err("That isn’t a service.".into());
     }
     let server = machine.map(|id| shares.find(&id)).transpose()?;
-    spawn_blocking(move || parse_report(&run(server.as_deref(), &report_script(&name, user))?)).await.map_err(|error| error.to_string())?
+    spawn_blocking(move || parse_report(&run(server.as_deref(), &report_script(&name, user, after.as_deref()))?, after.as_deref())).await.map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -193,7 +232,7 @@ mod tests {
         for name in ["web", "-web.service", "a b.service", "a;reboot.service", "$(x).service", "a\".service", "a`b`.service", r"a\\.service", "a'.service", "a!.service", "a\n.service"] {
             assert!(!is_service(name), "{name}");
         }
-        for script in [list_script(true), list_script(false), report_script(r"a\x2db.service", true)] {
+        for script in [list_script(true), list_script(false), report_script(r"a\x2db.service", true, None), report_script("a.service", false, Some("s=a1;i=2"))] {
             assert!(!script.contains(['\'', '\n', '!']) && !script.contains(r"\\"), "{script}");
         }
     }
@@ -225,22 +264,45 @@ mod tests {
         assert!(parse_list(b"@rh system\n").is_err());
     }
 
+    fn parse_report_first(output: &[u8]) -> Result<ServiceReport, String> {
+        parse_report(output, None)
+    }
+
+    #[test]
+    fn a_later_look_gets_what_is_new_and_no_more_than_fits() {
+        let journalctl = |body: &str| format!(r#"case "$*" in *--after-cursor=s=a1*) {body};; *) printf "old\n-- cursor: s=a1;i=1\n";; esac"#);
+        let look = |body: &str, after: Option<&str>| {
+            let out = with("true", &journalctl(body), &report_script("web.service", false, after));
+            (out.len(), parse_report(&out, after).unwrap())
+        };
+        let (_, first) = look("", None);
+        assert_eq!((first.log.as_slice(), first.cursor.as_deref(), first.cut), (&["old".to_owned()][..], Some("s=a1;i=1"), false));
+        let (bytes, quiet) = look("true", Some("s=a1;i=1"));
+        assert!(bytes < 100 && quiet.log.is_empty() && quiet.cursor.is_none() && !quiet.cut);
+        let (bytes, long) = look(r#"i=0; while [ $i -lt 500 ]; do head -c 5000 /dev/zero | tr "\000" x; echo; i=$((i+1)); done; echo "-- cursor: s=a2""#, Some("s=a1;i=1"));
+        assert!(bytes < MOST_LOG + 200, "{bytes}");
+        assert!(long.cut && long.cursor.as_deref() == Some("s=a2") && long.log.len() > 20 && long.log.iter().all(|line| line.len() == LONGEST));
+        let (_, many) = look(r#"seq 501; echo " and more""#, Some("s=a1;i=1"));
+        assert!(many.cut && many.log.first().unwrap() == "3" && many.log.len() == LINES && many.log.last().unwrap() == " and more");
+        assert!(!is_cursor("s=$(x)") && !is_cursor("a b") && !is_cursor(""));
+    }
+
     #[test]
     fn reads_a_service_and_says_when_its_log_may_not_be_read() {
-        let script = report_script("web.service", false);
-        let report = parse_report(&with("echo Description=The web; echo MainPID=7", r#"case "$*" in *--unit=web.service*) printf "2026-01-01T00:00:00+0000 h web[7]: @rh end\n                      \033[31mred\n";; esac"#, &script)).unwrap();
+        let script = report_script("web.service", false, None);
+        let report = parse_report_first(&with("echo Description=The web; echo MainPID=7", r#"case "$*" in *--unit=web.service*) printf "2026-01-01T00:00:00+0000 h web[7]: @rh end\n                      \033[31mred\n";; esac"#, &script)).unwrap();
         assert_eq!(report.details, [ServiceDetail { name: "Description".into(), value: "The web".into() }, ServiceDetail { name: "MainPID".into(), value: "7".into() }]);
         assert_eq!((report.log.len(), report.denied, report.state), (2, false, None));
         assert!(report.log[0].ends_with("@rh end") && report.log[1].contains('\u{1b}'));
 
         let denied = r#"case "$*" in *--unit=*) ;; *) echo "Hint: You are currently not seeing messages from other users and the system." >&2;; esac"#;
-        let report = parse_report(&with("true", denied, &script)).unwrap();
+        let report = parse_report_first(&with("true", denied, &script)).unwrap();
         assert!(report.denied && report.log.is_empty());
-        let report = parse_report(&with("echo ActiveState=failed; echo SubState=failed", "true", &script)).unwrap();
+        let report = parse_report_first(&with("echo ActiveState=failed; echo SubState=failed", "true", &script)).unwrap();
         assert_eq!(report.state, Some(ServiceState::Failed));
 
-        let long = parse_report(&with("true", r#"case "$*" in *--unit=*) head -c 100000 /dev/zero | tr "\000" x; echo;; esac"#, &script)).unwrap();
+        let long = parse_report_first(&with("true", r#"case "$*" in *--unit=*) head -c 100000 /dev/zero | tr "\000" x; echo;; esac"#, &script)).unwrap();
         assert_eq!(long.log[0].len(), LONGEST);
-        assert!(parse_report(b"@rh details\n").is_err());
+        assert!(parse_report_first(b"@rh details\n").is_err());
     }
 }

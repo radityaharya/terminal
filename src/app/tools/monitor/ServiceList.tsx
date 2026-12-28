@@ -10,7 +10,7 @@ import { EmptyState } from "../../EmptyState"
 import { sizeOf } from "../docker"
 import { END } from "../DockerLogs"
 import { Trouble } from "../OnMachine"
-import { arrangeServices, detailRows, serviceKey, shortName, usePoll, WORDS } from "./services"
+import { arrangeServices, detailRows, joinLog, type Log, serviceKey, shortName, usePoll, WORDS } from "./services"
 
 /** A log that is open is read again this often. */
 const AGAIN = 5000
@@ -129,7 +129,17 @@ const State = ({ state }: { state: Service["state"] }) => (
 /** One service and the end of its log, which leaves with it. */
 function Report({ machine, lost, service: { name, user, state: listed }, takeFocus, onClose, troubled }: { machine: Machine; lost: boolean; service: Service; takeFocus: boolean; onClose(): void; troubled: boolean }) {
   const control = useControl()
-  const { value, problem, retry } = usePoll(() => control.serviceReport(machine, name, user), AGAIN, !lost, `${user} ${name}`)
+  /** The log as far as it has come. It goes when the service is closed. */
+  const read = useRef<Log | null>(null)
+  const ask = async () => {
+    const after = read.current?.cursor ?? null
+    const result = await control.serviceReport(machine, name, user, after)
+    if (!result.ok) return result
+    // One asked twice from the same place counts once.
+    if (after === (read.current?.cursor ?? null)) read.current = joinLog(read.current, result.value)
+    return { ...result, value: { ...result.value, ...read.current! } }
+  }
+  const { value, problem, retry } = usePoll(ask, AGAIN, !lost, `${user} ${name}`)
   const state = value?.state ?? listed
   const back = useRef<HTMLButtonElement>(null)
   const log = useRef<HTMLDivElement>(null)
@@ -143,7 +153,7 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
     if (at && following.current && getSelection()?.isCollapsed !== false) at.scrollTop = at.scrollHeight
   }, [value])
 
-  const note = !value ? null : value.denied && value.log.length === 0 ? `You may not read this log. Reading it needs the systemd-journal or adm group on ${machine.name}.` : value.log.length === 0 ? "Nothing is in the log." : value.denied ? "Only a part of this log may be read." : null
+  const note = !value ? null : value.denied && value.lines.length === 0 ? `You may not read this log. Reading it needs the systemd-journal or adm group on ${machine.name}.` : value.lines.length === 0 ? "Nothing is in the log." : value.denied ? "Only a part of this log may be read." : null
   return (
     <div
       className="flex min-h-0 flex-1 flex-col"
@@ -193,10 +203,10 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
             onScroll={({ currentTarget: at }) => (following.current = at.scrollHeight - at.scrollTop - at.clientHeight < 18)}
             className="corner-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
-            {value.log.map((line, index) => (
+            {value.lines.map(({ text, left }, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: lines have no name of their own.
-              <div key={index} dir="ltr" className="wrap-anywhere whitespace-break-spaces">
-                <bdi>{visible(line) || " "}</bdi>
+              <div key={index} dir="ltr" className={cn("wrap-anywhere whitespace-break-spaces", left && "font-sans text-caption text-muted-foreground")}>
+                <bdi>{visible(text) || " "}</bdi>
               </div>
             ))}
           </div>

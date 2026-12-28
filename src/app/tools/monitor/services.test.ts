@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Service } from "@/ipc/bindings"
-import { arrangeServices, detailRows, serviceKey, shortName } from "./services"
+import { arrangeServices, detailRows, joinLog, LEFT_OUT, serviceKey, shortName } from "./services"
 
 const service = (name: string, state: Service["state"], user = false): Service => ({ name: `${name}.service`, state, user, description: `The ${name}` })
 const all = [service("web", "running"), service("old", "stopped"), service("db", "failed"), service("sync", "starting", true)]
@@ -15,6 +15,14 @@ test("services in use keep their places", () => {
   const before = arrangeServices(all, "", null).map(serviceKey)
   const now = [...all.map((one) => ({ ...one, state: "failed" as const })), service("new", "failed")]
   expect(names(arrangeServices(now, "", before))).toBe("db sync web old new")
+})
+
+test("new lines of a log go below, and a cut is said where it is", () => {
+  const first = joinLog(null, { log: ["a", "b"], cursor: "c1", cut: false, denied: true })
+  expect(joinLog(first, { log: [], cursor: null, cut: false, denied: false })).toEqual(first)
+  const next = joinLog(first, { log: ["c"], cursor: "c2", cut: true, denied: false })
+  expect(next.lines.map(({ text }) => text)).toEqual(["a", "b", LEFT_OUT, "c"])
+  expect([next.cursor, next.denied, joinLog(next, { log: Array(600).fill("x"), cursor: "c3", cut: false, denied: false }).lines.length]).toEqual(["c2", true, 500])
 })
 
 test("details that say nothing are left out", () => {

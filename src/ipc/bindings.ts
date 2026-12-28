@@ -292,9 +292,21 @@ export type ServiceReport = {
 /**
  * As it is now, unless systemd didn't say.
  */
-state: ServiceState | null, details: Array<ServiceDetail>, log: Array<string>, 
+state: ServiceState | null, details: Array<ServiceDetail>, 
 /**
- * The user may not read all of it.
+ * Only what came after the cursor that was asked from.
+ */
+log: Array<string>, 
+/**
+ * Where to ask from next, unless nothing was there.
+ */
+cursor: string | null, 
+/**
+ * Lines between the cursor and these were left out.
+ */
+cut: boolean, 
+/**
+ * The user may not read all of it. Only said when asked without a cursor.
  */
 denied: boolean, };
 
