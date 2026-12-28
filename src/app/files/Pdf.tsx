@@ -121,12 +121,23 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     })
     links.setViewer(viewer)
 
+    // Noted while the pages are read: when another load takes their place, this box is
+    // already out of the page by the time it is cleaned up, and measures nothing.
+    let placed = false
+    const note = () => {
+      const page = pageOf(column, viewer.currentPageNumber)
+      if (placed && page && box.isConnected && box.clientHeight) places.set(file.id, { scale: viewer.currentScaleValue, page: viewer.currentPageNumber, down: (box.scrollTop - page.offsetTop) / page.offsetHeight, left: box.scrollLeft })
+    }
+    events.on("updateviewarea", note)
+
     const tell = () => onPlace({ page: viewer.currentPageNumber, pages: viewer.pagesCount, percent: Math.round(viewer.currentScale * 100) })
     events.on("pagesinit", () => {
       const place = places.get(file.id)
       viewer.currentScaleValue = place?.scale ?? "page-width"
-      const page = place && pageOf(column, place.page)
+      // Written again with fewer pages, it opens on the last one.
+      const page = place && pageOf(column, Math.min(place.page, viewer.pagesCount))
       if (page) box.scrollTo(place.left, page.offsetTop + place.down * page.offsetHeight)
+      placed = true
       setState("shown")
       tell()
     })
@@ -181,8 +192,7 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     )
 
     return () => {
-      const page = pageOf(column, viewer.currentPageNumber)
-      if (open.current && page) places.set(file.id, { scale: viewer.currentScaleValue, page: viewer.currentPageNumber, down: (box.scrollTop - page.offsetTop) / page.offsetHeight, left: box.scrollLeft })
+      note()
       open.current = null
       found.current = NOTHING
       query.current = ""
