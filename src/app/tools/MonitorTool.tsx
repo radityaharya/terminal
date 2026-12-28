@@ -148,11 +148,17 @@ function Figure({ name, value, detail, title = detail, values, top }: { name: st
 }
 
 function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
+  const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const rows = typeof given === "string" ? null : given
-  const [held, setHeld] = useState(false)
+  const [pointed, setPointed] = useState(false)
+  const [focused, setFocused] = useState(false)
+  /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
+  const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
+  const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
+  const held = pointed || focused || menu !== null
   const places = useRef<string[]>([])
-  // Rows hold still under the mouse, so a click lands on what was aimed at.
+  // Rows hold still while they are used, so a click or a key lands on what was aimed at.
   const shown = useMemo(() => arrange(rows ?? [], sort, query, held ? places.current : null), [rows, sort, query, held])
   useEffect(() => {
     places.current = shown.map(({ key }) => key)
@@ -171,16 +177,34 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
       {shown.length === 0 ? (
         <EmptyState title={note} />
       ) : (
-        <div ref={list} data-rows onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
+        <div
+          ref={list}
+          data-rows
+          // Not entering, which goes unnoticed when a menu closes under the mouse.
+          onMouseMove={() => setPointed(true)}
+          onMouseLeave={() => setPointed(false)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          className="corner-scrollbar min-h-0 flex-1 overflow-y-scroll"
+        >
           <div style={{ height: virtual.getTotalSize() }} className="relative">
             {virtual.getVirtualItems().map(({ index, key, start }) => (
               <div key={key} data-row style={{ transform: `translateY(${start}px)` }} className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover">
-                <UsageLine machine={machine} row={shown[index]} />
+                <UsageLine row={shown[index]} onMore={setMenu} />
               </div>
             ))}
           </div>
         </div>
       )}
+      <PointMenu
+        point={menu}
+        align="end"
+        onClose={() => setMenu(null)}
+        items={[
+          { label: "End process", run: () => end(false) },
+          { label: "Force to end", run: () => end(true) },
+        ]}
+      />
     </>
   )
 }
@@ -202,7 +226,8 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
   </span>
 )
 
-function UsageLine({ machine, row: { name, cpu, memory, process } }: { machine: Machine; row: UsageRow }) {
+/** Only the user's own processes have a menu. */
+function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: MenuPoint & { process: Process }): void }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
@@ -210,39 +235,22 @@ function UsageLine({ machine, row: { name, cpu, memory, process } }: { machine: 
       </span>
       <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
       <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
-      {process?.canEnd ? <EndMenu machine={machine} process={process} /> : <span className="w-8 shrink-0" />}
-    </>
-  )
-}
-
-/** Only for the user's own processes. The process is the one shown when the menu opened. */
-function EndMenu({ machine, process }: { machine: Machine; process: Process }) {
-  const control = useControl()
-  const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
-  const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
-  return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`More for ${process.name}, process ${process.pid}`}
-        title="More"
-        onClick={({ currentTarget }) => {
-          const { right, bottom } = currentTarget.getBoundingClientRect()
-          setMenu({ x: right, y: bottom + 4, process })
-        }}
-      >
-        <Ellipsis />
-      </Button>
-      <PointMenu
-        point={menu}
-        align="end"
-        onClose={() => setMenu(null)}
-        items={[
-          { label: "End process", run: () => end(false) },
-          { label: "Force to end", run: () => end(true) },
-        ]}
-      />
+      {process?.canEnd ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`More for ${process.name}, process ${process.pid}`}
+          title="More"
+          onClick={({ currentTarget }) => {
+            const { right, bottom } = currentTarget.getBoundingClientRect()
+            onMore({ x: right, y: bottom + 4, process })
+          }}
+        >
+          <Ellipsis />
+        </Button>
+      ) : (
+        <span className="w-8 shrink-0" />
+      )}
     </>
   )
 }
