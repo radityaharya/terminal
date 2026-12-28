@@ -9,7 +9,7 @@ use std::io::{ErrorKind, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, Uid};
+use tauri::State;
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
+use tauri::ipc::Channel;
 use tokio::net::UnixListener;
 
 use crate::guard;
@@ -208,6 +210,14 @@ impl Connection {
         Launch { program: "ssh".into(), args, env: Vec::new(), cwd: None }
     }
 
+    /// Uses the connection until its input is closed, which also happens when the app crashes.
+    /// ssh ends a connection that nobody uses.
+    fn hold(&self) -> std::io::Result<Child> {
+        let mut command = through(&self.control);
+        command.args(["-T", "--", "server", "cat"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    }
+
     fn file(&self, kind: &str) -> PathBuf {
         self.folder.join(format!("{}.{kind}", self.id))
     }
@@ -342,11 +352,21 @@ fn line(words: &[String]) -> String {
     words.iter().map(|word| quote(word)).collect::<Vec<_>>().join(" ")
 }
 
-/// A connection lives as long as a pane uses it.
+/// A connection lives as long as a pane uses it, or while it is kept.
 pub struct Shares {
     folder: Option<(PathBuf, File)>,
     known: Mutex<HashMap<String, Weak<Connection>>>,
     next: AtomicU32,
+    kept: Mutex<Option<ChildStdin>>,
+}
+
+/// Keeps a server's connection open without a pane, in place of the one kept before, and tells when
+/// it is kept no longer. Without a `machine` none is.
+#[tauri::command]
+pub fn keep_server(shares: State<Shares>, machine: Option<String>, ended: Channel<()>) -> Result<(), String> {
+    shares.keep(machine.as_deref(), move || {
+        let _ = ended.send(());
+    })
 }
 
 impl Shares {
@@ -358,7 +378,7 @@ impl Shares {
             // What an app that crashed has left.
             thread::spawn(move || sweep_others(&base, &own));
         });
-        Self { folder, known: Mutex::default(), next: AtomicU32::new(1) }
+        Self { folder, known: Mutex::default(), next: AtomicU32::new(1), kept: Mutex::default() }
     }
 
     /// Makes this ssh share its connection. Also says whether the server has let it in already.
@@ -393,6 +413,21 @@ impl Shares {
     /// Only ever this very connection: one that was opened again since has another id.
     pub fn find(&self, id: &str) -> Result<Arc<Connection>, String> {
         guard(&self.known).get(id).and_then(Weak::upgrade).ok_or_else(|| CLOSED.into())
+    }
+
+    fn keep(&self, machine: Option<&str>, ended: impl FnOnce() + Send + 'static) -> Result<(), String> {
+        let mut kept = guard(&self.kept);
+        *kept = None;
+        let Some(machine) = machine else { return Ok(()) };
+        let connection = self.find(machine)?;
+        let mut held = connection.hold().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
+        *kept = held.stdin.take();
+        thread::spawn(move || {
+            let _ = held.wait();
+            drop(connection);
+            ended();
+        });
+        Ok(())
     }
 
     /// Before the app ends, because its threads end with it.
@@ -493,8 +528,10 @@ mod tests {
 
     #[test]
     fn a_closed_connection_is_never_another_machine() {
-        let shares = Shares { folder: None, known: Mutex::default(), next: AtomicU32::new(1) };
+        let shares = Shares { folder: None, known: Mutex::default(), next: AtomicU32::new(1), kept: Mutex::default() };
         assert_eq!(shares.find("server-1").err().as_deref(), Some(CLOSED));
+        assert_eq!(shares.keep(Some("server-1"), || {}).err().as_deref(), Some(CLOSED));
+        assert_eq!(shares.keep(None, || {}), Ok(()));
     }
 
     #[test]

@@ -226,7 +226,7 @@ fn open_session(
         };
         (local && request.machine.is_none(), place, launch::launch(target, profiles, cwd, &state.zsh)?)
     };
-    // Held by the session, so a connection ends with the last pane that uses it.
+    // Held by the session, so a connection ends with the last pane that uses it, unless it is kept.
     let mut connection = None;
     let mut open = false;
     if let Some(machine) = &request.machine {
@@ -591,6 +591,7 @@ fn main() {
             monitor::system_sample,
             monitor::end_process,
             ports::open_port,
+            share::keep_server,
             docker::follow_docker,
             docker::unfollow_docker,
             desktop::monospace_fonts,

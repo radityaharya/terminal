@@ -64,6 +64,8 @@ export interface Backend {
   openLink(url: string): Promise<void>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
   openPort(machine: string, port: number): Promise<number>
+  /** Keeps a server's connection open without a pane, in place of the one kept before. `ended` is called when it is kept no longer. */
+  keepServer(machine: string | null, ended: () => void): Promise<void>
   hasAiKey(baseUrl: string): Promise<boolean>
   /** An empty key removes the saved one. */
   saveAiKey(baseUrl: string, key: string): Promise<void>
@@ -119,6 +121,7 @@ export const tauriBackend: Backend = {
   writeClipboard: (text) => invoke("write_clipboard", { text }),
   openLink: (url) => invoke("open_link", { url }),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
+  keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
