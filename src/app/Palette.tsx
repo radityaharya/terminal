@@ -151,7 +151,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       queueMicrotask(() => {
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
-        if (chosen.current || field?.isConnected || view.type !== "terminal" || question || activeTab !== tab) return
+        if (chosen.current || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
         // What opened in the meantime, such as find, keeps it.
         const now = document.activeElement
         if (now && now !== document.body && !now.closest(".terminal-host")) return
@@ -192,7 +192,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && control.showTerminal()}>
+    <Dialog.Root open onOpenChange={(open) => !open && control.closeSearch()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Popup

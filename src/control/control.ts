@@ -116,6 +116,8 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  /** The settings page that the search or the commands were opened on. */
+  private behind: Extract<View, { type: "settings" }> | null = null
   /** The settings as Rust last had them. */
   private latest: Current | null = null
   private saves = 0
@@ -987,11 +989,13 @@ export class Control {
 
   /** The editor's draft only shows inside its editor, so the look can change with the view. */
   private setView(view: View) {
-    const before = shownDraft(this.store.getState())
+    const { view: now, draft } = this.store.getState()
+    const before = shownDraft({ draft, view: this.behind ?? now })
+    if (view.type === "terminal" || view.type === "settings") this.behind = null
+    else if (now.type === "settings") this.behind = { type: "settings", section: now.section }
     this.store.setState({ view })
-    const { draft } = this.store.getState()
     if (!draft) return
-    if (before && !shownDraft({ draft, view })) {
+    if (before && !this.behind && !shownDraft({ draft, view })) {
       if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
       else this.store.setState({ draft: null })
     }
@@ -1033,8 +1037,14 @@ export class Control {
     this.setView({ type: "commands" })
   }
 
-  openSettings(section: SettingsSection = "appearance") {
-    this.setView({ type: "settings", section })
+  /** Leaves the search or the commands without a choice, for the settings page they were opened on or the terminal. */
+  closeSearch() {
+    if (this.behind) this.setView(this.behind)
+    else this.showTerminal()
+  }
+
+  openSettings(section?: SettingsSection) {
+    this.setView(section || !this.behind ? { type: "settings", section: section ?? "appearance" } : this.behind)
   }
 
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */

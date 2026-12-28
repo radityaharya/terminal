@@ -29,7 +29,7 @@ function press(view: View, code: string, key: string, target?: object, repeat = 
       calls.push("showTerminal")
       store.setState({ view: { type: "terminal" } })
     },
-    openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
+    closeSearch: note("closeSearch"), openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
   } as unknown as Control
   const stop = listenForShortcuts(control)
   const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false, repeat })
@@ -52,7 +52,7 @@ test("shortcuts do nothing unseen in the terminal behind Settings", () => {
 test("a shortcut for a tab closes the search first, and closing a tab only closes the search", () => {
   expect(press({ type: "switcher" }, "KeyT", "T")).toEqual(["showTerminal", "openShell"])
   expect(press({ type: "commands" }, "KeyW", "W")).toEqual(["showTerminal"])
-  expect(press({ type: "switcher" }, "KeyE", "E")).toEqual(["showTerminal"])
+  expect(press({ type: "switcher" }, "KeyE", "E")).toEqual(["closeSearch"])
 })
 
 test("in the terminal they all work", () => {

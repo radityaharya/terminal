@@ -50,7 +50,7 @@ const tabNumber = (index: number): Action => ({
 
 /** The keys that open a view close it again. */
 const toggleView = (type: View["type"], open: (control: Control) => void) => (control: Control) =>
-  control.store.getState().view.type === type ? control.showTerminal() : open(control)
+  control.store.getState().view.type !== type ? open(control) : type === "settings" ? control.showTerminal() : control.closeSearch()
 
 const type = (text: string) => pane((control, id) => control.sendText(id, text))
 
