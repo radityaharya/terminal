@@ -8,7 +8,7 @@ import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
-import { type Draft, type FileView, searchTerms } from "./files"
+import { type Draft, type FileView, searchTerms, shownTabs } from "./files"
 import type { Result } from "./result"
 import { createAppStore, HERE, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
@@ -1337,6 +1337,51 @@ test("Reconnect starts the ended terminal beside the file, not one in another ta
   value(control.reconnectFile(file))
   await settled()
   expect([control.focusedPane(), store.getState().panes[other].state]).toEqual([own, "ended"])
+})
+
+test("a file moves to a split or a tab of its own with what is unsaved in it", async () => {
+  const { control, store, pane, file, backend } = await beside()
+  const stopped: string[] = []
+  backend.stopServerReads = async (owner) => void stopped.push(owner)
+  const second = value(control.openFile("/tmp/two", { from: pane })).file
+  control.keepDraft(second, { text: () => "typed", changed: () => true, saved: () => true, load() {}, jump() {} }, { version: "1", encoding: "utf8" })
+  control.edited(second)
+  const draft = control.draftOf(second)
+  const names = (id: string) => store.getState().panes[id]?.files?.open.map((other) => other.id)
+  const split = value(control.moveFile(pane, second, "split")).pane
+  expect([names(pane), names(split), control.focusedPane()]).toEqual([[file], [second], split])
+  expect(store.getState().tabs.length).toBe(1)
+  const moved = value(control.moveFile(split, second, "tab")).pane
+  expect(store.getState().tabs.length).toBe(2)
+  expect([names(split), names(moved)]).toEqual([undefined, [second]])
+  expect(control.draftOf(second)).toBe(draft)
+  expect(store.getState().panes[moved].files!.open[0].unsaved).toBe(true)
+  // Where it is already alone there is nowhere to move it.
+  expect(value(control.moveFile(moved, second, "tab")).pane).toBe(moved)
+})
+
+test("closing the others asks about what is unsaved, and keeps this one", async () => {
+  const { control, store, pane, file } = await beside()
+  const second = value(control.openFile("/tmp/two", { from: pane })).file
+  const third = value(control.openFile("/tmp/three", { from: pane })).file
+  control.markUnsaved(third, true)
+  const asked = control.closeOtherFiles(pane, second)
+  await settled()
+  store.getState().question!.answer(false)
+  expect((await asked).ok).toBe(false)
+  expect(store.getState().panes[pane].files!.open.map((other) => other.id)).toEqual([file, second, third])
+  const again = control.closeOtherFiles(pane, second)
+  await settled()
+  store.getState().question!.answer("other")
+  expect((await again).ok).toBe(true)
+  expect(store.getState().panes[pane].files).toMatchObject({ active: 0, open: [{ id: second }] })
+})
+
+test("the file in front always has a tab", () => {
+  expect(shownTabs(2, 1, 5)).toEqual([0, 1])
+  expect(shownTabs(6, 1, 3)).toEqual([0, 1, 2])
+  expect(shownTabs(6, 5, 3)).toEqual([0, 1, 5])
+  expect(shownTabs(6, 4, 0)).toEqual([4])
 })
 
 test("Settings open on the page that was shown last", async () => {

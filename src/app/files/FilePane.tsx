@@ -1,4 +1,4 @@
-import { Columns2, Eye, Files, Minus, Pencil, Plus, Save, Search } from "lucide-react"
+import { Columns2, Ellipsis, Eye, Minus, Pencil, Plus, Save, Search } from "lucide-react"
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Control } from "@/control/control"
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { currentMatch, matchColor, mix } from "@/theme/theme"
 import type { Text } from "@codemirror/state"
 import { useApp, useControl, useKeys } from "../context"
+import { paneIds } from "@/control/layout"
 import { placeIn } from "../filter"
 import { FindBar } from "../FindBar"
 import { loadable } from "../loadable"
@@ -18,6 +19,7 @@ import { fontOf } from "../settings/Sample"
 import { keepFocus } from "../tabs"
 import { sizeText } from "./text"
 import { Picture } from "./Picture"
+import { FileTabs } from "./FileTabs"
 import { previewKind } from "./links"
 import type { Cursor, EditorHandle } from "./Editor"
 import type { PdfHandle, PdfPlace } from "./Pdf"
@@ -108,7 +110,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const [going, setGoing] = useState(false)
   const [cursor, setCursor] = useState<Cursor>({ line: 1, column: 1 })
   const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const [others, setOthers] = useState<MenuPoint | null>(null)
+  const [fileMenu, setFileMenu] = useState<(MenuPoint & { file: string }) | null>(null)
+  const alone = useApp((state) => state.tabs.find(({ root }) => paneIds(root).includes(id))?.root.type === "pane")
   const file = frontFile(pane?.files ?? null)
   const { read, again, showStart } = useRead(file)
   const section = useRef<HTMLElement>(null)
@@ -241,6 +244,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
       setReplacing(true)
       control.openFind(id)
     } else if (letter === "g" && (shown || paged)) goToLine()
+    else if (ctrlKey && !shiftKey && (key === "PageDown" || key === "PageUp") && pane?.files && open.length > 1) {
+      const next = open[(pane.files.active + (key === "PageDown" ? 1 : open.length - 1)) % open.length]
+      control.showFile(id, next.id)
+    }
     else if (key === "F3" && !ctrlKey) {
       if (finding) control.find(id, control.store.getState().findText, shiftKey ? "previous" : "next")
       else control.openFind(id)
@@ -291,33 +298,33 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const colours = { ...diagram, background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
   const folder = file ? (folderOf(file.path) ?? "") : ""
   const open = pane?.files?.open ?? []
+  /** What the menu of one open file offers. `close` is what closing it is called there. */
+  const fileItems = (target: string, close: string) => {
+    const ref = open.find((other) => other.id === target)
+    if (!ref) return []
+    const move = (to: "split" | "tab") => control.report(control.moveFile(id, target, to))
+    return [
+      { label: "Copy path", run: () => void control.copyText(ref.path).then((result) => control.report(result)) },
+      { label: "Move to a split on the right", disabled: open.length < 2, run: () => move("split") },
+      { label: "Move to a new tab", disabled: open.length < 2 && alone, run: () => move("tab") },
+      "divider" as const,
+      { label: close, run: () => void control.closeFile(id, target).then((result) => control.report(result)) },
+      { label: "Close the others", disabled: open.length < 2, run: () => void control.closeOtherFiles(id, target).then((result) => control.report(result)) },
+    ]
+  }
 
   return (
     <section ref={section} aria-label="File" style={style} className="@container absolute flex flex-col">
+      {pane?.files && open.length > 1 && <FileTabs pane={id} files={pane.files} width={width} onMenu={(file, point) => setFileMenu({ ...point, file })} />}
       {file && (
         <header onMouseDown={keepFocus} className="flex h-10 shrink-0 items-center gap-2 border-b pr-2 pl-4 @max-[12rem]:gap-1 @max-[12rem]:pl-2">
-          {file.unsaved && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
+          {file.unsaved && open.length === 1 && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
           <p className="flex min-w-0 flex-1 items-baseline gap-2" title={`${file.path} on ${file.server ?? "this computer"}`}>
-            <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>
-            <span className="min-w-0 truncate text-caption text-muted-foreground @max-[12rem]:hidden">
+            {open.length === 1 && <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>}
+            <span className={cn("min-w-0 truncate text-caption text-muted-foreground", open.length === 1 && "@max-[12rem]:hidden")}>
               <bdi>{file.server ?? "This computer"}</bdi> · <bdi>{file.server === null ? placeIn({ server: null, cwd: folder }, home) : folder}</bdi>
             </span>
           </p>
-          {open.length > 1 && (
-            <Button
-              variant="ghost"
-              size="row"
-              className="px-2"
-              title="Other files in this pane"
-              onClick={({ currentTarget }) => {
-                const { left, bottom } = currentTarget.getBoundingClientRect()
-                setOthers({ x: left, y: bottom })
-              }}
-            >
-              <Files />
-              {open.length}
-            </Button>
-          )}
           {kind && width >= 192 && width < NAMED && (
             <Button variant="ghost" size="icon" aria-label={mode === "preview" ? "Edit" : "Preview"} title={mode === "preview" ? "Edit" : "Preview"} onClick={() => show(mode === "preview" ? "edit" : "preview")}>
               {mode === "preview" ? <Pencil /> : <Eye />}
@@ -339,11 +346,23 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               ))}
             </div>
           )}
-          {(shown || paged) && (
+          {(shown || paged) && width >= 192 && (
             <Button variant="ghost" size="icon" aria-label="Find" title={findKeys ? `Find (${findKeys})` : "Find"} onClick={() => control.openFind(id)}>
               <Search />
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="File menu"
+            title="File menu"
+            onClick={({ currentTarget }) => {
+              const { right, bottom } = currentTarget.getBoundingClientRect()
+              setFileMenu({ x: right, y: bottom, file: file.id })
+            }}
+          >
+            <Ellipsis />
+          </Button>
         </header>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
@@ -490,12 +509,13 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
         </footer>
       )}
       <PointMenu
-        point={others}
+        point={fileMenu}
+        align="end"
         onClose={() => {
-          setOthers(null)
+          setFileMenu(null)
           control.focusPane(id)
         }}
-        items={open.map((other) => ({ label: fileName(other.path), run: () => void control.showFile(id, other.id) }))}
+        items={fileMenu ? fileItems(fileMenu.file, "Close") : []}
       />
       <PointMenu
         point={menu}
@@ -528,8 +548,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           { label: "Select all", disabled: !shown, run: () => editor.current?.selectAll() },
           { label: "Find", action: "find", disabled: !shown && !paged, run: () => control.openFind(id) },
           { label: paged ? "Go to page" : "Go to line", disabled: !shown && !paged, run: goToLine },
-          ...(file && open.length > 1 ? [{ label: "Close this file", run: () => void control.closeFile(id, file.id) }] : []),
           ...(editable ? [{ label: "Save", disabled: !file?.unsaved, run: save }] : []),
+          ...(file ? ["divider" as const, ...fileItems(file.id, "Close this file")] : []),
           "divider",
           ...placeItems(control, id, tab),
         ]}
