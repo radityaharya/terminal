@@ -16,6 +16,11 @@ export function Figures({ sample, history, room: { width, low }, current }: Figu
   const wide = width === "wide"
   const medium = width === "medium"
   const tight = low && !wide
+  const fills = fullest(disks, width === "compact" || tight).map(({ mount, space }) => ({ name: mount, space, warns: isFull(space), title: all, half: medium && !low }))
+  if (isSwapping(swap)) fills.push({ name: "Swap", space: swap, warns: true, title: usedOf(swap), half: false })
+  // A wide column scrolls, so what warns stands near its top.
+  const first = wide ? fills.filter(({ warns }) => warns) : []
+  const fill = (row: (typeof fills)[number]) => <Fill key={row.name} {...row} />
   const [busiest, largest] = wide ? [most(processes, "cpu"), most(processes, "memory")] : []
   const chart = (figure: "cpu" | "memory" | "network" | "disk") => {
     const rates = figure === "network" ? 100_000 : figure === "disk" ? 1_000_000 : null
@@ -33,6 +38,7 @@ export function Figures({ sample, history, room: { width, low }, current }: Figu
         <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} low={low && width === "compact"} line={medium ? undefined : LINES.memory} />
         {medium && !low && chart("memory")}
       </div>
+      {first.map(fill)}
       {!medium && !tight && <Chart history={history} figures={["cpu", "memory"]} top={100} label={percent} current={current} className={wide && !low ? "h-40" : "h-24"} />}
       {wide && (
         <>
@@ -61,10 +67,7 @@ export function Figures({ sample, history, room: { width, low }, current }: Figu
         <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} low={tight} />
         {width !== "compact" && !low && chart("disk")}
       </div>
-      {fullest(disks, width === "compact" || tight).map(({ mount, space }) => (
-        <Fill key={mount} name={mount} space={space} warns={isFull(space)} title={all} half={medium && !low} />
-      ))}
-      {isSwapping(swap) && <Fill name="Swap" space={swap} warns />}
+      {fills.filter((row) => !first.includes(row)).map(fill)}
       {wide &&
         drives.map(({ name, read, written, busy }, index) => (
           <Part key={`${name} ${index}`} name={name} detail={drives.length > 1 ? `${rate(read)} read, ${rate(written)} written` : ""} title="The part of the time it had something to do. A fast disk may still do more at 100%.">
