@@ -132,6 +132,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   /** Kept by its id, as tabs come and go while the list is open. */
   const [selected, setSelected] = useState<Selected>(FIRST)
   const list = useRef<HTMLDivElement>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   /** What had the keyboard before, and in which tab. */
   const [before] = useState(() => ({ focus: document.activeElement, tab: control.store.getState().activeTab }))
@@ -234,7 +235,11 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   role="option"
                   aria-selected={index === current}
                   // The web view also reports a move when the list scrolls under a pointer at rest.
-                  onPointerMove={({ movementX, movementY }) => (movementX || movementY) && index !== current && select(index, true)}
+                  onPointerMove={({ clientX, clientY }) => {
+                    const last = pointer.current
+                    pointer.current = { x: clientX, y: clientY }
+                    if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
+                  }}
                   onClick={(event) => run(item, event.ctrlKey)}
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
