@@ -4,14 +4,14 @@ import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, u
 import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, reasonAgainst, runAction } from "@/control/actions"
-import type { Control } from "@/control/control"
+import { type Control, isFailure } from "@/control/control"
 import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
-import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
+import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, tabNote, withLastUsed } from "./filter"
 import { hideLoneHeadings } from "./headings"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
@@ -35,6 +35,7 @@ const OPENS_TAB = "Enter opens it in a tab"
 export function Switcher() {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
+  const activeTab = useApp((state) => state.activeTab)
   const panes = useApp((state) => state.panes)
   const settings = useApp((state) => state.settings)
   const home = useApp((state) => state.home)
@@ -64,6 +65,10 @@ export function Switcher() {
     const described = tabs.map((tab) => ({
       label: tabTitle(tab, { panes, settings }),
       panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []).map((pane) => ({ id: pane.id, title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })),
+      note: tabNote(
+        paneIds(tab.root).flatMap((id) => panes[id] ?? []).map(({ state, commandRunning, lastCode }) => ({ state, commandRunning, failed: isFailure(lastCode) ? lastCode : null })),
+        tab.id === activeTab,
+      ),
     }))
     const about = describeTabs(described, home)
     for (const [index, tab] of tabs.entries()) {
@@ -98,7 +103,7 @@ export function Switcher() {
           run: open(profile.id),
         })
     return list
-  }, [control, tabs, panes, settings, home, tabbyFound])
+  }, [control, tabs, activeTab, panes, settings, home, tabbyFound])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
@@ -363,7 +368,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover", item.unavailable && "text-muted-foreground")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
+                  <span dir="auto" className={cn("truncate text-left", !item.detail ? "min-w-0 flex-1" : item.noted ? "min-w-1/2" : "w-1/2 shrink-0")} title={item.label}>
                     <Marked text={item.label} ranges={item.marks.label} />
                   </span>
                   {item.detail && (
