@@ -3,7 +3,7 @@ import type { Settings } from "@/ipc/bindings"
 import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
 import type { Result } from "./result"
-import type { AppState, View } from "./store"
+import { type AppState, toolPlace, type View } from "./store"
 
 /** False means the key press should go to the program instead. */
 type Outcome = Result<unknown> | Promise<Result<unknown>> | void | false
@@ -127,6 +127,7 @@ export const ACTIONS = {
   toggleMonitor: { label: "Open or close the monitor", group: "App", keys: ["Ctrl+Shift+M"], run: (control) => control.toggleTool("monitor") },
   askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },
   toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
+  togglePin: { label: "Pin or unpin Docker and the monitor", group: "App", keys: [], run: (control) => control.togglePin() },
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
   openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: toggleView("settings", (control) => control.openSettings()) },
@@ -183,13 +184,15 @@ export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 export const KEY_ONLY: ActionId[] = ["copyOrInterrupt", "pasteOrGiveKey"]
 
 /** Whether a list should offer it now. Tabs by number are in the search, under their names. */
-export function isUseful(id: ActionId, { tabs, activeTab, panes, tool, settings }: AppState): boolean {
+export function isUseful(id: ActionId, state: AppState): boolean {
+  const { tabs, activeTab, panes, tool, settings, pin } = state
   if (KEY_ONLY.includes(id) || /^tab\d+$/.test(id)) return false
   const tab = tabs.find((other) => other.id === activeTab)
   if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
   if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
   if (id === "toggleToolSize") return tool !== null
+  if (id === "togglePin") return pin !== null || ((tool === "docker" || tool === "monitor") && toolPlace(state).problem === null)
   return id !== "toggleSidebar" || settings.tabLayout === "left"
 }
 

@@ -16,5 +16,8 @@ test("the list of commands offers only what can do something", () => {
   expect(alone.filter((id) => needs.includes(id))).toEqual([])
   expect(many.filter((id) => needs.includes(id)).sort()).toEqual([...needs].sort())
   for (const id of ["newTab", "closeTab", "splitRight", "closePane", "find", "openSettings"] as const) expect(alone).toContain(id)
+  expect(alone).not.toContain("togglePin")
+  const beside = { ...createAppStore().getState(), tabs: [single], activeTab: "a", tool: "monitor" as const }
+  expect(isUseful("togglePin", beside)).toBe(true)
   expect(many.some((id) => /^tab\d/.test(id))).toBe(false)
 })

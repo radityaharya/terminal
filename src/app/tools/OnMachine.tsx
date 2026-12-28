@@ -1,13 +1,11 @@
-import { LoaderCircle } from "lucide-react"
+import { LoaderCircle, Pin } from "lucide-react"
 import { type ReactNode, useMemo } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
-import { type Machine, placeOf } from "@/control/store"
+import { HERE, type Machine, toolPlace } from "@/control/store"
 import { useApp, useControl } from "../context"
 import { EmptyState } from "../EmptyState"
 import { ToolHeader } from "./ToolRail"
-
-export const heading = ({ id, name }: Machine) => (id === null ? "This computer" : name)
 
 /** Says why what is above is out of date. At the bottom, so that nothing above it moves when it comes or goes. */
 export const Trouble = ({ text, trying, onRetry }: { text: string; trying: boolean; onRetry(): void }) => (
@@ -22,24 +20,54 @@ export const Trouble = ({ text, trying, onRetry }: { text: string; trying: boole
   </div>
 )
 
-/** A tool on the machine of the pane in use. One that can't be reached is said, and no other takes its place. */
+/** The bar of a tool that is on a machine. Its pin keeps Docker and the monitor there. */
+export function MachineHeader({ title, name, status, usable = true }: { title: string; name: string; status: string; usable?: boolean }) {
+  const control = useControl()
+  const pinned = useApp(({ pin }) => pin !== null)
+  return (
+    <ToolHeader title={title} detail={`${pinned ? `Pinned to ${name}` : name === HERE.name ? "This computer" : name} · ${status}`}>
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={!pinned && !usable}
+        focusableWhenDisabled
+        aria-label={`Keep Docker and the monitor on ${name}`}
+        aria-pressed={pinned}
+        title={pinned ? "Unpin, to follow the pane in use" : `Pin to ${name}`}
+        onClick={() => control.report(control.togglePin())}
+      >
+        <Pin />
+      </Button>
+    </ToolHeader>
+  )
+}
+
+const STEPS = { show: "Show its terminal", reconnect: "Reconnect", open: "Connect" }
+
+/** A tool on the machine it is pinned to, or else on that of the pane in use. One that can't be reached is said, and no other takes its place. */
 export function OnMachine({ title, children }: { title: string; children(machine: Machine): ReactNode }) {
   const control = useControl()
-  const pane = useApp(({ tabs, activeTab }) => tabs.find(({ id }) => id === activeTab)?.activePane)
-  const { id, name, problem, state } = useApp(
+  const pinned = useApp(({ pin }) => pin !== null)
+  const { id, name, problem, step } = useApp(
     useShallow((app) => {
-      const { machine, problem, state } = placeOf(app, pane)
-      return { ...machine, problem, state }
+      const { machine, problem, step } = toolPlace(app)
+      return { ...machine, problem, step }
     }),
   )
   const machine = useMemo(() => ({ id, name }), [id, name])
   if (problem === null) return children(machine)
   return (
     <div className="contents" onKeyDown={({ key }) => key === "Escape" && control.showTerminal()}>
-      {/* A server without a connection has no id either. */}
-      <ToolHeader title={title} detail={`${name} · Not connected`} />
+      <MachineHeader title={title} name={name} status="Not connected" usable={false} />
       <div role="alert" className="m-auto">
-        <EmptyState title={problem}>{state === "ended" && pane && <Button onClick={() => void control.restartPane(pane)}>Reconnect</Button>}</EmptyState>
+        <EmptyState title={problem}>
+          {step && <Button onClick={() => control.report(control.connectTools())}>{STEPS[step]}</Button>}
+          {pinned && (
+            <Button variant="outline" onClick={() => control.report(control.togglePin())}>
+              Unpin
+            </Button>
+          )}
+        </EmptyState>
       </div>
     </div>
   )

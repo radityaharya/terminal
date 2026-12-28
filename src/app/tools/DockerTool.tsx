@@ -11,9 +11,8 @@ import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
-import { heading, OnMachine, Trouble } from "./OnMachine"
+import { MachineHeader, OnMachine, Trouble } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
-import { ToolHeader } from "./ToolRail"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -165,7 +164,7 @@ function Docker({ machine }: { machine: Machine }) {
         <Hold value={holding}>
           {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
           <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-            <ToolHeader title="Docker" detail={`${heading(machine)} · ${detail}`} />
+            <MachineHeader title="Docker" name={machine.name} status={detail} />
             {problem && !state ? (
               <div role="alert" className="m-auto">
                 <EmptyState title={problem} detail="This tries again by itself.">

@@ -12,9 +12,8 @@ import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
 import { arrange, containerRows, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
-import { heading, OnMachine, Trouble } from "./OnMachine"
+import { MachineHeader, OnMachine, Trouble } from "./OnMachine"
 import { later, waitAfter } from "./retry"
-import { ToolHeader } from "./ToolRail"
 
 const EVERY = 2000
 const SOON = 500
@@ -92,7 +91,7 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
   return (
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <ToolHeader title="Monitor" detail={`${heading(machine)} · ${problem ? "Trying again" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"}`} />
+      <MachineHeader title="Monitor" name={machine.name} status={problem ? "Trying again" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"} />
       {problem && !seen ? (
         <div role="alert" className="m-auto">
           <EmptyState title={problem} detail="This tries again by itself.">
