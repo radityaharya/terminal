@@ -12,7 +12,8 @@ test("common names get their colours, also those the editor doesn't list", () =>
     ["YAML", ["compose.yml"]],
     ["Shell", ["a.zsh", "a.fish", ".env", ".env.local", "prod.env", ".bashrc", ".bash_profile", ".bash_aliases", ".profile", ".zshrc", ".zshenv", ".zprofile", "PKGBUILD"]],
     ["JavaScript", ["tsconfig.jsonc", "a.json5"]],
-    ["Properties files", ["nginx.conf", "app.service", "a.timer", "a.socket", ".gitconfig", ".editorconfig", ".npmrc", "a.desktop"]],
+    ["Properties files", ["app.conf", "app.service", "a.timer", "a.socket", ".gitconfig", ".editorconfig", ".npmrc", "a.desktop"]],
+    ["Nginx", ["nginx.conf"]],
     ["Dockerfile", ["Dockerfile", "Dockerfile.dev", "Containerfile"]],
     ["TOML", ["Cargo.lock", "poetry.lock", "uv.lock"]],
   ] as const)
