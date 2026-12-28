@@ -32,6 +32,12 @@ export function Shortcuts() {
     setRecording(id)
   }
 
+  /** Whoever starts to type elsewhere keeps the keyboard there. */
+  const leave = () => {
+    setRecorded(null)
+    setRecording(null)
+  }
+
   const [last, setLast] = useState<Change | null>(null)
   const undone = last && withoutChange(settings.shortcuts, last.before, last.after)
   const view = useRef<HTMLDivElement>(null)
@@ -107,7 +113,7 @@ export function Shortcuts() {
           <p className="text-caption text-muted-foreground">Pick a first key, and common actions get a second one. You can change each below.</p>
         </div>
         {recording === "first" ? (
-          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
+          <Recorder presses={1} onCancel={() => setRecording(null)} onLeave={leave} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
         ) : (
           <div className="flex items-center gap-2">
             {/* Kept free, so the text beside it never wraps anew. */}
@@ -170,7 +176,7 @@ export function Shortcuts() {
             )}
             </span>
             {recording === id ? (
-              <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
+              <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onLeave={leave} onSave={(keys) => add(id, keys)} />
             ) : (
               <Button data-add variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
                 <Plus />
@@ -184,10 +190,10 @@ export function Shortcuts() {
   )
 }
 
-type RecorderProps = { action?: ActionId; presses: number; onSave(keys: string): void; onCancel(): void }
+type RecorderProps = { action?: ActionId; presses: number; onSave(keys: string): void; onCancel(): void; /** Something else that is typed in took the focus. */ onLeave(): void }
 
 /** Listens for the keys of a new shortcut. */
-function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
+function Recorder({ action, presses: limit, onSave, onCancel, onLeave }: RecorderProps) {
   const { store } = useControl()
   const settings = useApp((state) => state.settings)
   const [presses, setPresses] = useState<string[]>([])
@@ -200,6 +206,12 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
     store.setState({ recording: true })
     return () => store.setState({ recording: false })
   }, [store])
+
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => target instanceof Element && target.matches("input, textarea") && onLeave()
+    window.addEventListener("focusin", onFocus)
+    return () => window.removeEventListener("focusin", onFocus)
+  }, [onLeave])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
