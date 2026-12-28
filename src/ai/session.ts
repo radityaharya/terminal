@@ -423,7 +423,7 @@ export class AgentSession {
       const found = object(await this.client?.ask("session/list", { cwd: this.folder }))
       const earlier = list(found.sessions)
         .map(object)
-        .filter((session) => text(session.sessionId) !== this.session && text(session.title))
+        .filter((session) => text(session.sessionId) !== this.session && text(session.title) && !this.agent.untitled.test(text(session.title)))
         .map((session) => ({ session: text(session.sessionId), title: text(session.title), updated: text(session.updatedAt) }))
       this.store.setState({ earlier })
     } catch {
