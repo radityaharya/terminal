@@ -608,3 +608,14 @@ test("after the x, reading the terminal in use asks too", async () => {
   assistant.stop()
   await sending
 })
+
+test("a command that outlasts the wait gets its exit code when it ends, and the model is told nothing new", async () => {
+  const { assistant, requests, hooks, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "serve", wait_seconds: 1 }]), say("It runs.")], {}, "runs")
+  assistant.setMode("full")
+  await assistant.send("go")
+  const shared = steps()[0].shared
+  expect(steps()).toMatchObject([{ state: "left", ran: { code: null } }])
+  hooks[pane].session({ type: "commandFinished", code: 2 })
+  expect(steps()).toMatchObject([{ state: "done", shared, ran: { code: 2, output: "serve\nits output" } }])
+  expect(requests).toHaveLength(2)
+})
