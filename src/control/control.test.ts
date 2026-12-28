@@ -1256,6 +1256,9 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   const first = await control.readFile(file)
   expect(first.ok).toBe(true)
   expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
+  // A picture a server's file names is never looked for on this computer.
+  expect(await control.readBeside(file, "/home/me/photo.png")).toMatchObject({ ok: false, error: { message: "Pictures on a server can’t be shown yet." } })
+  expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
   const ref = () => store.getState().panes[pane].files!.open[0]
   unchanged = true
   expect(await control.readFile(file)).toBe(first)
