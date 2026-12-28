@@ -92,7 +92,7 @@ export function Setting({ label, detail, children }: { label: string; detail?: s
         <label htmlFor={id} className="text-ui">
           {label}
         </label>
-        {detail && <p className="text-caption text-muted-foreground">{detail}</p>}
+        {detail && <p className="text-caption wrap-anywhere text-muted-foreground">{detail}</p>}
       </div>
       {children(id)}
     </div>
