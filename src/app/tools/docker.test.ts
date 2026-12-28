@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { DockerContainer, DockerState } from "@/ipc/bindings"
-import { doing, LogBook, rowsOf, sizeOf } from "./docker"
+import { doing, LogBook, nowOf, rowsOf, sizeOf } from "./docker"
 
 const container = (name: string, more: Partial<DockerContainer> = {}): DockerContainer => ({
   id: `id-${name}`, name, image: "birch:1", state: "running", status: "Up 3 minutes", ports: [], project: null, service: null, ...more,
@@ -16,6 +16,15 @@ test("containers are grouped by project, and the rest come last", () => {
   expect(rowsOf(lists, "container", "db")).toMatchObject([{ name: "forest", down: true }, { name: "db" }])
   expect(rowsOf(lists, "container", "stopped").map(({ name }) => name)).toEqual(["forest", "web"])
   expect(rowsOf(lists, "container", "nothing")).toEqual([])
+})
+
+test("an open log goes on in the container that took the name", () => {
+  const old = container("web")
+  const renamed = { ...old, name: "site" }
+  const next = container("web", { id: "id-next" })
+  expect(nowOf(state({ containers: [next, renamed] }), old)).toBe(renamed)
+  expect(nowOf(state({ containers: [container("db"), next] }), old)).toBe(next)
+  expect(nowOf(state({ containers: [container("db")] }), old)).toBeUndefined()
 })
 
 test("without projects there is no heading", () => {

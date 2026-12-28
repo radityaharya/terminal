@@ -10,6 +10,9 @@ export type DockerRow =
 
 export const isUp = ({ state }: DockerContainer) => ["running", "paused", "restarting"].includes(state)
 
+/** The container whose log is open, or the one that took its name: starting a project again replaces its containers. */
+export const nowOf = ({ containers }: DockerState, { id, name }: DockerContainer) => containers.find((other) => other.id === id) ?? containers.find((other) => other.name === name)
+
 /** What a container is doing, without Docker's “3 minutes ago”, which would be wrong a minute later. */
 export function doing({ state, status }: DockerContainer): string {
   if (state === "running") return /unhealthy/.test(status) ? "Unhealthy" : /health: starting/.test(status) ? "Starting up" : "Running"

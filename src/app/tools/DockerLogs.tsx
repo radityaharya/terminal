@@ -20,11 +20,11 @@ function isSelected(at: HTMLElement): boolean {
   return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
 }
 
-/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. With `quiet`, what is below says why the log stands still. */
-export function DockerLogs({ machine, container, looked, quiet }: { machine: Machine; container: DockerContainer; looked: number; quiet: boolean }) {
+/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. One that is `gone` leaves its log to read. With `quiet`, what is below says why the log stands still. */
+export function DockerLogs({ machine, container, gone, looked, quiet }: { machine: Machine; container: DockerContainer; gone: boolean; looked: number; quiet: boolean }) {
   const control = useControl()
   const { id } = container
-  const up = isUp(container)
+  const up = !gone && isUp(container)
   const book = useRef(new LogBook(KEPT))
   const [version, setVersion] = useState(0)
   const [ended, setEnded] = useState<{ error: string | null } | null>(null)
@@ -60,9 +60,9 @@ export function DockerLogs({ machine, container, looked, quiet }: { machine: Mac
       if (first) setEnded(null)
       first = false
       const { lines } = book.current
-      const gone = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
+      const left = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
       // Someone reading further up or selecting keeps the same lines before their eyes.
-      if (gone > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= gone * LINE
+      if (left > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= left * LINE
       setVersion((version) => version + 1)
     })
   }, [control, machine, id, attempt])
@@ -105,7 +105,7 @@ export function DockerLogs({ machine, container, looked, quiet }: { machine: Mac
   }, [])
 
   const total = book.current.lines.length
-  const over = ended && (ended.error ?? (up ? null : "The container isn’t running."))
+  const over = gone ? "This container was removed." : ended && (ended.error ?? (up ? null : "The container isn’t running."))
   return (
     <>
       <SearchField label="Search the log" value={query} onChange={setQuery}>
