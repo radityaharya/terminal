@@ -57,7 +57,9 @@ export const LEFT_OUT = "Some lines were left out here."
 export type Log = { lines: { text: string; left?: boolean }[]; cursor: string | null; denied: boolean }
 
 /** What was there with what is new below it. */
-export function joinLog(before: Log | null, { log, cursor, cut, denied }: { log: string[]; cursor: string | null; cut: boolean; denied: boolean }): Log {
+export function joinLog(last: Log | null, { log, cursor, cut, denied }: { log: string[]; cursor: string | null; cut: boolean; denied: boolean }): Log {
+  // Without a cursor the whole log was asked for again, and takes the place of the last one.
+  const before = last?.cursor ? last : null
   const added = [...(cut ? [{ text: LEFT_OUT, left: true }] : []), ...log.map((text) => ({ text }))]
   return { lines: [...(before?.lines ?? []), ...added].slice(-KEPT), cursor: cursor ?? before?.cursor ?? null, denied: before ? before.denied : denied }
 }

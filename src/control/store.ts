@@ -80,7 +80,15 @@ export type Question = {
   answer(accepted: boolean | "other" | "look"): void
 }
 
-export type Notice = { id: number; text: string; tone: "plain" | "error"; /** What a new attempt at makes it out of date. */ about?: string }
+export type Notice = {
+  id: number
+  text: string
+  tone: "plain" | "error"
+  /** It stays until what it tells of is over. */
+  lasting?: boolean
+  /** What a new attempt at makes it out of date. */
+  about?: string
+}
 
 /** A theme being edited. The app shows it while its editor is open. */
 /** `before` is the theme as it was opened, and null for a new one. */

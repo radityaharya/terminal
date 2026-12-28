@@ -165,11 +165,21 @@ function encodeKey(key: string): string | undefined {
   return KEYS[key]
 }
 
+/** After this long, closing says what it waits for. */
+const SAVING_TIME = 1000
+
 /**
  * The one way to operate the app. The interface, the shortcuts and the command
  * menu all call it, and it answers every request with a value or a clear error.
  */
-type Held = { draft: Draft; version: string; encoding: Encoding; writes: number }
+type Held = {
+  draft: Draft
+  version: string
+  encoding: Encoding
+  writes: number
+  /** Why it was agreed to write this file over in place, so that the same isn't asked at every save. */
+  agreed?: string
+}
 
 export class Control {
   private readonly events = new Events()
@@ -185,6 +195,8 @@ export class Control {
   /** The files that are open in an editor, with what they were on disk when last read or written. */
   private readonly drafts = new Map<string, Held>()
   private readonly fileSaves = new Map<string, Promise<Result>>()
+  /** The files that something waits to close until they are saved. */
+  private readonly closingOn = new Set<string>()
   /** The terminal of each tab that had the keyboard last. */
   private readonly lastTerminal = new Map<string, string>()
   private readonly startedAt = new Map<string, number>()
@@ -490,8 +502,27 @@ export class Control {
 
   /** Whether no file has unsaved changes, or the user saves them or lets them go. */
   private async mayLose(panes: string[], which: (file: string) => boolean = () => true): Promise<boolean> {
-    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && which(file.id)) ?? [])
-    if (unsaved.length === 0) return true
+    const held = () => panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => which(file.id)) ?? [])
+    // Asked for again while the first one still waits: nothing more is to be done than to say so.
+    const waited = held().filter(({ id }) => this.closingOn.has(id))
+    if (waited.length > 0) {
+      this.sayStillSaving(waited)
+      return false
+    }
+    // Until a save has landed, what will be on disk isn't what the file counts as unsaved against.
+    const running = () => held().filter(({ id }) => this.fileSaves.has(id))
+    let failed = false
+    if (running().length > 0) {
+      await this.whileSaving(running(), async () => {
+        for (let files = running(); files.length > 0; files = running()) {
+          const results = await Promise.all(files.map(({ id }) => this.fileSaves.get(id)))
+          failed ||= results.some((result) => result && !result.ok)
+        }
+      })
+    }
+    const unsaved = held().filter((file) => file.unsaved)
+    // After a save that failed, nothing closes unasked.
+    if (unsaved.length === 0) return !failed
     const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
     const one = unsaved.length === 1
     const answer = await this.choose({
@@ -502,9 +533,35 @@ export class Control {
       plain: true,
     })
     if (answer !== true) return answer === "other"
-    for (const { id } of unsaved) if (!(await this.saveFile(id)).ok) return false
-    // More may have been typed while it was written.
-    return unsaved.every(({ id }) => !this.fileRef(id)?.unsaved)
+    const saved = await this.whileSaving(unsaved, async () => {
+      for (const { id } of unsaved) if (!(await this.saveFile(id)).ok) return false
+      return true
+    })
+    if (!saved) return false
+    // More may have been typed while it was written, in these files or in others: that is asked about too.
+    return this.mayLose(panes, which)
+  }
+
+  /** Runs what closing waits for, and says so when that takes long. */
+  private async whileSaving<T>(files: FileRef[], run: () => Promise<T>): Promise<T> {
+    for (const { id } of files) this.closingOn.add(id)
+    let said: number | undefined
+    // A save that asks something says for itself why it isn't done.
+    const late = setTimeout(() => !this.store.getState().question && (said = this.sayStillSaving(files)), SAVING_TIME)
+    try {
+      return await run()
+    } finally {
+      clearTimeout(late)
+      for (const { id } of files) this.closingOn.delete(id)
+      // Not one that came after it, such as why the save failed.
+      const { notice } = this.store.getState()
+      if (notice && (notice.id === said || notice.lasting)) this.dismissNotice()
+    }
+  }
+
+  private sayStillSaving(files: FileRef[]): number {
+    const what = files.length === 1 ? `\u2068${fileName(files[0].path)}\u2069` : `${files.length} files`
+    return this.notify(`Still saving ${what}. Nothing closes until that is done.`, "plain", { lasting: true })
   }
 
   /* Files */
@@ -761,7 +818,8 @@ export class Control {
   private compare(file: string, held: Held, read: FileRead) {
     if (read.type === "text" && read.version === held.version) return this.patchFile(file, { stale: undefined })
     if (held.draft.changed()) return this.patchFile(file, { stale: read.type === "missing" ? "gone" : "changed" })
-    if (read.type !== "text") return void this.drafts.delete(file)
+    // Kept, as an editor may be showing it: it takes the text once there is one again.
+    if (read.type !== "text") return this.patchFile(file, { stale: undefined })
     this.take(file, held, read)
   }
 
@@ -803,8 +861,10 @@ export class Control {
     const ref = this.fileRef(file)
     const held = this.drafts.get(file)
     if (!ref || !held) return failed("notFound", "There is no such file.")
+    const given = held.draft.text()
     const read = await this.readFrom(ref, false)
     if (!read.ok) return read
+    if (held.draft.text() !== given) return this.couldNot(`Nothing was loaded, as you typed in ${fileName(ref.path)} while it was read.`)
     if (read.value.type !== "text" || read.value.cut) return this.couldNot(`Couldn’t load ${fileName(ref.path)}. It can’t be edited as it is now.`)
     if (seen !== undefined && read.value.version !== seen) return failed("refused", "It changed again.")
     this.texts.set(file, read)
@@ -880,8 +940,9 @@ export class Control {
           expected = null
           break
         case "inPlace":
-          if (!(await this.ask({ title: `Save ${name} in place?`, detail: `It can only be written over where it is, because ${answer.reason}. If something goes wrong meanwhile, the file can be damaged.`, confirm: "Save anyway" })))
+          if (answer.reason !== held.agreed && !(await this.ask({ title: `Save ${name} in place?`, detail: `It can only be written over where it is, because ${answer.reason}. If something goes wrong meanwhile, the file can be damaged.`, confirm: "Save anyway" })))
             return failed("refused", "Nothing was saved.")
+          held.agreed = answer.reason
           inPlace = true
           break
       }
@@ -2244,7 +2305,7 @@ export class Control {
     const result = await this.attempt(run)
     this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
     const said = result.ok ? wrong?.(result.value) : null
-    if (said) this.notify(said, "error", about)
+    if (said) this.notify(said, "error", { about })
     this.report(result, about)
     return result
   }
@@ -2400,8 +2461,10 @@ export class Control {
     })
   }
 
-  notify(text: string, tone: Notice["tone"] = "plain", about?: string) {
-    this.store.setState({ notice: { id: ++this.counter, text, tone, about } })
+  notify(text: string, tone: Notice["tone"] = "plain", more: Pick<Notice, "lasting" | "about"> = {}): number {
+    const id = ++this.counter
+    this.store.setState({ notice: { id, text, tone, ...more } })
+    return id
   }
 
   dismissNotice() {
@@ -2410,7 +2473,7 @@ export class Control {
 
   /** Shows a failure the user should know about. */
   report(result: Result<unknown>, about?: string) {
-    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error", about)
+    if (!result.ok && result.error.code === "failed") this.notify(result.error.message, "error", { about })
   }
 
   /** Takes away what an earlier attempt at the same thing said, and no other notice. */

@@ -20,6 +20,8 @@ test("services in use keep their places", () => {
 test("new lines of a log go below, and a cut is said where it is", () => {
   const first = joinLog(null, { log: ["a", "b"], cursor: "c1", cut: false, denied: true })
   expect(joinLog(first, { log: [], cursor: null, cut: false, denied: false })).toEqual(first)
+  const unmarked = { log: ["a", "b"], cursor: null, cut: false, denied: false }
+  expect(joinLog(joinLog(null, unmarked), unmarked).lines).toEqual([{ text: "a" }, { text: "b" }])
   const next = joinLog(first, { log: ["c"], cursor: "c2", cut: true, denied: false })
   expect(next.lines.map(({ text }) => text)).toEqual(["a", "b", LEFT_OUT, "c"])
   expect([next.cursor, next.denied, joinLog(next, { log: Array(600).fill("x"), cursor: "c3", cut: false, denied: false }).lines.length]).toEqual(["c2", true, 500])
