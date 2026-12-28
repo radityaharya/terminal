@@ -73,7 +73,7 @@ const look = EditorView.theme({
   ".cm-gutters": { backgroundColor: "var(--file-paper)", color: "inherit", border: "none" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 2ch", minWidth: "6ch", opacity: "0.5" },
   ".cm-lineNumbers .cm-activeLineGutter": { backgroundColor: "transparent", opacity: "1" },
-  ".cm-activeLine": { backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)" },
+  ".cm-activeLine": { backgroundColor: "color-mix(in srgb, currentColor 5%, transparent)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--caret)", borderLeftWidth: "2px" },
   "& > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--selection)" },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": { backgroundColor: "color-mix(in srgb, currentColor 20%, transparent)" },
