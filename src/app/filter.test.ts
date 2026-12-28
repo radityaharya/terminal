@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTab, filterItems, paneSought } from "./filter"
+import { describeTab, filterItems, paneSought, withLastUsed } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -73,4 +73,11 @@ test("a search for another pane of a tab finds that pane", () => {
   expect(paneSought("work", panes, "a", "")).toBeUndefined()
   expect(paneSought("work", panes, "a", "work")).toBeUndefined()
   expect(paneSought("birch", panes, "a", "birch")).toBeUndefined()
+})
+
+test("the last used commands come first, once, and are still found by their group", () => {
+  const all = [{ id: "a", ...item("Split", "Panes") }, { id: "b", ...item("Clear", "Terminal") }, { id: "c", ...item("Find", "Terminal") }]
+  const list = withLastUsed(all, ["c", "gone", "a"])
+  expect(list.map(({ id, group }) => [id, group])).toEqual([["c", "Last used"], ["a", "Last used"], ["b", "Terminal"]])
+  expect(filterItems(list, "terminal").map(({ id }) => id)).toEqual(["c", "b"])
 })

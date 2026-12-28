@@ -70,6 +70,12 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
 }
 
+/** The list with these first, in a group of their own. Their old group still finds them. */
+export function withLastUsed<Item extends Findable & { id: string }>(items: Item[], used: string[]): Item[] {
+  const first = used.flatMap((id) => items.find((item) => item.id === id) ?? [])
+  return [...first.map((item) => ({ ...item, group: "Last used", terms: `${item.group} ${item.terms ?? ""}` })), ...items.filter((item) => !first.includes(item))]
+}
+
 /** The pane of a tab that a search was for, unless it was for the tab itself or the pane in use. */
 export function paneSought(name: string, panes: { id: string; title: string }[], active: string, query: string): string | undefined {
   const found = filterItems([{ id: active, title: name }, ...panes].map(({ id, title }) => ({ id, group: "", label: title })), query)

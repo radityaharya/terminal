@@ -8,7 +8,7 @@ import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTab, type Findable, filterItems, paneSought } from "./filter"
+import { describeTab, type Findable, filterItems, paneSought, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -117,6 +117,10 @@ const ALSO: Partial<Record<ActionId, string>> = {
   resetZoom: "normal font size",
 }
 
+/** The commands last chosen here, the newest first. They last until the app closes. */
+let lastUsed: string[] = []
+const LAST_USED = 3
+
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
@@ -151,7 +155,19 @@ export function Commands() {
     ],
     [control, settings, defaultTheme],
   )
-  return <Palette label="Commands" placeholder="Search commands" items={items} />
+  const [first] = useState(lastUsed)
+  const list = useMemo(
+    () =>
+      withLastUsed(items, first).map((item): Item => ({
+        ...item,
+        run: (split, query) => {
+          lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
+          item.run(split, query)
+        },
+      })),
+    [items, first],
+  )
+  return <Palette label="Commands" placeholder="Search commands" items={list} />
 }
 
 type Selected = { id?: string; index: number; byPointer: boolean }
