@@ -69,7 +69,7 @@ const PAST_END_TIME = 250
 export function TabList({ axis, className, children }: { axis: "x" | "y"; className?: string; children: ReactNode }) {
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ tab: string; from: number; moving: boolean } | null>(null)
+  const drag = useRef<{ tab: string; from: number; place: number; moving: boolean } | null>(null)
   const [menu, setMenu] = useState<(MenuPoint & { tab: string; pane?: string }) | null>(null)
   const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab && (!menu.pane || paneIds(tab.root).includes(menu.pane))))
 
@@ -103,6 +103,20 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
   }
   useEffect(() => () => clearInterval(pastEnd.current?.timer), [])
 
+  // Escape puts the dragged tab back, and doesn't reach the program.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { current } = drag
+      if (event.key !== "Escape" || !current?.moving) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      control.moveTab(current.tab, current.place)
+      stop()
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => window.removeEventListener("keydown", onKeyDown, true)
+  }, [control])
+
   const onPointerMove = (event: PointerEvent) => {
     const { current } = drag
     if (!current || !list.current) return
@@ -133,7 +147,7 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         onPointerDown={(event) => {
           const tab = tabAt(event)
           const onControl = (event.target as HTMLElement).closest("input, [data-close]")
-          if (event.button === 0 && tab && !onControl) drag.current = { tab, from: at(event), moving: false }
+          if (event.button === 0 && tab && !onControl) drag.current = { tab, from: at(event), place: control.store.getState().tabs.findIndex((other) => other.id === tab), moving: false }
         }}
         onPointerMove={onPointerMove}
         onPointerUp={stop}
