@@ -1,6 +1,7 @@
 import { ACTIONS, type Action, type ActionId, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { Sequencer, shortcutOf } from "@/control/shortcuts"
+import { placeOfTyping } from "./typing"
 
 /** While a field has focus, keys that edit text or move in the terminal belong to the field. */
 const worksInFields = (id: ActionId) => {
@@ -101,7 +102,10 @@ export function listenForShortcuts(control: Control): () => void {
         void control.copyText(text).then((result) => control.report(result))
         return
       }
-      const allowed = step.actions.filter((id) => !inField(event.target) || (worksInFields(id) && !EDITS_TEXT.includes(keys)))
+      // Selected text can't take what is pasted, so it goes where typed text would.
+      const place = placeOfTyping()
+      if (step.actions.some((id) => id === "paste" || id === "pasteOrGiveKey")) place?.focus({ preventScroll: true })
+      const allowed = step.actions.filter((id) => !inField(place ?? event.target) || (worksInFields(id) && !EDITS_TEXT.includes(keys)))
       const ran = allowed.map((id) => runInView(control, id, giveBack(event)))
       if (!ran.includes(true)) used = pressed !== null && !step.pass
     }
