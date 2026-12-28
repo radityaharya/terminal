@@ -195,7 +195,7 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
           >
             {value.log.map((line, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: lines have no name of their own.
-              <div key={index} dir="ltr" className="break-all whitespace-break-spaces">
+              <div key={index} dir="ltr" className="wrap-anywhere whitespace-break-spaces">
                 <bdi>{visible(line) || " "}</bdi>
               </div>
             ))}
