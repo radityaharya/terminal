@@ -2,6 +2,7 @@ import { flushSync } from "react-dom"
 import { ACTIONS, type Action, type ActionId, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { Sequencer, shortcutOf } from "@/control/shortcuts"
+import { canRun } from "./KeyHints"
 import { placeOfTyping } from "./typing"
 
 /** While a field has focus, keys that edit text or move in the terminal belong to the field. */
@@ -31,6 +32,8 @@ const STAYS: ActionId[] = ["openSwitcher", "openCommands", "openSettings", "togg
 
 /** Settings cover the terminal, so nothing may happen in it unseen. Tabs come back into view first, and what looks open is what closes. */
 function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {
+  // Without that tab the program gets the key, and nothing is closed for it.
+  if (id.startsWith("tab") && !canRun(id, control.store.getState())) return false
   const { type } = control.store.getState().view
   if (type === "terminal") return runAction(control, id, giveKey)
   if (type !== "settings") {
