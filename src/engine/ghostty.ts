@@ -11,6 +11,10 @@ const ACKNOWLEDGE_AT = 32 * 1024
 /** What the terminal itself sends: answers to a program's questions, focus changes and the mouse. */
 const TERMINAL_REPLY = /^\x1b(?:[\]P][?>\d]|\[[?>IO<M]|\[[\d;]+[Rntc]$)/
 
+/** Hides or shows the cursor, also when the program ended in the middle of an escape sequence, which the first byte cancels. */
+const HIDE_CURSOR = "\x18\x1b[?25l"
+const SHOW_CURSOR = "\x18\x1b[?25h"
+
 /** A drag this long was meant to select something. */
 const DRAG_LENGTH = 8
 /** A program that copies by itself, maybe on a server, has this long to do it. */
@@ -158,6 +162,7 @@ class GhosttyPane implements PaneEngine {
     terminal.loadAddon(this.fit)
     terminal.loadAddon(this.search)
     terminal.open(this.host)
+    this.write(HIDE_CURSOR)
     terminal.onData((data) => this.receiveInput(data))
     terminal.onBinary((data) => this.input.add(Uint8Array.from(data, (char) => char.charCodeAt(0))))
     terminal.onResize(() => this.sendSize())
@@ -262,6 +267,7 @@ class GhosttyPane implements PaneEngine {
     this.unacknowledged = 0
     this.input.clear()
     this.ended = false
+    this.write(SHOW_CURSOR)
     if (this.running) await this.backend.closeSession(this.pane)
     this.running = true
     try {
@@ -269,27 +275,33 @@ class GhosttyPane implements PaneEngine {
       await this.backend.openSession({ pane: this.pane, profile, command, machine: command && machine, cwd, size }, (message) => this.receive(message))
       if (this.disposed) await this.backend.closeSession(this.pane)
     } catch (error) {
-      this.running = false
-      this.ended = true
+      this.end()
       throw error
+    }
+  }
+
+  private end() {
+    this.running = false
+    this.ended = true
+    this.write(HIDE_CURSOR)
+  }
+
+  private write(data: string | Uint8Array) {
+    try {
+      this.terminal?.write(data)
+    } catch (error) {
+      this.hooks.failed(error instanceof Error ? error.message : String(error))
     }
   }
 
   private receive(message: SessionMessage) {
     if (this.disposed) return
     if ("event" in message) {
-      if (message.event.type === "exited") {
-        this.running = false
-        this.ended = true
-      }
+      if (message.event.type === "exited") this.end()
       this.hooks.session(message.event)
       return
     }
-    try {
-      this.terminal?.write(message.data)
-    } catch (error) {
-      this.hooks.failed(error instanceof Error ? error.message : String(error))
-    }
+    this.write(message.data)
     this.unacknowledged += message.data.length
     if (this.unacknowledged >= ACKNOWLEDGE_AT) {
       this.backend.acknowledgeSession(this.pane, this.unacknowledged).catch(() => {})

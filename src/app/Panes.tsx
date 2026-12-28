@@ -210,11 +210,12 @@ function PaneFooter({ pane }: { pane: Pane }) {
       role="status"
       // Its text can be selected. A plain click leaves Enter with the terminal, which starts it again.
       onClick={() => getSelection()?.isCollapsed && control.focusPane(pane.id)}
-      className="flex flex-wrap items-center gap-2 overflow-y-auto border-t bg-card pt-2 pr-2 pl-4 text-ui @max-[12rem]:px-1"
+      className="flex flex-wrap items-center gap-2 overflow-y-auto border-t bg-card py-2 pr-2 pl-4 text-ui @max-[12rem]:px-1 @max-[12rem]:pb-1"
     >
       <span className="size-2 shrink-0 rounded-full bg-peach @max-[12rem]:hidden" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-1">{endedText(pane, remote, name, route)}</span>
-      <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:gap-1 @max-[12rem]:pb-1 @max-[7.5rem]:[&>button]:size-mini @max-[7.5rem]:[&>button]:rounded-mini @max-[5.5rem]:flex-col @max-[5.5rem]:items-end">
+      {/* Its own padding covers the text that scrolls below it, and the margin keeps that out of the line. */}
+      <div className="sticky -bottom-2 -mb-2 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:-bottom-1 @max-[12rem]:-mb-1 @max-[12rem]:gap-1 @max-[12rem]:pb-1 @max-[7.5rem]:[&>button]:size-mini @max-[7.5rem]:[&>button]:rounded-mini @max-[5.5rem]:flex-col @max-[5.5rem]:items-end">
         <FooterButton variant="ghost" label="Close" keys={closeKeys} icon={X} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))} />
         {remote && !pane.connected && profile && <FooterButton variant="ghost" label="Edit server" icon={Pencil} onClick={() => control.editProfile(profile.id)} />}
         <FooterButton label={start} keys="Enter" icon={RotateCw} onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
