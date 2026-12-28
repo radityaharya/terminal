@@ -64,12 +64,13 @@ test("pressing the prefix twice sends it once", () => {
   expect(keys.press("Ctrl+A")).toEqual({ type: "literal", keys: "Ctrl+A" })
 })
 
-test("the wait ends by itself", async () => {
+test("a first key that does nothing alone waits until a key follows", async () => {
   const { keys, log } = sequencer(after("Ctrl+A"))
   keys.press("Ctrl+A")
   await Bun.sleep(40)
+  expect(log).toEqual([["Ctrl+A"]])
+  expect(keys.press("C")).toEqual({ type: "run", actions: ["newTab"] })
   expect(log).toEqual([["Ctrl+A"], null])
-  expect(keys.press("C")).toEqual({ type: "pass" })
 })
 
 test("a single key that also starts a sequence runs when nothing fits", async () => {
