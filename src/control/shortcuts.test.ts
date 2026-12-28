@@ -41,6 +41,11 @@ test("Ctrl+V pastes, also with older settings, unless it is in use there or was 
   expect(keys({ pasteOrGiveKey: [] })).toEqual([])
 })
 
+test("the key for the last used tab leaves the user's own shortcuts alone", () => {
+  expect(keysOf("lastTab", settings())).toEqual(["Ctrl+Shift+L"])
+  expect(keysOf("lastTab", settings({ clear: ["Ctrl+Shift+L"] }))).toEqual([])
+})
+
 test("a sequence waits for its second key", () => {
   const { keys, log } = sequencer(after("Ctrl+A"))
   expect(keys.press("Ctrl+A")).toEqual({ type: "taken" })

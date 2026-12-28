@@ -687,3 +687,22 @@ test("a theme that is being edited is still open after a look at the search", as
   control.showTerminal()
   expect(store.getState().notice?.text).toContain("Mine")
 })
+
+test("the last used tab is one key away, back and forth, also after a tab closed", async () => {
+  const { control, store } = await open()
+  const active = () => store.getState().activeTab
+  const a = active()
+  expect(code(control.focusLastTab())).toBe("notFound")
+  expect(store.getState().notice?.text).toBe("No other tab was used yet.")
+  const { tab: b } = value(control.openTab())
+  const { tab: c } = value(control.openTab())
+  value(control.openTab({ focus: false }))
+  value(control.focusTab(a ?? ""))
+  value(control.focusLastTab())
+  expect(active()).toBe(c)
+  value(control.focusLastTab())
+  expect(active()).toBe(a)
+  value(await control.closeTab(c))
+  value(control.focusLastTab())
+  expect(active()).toBe(b)
+})

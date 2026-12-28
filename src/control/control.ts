@@ -116,6 +116,8 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  /** Tabs by when they were last in view, the newest first. */
+  private recent: string[] = []
   /** The settings page that the search or the commands were opened on. */
   private behind: Extract<View, { type: "settings" }> | null = null
   /** The settings as Rust last had them. */
@@ -227,6 +229,7 @@ export class Control {
   focusTab(id: string): Result {
     const tab = this.tab(id)
     if (!tab) return failed("notFound", "There is no such tab.")
+    this.recent = [id, ...this.recent.filter((other) => other !== id)]
     this.store.setState((state) => ({
       activeTab: id,
       finding: state.activeTab === id ? state.finding : null,
@@ -244,6 +247,16 @@ export class Control {
     if (tabs.length === 0) return failed("notFound", "No tab is open.")
     const at = tabs.findIndex((tab) => tab.id === activeTab)
     return this.focusTab(tabs[(at + step + tabs.length) % tabs.length].id)
+  }
+
+  /** Back to the tab that was in view before this one, and with the next call here again. */
+  focusLastTab(): Result {
+    const { activeTab } = this.store.getState()
+    const last = this.recent.find((id) => id !== activeTab)
+    if (last) return this.focusTab(last)
+    const reason = "No other tab was used yet."
+    this.notify(reason, "plain", "top")
+    return failed("notFound", reason)
   }
 
   moveTab(id: string, index: number): Result {
@@ -283,6 +296,7 @@ export class Control {
     const { tabs, activeTab } = this.store.getState()
     const at = tabs.findIndex((other) => other.id === tab.id)
     const next = tabs.filter((other) => other.id !== tab.id)
+    this.recent = this.recent.filter((id) => id !== tab.id)
     for (const pane of paneIds(tab.root)) this.releasePane(pane)
     this.store.setState((state) => ({
       tabs: next,
