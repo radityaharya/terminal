@@ -16,7 +16,6 @@ import "./styles.css"
 
 const control = new Control(createAppStore(), tauriBackend, ghosttyEngine(tauriBackend))
 const assistant = new Assistant(control, tauriBackend)
-const agents = new AgentChats(control, tauriBackend)
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
 
 listenForShortcuts(control)
@@ -34,6 +33,8 @@ void listen<SyncStatus>("sync-status", ({ payload }) => control.syncChanged(payl
 window.addEventListener("contextmenu", (event) => {
   if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) event.preventDefault()
 })
+
+const agents = new AgentChats(control, tauriBackend)
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
