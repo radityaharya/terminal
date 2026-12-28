@@ -85,13 +85,15 @@ type ChoiceProps<T extends string> = {
   attention?: boolean
   /** Shown before the value on the closed control, where the value alone doesn't say what it sets. */
   icon?: ReactNode
+  /** The value says nothing worth its room, so only the icon shows. */
+  iconOnly?: boolean
   note?: string
   onChange(value: T): void
   onOpenChange?(open: boolean): void
 }
 
 /** A select small enough for the composer. */
-export function SmallChoice<T extends string>({ label, value, options, attention, icon, note, onChange, onOpenChange }: ChoiceProps<T>) {
+export function SmallChoice<T extends string>({ label, value, options, attention, icon, iconOnly, note, onChange, onOpenChange }: ChoiceProps<T>) {
   const [panel, button] = usePanel()
   const [open, setOpen] = useState(false)
   const { popup, noteOpening, finalFocus } = useWayBack()
@@ -107,9 +109,11 @@ export function SmallChoice<T extends string>({ label, value, options, attention
         <Select.Trigger ref={button} aria-label={name} className={cn(triggerClass, "shrink-0")}>
           {attention && <span className="size-2 rounded-full bg-peach" />}
           {icon}
-          <span className="max-w-24 truncate">
-            <Select.Value />
-          </span>
+          {!iconOnly && (
+            <span className="max-w-24 truncate">
+              <Select.Value />
+            </span>
+          )}
           {!icon && <ChevronDown className="size-3.5" />}
         </Select.Trigger>
       </Hint>
@@ -157,6 +161,7 @@ export function EffortMenu() {
     <SmallChoice
       label="Effort"
       icon={<Gauge className="size-3.5 shrink-0" />}
+      iconOnly={chosen === ""}
       value={chosen}
       options={[{ value: "", label: "Default" }, ...levels.map((value) => ({ value, label: EFFORTS[value] ?? value }))]}
       note={known ? (known.length === 0 ? "This model has no effort levels." : undefined) : "The server doesn’t say which of these this model accepts."}
