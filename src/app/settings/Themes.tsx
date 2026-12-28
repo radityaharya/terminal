@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Download, Import, Pencil, Trash2 } from "lucide-react"
+import { ArrowLeft, Check, Download, Import, Pencil, Plus, Trash2 } from "lucide-react"
 import { type RefObject, useEffect, useMemo, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { ColorField, Swatch } from "@/components/ui/color-field"
@@ -20,12 +20,15 @@ export function Themes() {
   useEffect(() => {
     if (draft) edited.current = draft
   }, [draft])
-  return draft ? <Editor draft={draft} /> : <List edited={edited} />
+  const startedNew = useRef(false)
+  return draft ? <Editor draft={draft} /> : <List edited={edited} startedNew={startedNew} />
 }
 
 const focusEdit = (row: Element | null | undefined) => row?.querySelector<HTMLElement>("[data-edit]")?.focus()
 
-function List({ edited }: { edited: RefObject<Draft | null> }) {
+/** Both are for giving the focus back after the editor: what was open in it, and whether “New theme” opened it. */
+function List({ edited, startedNew }: { edited: RefObject<Draft | null>; startedNew: RefObject<boolean> }) {
+  const newButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const control = useControl()
   const defaultTheme = useApp((state) => state.defaultTheme)
@@ -35,9 +38,11 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
     if (!edited.current) return
     const { theme, before } = edited.current
     const rowOf = (id: string) => list.current?.querySelector(`[data-row="${CSS.escape(id)}"]`)
-    // A copy that wasn't kept leads back to the built-in theme, and a saved one with a new id is in use.
-    focusEdit(rowOf(theme.id) ?? rowOf(before ? used : DEFAULT_THEME))
+    // A copy that wasn't kept leads back to what opened it, and a saved one with a new id is in use.
+    if (startedNew.current && !rowOf(theme.id)) newButton.current?.focus()
+    else focusEdit(rowOf(theme.id) ?? rowOf(before ? used : DEFAULT_THEME))
     edited.current = null
+    startedNew.current = false
   }, [])
   const report = (result: Result<unknown>) => control.report(result)
   const remove = async (theme: Theme) => {
@@ -57,9 +62,22 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
     <>
       <Toolbar>
         <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">Colours for the app and the terminal, in dark and light.</p>
-        <Button variant="outline" onClick={() => void control.importTheme().then(report)}>
-          <Import /> Import theme
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => void control.importTheme().then(report)}>
+            <Import /> Import theme
+          </Button>
+          <Button
+            ref={newButton}
+            variant="outline"
+            title="Starts as a copy of the built-in theme"
+            onClick={() => {
+              startedNew.current = true
+              control.editTheme(DEFAULT_THEME)
+            }}
+          >
+            <Plus /> New theme
+          </Button>
+        </div>
       </Toolbar>
       <div ref={list} data-rows aria-label="Themes">
         {[defaultTheme, ...themes].map((theme) => {
