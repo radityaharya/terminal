@@ -355,9 +355,13 @@ mod tests {
 
     #[test]
     fn takes_another_port_when_either_address_is_in_use() {
-        let port = free();
-        let (same, held) = listen(port).unwrap();
-        assert_eq!(same, port);
+        // Another program may take the port just after it was found free.
+        let (port, held) = (0..20)
+            .find_map(|_| {
+                let port = free();
+                listen(port).ok().filter(|(same, _)| *same == port)
+            })
+            .expect("the port that was asked for");
         assert!(held.iter().all(|listener| listener.local_addr().unwrap().ip().is_loopback()));
         assert_ne!(listen(port).unwrap().0, port);
         for listener in held {

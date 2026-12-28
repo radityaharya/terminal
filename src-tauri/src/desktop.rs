@@ -160,6 +160,16 @@ fn may_open(url: &str) -> bool {
     matches!(scheme.as_str(), "http" | "https" | "mailto" | "ftp")
 }
 
+/// Within this many milliseconds, a second click makes a double click.
+#[tauri::command]
+pub async fn double_click_time(app: AppHandle) -> Result<u32, String> {
+    on_main(&app, |sender| {
+        let time = gtk::Settings::default().map_or(400, |settings| settings.gtk_double_click_time());
+        let _ = sender.send(time.max(0) as u32);
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn open_link(app: AppHandle, url: String) -> Result<(), String> {
     if !may_open(&url) {

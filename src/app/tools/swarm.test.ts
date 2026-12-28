@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
-import { type Manager, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Manager, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
 
 const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
-const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, ...more })
+const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, parallel: 1, previous: null, ...more })
 const task = (id: string, more: Partial<SwarmTask> = {}): SwarmTask => ({ id, service: "api", slot: 1, node: "n1", wanted: "running", state: "running", at: "2026-01-02T11:58:00.5Z", reason: null, ...more })
 const node = (id: string, more: Partial<SwarmNode> = {}): SwarmNode => ({ id, name: id, manager: false, leader: false, availability: "active", state: "ready", unreachable: false, address: "", ...more })
 const swarm = (more: Partial<Manager>): Manager => ({ type: "manager", now: "", nodes: [], services: [], tasks: [], ...more })
@@ -50,6 +50,16 @@ test("ages become times of day when nobody is counting", () => {
   expect(taskState(task("a"), null)).toMatch(/^Running since \d/)
   expect(taskState(task("a", { state: "failed" }), null)).toMatch(/^Failed at \d/)
   expect(taskState(task("a", { at: "" }), NOW)).toBe("Running")
+})
+
+test("what stops something is asked, naming the service and the machine", () => {
+  expect(questionFor({ type: "scale", replicas: 1 }, service("api"), "web-1")).toBeUndefined()
+  expect(questionFor({ type: "scale", replicas: 0 }, service("api"), "web-1")).toMatchObject({ title: "Stop all of api on web-1?", confirm: "Scale to zero" })
+  expect(questionFor({ type: "update" }, service("api", { wanted: 4 }), "web-1")?.detail).toBe("Its 4 replicas are replaced, 1 at a time, with the same settings.")
+  expect(questionFor({ type: "update" }, service("api", { mode: "global", parallel: 0 }), "web-1")?.detail).toBe("Its tasks are replaced, all at once, with the same settings.")
+  expect(questionFor({ type: "rollback" }, service("api", { wanted: 4, previous: { image: "birch:0", wanted: 3 } }), "web-1")?.detail).toBe("Image birch:1 becomes birch:0, and 4 replicas become 3. Its other settings go back too.")
+  expect(tailFor(3)).toBe(334)
+  expect(tailFor(100)).toBe(50)
 })
 
 test("a worker names the managers if Docker does", () => {

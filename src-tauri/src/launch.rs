@@ -158,6 +158,13 @@ fn ssh(target: &Hop, hops: &[Hop]) -> Launch {
     }
 }
 
+/// Has a login run a program in place of its shell, in a terminal of its own.
+pub fn and_run(login: &mut Launch, words: &[String]) {
+    let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
+    login.args.insert(0, "-tt".into());
+    login.args.push(line.join(" ").into());
+}
+
 fn options(hop: &Hop, report: &str, proxy: Option<&str>) -> Vec<String> {
     let mut args = vec!["-o".into(), "PermitLocalCommand=yes".into()];
     args.extend(["-o".into(), format!("LocalCommand={report}")]);
@@ -201,6 +208,17 @@ mod tests {
             .into_iter()
             .map(|argument| argument.into_string().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn a_login_can_run_a_program_in_a_terminal_in_place_of_its_shell() {
+        let target = Target::Ssh { host: "web".into(), user: String::new(), port: None, identity_files: Vec::new(), jumps: Vec::new() };
+        let mut login = launch(Some(&target), &[], None, Path::new("/zsh")).unwrap();
+        let before = login.args.len();
+        and_run(&mut login, &["printf".into(), "it's".into()]);
+        assert_eq!(login.args.len(), before + 2);
+        assert_eq!(login.args[0], "-tt");
+        assert_eq!(login.args[login.args.len() - 3..], ["--".into(), "web".into(), OsString::from(r#"'printf' 'it'"'"'s'"#)]);
     }
 
     #[test]

@@ -61,6 +61,9 @@ export { SearchAddon, type ISearchResult } from './addons/search';
 // Link providers
 export { OSC8LinkProvider } from './providers/osc8-link-provider';
 export { UrlRegexProvider } from './providers/url-regex-provider';
+// For an embedder's own links, which then open by the same clicks as these.
+export { logicalLines } from './providers/line-map';
+export { builtInLink } from './providers/link-activation';
 export { LinkDetector } from './link-detector';
 export type {
   XtermLink as ILink,

@@ -144,6 +144,8 @@ export type DockerVolume = { name: string, driver: string, project: string | nul
  */
 export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
+export type FileRead = { "type": "text", text: string, encoding: string | null, cut: boolean, } | { "type": "large", size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.
@@ -179,6 +181,8 @@ export type PaneSize = { cols: number, rows: number,
  * Device pixels.
  */
 width: number, height: number, };
+
+export type Previous = { image: string, wanted: number | null, };
 
 export type Process = { pid: number, 
 /**
@@ -233,6 +237,8 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
+export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
+
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
@@ -247,7 +253,11 @@ command: Array<string> | null,
 /**
  * Where the command runs, by its connection. This computer when missing.
  */
-machine: string | null, cwd: string | null, size: PaneSize, };
+machine: string | null, 
+/**
+ * Attaches to this session, in place of a command. With a profile, it logs in for that.
+ */
+zellij: ZellijAttach | null, cwd: string | null, size: PaneSize, };
 
 export type Settings = { appearance: Appearance, 
 /**
@@ -369,7 +379,15 @@ mode: string, wanted: number, running: number, ports: Array<string>,
 /**
  * How the last update or rollback stands, such as updating or rollback_completed.
  */
-update: string | null, };
+update: string | null, 
+/**
+ * How many tasks an update replaces at a time. None stands for all of them.
+ */
+parallel: number, 
+/**
+ * What it would go back to, if Docker kept it.
+ */
+previous: Previous | null, };
 
 export type SwarmTask = { id: string, service: string, 
 /**
@@ -474,3 +492,46 @@ export type Trouble = { code: Code,
  * In words, where the code says too little.
  */
 detail: string | null, };
+
+export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, };
+
+/**
+ * The session a pane is attached to.
+ */
+export type ZellijAttach = { program: string, name: string, 
+/**
+ * It is new. Without this it has to be there already.
+ */
+create: boolean, };
+
+/**
+ * What came of an action.
+ */
+export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, };
+
+export type ZellijSession = { name: string, 
+/**
+ * It has ended and can be brought back.
+ */
+ended: boolean, 
+/**
+ * How many look at it. Null when that can't be told.
+ */
+clients: number | null, };
+
+/**
+ * The sessions of one machine.
+ */
+export type ZellijState = { 
+/**
+ * Where the program is there. Every action is given it back.
+ */
+program: string, version: string, 
+/**
+ * Older than what can be managed, so there are no sessions here.
+ */
+tooOld: boolean, 
+/**
+ * It can save a session at once. Older ones only do so by themselves, once a minute.
+ */
+saves: boolean, sessions: Array<ZellijSession>, };

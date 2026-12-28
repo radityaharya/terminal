@@ -76,6 +76,13 @@ export function currentMatch({ interface: colors, terminal }: Palette, dark: boo
   return (dark ? [lime, olive] : [olive, lime]).find(clear) ?? [terminal.foreground, terminal.background]
 }
 
+/** A match that isn't the current one: the system's first heat step, or the same idea in a theme's own colours. */
+export function matchColor(theme: Theme, dark: boolean) {
+  if (theme.id === DEFAULT_THEME) return dark ? "#555e37" : "#b5bda0"
+  const { interface: colors, terminal } = dark ? theme.dark : theme.light
+  return mix(terminal.background, colors.brandText, 0.37)
+}
+
 /** The tokens a theme sets. The rest, such as spacing and radius, stay the default theme's. */
 export function tokensOf({ interface: colors }: Palette, dark: boolean): Record<string, string> {
   const tokens: Record<string, string> = {}

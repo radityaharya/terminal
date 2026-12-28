@@ -13,8 +13,10 @@ import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
-import { type Opened, type SwarmKind, stackServices, swarmRows, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
+import { useRoom } from "./room"
+import { type Opened, type SwarmKind, stackServices, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
 import { type Spot, SwarmList, useSwarm, useTasks } from "./SwarmList"
+import { ServiceButtons, serviceItems, ServiceViews, useChange } from "./SwarmService"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -135,6 +137,9 @@ export default function DockerTool() {
 function Docker(site: Site) {
   const { machine, lost } = site
   const control = useControl()
+  const { width } = useRoom()
+  /** The service whose number of replicas was asked for from its row. */
+  const [scaling, setScaling] = useState<string | null>(null)
   const { state, looked, problem, trying, refetch, retry } = useDocker(site)
   // While the lists can't be read anew they are old, and nothing shown in them is acted on.
   const stale = lost !== null || problem !== null
@@ -199,7 +204,7 @@ function Docker(site: Site) {
   }
   const running = state?.containers.filter(isUp).length ?? 0
   const part = manager ? `Manager, ${manager.nodes.length} ${manager.nodes.length === 1 ? "node" : "nodes"}` : null
-  const status = lost ? "Not connected" : problem || (manager && swarmProblem) ? "Retrying" : !state ? "Connecting" : (part ?? `${running} running`)
+  const status = lost ? "Not connected" : problem || (manager && swarmProblem) ? "Retrying" : !state ? "Connecting" : part ? (width === "compact" ? "Manager" : part) : `${running} running`
   const full = lost || problem || !state ? status : [part, `${running} of ${state.containers.length} containers running`, swarm?.type === "none" ? "Not in a swarm" : null].filter(Boolean).join(" · ")
 
   // The server's time at the look, and what has passed here since.
@@ -207,9 +212,28 @@ function Docker(site: Site) {
   const clock = reachable && !swarmProblem && !tasksProblem ? now : null
   const trouble = manager && troubleOf(manager, now)
   const swarmTrouble = swarmProblem ?? tasksProblem ?? (swarm?.type === "broken" ? swarm.error : null)
-  const onMenu = (event: MouseEvent, name: string) => {
+  const change = useChange(machine, lookAtSwarm)
+  /** Nothing is changed on what can't be read anew. */
+  const off = stale || swarmProblem !== null || tasksProblem !== null
+  /** A right click on a name of the swarm. `id` is given for a row, which may be a service. */
+  const onMenu = (event: MouseEvent, name: string, id?: string) => {
     event.preventDefault()
-    setMenu({ x: event.clientX, y: event.clientY, align: "start", views: true, items: [{ label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }] })
+    const service = manager?.services.find((service) => service.id === id)
+    const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }
+    const list = event.currentTarget.closest("[data-rows]")
+    const scale = () => {
+      if (!service) return
+      // Back leads to the row it was chosen from.
+      spot(path.length).current = { key: service.id, offset: list?.scrollTop ?? 0 }
+      setScaling(service.id)
+      setPath([...path, { type: "service", id: service.id }])
+    }
+    const items: MenuItem[] = service && !off ? [{ label: "Scale", disabled: service.mode !== "replicated", run: scale }, ...serviceItems(service, (what) => void change(service, what), off), "divider", copy] : [copy]
+    setMenu({ x: event.clientX, y: event.clientY, align: "start", views: true, items })
+  }
+  const onMoreService = ({ currentTarget }: MouseEvent, items: MenuItem[]) => {
+    const { right, bottom } = currentTarget.getBoundingClientRect()
+    setMenu({ x: right, y: bottom + 4, align: "end", items })
   }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { left, bottom } = currentTarget.getBoundingClientRect()
@@ -223,9 +247,10 @@ function Docker(site: Site) {
   /** The list `depth` steps in. */
   const swarmList = (swarm: NonNullable<typeof manager>) => {
     const depth = path.length
-    const back = { stale: stale || swarmProblem !== null || tasksProblem !== null, from: spot(depth), focus: !typingInTerminal(), onMenu, onOpen: (opened: Opened) => {
+    const back = { stale: off, from: spot(depth), focus: !typingInTerminal(), onMenu, onOpen: (opened: Opened) => {
       // What was left further in belonged to something else.
       spots.current.length = depth + 1
+      setScaling(null)
       setPath([...path, opened])
     } }
     if (!top) {
@@ -241,8 +266,11 @@ function Docker(site: Site) {
     const there = top.type === "service" ? swarm.services.some(({ id }) => id === top.id) : swarm.nodes.some(({ id }) => id === top.id)
     if (!there) return <EmptyState title={`This ${top.type} was removed.`} />
     const tasks = top.type === "node" ? swarm.tasks.filter(({ node }) => node === top.id) : ((tasksLooked > swarmLooked ? newer : null) ?? swarm.tasks.filter((task) => task.service === top.id))
-    if (tasks.length === 0) return <EmptyState title="No tasks" detail={top.type === "node" ? "Nothing runs on this node." : "Nothing was started for this service."} />
-    return <SwarmList key={`${top.type} ${top.id}`} label="Tasks" rows={taskRows(swarm, tasks, top.type, clock)} {...back} />
+    const list = tasks.length === 0 ? <EmptyState title="No tasks" detail={top.type === "node" ? "Nothing runs on this node." : "Nothing was started for this service."} /> : <SwarmList key={`${top.type} ${top.id}`} label="Tasks" rows={taskRows(swarm, tasks, top.type, clock)} {...back} />
+    if (top.type === "node") return list
+    const found = swarm.services.find(({ id }) => id === top.id)
+    const log = found && { id: found.id, name: found.name, up: true, gone: false, service: { tail: tailFor(found.wanted) } }
+    return <ServiceViews key={top.id} tasks={list} log={log && <DockerLogs key={log.id} machine={machine} of={log} looked={swarmLooked} quiet={off} lost={lost !== null} />} />
   }
   const heading = () => {
     if (!manager || !top) return null
@@ -265,6 +293,7 @@ function Docker(site: Site) {
           <span title={name} onContextMenu={(event) => onMenu(event, name)} className="min-w-0 flex-1 truncate px-1 text-label">
             <bdi>{name}</bdi>
           </span>
+          {found && <ServiceButtons key={found.id} machine={machine} service={found} off={off} change={change} focus={scaling === found.id} onMore={onMoreService} />}
         </div>
         {about.length > 0 && <p className="shrink-0 border-b px-4 py-2 text-caption wrap-anywhere text-muted-foreground select-text">{about.filter(Boolean).join(" · ")}</p>}
       </>
@@ -305,7 +334,7 @@ function Docker(site: Site) {
                   </span>
                   {container && <ContainerButtons container={container} logs={null} onRemoved={() => setOpen((now) => (now?.id === container.id ? null : now))} />}
                 </div>
-                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={lost !== null || problem !== null} lost={lost !== null} />
+                <DockerLogs machine={machine} of={{ id: (container ?? open).id, name: (container ?? open).name, up: !!container && isUp(container), gone: !container }} looked={looked} quiet={lost !== null || problem !== null} lost={lost !== null} />
               </>
             ) : top && manager ? (
               <>

@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, SwarmTask, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
@@ -11,6 +11,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
+import { type Attached, attachedIn, type Group, keyOfPane, Zellij } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -126,6 +127,10 @@ export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
   private readonly views = new Map<string, FileView>()
+  /** What was last read of each open file, so that it shows at once when it comes back into view. */
+  private readonly texts = new Map<string, Result<FileRead>>()
+  /** The terminal of each tab that had the keyboard last. */
+  private readonly lastTerminal = new Map<string, string>()
   private readonly startedAt = new Map<string, number>()
   /** Where each pane's login leads, as it was when it began. */
   private readonly ways = new Map<string, string | null>()
@@ -138,6 +143,7 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  private sessions: Zellij | undefined
   private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
@@ -153,7 +159,15 @@ export class Control {
     readonly store: AppStore,
     private readonly backend: Backend,
     private readonly createEngine: EngineFactory,
-  ) {}
+  ) {
+    this.subscribe((event) => {
+      if (event.type === "focused" && !this.isFile(event.pane)) this.lastTerminal.set(event.tab, event.pane)
+    })
+  }
+
+  get zellij(): Zellij {
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question) }))
+  }
 
   /* Reading */
 
@@ -196,6 +210,8 @@ export class Control {
   }
 
   readSelection(pane: string): Result<string> {
+    const view = this.views.get(pane)
+    if (view) return done(view.selection())
     return this.withEngine(pane, (engine) => engine.selection())
   }
 
@@ -384,7 +400,8 @@ export class Control {
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
     if (!(await this.mayLose(panes, what))) return false
     // A login that is still being tried has nothing to lose.
-    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id))
+    // Closing leaves a Zellij session running, so there is nothing to ask about.
+    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id) && !this.store.getState().panes[id].zellij)
     const busy = await this.backend.busySessions(running).catch(() => [])
     if (busy.length === 0) return true
     const program = busy[0][1] || "A program"
@@ -426,6 +443,7 @@ export class Control {
       const open = pane.files.open.map((other, index) => (index === at ? { ...other, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
       this.showFiles(pane.id, { open, active: at })
       if (focus) this.focusPane(pane.id)
+      this.views.get(pane.id)?.reload()
       return done({ pane: pane.id, file: open[at].id })
     }
     const ids = paneIds(tab.root)
@@ -440,6 +458,52 @@ export class Control {
     }
     if (focus) this.focusPane(pane)
     return done({ pane, file: file.id })
+  }
+
+  /** Brings one of a pane's files to the front, and the pane with it. */
+  showFile(pane: string, file: string): Result {
+    const files = this.store.getState().panes[pane]?.files
+    const active = files?.open.findIndex(({ id }) => id === file) ?? -1
+    if (!files || active < 0) return failed("notFound", "There is no such file.")
+    this.showFiles(pane, { ...files, active })
+    return this.focusPane(pane)
+  }
+
+  /** What was read of a file before, if anything. */
+  textOf(file: string): Result<FileRead> | undefined {
+    return this.texts.get(file)
+  }
+
+  /** Reads an open file. While nothing about it changed, the answer is the same object as before. */
+  async readFile(file: string, head = false): Promise<Result<FileRead>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    if (ref.server !== null) return failed("invalid", "Files on a server can’t be shown yet.")
+    const before = this.texts.get(file)
+    // A file that was shown in part goes on being shown that way.
+    const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
+    const read = await this.attempt(() => this.backend.readFile(ref.path, part))
+    if (before && JSON.stringify(before) === JSON.stringify(read)) return before
+    // It may have been closed while it was read.
+    if (this.fileRef(file)) this.texts.set(file, read)
+    return read
+  }
+
+  private fileRef(file: string): FileRef | undefined {
+    for (const { files } of Object.values(this.store.getState().panes)) {
+      const found = files?.open.find(({ id }) => id === file)
+      if (found) return found
+    }
+  }
+
+  /** From a file back to the terminal of its tab that was used last. */
+  backToTerminal(pane: string): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    const terminals = paneIds(tab.root).filter((id) => !this.isFile(id))
+    const last = this.lastTerminal.get(tab.id)
+    const target = last && terminals.includes(last) ? last : terminals[0]
+    return target ? this.focusPane(target) : failed("notFound", "There is no terminal in this tab.")
   }
 
   markUnsaved(file: string, unsaved: boolean): Result {
@@ -505,6 +569,36 @@ export class Control {
     if (options.focus !== false) this.focusPane(added)
     else void this.start(added)
     return done({ pane: added })
+  }
+
+  /** Attaches to a Zellij session in a tab or a split. One that is attached already is gone to instead of opening another tab. */
+  openZellij(session: Attached, group: Pick<Group, "key" | "name" | "machine" | "profile">, split = false): Result<{ pane: string }> {
+    const there = !split && attachedIn(this.store.getState().panes, group.key, session.name)
+    // Without its profile the attach would run on this computer instead.
+    if (group.machine !== null && !profileOf(this.store.getState().settings, group.profile)) return failed("failed", "That server isn’t saved here any more.")
+    this.showTerminal()
+    if (there) {
+      this.focusPane(there)
+      return done({ pane: there })
+    }
+    // A pane this session was left in takes it up again.
+    const left = !split && !session.create && Object.values(this.store.getState().panes).find((pane) => pane.zellij?.name === session.name && pane.state === "ended" && keyOfPane(pane) === group.key)?.id
+    if (left) {
+      this.focusPane(left)
+      void this.restartPane(left)
+      return done({ pane: left })
+    }
+    const source = this.focusedPane()
+    const tab = source ? this.tabOf(source) : undefined
+    const remote = group.machine !== null
+    const way = remote ? wayOf(this.store.getState().settings, group.profile) : null
+    const pane = this.addPane(remote ? group.profile : null, null, null, HERE, way)
+    this.patchPane(pane, { zellij: session, server: remote ? group.name : null, machine: group.machine })
+    if (split && source && tab) this.putBeside(tab, source, "row", pane)
+    else this.events.emit({ type: "paneOpened", pane, tab: this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane }) })
+    this.focusPane(pane)
+    if (session.create) this.zellij.changed(group.key)
+    return done({ pane })
   }
 
   private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
@@ -618,6 +712,7 @@ export class Control {
     const pane: Pane = {
       id,
       kind: "terminal",
+      zellij: null,
       files: null,
       profile,
       command,
@@ -646,6 +741,7 @@ export class Control {
     this.engines.get(id)?.dispose()
     this.engines.delete(id)
     this.views.delete(id)
+    for (const file of this.store.getState().panes[id]?.files?.open ?? []) this.texts.delete(file.id)
     this.unfinished.delete(id)
     this.startedAt.delete(id)
     this.ways.delete(id)
@@ -698,14 +794,22 @@ export class Control {
       this.scheduleSave()
     }
     // A new login is a new connection. A command stays with the one it was opened for.
-    if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
+    // A session is attached to through a connection that is open, or else by a login of the pane's own.
+    const open = pane.zellij && remote ? this.zellij.connectionTo(keyOfPane({ server: profile.name, profile: pane.profile, way })) : null
+    if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: open })
     this.startedAt.set(id, Date.now())
     this.ways.set(id, way)
     this.commandStartedAt.delete(id)
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
-      await this.engine(id).start(pane)
+      // What was renamed during the last attach says nothing about this one.
+      const zellij = this.store.getState().panes[id].zellij
+      if (zellij?.renamed || zellij?.closed) this.patchPane(id, { zellij: { ...zellij, renamed: false, closed: undefined } })
+      const program = this.store.getState().panes[id]
+      // A server has made it only once it lets us in.
+      if (!remote) this.made(id)
+      await this.engine(id).start(program)
       return done()
     } catch (error) {
       const message = messageOf(error)
@@ -752,22 +856,21 @@ export class Control {
   }
 
   find(pane: string, query: string, direction: "next" | "previous" = "next"): Result<FindResult> {
+    const view = this.views.get(pane)
+    if (view) return done(view.find(query, direction))
     return this.withEngine(pane, (engine) => engine.find(query, direction))
   }
 
   /** The matches by now, as output goes on. */
   findCount(pane: string): Result<FindResult> {
+    const view = this.views.get(pane)
+    if (view) return done(view.findCount())
     return this.withEngine(pane, (engine) => engine.findCount())
   }
 
   openFind(pane: string): Result {
     if (!this.tabOf(pane)) return failed("notFound", "There is no such pane.")
-    if (this.isFile(pane)) {
-      const view = this.views.get(pane)
-      if (!view?.find) return failed("invalid", NOT_A_TERMINAL)
-      view.find()
-      return done()
-    }
+    if (this.isFile(pane) && !this.views.has(pane)) return failed("invalid", NOT_A_TERMINAL)
     this.store.setState(({ findAsked }) => ({ finding: pane, findAsked: findAsked + 1 }))
     return done()
   }
@@ -778,7 +881,7 @@ export class Control {
 
   closeFind(): Result {
     const { finding } = this.store.getState()
-    if (finding) this.engines.get(finding)?.endFind()
+    if (finding) (this.views.get(finding) ?? this.engines.get(finding))?.endFind()
     this.store.setState({ finding: null })
     this.focusEngine(this.focusedPane())
     return done()
@@ -902,12 +1005,21 @@ export class Control {
       link: (url) => void this.openLinkFrom(pane, url).then((result) => this.report(result)),
       onServer: () => this.onServer(pane),
       focused: () => this.notePaneFocus(pane),
+      files: (names) => this.findFiles(pane, names),
+      openFile: (path, line, column) => this.report(this.openFile(path, { from: pane, line, column })),
       typed: (text) => this.noteTyping(pane, text),
       fill: () => this.fillPassword(pane),
       restart: () => void this.restartPane(pane),
       close: () => this.store.getState().panes[pane]?.state === "ended" && void this.closePane(pane, { force: true }),
       failed: (message) => this.notify(message, "error"),
     }
+  }
+
+  /** A server's screen names files over there, so none of them is looked for here. */
+  private findFiles(pane: string, names: string[]): Promise<(string | null)[]> {
+    const source = this.store.getState().panes[pane]
+    if (!source || source.server !== null) return Promise.resolve(names.map(() => null))
+    return this.backend.findFiles(pane, source.cwd, names)
   }
 
   private noteTyping(pane: string, text: string) {
@@ -932,6 +1044,7 @@ export class Control {
         this.patchPane(pane, { connected: true, machine: event.machine })
         this.setState(pane, "running")
         this.noteLogin(pane)
+        this.made(pane)
         break
       case "hopConnected":
         this.patchPane(pane, { hops: event.index + 1 })
@@ -967,6 +1080,12 @@ export class Control {
     }
   }
 
+  /** Starting the pane again only attaches, so that a session is made once. */
+  private made(id: string) {
+    const zellij = this.store.getState().panes[id]?.zellij
+    if (zellij?.create) this.patchPane(id, { zellij: { ...zellij, create: false } })
+  }
+
   private sessionExited(id: string, code: number | null, signal: number | null) {
     const pane = this.store.getState().panes[id]
     if (!pane) return
@@ -974,11 +1093,14 @@ export class Control {
     this.setState(id, "ended")
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
+    // Its client has left, so the list is out of date.
+    if (pane.zellij) this.zellij.changed(keyOfPane(pane))
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
     const login = pane.server !== null && pane.command === null
-    const finished = lost ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
+    // What became of its session is said below it.
+    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
     if (finished) void this.closePane(id, { force: true })
     else this.markUnseen(id)
   }
@@ -1463,27 +1585,42 @@ export class Control {
     return this.attempt(() => this.backend.dockerTasks(machine.id, service))
   }
 
+  /** Changes a service of a swarm. Where something stops, `question` is asked first. */
+  async dockerService(machine: Machine, service: string, change: ServiceChange, question?: Omit<Question, "answer">): Promise<Result> {
+    if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
+    const key = busyKey(machine.id, service)
+    if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
+    const result = await this.attempt(() => this.backend.dockerService(machine.id, service, change))
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
+    return result
+  }
+
+  followService(machine: Machine, service: string, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, tail, pass), receive)
+  }
+
   dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {
     return this.attempt(() => this.backend.dockerLogs(machine.id, container, lines))
   }
 
   /** Calls back whenever something changed, until the returned function is called. */
   followDocker(machine: Machine, receive: (event: DockerEvent) => void): () => void {
-    return this.follow(machine, null, 0, receive)
+    return this.follow((id, pass) => this.backend.followDocker(id, machine.id, null, 0, pass), receive)
   }
 
   /** The last lines of a container's log, then each new one, until the returned function is called. */
   followContainer(machine: Machine, container: string, tail: number, receive: (event: DockerEvent) => void): () => void {
-    return this.follow(machine, container, tail, receive)
+    return this.follow((id, pass) => this.backend.followDocker(id, machine.id, container, tail, pass), receive)
   }
 
-  private follow(machine: Machine, container: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+  private follow(start: (id: string, pass: (event: DockerEvent) => void) => Promise<void>, receive: (event: DockerEvent) => void): () => void {
     const id = this.nextId("docker")
     let on = true
     const pass = (event: DockerEvent) => {
       if (on) receive(event)
     }
-    this.backend.followDocker(id, machine.id, container, tail, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
+    start(id, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
     return () => {
       on = false
       this.backend.unfollowDocker(id).catch(() => {})

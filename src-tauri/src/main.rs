@@ -3,6 +3,7 @@ mod ai;
 mod config;
 mod desktop;
 mod docker;
+mod files;
 mod launch;
 mod marks;
 mod monitor;
@@ -14,6 +15,7 @@ mod sudo;
 mod sync;
 mod tabby;
 mod theme;
+mod zellij;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -67,6 +69,8 @@ struct SessionRequest {
     command: Option<Vec<String>>,
     /// Where the command runs, by its connection. This computer when missing.
     machine: Option<String>,
+    /// Attaches to this session, in place of a command. With a profile, it logs in for that.
+    zellij: Option<zellij::ZellijAttach>,
     cwd: Option<String>,
     size: PaneSize,
 }
@@ -195,9 +199,12 @@ fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Star
 fn open_session(
     state: State<App>,
     shares: State<Shares>,
-    request: SessionRequest,
+    mut request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
+    if let Some(session) = &request.zellij {
+        request.command = Some(session.words()?);
+    }
     let (local, place, mut launch) = {
         let profiles = &state.saved.settings().profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
@@ -225,7 +232,11 @@ fn open_session(
             }
             _ => Some(Place::here()),
         };
-        (local && request.machine.is_none(), place, launch::launch(target, profiles, cwd, &state.zsh)?)
+        let mut launch = launch::launch(target, profiles, cwd, &state.zsh)?;
+        if let (Some(words), Some(Target::Ssh { .. })) = (&request.command, target) {
+            launch::and_run(&mut launch, words);
+        }
+        (local && request.machine.is_none(), place, launch)
     };
     // Held by the session, so a connection ends with the last pane that uses it, unless it is kept.
     let mut connection = None;
@@ -318,6 +329,18 @@ fn open_session(
     }
     state.sessions().insert(request.pane, session);
     Ok(())
+}
+
+/// Which of the names in a pane's output are files here, from the folder its shell is in.
+#[tauri::command(async)]
+fn find_files(state: State<App>, pane: &str, folder: Option<PathBuf>, paths: Vec<String>) -> Vec<Option<String>> {
+    let front = state.sessions().get(pane).and_then(Session::name_in_front);
+    files::find(front.as_deref(), folder.as_deref(), &paths)
+}
+
+#[tauri::command(async)]
+fn read_file(path: PathBuf, head: bool) -> files::FileRead {
+    files::read(&path, head)
 }
 
 /// Raw bytes, with the pane in a header, so input skips JSON. The `reply` header marks
@@ -590,11 +613,15 @@ fn main() {
             docker::docker_state,
             docker::swarm::docker_swarm,
             docker::swarm::docker_tasks,
+            docker::swarm::docker_service,
+            docker::follow_service,
             docker::docker_act,
             docker::docker_logs,
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            zellij::zellij_state,
+            zellij::zellij_act,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,
@@ -607,6 +634,9 @@ fn main() {
             agent::start_agent,
             agent::write_agent,
             agent::close_agent,
+            desktop::double_click_time,
+            find_files,
+            read_file,
             theme::import_theme,
             theme::export_theme,
             sync::commands::sync_status,

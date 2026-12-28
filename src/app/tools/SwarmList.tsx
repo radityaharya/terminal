@@ -100,7 +100,7 @@ type Props = {
   /** Whether the keyboard comes back to the row too. */
   focus: boolean
   onOpen(opened: Opened): void
-  onMenu(event: MouseEvent, name: string): void
+  onMenu(event: MouseEvent, name: string, id: string): void
 }
 
 export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: Props) {
@@ -151,7 +151,7 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: P
           )
           const className = "flex min-h-13 w-full items-center gap-3 border-b py-2 pr-4 pl-4"
           return (
-            <div key={key} ref={virtual.measureElement} data-index={index} style={{ transform: `translateY(${start}px)` }} onContextMenu={(event) => onMenu(event, row.name)} className="absolute inset-x-0 top-0">
+            <div key={key} ref={virtual.measureElement} data-index={index} style={{ transform: `translateY(${start}px)` }} onContextMenu={(event) => onMenu(event, row.name, row.key)} className="absolute inset-x-0 top-0">
               {opens ? (
                 <button
                   type="button"

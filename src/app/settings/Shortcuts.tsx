@@ -56,6 +56,7 @@ export function Shortcuts() {
     setLast(null)
     void control.changeSettings({ shortcuts: undone }).then((result) => control.report(result))
   }
+  const zellij = useApp((state) => state.zellijFound)
   const undoLatest = useRef(undo)
   useEffect(() => {
     undoLatest.current = undo
@@ -76,7 +77,8 @@ export function Shortcuts() {
       Undo
     </Button>
   )
-  const items = ACTION_IDS.map((id) => {
+  // Nothing of Zellij is shown where it isn't.
+  const items = ACTION_IDS.filter((id) => id !== "toggleZellij" || zellij).map((id) => {
     // A row is still found by the keys it had before, to be undone there.
     const before = undone && last.place === id ? keysOf(id, { ...settings, shortcuts: last.before }) : []
     return { id, group: ACTIONS[id].group, label: ACTIONS[id].label, terms: [...keysOf(id, settings), ...before].join(" ") }
