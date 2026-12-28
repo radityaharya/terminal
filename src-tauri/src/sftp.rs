@@ -806,7 +806,7 @@ fn whole(home: Option<&str>, folder: Option<&str>, path: &str) -> Option<String>
 
 /// The folder of the one shell on this connection, read from /proc by a channel beside it. With more
 /// than one, or another program that stands for another place in front of it, none is known.
-pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; n=0; for d in /proc/[0-9]*; do s=; while IFS= read -r l; do s=$l; done < $d/stat; set -- ${s##*") "}; [ "$2" = "$PPID" ] && [ "$5" != 0 ] && { n=$((n+1)); t=$6; }; done; echo "@rh $n"; [ $n = 1 ] || exit 0; cat /proc/$t/comm; readlink /proc/$t/cwd'"#;
+pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { n++; t = \$6 } END { print n + 0, t + 0 }"); echo "@rh $1"; [ "$1" = 1 ] || exit 0; cat /proc/$2/comm; readlink /proc/$2/cwd'"#;
 
 /// Programs whose output names files of another machine or a container.
 const ELSEWHERE: [&str; 8] = ["ssh", "mosh-client", "docker", "podman", "kubectl", "machinectl", "lxc", "chroot"];
