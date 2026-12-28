@@ -51,6 +51,17 @@ export function removePane(node: LayoutNode, target: string): LayoutNode | null 
   return first === node.first && second === node.second ? node : { ...node, first, second }
 }
 
+/** The pane beside this one that gets its space, or most of it, when it closes. */
+export function heirOf(node: LayoutNode, target: string): string | undefined {
+  if (node.type === "pane") return undefined
+  const inFirst = paneIds(node.first).includes(target)
+  const child = inFirst ? node.first : node.second
+  if (child.type === "split") return heirOf(child, target)
+  if (child.id !== target) return undefined
+  const side = node.direction === "row" ? (inFirst ? "right" : "left") : inFirst ? "down" : "up"
+  return neighbour(node, target, side)
+}
+
 export function setRatio(node: LayoutNode, split: string, ratio: number): LayoutNode {
   if (node.type === "pane") return node
   if (node.id === split) return { ...node, ratio: clampRatio(ratio) }

@@ -4,7 +4,7 @@ import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, Doc
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { growPane, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
+import { growPane, heirOf, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
@@ -392,7 +392,7 @@ export class Control {
     const root = removePane(current.root, pane)
     if (!root) return this.closeTab(current.id, { force: true })
     this.releasePane(pane)
-    const activePane = current.activePane === pane ? paneIds(root)[0] : current.activePane
+    const activePane = current.activePane === pane ? (heirOf(current.root, pane) ?? paneIds(root)[0]) : current.activePane
     this.patchTab(current.id, { root, activePane, maximized: null })
     if (this.store.getState().activeTab === current.id) this.focusTab(current.id)
     this.scheduleSave()

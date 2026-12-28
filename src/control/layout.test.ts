@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { arrange, growPane, type LayoutNode, neighbour, paneIds, removePane, setRatio, splitPane } from "./layout"
+import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, removePane, setRatio, splitPane } from "./layout"
 
 const pane = (id: string): LayoutNode => ({ type: "pane", id })
 
@@ -26,6 +26,13 @@ test("closing a pane gives its space to its neighbour", () => {
   expect(left && arrange(left).panes.get("c")).toEqual({ left: 0.5, top: 0, width: 0.5, height: 1 })
   expect(removePane(pane("a"), "a")).toBeNull()
   expect(removePane(nested, "missing")).toBe(nested)
+})
+
+test("the pane that gets the space of a closed one is beside it", () => {
+  expect(heirOf(nested, "c")).toBe("b")
+  expect(heirOf(nested, "b")).toBe("c")
+  expect(heirOf(setRatio(nested, "s2", 0.3), "a")).toBe("c")
+  expect(heirOf(pane("a"), "a")).toBeUndefined()
 })
 
 test("focus moves to the touching pane", () => {
