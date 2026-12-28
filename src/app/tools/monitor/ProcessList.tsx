@@ -203,6 +203,13 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
           aria-label={processes ? "Processes" : "Containers"}
           aria-rowcount={shown.length}
           onKeyDown={onKeyDown}
+          // A click leaves the keyboard where it is, and takes it along only within the list.
+          onMouseDown={(event) => {
+            const target = event.target as HTMLElement
+            if (target.closest(".select-text")) return
+            event.preventDefault()
+            if (event.currentTarget.contains(document.activeElement)) target.closest<HTMLElement>("[data-row]")?.focus({ preventScroll: true })
+          }}
           // Not entering, which goes unnoticed when a menu closes under the mouse.
           onMouseMove={() => setPointed(true)}
           onMouseLeave={() => setPointed(false)}

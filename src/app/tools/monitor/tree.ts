@@ -19,12 +19,14 @@ function compare(order: Order, { user }: Known) {
   const sign = descends(order) ? -1 : 1
   const { by } = order
   return (a: UsageRow, b: UsageRow) => {
+    // Users are read a few at a time, and those not yet known come last either way.
+    const unknown = by === "user" ? Number(!user?.(a)) - Number(!user?.(b)) : 0
     const first =
       by === "name" ? a.name.localeCompare(b.name)
       : by === "user" ? (user?.(a) ?? "").localeCompare(user?.(b) ?? "")
       : by === "pid" ? (a.process?.pid ?? 0) - (b.process?.pid ?? 0)
       : a[by] - b[by]
-    return sign * first || b.cpu - a.cpu || b.memory - a.memory || a.key.localeCompare(b.key)
+    return unknown || sign * first || b.cpu - a.cpu || b.memory - a.memory || a.key.localeCompare(b.key)
   }
 }
 

@@ -17,6 +17,9 @@ test("a click sorts by a column and a second one turns it round", () => {
   expect(sorted(byName)).toBe("db init web worker")
   expect(sorted({ by: "pid", reversed: false })).toBe("init web worker db")
   expect(sorted({ by: "user", reversed: false })).toBe("db worker web init")
+  const some = { user: ({ name }: UsageRow) => ({ db: "ada", web: "zoe" })[name] ?? "" }
+  expect(names(listed(rows, { by: "user", reversed: false }, "", some))).toBe("db web worker init")
+  expect(names(listed(rows, { by: "user", reversed: true }, "", some))).toBe("web db worker init")
 })
 
 test("the filter looks through names, numbers and what else a row shows", () => {
