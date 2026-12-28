@@ -171,6 +171,20 @@ test("tabs are read only for what the view shows, while it is watched", async ()
   expect(asked.length).toBe(2)
 })
 
+test("no timer is left once nobody looks", async () => {
+  const { zellij, fake } = open({ [HERE_KEY]: state(true, session("forest")) })
+  zellij.follow()
+  await settled()
+  zellij.changed(HERE_KEY)
+  expect(fake.timers.size).toBe(0)
+  const stop = zellij.watch()
+  await settled()
+  zellij.changed(HERE_KEY)
+  expect(fake.timers.size).toBeGreaterThan(0)
+  stop()
+  expect(fake.timers.size).toBe(0)
+})
+
 test("what is said below a pane fits how its session was left", () => {
   const left = (code: number, server: string | null = "cedar", renamed = false) =>
     leftText({ zellij: { program: "z", name: "forest", create: false, renamed }, server, exit: { code, signal: null }, error: null })
