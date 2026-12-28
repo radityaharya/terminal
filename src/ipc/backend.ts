@@ -36,8 +36,10 @@ import type {
   SwarmTask,
   SyncPreview,
   SyncStatus,
-  Service,
+  ServiceActed,
+  ServiceList,
   ServiceReport,
+  ServiceVerb,
   SystemSample,
   Theme,
   ZellijAction,
@@ -174,7 +176,8 @@ export interface Backend {
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
-  serviceList(machine: string | null, all: boolean): Promise<Service[] | null>
+  serviceList(machine: string | null, all: boolean): Promise<ServiceList | null>
+  serviceAct(machine: string | null, name: string, user: boolean, verb: ServiceVerb): Promise<ServiceActed>
   serviceReport(machine: string | null, name: string, user: boolean, after: string | null): Promise<ServiceReport>
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
@@ -270,6 +273,7 @@ export const tauriBackend: Backend = {
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   serviceList: (machine, all) => invoke("service_list", { machine, all }),
+  serviceAct: (machine, name, user, verb) => invoke("service_act", { machine, name, user, verb }),
   serviceReport: (machine, name, user, after) => invoke("service_report", { machine, name, user, after }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),

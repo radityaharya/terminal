@@ -1,14 +1,16 @@
-//! The systemd services of a machine, to look at: nothing here starts, stops or changes one. The same
-//! script reads them here and on a server. A log can hold secrets, so it is read only for the service
+//! The systemd services of a machine, to look at, start, restart and stop. The same scripts run here
+//! and on a server. A log can hold secrets, so it is read only for the service
 //! that is open, goes to the screen and is neither kept nor logged.
 
-use serde::Serialize;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri::async_runtime::spawn_blocking;
 use ts_rs::TS;
 
 use super::{ANSWER, remote};
-use crate::share::{Connection, Shares, run_on};
+use crate::share::{CLOSED, Connection, Shares, run_on};
 
 /// Lines of a log, and bytes of each.
 const LINES: usize = 500;
@@ -16,6 +18,8 @@ const LONGEST: usize = 2000;
 /// Bytes of a log, and of the details, that one answer may hold. The server cuts it, so no more is sent.
 const MOST_LOG: usize = 64 * 1024;
 const MOST_DETAILS: usize = 16 * 1024;
+/// Starting and stopping waits for the service, which may take a while.
+const ACTING: Duration = Duration::from_secs(100);
 /// The user's own services are asked of their manager, which a connection without a login session has to be told of.
 const START: &str = r#"exec 2>/dev/null; export LC_ALL=C.UTF-8 SYSTEMD_COLORS=0; [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR=/run/user/$(id -u); "#;
 const DETAILS: &str = "Description,ActiveState,SubState,UnitFileState,MainPID,MemoryCurrent,NRestarts,StateChangeTimestamp,Result,FragmentPath";
@@ -39,6 +43,44 @@ pub struct Service {
     user: bool,
     state: ServiceState,
     description: String,
+}
+
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ServiceList {
+    /// Whoever asks is root there, and needs no sudo.
+    root: bool,
+    services: Vec<Service>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ServiceVerb {
+    Start,
+    Restart,
+    Stop,
+}
+
+impl ServiceVerb {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Restart => "restart",
+            Self::Stop => "stop",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", tag = "type")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ServiceActed {
+    Done,
+    /// Nothing was done: it takes sudo, which asks in a terminal.
+    Sudo,
+    /// What systemd said.
+    Failed { said: String },
 }
 
 #[derive(Debug, PartialEq, Serialize, TS)]
@@ -74,7 +116,7 @@ fn is_service(name: &str) -> bool {
 fn list_script(all: bool) -> String {
     let which = if all { "--all" } else { "--state=failed" };
     let ask = |scope: &str| format!(r#"echo "@rh {scope}"; systemctl --{scope} list-units --type=service {which} --plain --no-legend --no-pager --full && echo "@rh ok"; "#);
-    format!(r#"{START}{}{}echo "@rh end""#, ask("system"), ask("user"))
+    format!(r#"{START}echo "@rh uid $(id -u)"; {}{}echo "@rh end""#, ask("system"), ask("user"))
 }
 
 fn state(active: &str, sub: &str) -> ServiceState {
@@ -88,17 +130,21 @@ fn state(active: &str, sub: &str) -> ServiceState {
 }
 
 /// Nothing where no systemd answers.
-fn parse_list(output: &[u8]) -> Result<Option<Vec<Service>>, String> {
+fn parse_list(output: &[u8]) -> Result<Option<ServiceList>, String> {
     let text = String::from_utf8_lossy(output);
     let mut found = Vec::new();
-    let (mut user, mut answered, mut ended) = (false, false, false);
+    let (mut root, mut user, mut answered, mut ended) = (false, false, false, false);
     for line in text.lines() {
         match line {
+            "@rh uid 0" => root = true,
             "@rh system" => user = false,
             "@rh user" => user = true,
             "@rh ok" => answered = true,
             "@rh end" => ended = true,
             _ => {
+                if line.starts_with("@rh ") {
+                    continue;
+                }
                 let mut words = line.trim_start_matches(['●', ' ']).splitn(2, ' ');
                 let (Some(name), Some(rest)) = (words.next(), words.next()) else { continue };
                 let mut rest = rest.trim_start();
@@ -118,7 +164,7 @@ fn parse_list(output: &[u8]) -> Result<Option<Vec<Service>>, String> {
     if !ended {
         return Err("The monitor couldn’t read the services.".into());
     }
-    Ok(answered.then_some(found))
+    Ok(answered.then_some(ServiceList { root, services: found }))
 }
 
 /// As journalctl writes one.
@@ -190,19 +236,42 @@ fn parse_report(output: &[u8], after: Option<&str>) -> Result<ServiceReport, Str
     Ok(report)
 }
 
+fn act_script(name: &str, user: bool, verb: ServiceVerb) -> String {
+    let verb = verb.word();
+    let scope = if user { "--user" } else { "--system" };
+    // Without a password question of systemd's own, which nobody could answer here.
+    let act = format!(r#"o=$(systemctl {scope} --no-ask-password {verb} -- "{name}" 2>&1); s=$?; echo "$o" | head -c 4096; echo; echo "@rh status $s""#);
+    if user {
+        format!("{START}{act}")
+    } else {
+        format!(r#"{START}if [ "$(id -u)" = 0 ]; then {act}; else echo "@rh sudo"; fi"#)
+    }
+}
+
+fn parse_act(output: &[u8]) -> Result<ServiceActed, String> {
+    let text = String::from_utf8_lossy(output);
+    let lines: Vec<&str> = text.lines().collect();
+    match lines.last() {
+        Some(&"@rh sudo") => Ok(ServiceActed::Sudo),
+        Some(&"@rh status 0") => Ok(ServiceActed::Done),
+        Some(last) if last.starts_with("@rh status ") => Ok(ServiceActed::Failed { said: lines[..lines.len() - 1].join("\n").trim().to_owned() }),
+        _ => Err("No answer came back, so it may or may not have been done.".into()),
+    }
+}
+
 /// The script has no single quotes, double backslashes or exclamation marks, so any login shell hands it to `sh` as it is.
-fn run(server: Option<&Connection>, script: &str) -> Result<Vec<u8>, String> {
+fn run(server: Option<&Connection>, script: &str, time: Duration) -> Result<Vec<u8>, String> {
     let most = remote::LIMIT as u64;
     Ok(match server {
-        Some(server) => server.run(&format!("exec sh -c '{script}'"), most, ANSWER)?.out,
-        None => run_on(None, &["sh".into(), "-c".into(), script.into()], None, most, ANSWER)?.out,
+        Some(server) => server.run(&format!("exec sh -c '{script}'"), most, time)?.out,
+        None => run_on(None, &["sh".into(), "-c".into(), script.into()], None, most, time)?.out,
     })
 }
 
 #[tauri::command]
-pub async fn service_list(shares: State<'_, Shares>, machine: Option<String>, all: bool) -> Result<Option<Vec<Service>>, String> {
+pub async fn service_list(shares: State<'_, Shares>, machine: Option<String>, all: bool) -> Result<Option<ServiceList>, String> {
     let server = machine.map(|id| shares.find(&id)).transpose()?;
-    spawn_blocking(move || parse_list(&run(server.as_deref(), &list_script(all))?)).await.map_err(|error| error.to_string())?
+    spawn_blocking(move || parse_list(&run(server.as_deref(), &list_script(all), ANSWER)?)).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -214,7 +283,25 @@ pub async fn service_report(shares: State<'_, Shares>, machine: Option<String>, 
         return Err("That isn’t a service.".into());
     }
     let server = machine.map(|id| shares.find(&id)).transpose()?;
-    spawn_blocking(move || parse_report(&run(server.as_deref(), &report_script(&name, user, after.as_deref()))?, after.as_deref())).await.map_err(|error| error.to_string())?
+    spawn_blocking(move || parse_report(&run(server.as_deref(), &report_script(&name, user, after.as_deref()), ANSWER)?, after.as_deref())).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn service_act(shares: State<'_, Shares>, machine: Option<String>, name: String, user: bool, verb: ServiceVerb) -> Result<ServiceActed, String> {
+    if !is_service(&name) {
+        return Err("That isn’t a service.".into());
+    }
+    let server = machine.map(|id| shares.find(&id)).transpose().map_err(|error| format!("Nothing was done. {error}"))?;
+    let act = move || {
+        // Asked first, so that a connection lost during the question is known to have done nothing.
+        if let Some(server) = &server {
+            let answered = server.run("true", 1024, ANSWER).and_then(|done| if done.ok { Ok(()) } else { Err(CLOSED.into()) });
+            answered.map_err(|error| format!("Nothing was done. {error}"))?;
+        }
+        let output = run(server.as_deref(), &act_script(&name, user, verb), ACTING);
+        parse_act(&output.map_err(|error| format!("{error} It may or may not have been done."))?)
+    };
+    spawn_blocking(act).await.map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -252,7 +339,7 @@ mod tests {
     #[test]
     fn lists_both_kinds_and_leaves_out_what_makes_no_sense() {
         let systemctl = r#"if [ "$1" = --system ]; then echo "● web.service     loaded failed failed  The web server"; echo "once.service loaded active exited Ran once"; echo "gone.service not-found inactive dead gone.service"; echo "rubbish"; else echo "sync.service loaded activating start Sync of مرحبا"; fi"#;
-        let found = parse_list(&with(systemctl, "", &list_script(true))).unwrap().unwrap();
+        let found = parse_list(&with(systemctl, "", &list_script(true))).unwrap().unwrap().services;
         let shown: Vec<_> = found.iter().map(|service| (service.name.as_str(), service.user, service.state, service.description.as_str())).collect();
         assert_eq!(shown, [("web.service", false, ServiceState::Failed, "The web server"), ("once.service", false, ServiceState::Finished, "Ran once"), ("sync.service", true, ServiceState::Starting, "Sync of مرحبا")]);
     }
@@ -260,7 +347,8 @@ mod tests {
     #[test]
     fn a_machine_without_systemd_has_no_services() {
         assert_eq!(parse_list(&with("echo not booted with systemd >&2; exit 1", "", &list_script(false))).unwrap(), None);
-        assert_eq!(parse_list(&with("exit 0", "", &list_script(false))).unwrap(), Some(Vec::new()));
+        assert!(parse_list(&with("exit 0", "", &list_script(false))).unwrap().unwrap().services.is_empty());
+        assert!(parse_list(b"@rh uid 0\n@rh system\n@rh ok\n@rh end\n").unwrap().unwrap().root);
         assert!(parse_list(b"@rh system\n").is_err());
     }
 
@@ -285,6 +373,22 @@ mod tests {
         let (_, many) = look(r#"seq 501; echo " and more""#, Some("s=a1;i=1"));
         assert!(many.cut && many.log.first().unwrap() == "3" && many.log.len() == LINES && many.log.last().unwrap() == " and more");
         assert!(!is_cursor("s=$(x)") && !is_cursor("a b") && !is_cursor(""));
+    }
+
+    #[test]
+    fn acts_on_the_users_own_and_leaves_the_rest_to_sudo() {
+        let act = |systemctl: &str, user: bool| parse_act(&with(systemctl, "", &act_script(r"a\x2db.service", user, ServiceVerb::Restart))).unwrap();
+        let exact = r#"[ "$*" = "--user --no-ask-password restart -- a\x2db.service" ]"#;
+        assert_eq!(act(exact, true), ServiceActed::Done);
+        assert_eq!(act("echo Job failed. >&2; echo \"@rh status 0\"; exit 1", true), ServiceActed::Failed { said: "Job failed.\n@rh status 0".into() });
+        // The tests don't run as root, so nothing of the system's is touched.
+        if !nix::unistd::Uid::current().is_root() {
+            assert_eq!(act("exit 7", false), ServiceActed::Sudo);
+        }
+        assert!(parse_act(b"").is_err());
+        for script in [act_script("a.service", true, ServiceVerb::Stop), act_script("a.service", false, ServiceVerb::Start)] {
+            assert!(!script.contains(['\'', '\n', '!']) && !script.contains(r"\\"), "{script}");
+        }
     }
 
     #[test]

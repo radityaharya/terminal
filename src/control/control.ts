@@ -1,3 +1,4 @@
+import { visible } from "@/ai/diff"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
 import type {
@@ -29,7 +30,9 @@ import type {
   SwarmTask,
   SyncStatus,
   Service,
+  ServiceList,
   ServiceReport,
+  ServiceVerb,
   SystemSample,
   Theme,
 } from "@/ipc/bindings"
@@ -2147,8 +2150,38 @@ export class Control {
   }
 
   /** The failed services, or all of them. Nothing on a machine without systemd. */
-  serviceList({ id }: Machine, all: boolean): Promise<Result<Service[] | null>> {
+  serviceList({ id }: Machine, all: boolean): Promise<Result<ServiceList | null>> {
     return this.attempt(() => this.backend.serviceList(id, all))
+  }
+
+  /**
+   * Asks the user first. The user's own services, and all of them as root, are done here; for others a tab opens on the
+   * machine, where sudo asks for its password.
+   */
+  async actOnService(machine: Machine, { name, user }: Pick<Service, "name" | "user">, verb: ServiceVerb, root: boolean): Promise<Result> {
+    const sudo = !user && !root
+    const word = { start: "Start", restart: "Restart", stop: "Stop" }[verb]
+    const detail = [
+      {
+        start: "What it needs is started with it.",
+        restart: "It is away for a moment, and its open connections may break off.",
+        stop: "It stays stopped until it is started again. What depends on it may stop too.",
+      }[verb],
+      verb !== "start" && machine.id !== null && /^sshd?(@.*)?\.service$/.test(name) ? "You are connected through it, and may not get back in." : "",
+      sudo ? `A tab opens on ${machine.name}, where sudo may ask for your password.` : "",
+    ]
+    if (!(await this.ask({ title: `${word} \u2068${name}\u2069 on ${machine.name}?`, detail: detail.filter(Boolean).join(" "), confirm: word }))) return failed("refused", "Nothing was done.")
+    const acted = await this.attempt(() => this.backend.serviceAct(machine.id, name, user, verb))
+    if (!acted.ok) return acted
+    if (acted.value.type === "failed") return failed("failed", `\u2068${name}\u2069 couldn’t be ${{ start: "started", restart: "restarted", stop: "stopped" }[verb]}. ${visible(acted.value.said)}`)
+    if (acted.value.type === "done") return done()
+    // Words of their own, after \`--\`, so that a name is neither an option nor a command.
+    const opened = this.openTab({ command: ["sudo", "systemctl", verb, "--", name], title: `${word} ${name} on ${machine.name}`, machine })
+    if (!opened.ok) return opened
+    // Over the whole window the tab would be hidden.
+    if (this.store.getState().toolExpanded) this.toggleToolSize()
+    this.showTerminal()
+    return done()
   }
 
   /** A service and the end of its log, which may hold secrets: for the screen only. */

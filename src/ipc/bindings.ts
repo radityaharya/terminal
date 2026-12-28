@@ -280,6 +280,8 @@ export type Service = { name: string,
  */
 user: boolean, state: ServiceState, description: string, };
 
+export type ServiceActed = { "type": "done" } | { "type": "sudo" } | { "type": "failed", said: string, };
+
 export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
 
 export type ServiceDetail = { 
@@ -287,6 +289,12 @@ export type ServiceDetail = {
  * What systemd calls it, and what it says.
  */
 name: string, value: string, };
+
+export type ServiceList = { 
+/**
+ * Whoever asks is root there, and needs no sudo.
+ */
+root: boolean, services: Array<Service>, };
 
 export type ServiceReport = { 
 /**
@@ -311,6 +319,8 @@ cut: boolean,
 denied: boolean, };
 
 export type ServiceState = "failed" | "starting" | "running" | "finished" | "stopped";
+
+export type ServiceVerb = "start" | "restart" | "stop";
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 

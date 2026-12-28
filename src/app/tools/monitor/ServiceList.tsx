@@ -1,19 +1,24 @@
 import { ArrowLeft, LoaderCircle } from "lucide-react"
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react"
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { visible } from "@/ai/diff"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
-import type { Service } from "@/ipc/bindings"
+import type { Service, ServiceVerb } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../../context"
 import { EmptyState } from "../../EmptyState"
 import { sizeOf } from "../docker"
 import { END } from "../DockerLogs"
+import { type MenuPoint, PointMenu } from "../../PointMenu"
 import { Trouble } from "../OnMachine"
 import { arrangeServices, detailRows, joinLog, type Log, serviceKey, shortName, usePoll, WORDS } from "./services"
 
 /** A log that is open is read again this often. */
 const AGAIN = 5000
+
+/** What can be done with a service as it is. */
+const verbsFor = ({ state }: Service): ServiceVerb[] => (state === "stopped" || state === "failed" ? ["start"] : ["restart", "stop"])
+const VERBS: Record<ServiceVerb, string> = { start: "Start", restart: "Restart", stop: "Stop" }
 
 type Props = {
   machine: Machine
@@ -28,9 +33,26 @@ type Props = {
   onOpen(service: Service | null): void
   /** The monitor says below what is wrong, so it isn't said twice. */
   troubled: boolean
+  /** No sudo is needed there. */
+  root: boolean
+  /** Something was done to a service, so the states are read again. */
+  onActed(): void
 }
 
-export function Services({ machine, lost, services, problem, onRetry, query, open, onOpen, troubled }: Props) {
+export function Services({ machine, lost, services, problem, onRetry, query, open, onOpen, troubled, root, onActed }: Props) {
+  const control = useControl()
+  const [menu, setMenu] = useState<(MenuPoint & { service: Service }) | null>(null)
+  /** Done one at a time for each service. */
+  const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
+  const act = async (service: Service, verb: ServiceVerb) => {
+    const key = serviceKey(service)
+    setActing((acting) => new Set(acting).add(key))
+    const result = await control.actOnService(machine, service, verb, root)
+    // That it was called off needs no telling.
+    if (result.ok || result.error.code !== "refused") control.report(result)
+    setActing((acting) => new Set([...acting].filter((other) => other !== key)))
+    onActed()
+  }
   const list = useRef<HTMLDivElement>(null)
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -50,7 +72,7 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
     list.current?.querySelector<HTMLElement>("[tabindex='0']")?.focus()
   }, [open])
 
-  if (open) return <Report key={serviceKey(open)} machine={machine} lost={lost} service={open} takeFocus={keyed.current} onClose={() => onOpen(null)} troubled={troubled} />
+  if (open) return <Report key={serviceKey(open)} machine={machine} lost={lost} service={open} takeFocus={keyed.current} onClose={() => onOpen(null)} troubled={troubled} busy={acting.has(serviceKey(open))} onAct={act} />
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
@@ -97,6 +119,12 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
               data-service={serviceKey(service)}
               tabIndex={index === at ? 0 : -1}
               title={`${service.name}${service.description ? `\n${service.description}` : ""}`}
+              // Also what the Menu key and Shift+F10 send.
+              onContextMenu={(event) => {
+                event.preventDefault()
+                const { left, bottom } = event.currentTarget.getBoundingClientRect()
+                setMenu({ ...(event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: left + 16, y: bottom }), service })
+              }}
               onClick={(event) => {
                 // A click by the keyboard counts no clicks.
                 keyed.current = event.detail === 0
@@ -115,6 +143,19 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
         </div>
       )}
       {!lost && !troubled && problem && services && <Trouble text={problem} trying={false} onRetry={onRetry} />}
+      <PointMenu
+        point={lost ? null : menu}
+        onClose={() => setMenu(null)}
+        items={
+          menu
+            ? [
+                { label: "Show log", run: () => onOpen(menu.service) },
+                "divider",
+                ...verbsFor(menu.service).map((verb) => ({ label: VERBS[verb], disabled: acting.has(serviceKey(menu.service)), run: () => void act(menu.service, verb) })),
+              ]
+            : []
+        }
+      />
     </>
   )
 }
@@ -127,7 +168,8 @@ const State = ({ state }: { state: Service["state"] }) => (
 )
 
 /** One service and the end of its log, which leaves with it. */
-function Report({ machine, lost, service: { name, user, state: listed }, takeFocus, onClose, troubled }: { machine: Machine; lost: boolean; service: Service; takeFocus: boolean; onClose(): void; troubled: boolean }) {
+function Report({ machine, lost, service, takeFocus, onClose, troubled, busy, onAct }: { machine: Machine; lost: boolean; service: Service; takeFocus: boolean; onClose(): void; troubled: boolean; busy: boolean; onAct(service: Service, verb: ServiceVerb): Promise<void> }) {
+  const { name, user, state: listed } = service
   const control = useControl()
   /** The log as far as it has come. It goes when the service is closed. */
   const read = useRef<Log | null>(null)
@@ -141,6 +183,12 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
   }
   const { value, problem, retry } = usePoll(ask, AGAIN, !lost, `${user} ${name}`)
   const state = value?.state ?? listed
+  // Read anew as soon as something was done.
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    if (wasBusy.current && !busy) retry()
+    wasBusy.current = busy
+  }, [busy])
   const back = useRef<HTMLButtonElement>(null)
   const log = useRef<HTMLDivElement>(null)
   /** At the end, where new lines come. */
@@ -172,6 +220,14 @@ function Report({ machine, lost, service: { name, user, state: listed }, takeFoc
         </span>
         {user && <span className="shrink-0 text-caption text-muted-foreground">Yours</span>}
         <State state={state} />
+      </div>
+      <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+        {verbsFor({ ...service, state }).map((verb) => (
+          <Button key={verb} variant="outline" size="row" disabled={lost || busy} focusableWhenDisabled onClick={() => void onAct({ ...service, state }, verb)}>
+            {VERBS[verb]}
+          </Button>
+        ))}
+        {busy && <LoaderCircle aria-label="Working" className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
       {!value ? (
         problem || lost ? (
