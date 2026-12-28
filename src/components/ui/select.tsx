@@ -43,7 +43,7 @@ export function Choice<T extends string | number>({ id, value, options, onChange
           >
             {search && (
               <>
-                <Select.Input render={<Input />} aria-label={search} placeholder={search} />
+                <Select.Input render={<Input className="shrink-0" />} aria-label={search} placeholder={search} />
                 <Select.Empty className="px-2 py-1 text-ui text-muted-foreground">Nothing matches.</Select.Empty>
               </>
             )}
