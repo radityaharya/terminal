@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { ArrowUp, Copy, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowUp, Copy, Pencil, Plus, SquareTerminal, Trash2, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -77,6 +77,10 @@ export function Profiles() {
   }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
+  const open = (profile: Profile) => {
+    control.showTerminal()
+    control.report(control.openTab({ profile: profile.id }))
+  }
   const duplicate = (profile: Profile) =>
     setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: copyName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
@@ -132,6 +136,9 @@ export function Profiles() {
                 onClick={() => duplicate(profile)}
               >
                 <Copy />
+              </Button>
+              <Button variant="ghost" size="icon" aria-label={`Open ${profile.name}`} title="Open in a new tab" onClick={() => open(profile)}>
+                <SquareTerminal />
               </Button>
               <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
