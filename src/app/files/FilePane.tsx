@@ -19,7 +19,7 @@ import { fontOf } from "../settings/Sample"
 import { keepFocus } from "../tabs"
 import { sizeText } from "./text"
 import { Picture } from "./Picture"
-import { FileTabs } from "./FileTabs"
+import { FileTabs, nameAmong } from "./FileTabs"
 import { previewKind } from "./links"
 import type { Cursor, EditorHandle } from "./Editor"
 import type { PdfHandle, PdfPlace } from "./Pdf"
@@ -298,6 +298,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const colours = { ...diagram, background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
   const folder = file ? (folderOf(file.path) ?? "") : ""
   const open = pane?.files?.open ?? []
+  // Too narrow for a tab to hold a name: the header names the file, and its menu has the others.
+  const tabbed = open.length > 1 && width >= 192
   /** What the menu of one open file offers. `close` is what closing it is called there. */
   const fileItems = (target: string, close: string) => {
     const ref = open.find((other) => other.id === target)
@@ -315,13 +317,13 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
 
   return (
     <section ref={section} aria-label="File" style={style} className="@container absolute flex flex-col">
-      {pane?.files && open.length > 1 && <FileTabs pane={id} files={pane.files} width={width} onMenu={(file, point) => setFileMenu({ ...point, file })} />}
+      {pane?.files && tabbed && <FileTabs pane={id} files={pane.files} width={width} onMenu={(file, point) => setFileMenu({ ...point, file })} />}
       {file && (
         <header onMouseDown={keepFocus} className="flex h-10 shrink-0 items-center gap-2 border-b pr-2 pl-4 @max-[12rem]:gap-1 @max-[12rem]:pl-2">
-          {file.unsaved && open.length === 1 && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
+          {file.unsaved && !tabbed && <span role="img" aria-label="Not saved" title="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
           <p className="flex min-w-0 flex-1 items-baseline gap-2" title={`${file.path} on ${file.server ?? "this computer"}`}>
-            {open.length === 1 && <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>}
-            <span className={cn("min-w-0 truncate text-caption text-muted-foreground", open.length === 1 && "@max-[12rem]:hidden")}>
+            {!tabbed && <bdi className="max-w-full shrink-0 truncate text-label">{fileName(file.path)}</bdi>}
+            <span className={cn("min-w-0 truncate text-caption text-muted-foreground", !tabbed && "@max-[12rem]:hidden")}>
               <bdi>{file.server ?? "This computer"}</bdi> · <bdi>{file.server === null ? placeIn({ server: null, cwd: folder }, home) : folder}</bdi>
             </span>
           </p>
@@ -515,7 +517,16 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           setFileMenu(null)
           control.focusPane(id)
         }}
-        items={fileMenu ? fileItems(fileMenu.file, "Close") : []}
+        items={
+          fileMenu
+            ? [
+                ...(tabbed || open.length < 2
+                  ? []
+                  : [...open.flatMap((other) => (other.id === fileMenu.file ? [] : [{ label: `${other.unsaved ? "• " : ""}${nameAmong(other, open)}`, run: () => void control.showFile(id, other.id) }])), "divider" as const]),
+                ...fileItems(fileMenu.file, "Close"),
+              ]
+            : []
+        }
       />
       <PointMenu
         point={menu}

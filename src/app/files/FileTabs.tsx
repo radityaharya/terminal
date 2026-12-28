@@ -12,7 +12,7 @@ const TAB = 128
 const MORE = 96
 
 /** Its folder too, where another open file has the same name. */
-function nameAmong(file: FileRef, open: FileRef[]) {
+export function nameAmong(file: FileRef, open: FileRef[]) {
   const name = fileName(file.path)
   const same = open.some((other) => other !== file && fileName(other.path) === name)
   return same ? `${fileName(folderOf(file.path) ?? "")}/${name}` : name
