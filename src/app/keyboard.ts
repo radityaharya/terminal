@@ -33,7 +33,8 @@ function runInView(control: Control, id: ActionId, giveKey: () => void): boolean
   if (type === "terminal") return runAction(control, id, giveKey)
   if (type !== "settings") {
     if (STAYS.includes(id)) return runAction(control, id, giveKey)
-    control.showTerminal()
+    if (id === "closeTab") control.closeSearch()
+    else control.showTerminal()
     return id === "closeTab" || runAction(control, id, giveKey)
   }
   const { group } = ACTIONS[id] as Action

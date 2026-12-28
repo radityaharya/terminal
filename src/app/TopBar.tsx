@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState, type Wh
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneIds } from "@/control/layout"
-import { type Tab, tabTitle } from "@/control/store"
+import { settingsPage, type Tab, tabTitle } from "@/control/store"
 import { chosenFor, leastTab, pageOf, TAB_GAP } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
@@ -16,7 +16,7 @@ import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab, useWhe
 export function TopBar() {
   const control = useControl()
   const layout = useApp((state) => state.settings.tabLayout)
-  const settingsOpen = useApp((state) => state.view.type === "settings")
+  const settingsOpen = useApp((state) => settingsPage(state) !== null)
   return (
     <header data-tauri-drag-region onMouseDown={keepFocus} className="flex h-bar shrink-0 items-center gap-1 px-2">
       {layout === "top" ? (
@@ -65,7 +65,7 @@ function BarButton({ action, title, pressed, onClick, children }: { action: Acti
 function HiddenPanes() {
   const control = useControl()
   const keys = useKeys("maximizePane")
-  const tab = useApp((state) => (state.view.type === "settings" ? undefined : state.tabs.find((other) => other.id === state.activeTab)))
+  const tab = useApp((state) => (settingsPage(state) ? undefined : state.tabs.find((other) => other.id === state.activeTab)))
   if (!tab?.maximized) return null
   const pane = tab.maximized
   const count = paneIds(tab.root).length - 1
@@ -85,7 +85,7 @@ function CurrentTitle() {
     ({ renaming, settings, tool }) => renaming !== null && renaming === tab && (!settings.sidebar || (tool !== null && matchMedia("(width < 1000px)").matches)),
   )
   const title = useApp((state) => {
-    if (state.view.type === "settings") return "Settings"
+    if (settingsPage(state)) return "Settings"
     const tab = state.tabs.find((other) => other.id === state.activeTab)
     return tab ? tabTitle(tab, state) : ""
   })

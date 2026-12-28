@@ -9,7 +9,7 @@ import { done, failed, messageOf, type Result } from "./result"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
+import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
 /** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
@@ -128,8 +128,6 @@ export class Control {
   private quietUntil = 0
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
-  /** The settings page that the search or the commands were opened on. */
-  private behind: Extract<View, { type: "settings" }> | null = null
   /** The settings as Rust last had them. */
   private latest: Current | null = null
   private saves = 0
@@ -1060,13 +1058,13 @@ export class Control {
 
   /** The editor's draft only shows inside its editor, so the look can change with the view. */
   private setView(view: View) {
-    const { view: now, draft } = this.store.getState()
-    const before = shownDraft({ draft, view: this.behind ?? now })
-    if (view.type === "terminal" || view.type === "settings") this.behind = null
-    else if (now.type === "settings") this.behind = { type: "settings", section: now.section }
-    this.store.setState({ view })
+    const state = this.store.getState()
+    const { draft } = state
+    const before = shownDraft(state)
+    const behind = view.type === "terminal" || view.type === "settings" ? null : settingsPage(state)
+    this.store.setState({ view, behind })
     if (!draft) return
-    if (before && !this.behind && !shownDraft({ draft, view })) {
+    if (before && !shownDraft({ draft, view, behind })) {
       if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
       else this.store.setState({ draft: null })
     }
@@ -1110,12 +1108,14 @@ export class Control {
 
   /** Leaves the search or the commands without a choice, for the settings page they were opened on or the terminal. */
   closeSearch() {
-    if (this.behind) this.setView(this.behind)
+    const { behind } = this.store.getState()
+    if (behind) this.setView(behind)
     else this.showTerminal()
   }
 
   openSettings(section?: SettingsSection) {
-    this.setView(section || !this.behind ? { type: "settings", section: section ?? "appearance" } : this.behind)
+    const { behind } = this.store.getState()
+    this.setView(section || !behind ? { type: "settings", section: section ?? "appearance" } : behind)
   }
 
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */

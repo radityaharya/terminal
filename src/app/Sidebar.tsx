@@ -3,7 +3,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "reac
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
-import { paneTitle, profileOf, type Tab } from "@/control/store"
+import { paneTitle, profileOf, settingsPage, type Tab } from "@/control/store"
 import type { Direction, Profile } from "@/ipc/bindings"
 import { TERMINAL, WIDTHS } from "@/control/widths"
 import { cn } from "@/lib/utils"
@@ -19,7 +19,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
   const profiles = useApp((state) => state.settings.profiles)
-  const settingsOpen = useApp((state) => state.view.type === "settings")
+  const settingsOpen = useApp((state) => settingsPage(state) !== null)
   const newTab = useNewTabTitle()
   const searchKeys = useKeys("openSwitcher")
   const waiting = useApp((state) => state.pressed !== null)

@@ -51,7 +51,7 @@ test("shortcuts do nothing unseen in the terminal behind Settings", () => {
 
 test("a shortcut for a tab closes the search first, and closing a tab only closes the search", () => {
   expect(press({ type: "switcher" }, "KeyT", "T")).toEqual(["showTerminal", "openShell"])
-  expect(press({ type: "commands" }, "KeyW", "W")).toEqual(["showTerminal"])
+  expect(press({ type: "commands" }, "KeyW", "W")).toEqual(["closeSearch"])
   expect(press({ type: "switcher" }, "KeyE", "E")).toEqual(["closeSearch"])
 })
 

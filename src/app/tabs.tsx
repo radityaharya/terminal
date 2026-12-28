@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
 import { arrange, type LayoutNode, paneIds } from "@/control/layout"
-import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
+import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
 import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
@@ -230,7 +230,7 @@ export function useWhenMoved(place: number, follow: () => void) {
 export function useTab(tab: Tab) {
   const control = useControl()
   const title = useApp((state) => tabTitle(tab, state))
-  const current = useApp((state) => state.activeTab === tab.id && state.view.type !== "settings")
+  const current = useApp((state) => state.activeTab === tab.id && !settingsPage(state))
   const renaming = useApp((state) => state.renaming === tab.id)
   const panes = useApp((state) => state.panes)
   const profile = useApp((state) => profileOf(state.settings, state.panes[tab.activePane]?.profile ?? null))

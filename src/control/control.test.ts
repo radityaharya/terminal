@@ -6,7 +6,7 @@ import { madeTheme } from "@/theme/made"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import type { Result } from "./result"
-import { createAppStore } from "./store"
+import { createAppStore, themeOf } from "./store"
 import { widthOf } from "./widths"
 
 const server: Profile = {
@@ -705,7 +705,9 @@ test("the search leads back to the settings page it was opened on, unless someth
 test("a theme that is being edited is still open after a look at the search", async () => {
   const { control, store } = await open()
   value(control.editTheme("default"))
+  const shown = themeOf(store.getState())
   control.openSwitcher()
+  expect(themeOf(store.getState())).toBe(shown)
   expect(store.getState().draft).not.toBeNull()
   control.closeSearch()
   expect(store.getState().draft).not.toBeNull()

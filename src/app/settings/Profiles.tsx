@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { isSame } from "@/control/merge"
-import { profileOf, routeOf } from "@/control/store"
+import { profileOf, routeOf, settingsPage } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { filterItems } from "../filter"
@@ -41,7 +41,7 @@ export function Profiles() {
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
-  const asked = useApp((state) => (state.view.type === "settings" ? state.view.editing : undefined))
+  const asked = useApp((state) => settingsPage(state)?.editing)
   useEffect(() => {
     const profile = asked && profileOf(control.store.getState().settings, asked.profile)
     if (profile) setEditing({ profile, before: profile })
