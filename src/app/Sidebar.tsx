@@ -12,7 +12,7 @@ import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -158,17 +158,18 @@ function ProfileRow({ profile }: { profile: Profile }) {
 }
 
 /** Tabs are switched and opened by keys too, so the current one comes into view by itself. */
-function useInView<T extends HTMLElement>(current: boolean, place?: number) {
+function useInView<T extends HTMLElement>(current: boolean) {
   const row = useRef<T>(null)
   useLayoutEffect(() => {
     if (current) row.current?.scrollIntoView({ block: "nearest" })
-  }, [current, place])
+  }, [current])
   return row
 }
 
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
-  const inView = useInView<HTMLDivElement>(current, index)
+  const inView = useInView<HTMLDivElement>(current)
+  useWhenMoved(index, () => current && inView.current?.scrollIntoView({ block: "nearest" }))
   const places = useMemo(() => placesOf(tab.root), [tab.root])
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">

@@ -1,5 +1,5 @@
 import { KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
@@ -213,6 +213,17 @@ export function placesOf(root: LayoutNode): Map<string, string> {
       return [id, words.filter(([, other]) => other === place).length > 1 ? `${place} ${number}` : place]
     }),
   )
+}
+
+/** Follows a tab that is moved to another place. When it only shifts because one before it opened or closed, the list stays still. */
+export function useWhenMoved(place: number, follow: () => void) {
+  const count = useApp((state) => state.tabs.length)
+  const before = useRef(count)
+  useLayoutEffect(() => {
+    const moved = before.current === count
+    before.current = count
+    if (moved) follow()
+  }, [place, count])
 }
 
 /** Everything a tab shows and does, for either layout. */

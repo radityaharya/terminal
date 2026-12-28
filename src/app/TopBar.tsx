@@ -11,7 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
-import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 export function TopBar() {
   const control = useControl()
@@ -127,11 +127,13 @@ function TabStrip() {
   }, [measure])
 
   const width = overflow?.width
+  const showActive = () => strip.current?.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
   useLayoutEffect(() => {
     if (!strip.current || width === undefined) return
     strip.current.scrollLeft = Math.round(strip.current.scrollLeft / (width + TAB_GAP)) * (width + TAB_GAP)
-    strip.current.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [width, activeTab, place])
+    showActive()
+  }, [width, activeTab])
+  useWhenMoved(place, showActive)
 
   const move = (by: number, smooth: boolean) => {
     if (!strip.current || width === undefined) return
