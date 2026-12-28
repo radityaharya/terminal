@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use tauri::ipc::Channel;
 use ts_rs::TS;
 
 use crate::guard;
-use crate::share::{ANSWER, CLOSED, Connection, Program, SMALL, Shares, find_here, line, run_on, script};
+use crate::share::{ANSWER, CLOSED, Connection, Program, SMALL, Shares, TOO_LONG, find_here, line, run_on, script};
 
 /// A longer line isn't a message any more.
 const MAX_LINE: u64 = 32 * 1024 * 1024;
@@ -105,6 +106,23 @@ fn folder(server: Option<&Connection>, path: &str) -> Result<FoundFolder, String
     }
 }
 
+/// A server that answers nothing, as when the network is gone without a word, is asked this often.
+const ASKED: Duration = Duration::from_secs(10);
+/// How long it has for an answer, twice in a row, before it counts as lost.
+const SILENT: Duration = Duration::from_secs(15);
+
+/// Asks until it has ended, and says whether that was because no answer came.
+fn unanswered(process: &OwnedFd, pause: Duration, mut answers: impl FnMut() -> bool) -> bool {
+    let mut missed = 0;
+    while !ended(process, PollTimeout::try_from(pause).unwrap_or(PollTimeout::MAX)) {
+        missed = if answers() { 0 } else { missed + 1 };
+        if missed == 2 {
+            return true;
+        }
+    }
+    false
+}
+
 struct Known {
     program: Program,
     args: &'static [&'static str],
@@ -134,6 +152,8 @@ struct Running {
     group: Pid,
     /// Where it runs and its mark, to end what it leaves.
     marked: Option<(Option<Arc<Connection>>, String)>,
+    /// Its server stopped answering, so there is nobody to ask anything.
+    silent: Arc<AtomicBool>,
 }
 
 impl Running {
@@ -145,7 +165,7 @@ impl Running {
             ended(&self.process, PollTimeout::NONE);
         }
         // Over a connection that has closed nothing can be asked; resuming does it then.
-        if let Some((server, key)) = self.marked
+        if let Some((server, key)) = self.marked.filter(|_| !self.silent.load(Ordering::Relaxed))
             && let Ok(all) = left(server.as_deref(), &key, true)
         {
             let pids: Vec<_> = all.iter().map(|process| process.pid).collect();
@@ -253,19 +273,21 @@ fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + 
         }
     });
 
+    let silent = Arc::new(AtomicBool::new(false));
+    let gone = silent.clone();
     let watched = process.clone();
     thread::spawn(move || {
         ended(&watched, PollTimeout::NONE);
         // Not collected yet, so the group's number is still its own.
         let _ = killpg(group, Signal::SIGKILL);
         let status = child.wait();
-        let lost = remote && status.is_ok_and(|status| status.code() == Some(255));
+        let lost = remote && (gone.load(Ordering::Relaxed) || status.is_ok_and(|status| status.code() == Some(255)));
         // Both readers have gone once nothing can send any more.
         let _ = all_read.recv_timeout(REST);
         let said = String::from_utf8_lossy(&guard(&said)).trim().to_string();
         emit(AgentEvent::Exit { said, lost });
     });
-    Ok(Running { input, process, group, marked: None })
+    Ok(Running { input, process, group, marked: None, silent })
 }
 
 fn server(shares: &Shares, machine: Option<String>) -> Result<Option<Arc<Connection>>, String> {
@@ -305,6 +327,17 @@ pub fn start_agent(agents: State<Agents>, shares: State<Shares>, id: String, age
         let _ = channel.send(event);
     })
     .map_err(|error| format!("Couldn’t start {program}: {error}"))?;
+    if let Some(server) = server.clone() {
+        let (process, silent) = (running.process.clone(), running.silent.clone());
+        thread::spawn(move || {
+            // Only no answer counts: a closed connection ends the program by itself.
+            if unanswered(&process, ASKED, || server.run("true", SMALL, SILENT).map_or_else(|error| error != TOO_LONG, |_| true)) {
+                silent.store(true, Ordering::Relaxed);
+                // SAFETY: the descriptor is ours and no other arguments are pointers.
+                unsafe { libc::syscall(libc::SYS_pidfd_send_signal, process.as_raw_fd(), libc::SIGKILL, 0, 0) };
+            }
+        });
+    }
     running.marked = Some((server, key.into()));
     guard(&agents.0).insert(id, running);
     Ok(program)
@@ -388,6 +421,17 @@ mod tests {
         running.end();
         assert!(gone(&child), "what it started is still there");
         assert!(matches!(events.recv_timeout(PATIENCE), Ok(AgentEvent::Exit { .. })));
+    }
+
+    #[test]
+    fn a_server_is_lost_after_two_answers_that_dont_come() {
+        let (running, _events) = shell("cat >/dev/null");
+        let mut answers = [false, true, false, false].into_iter();
+        assert!(unanswered(&running.process, Duration::from_millis(1), || answers.next().unwrap()));
+        assert_eq!(answers.next(), None);
+        let process = running.process.clone();
+        running.end();
+        assert!(!unanswered(&process, Duration::from_millis(1), || false));
     }
 
     #[test]

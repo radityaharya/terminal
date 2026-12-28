@@ -105,6 +105,8 @@ export type Agent = {
 
 const MAX_OUTPUT = 16_000
 const BATCH = 100
+/** As Rust says it. */
+const NO_ANSWER = "The server took too long to answer."
 const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null, noUndo: null, left: [] }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -283,6 +285,8 @@ export class AgentSession {
       await this.processes!.end(left.map((process) => process.pid))
       this.add({ type: "note", text: `Ended what was still running from before: ${left.map((process) => process.command).join(", ")}` })
     } catch (error) {
+      // A server that can't be asked is told of by the start that follows.
+      if (error === NO_ANSWER || error === "disconnected") return
       this.add({ type: "error", text: `What was still running couldn’t be ended: ${error instanceof Error ? error.message : String(error)}` })
     }
   }
@@ -373,6 +377,7 @@ export class AgentSession {
   private explained(error: unknown): Problem {
     const message = error instanceof Error ? error.message : String(error)
     const on = this.server ?? "this computer"
+    if (this.server !== null && message === NO_ANSWER) return { text: `${on} isn’t answering. Reconnect its tab, then try again.`, detail: null, fix: "reconnect" }
     if (message === "disconnected") return { text: `${on} isn’t connected.`, detail: null, fix: "reconnect" }
     if (message === "missing") return { text: `${this.agent.name} isn’t installed on ${on}.`, detail: null, fix: "install" }
     if (error instanceof AcpError && error.code === -32000) return { text: `${this.agent.name} needs a login on ${on}.`, detail: null, fix: "login" }

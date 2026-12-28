@@ -301,7 +301,8 @@ impl Store {
 
     fn remove(&self) {
         let words = script(REMOVE, [self.git.clone()]);
-        let _ = run_on(self.server.as_deref(), &words, None, MAX_SHOWN, Duration::from_secs(10));
+        // Not for long: quitting waits for this, and the server may not be answering.
+        let _ = run_on(self.server.as_deref(), &words, None, MAX_SHOWN, Duration::from_secs(3));
     }
 }
 
