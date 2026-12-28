@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { ArrowUp, Copy, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowUp, Copy, Pencil, Plus, SquareTerminal, Trash2, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -77,6 +77,10 @@ export function Profiles() {
   }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
+  const open = (profile: Profile) => {
+    control.showTerminal()
+    control.report(control.openTab({ profile: profile.id }))
+  }
   const duplicate = (profile: Profile) =>
     setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: copyName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
@@ -91,10 +95,18 @@ export function Profiles() {
             <Input
               aria-label="Find a profile"
               placeholder="Find a profile"
+              dir="auto"
               value={query}
               data-unsaved={query ? "" : undefined}
               onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === "Escape") setQuery("")
+                const first = found[0]?.[1][0]
+                if (event.key !== "Enter" || !query.trim() || !first) return
+                event.preventDefault()
+                setEditing({ profile: first, before: first })
+              }}
               className="flex-1 basis-60"
             />
           )}
@@ -106,7 +118,7 @@ export function Profiles() {
       {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
-            <span title={name} className="block truncate">
+            <span dir="auto" title={name} className="block truncate text-left">
               {name}
             </span>
           </GroupHeading>
@@ -115,7 +127,7 @@ export function Profiles() {
               {/* The pencil does the same for the keyboard, and gets the focus back. */}
               <div className="flex h-full min-w-0 flex-1 items-center gap-2" onClick={() => editButton(profile.id)?.click()}>
                 <ProfileGlyph icon={profile.icon} color={profile.color} />
-                <span className="w-[42%] shrink-0 truncate text-ui" title={profile.name}>
+                <span dir="auto" className="w-[42%] shrink-0 truncate text-left text-ui" title={profile.name}>
                   {profile.name}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
@@ -132,6 +144,9 @@ export function Profiles() {
               >
                 <Copy />
               </Button>
+              <Button variant="ghost" size="icon" aria-label={`Open ${profile.name}`} title="Open in a new tab" onClick={() => open(profile)}>
+                <SquareTerminal />
+              </Button>
               <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
@@ -142,7 +157,7 @@ export function Profiles() {
           ))}
         </section>
       ))}
-      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “{query}”.</p>}
+      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “<bdi>{query}</bdi>”.</p>}
       {editing && (
         <ProfileDialog
           key={editing.profile.id}
@@ -233,7 +248,7 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
       {jumps.map((jump, index) => (
         <div key={jump.type === "profile" ? jump.id : JSON.stringify(jump)} className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-2 pl-3">
           <span className="font-mono text-key text-muted-foreground">{index + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-ui" title={nameOf(jump)}>
+          <span dir="auto" className="min-w-0 flex-1 truncate text-left text-ui" title={nameOf(jump)}>
             {nameOf(jump)}
           </span>
           {jump.type === "address" && jump.identityFiles.length > 0 && (
@@ -348,14 +363,18 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
   const old = profile.target.type === "ssh" ? profile.target : null
   const badHost = target.type === "ssh" && target.host !== old?.host && !isAddress(target.host.trim())
   const badUser = target.type === "ssh" && target.user !== old?.user && !isAddress(target.user.trim())
+  const server = target.type === "ssh" && target.host !== old?.host ? parseServer(target.host) : null
+  const unknown = server && "unknown" in server && server.unknown
+  const hostProblem = unknown ? `There is no field for ${unknown} here. Remove it, or set it in ~/.ssh/config.` : "Enter a host name or an alias."
   /** A whole address or ssh command may be typed or pasted as the host. Its parts go to their own fields. */
   const splitHost = () => {
-    const server = target.type === "ssh" && target.host !== old?.host && parseServer(target.host)
-    if (!server || server.host === target.host.trim()) return
+    if (unknown) setTried(true)
+    if (target.type !== "ssh" || !server || "unknown" in server || server.host === target.host.trim()) return
     change({ target: { ...target, host: server.host, user: server.user || target.user, jumps: [...target.jumps, ...server.jumps] } })
     if (server.port) setPort(String(server.port))
     if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
   }
+  const nameWhenEmpty = target.type === "ssh" ? target.host.trim() : target.program || "Shell"
   const submit = async () => {
     if (saving) return
     // One that was typed but not added yet belongs to the profile as well.
@@ -366,7 +385,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     })
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
-    const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
+    const name = draft.name.trim() || nameWhenEmpty
     setSaving(true)
     const problem = await onSave({
       ...draft,
@@ -421,10 +440,10 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                 />
               )}
             </Field>
-            <Field label="Name">{(id) => <Input ref={nameField} id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
+            <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" placeholder={nameWhenEmpty} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? hostProblem : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
                     <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
@@ -471,7 +490,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             <Field label="Group">
               {(id) => (
                 <>
-                  <Input id={id} list={groupList} value={draft.group} onChange={(event) => change({ group: event.target.value })} />
+                  <Input id={id} dir="auto" list={groupList} value={draft.group} onChange={(event) => change({ group: event.target.value })} />
                   <datalist id={groupList}>
                     {groups.map((name) => (
                       <option key={name} value={name} />
