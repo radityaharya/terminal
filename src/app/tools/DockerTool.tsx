@@ -60,10 +60,12 @@ function useDocker(machine: Machine) {
       stop()
     }
   }, [control, machine, refetch, attempt])
-  return { state: data, problem: lost ?? error?.message ?? null, retry: () => setAttempt(attempt + 1) }
+  return { state: data, problem: lost ?? error?.message ?? null, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
 const OnMachine = createContext(HERE)
+/** Looks at the lists again, and is done once they show. */
+const Refresh = createContext<() => Promise<unknown>>(async () => {})
 const heading = (name: string) => (name === HERE.name ? "This computer" : name)
 
 /** Docker on the machine of the pane in use. Another machine starts from the beginning. */
@@ -95,7 +97,7 @@ export default function DockerTool() {
 
 function Docker({ machine }: { machine: Machine }) {
   const control = useControl()
-  const { state, problem, retry } = useDocker(machine)
+  const { state, problem, refetch, retry } = useDocker(machine)
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
@@ -111,44 +113,46 @@ function Docker({ machine }: { machine: Machine }) {
     else control.showTerminal()
   }
   return (
-    // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
-    <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
-      {problem ? (
-        <div role="alert" className="m-auto flex flex-col items-center gap-4 p-5 text-center">
-          <p className="text-ui wrap-anywhere">{problem}</p>
-          <Button onClick={retry}>Try again</Button>
-        </div>
-      ) : container ? (
-        <>
-          <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
-            <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
-              <ArrowLeft />
-            </Button>
-            <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
-              {container.name}
-            </span>
-            <ContainerButtons container={container} logs={null} />
+    <Refresh value={refetch}>
+      {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
+      <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
+        <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
+        {problem ? (
+          <div role="alert" className="m-auto flex flex-col items-center gap-4 p-5 text-center">
+            <p className="text-ui wrap-anywhere">{problem}</p>
+            <Button onClick={retry}>Try again</Button>
           </div>
-          <DockerLogs key={container.id} machine={machine} container={container} />
-        </>
-      ) : (
-        <>
-          <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
-            {KINDS.map((item) => (
-              <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
-                from.current = null
-                setKind(item.kind)
-              }} className="px-2">
-                {item.name}
+        ) : container ? (
+          <>
+            <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
+              <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
+                <ArrowLeft />
               </Button>
-            ))}
-          </nav>
-          <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
-          {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
-        </>
-      )}
-    </div>
+              <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
+                {container.name}
+              </span>
+              <ContainerButtons container={container} logs={null} />
+            </div>
+            <DockerLogs key={container.id} machine={machine} container={container} />
+          </>
+        ) : (
+          <>
+            <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
+              {KINDS.map((item) => (
+                <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
+                  from.current = null
+                  setKind(item.kind)
+                }} className="px-2">
+                  {item.name}
+                </Button>
+              ))}
+            </nav>
+            <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
+            {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
+          </>
+        )}
+      </div>
+    </Refresh>
   )
 }
 
@@ -290,28 +294,42 @@ const Mark = ({ container }: { container: DockerContainer }) => (
 
 type Act = (kind: DockerKind, action: DockerAction, id: string, name: string) => void
 
-/** One direct action, and the rest in a menu. While something runs, a spinner takes its place. */
-function Actions({ id, name, direct, items }: { id: string; name: string; direct?: (act: Act) => ReactNode; items(act: Act): MenuItem[] }) {
+/** One direct action, and the rest in a menu. While something runs, the first button shows it, and none of them moves. */
+function Actions({ id, name, direct, items }: { id: string; name: string; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
   const machine = useContext(OnMachine)
-  const busy = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
+  const refresh = useContext(Refresh)
+  const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
+  /** Docker is done, but the list still shows how it was. */
+  const [settling, setSettling] = useState(false)
+  const busy = acting || settling
   const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const act: Act = (kind, action, target, label) => void control.dockerAct(machine, kind, action, target, label).then((result) => control.report(result))
+  const act: Act = async (kind, action, target, label) => {
+    const result = await control.dockerAct(machine, kind, action, target, label)
+    control.report(result)
+    if (!result.ok) return
+    setSettling(true)
+    await refresh()
+    setSettling(false)
+  }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { right, bottom } = currentTarget.getBoundingClientRect()
     setMenu({ x: right, y: bottom + 4 })
   }
-  if (busy)
-    return (
-      <span role="status" aria-label={`Working on ${name}`} className="grid size-8 shrink-0 place-items-center text-muted-foreground">
-        <LoaderCircle className="size-3.5 animate-spin" />
-      </span>
-    )
   return (
     <>
-      {direct?.(act)}
-      <Button variant="ghost" size="icon" aria-label={`More for ${name}`} title="More" onClick={onMore}>
-        <Ellipsis />
+      {direct?.(act, busy)}
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={busy}
+        focusableWhenDisabled
+        aria-label={busy && !direct ? `Working on ${name}` : `More for ${name}`}
+        title="More"
+        onClick={onMore}
+        className={busy && !direct ? "data-disabled:opacity-100" : undefined}
+      >
+        {busy && !direct ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </Button>
       <PointMenu point={menu} align="end" onClose={() => setMenu(null)} items={menu ? items(act) : []} />
     </>
@@ -328,15 +346,24 @@ function ContainerButtons({ container, logs }: { container: DockerContainer; log
     <Actions
       id={id}
       name={name}
-      direct={(act) => (
+      direct={(act, busy) => (
         <>
           {!logs && up && (
             <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" onClick={shell}>
               <SquareTerminal />
             </Button>
           )}
-          <Button variant="ghost" size="icon" aria-label={`${up ? "Stop" : "Start"} ${name}`} title={up ? "Stop" : "Start"} onClick={() => act("container", up ? "stop" : "start", id, name)}>
-            {up ? <CircleStop /> : <CirclePlay />}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={busy}
+            focusableWhenDisabled
+            aria-label={busy ? `Working on ${name}` : `${up ? "Stop" : "Start"} ${name}`}
+            title={up ? "Stop" : "Start"}
+            onClick={() => act("container", up ? "stop" : "start", id, name)}
+            className="data-disabled:opacity-100"
+          >
+            {busy ? <LoaderCircle className="animate-spin" /> : up ? <CircleStop /> : <CirclePlay />}
           </Button>
         </>
       )}
