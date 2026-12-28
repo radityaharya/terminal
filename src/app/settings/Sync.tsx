@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -30,7 +30,7 @@ function useWork() {
     if (!result.ok) setError(result.error.message)
     return result
   }
-  return { busy, error, run }
+  return { busy, error, run, forget: () => setError(null) }
 }
 
 const Problem = ({ children }: { children: ReactNode }) =>
@@ -39,6 +39,11 @@ const Problem = ({ children }: { children: ReactNode }) =>
       {children}
     </p>
   )
+
+/** Escape in a field only leaves the form it is in. */
+const onEscape = (leave: () => void) => (event: KeyboardEvent) => {
+  if (event.key === "Escape" && event.target instanceof HTMLInputElement) leave()
+}
 
 const Actions = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center gap-2 py-4">{children}</div>
 
@@ -56,7 +61,7 @@ export function Sync() {
 /* Turning it on */
 
 function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
-  const { busy, error, run } = useWork()
+  const { busy, error, run, forget } = useWork()
   const [step, setStep] = useState(first)
   const [withCode, setWithCode] = useState(false)
   const [address, setAddress] = useState("")
@@ -148,6 +153,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
         <Button
           variant="ghost"
           onClick={() => {
+            forget()
             setSecret("")
             setWithCode(!withCode)
           }}
@@ -165,13 +171,14 @@ function KnownPassphrase({ busy, error, onCancel, onDone }: PassphraseProps) {
   const [passphrase, setPassphrase] = useState("")
   return (
     <form
+      onKeyDown={onEscape(onCancel)}
       onSubmit={(event) => {
         event.preventDefault()
         if (passphrase && !busy) onDone(passphrase)
       }}
     >
       <FieldRow id="sync-passphrase" label="Passphrase" detail="This bucket has synced data already. Enter the passphrase you chose on the first device.">
-        <Input id="sync-passphrase" type="password" autoFocus value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+        <Input id="sync-passphrase" data-unsaved type="password" autoFocus value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
@@ -194,6 +201,9 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
   const [made, setMade] = useState(false)
   const long = [...passphrase.trim().normalize("NFKC")].length >= SHORTEST
   const same = passphrase.trim() === again.trim()
+  const [left, setLeft] = useState(false)
+  /** While it is being typed, a part of it is no mistake. */
+  const different = again !== "" && !same && (left || !passphrase.trim().startsWith(again.trim()))
   const ready = long && same && !busy
   const make = async () => {
     const result = await control.withSync((sync) => sync.madePassphrase())
@@ -204,6 +214,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
   }
   return (
     <form
+      onKeyDown={onEscape(onCancel)}
       onSubmit={(event) => {
         event.preventDefault()
         if (ready) onDone(passphrase)
@@ -212,6 +223,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
       <FieldRow id="sync-new" label="New passphrase" detail={made ? "Save it in your password manager now. It isn’t shown again." : `At least ${SHORTEST} characters. Your other devices need it to join.`}>
         <Input
           id="sync-new"
+          data-unsaved
           type={made ? "text" : "password"}
           autoFocus
           value={passphrase}
@@ -230,8 +242,8 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
           {made ? "Make another" : "Make one"}
         </Button>
       </FieldRow>
-      <FieldRow id="sync-again" label="The same passphrase again" detail={again && !same ? "The two are different." : "Nobody can recover it. Without it, the synced data can’t be read."}>
-        <Input id="sync-again" type="password" value={again} aria-invalid={again !== "" && !same} onChange={(event) => setAgain(event.target.value)} />
+      <FieldRow id="sync-again" label="The same passphrase again" detail={different ? "The two are different." : "Nobody can recover it. Without it, the synced data can’t be read."}>
+        <Input id="sync-again" data-unsaved type="password" value={again} aria-invalid={different} onFocus={() => setLeft(false)} onBlur={() => setLeft(true)} onChange={(event) => setAgain(event.target.value)} />
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
@@ -261,28 +273,39 @@ const REMEDIES: Partial<Record<Code, "join" | Open>> = { refused: "token", vault
 
 function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): void }) {
   const control = useControl()
-  const { busy, error, run } = useWork()
+  const { busy, error, run, forget } = useWork()
   const [open, setOpen] = useState<Open | null>(null)
   const { trouble, syncing, lastSync } = status
   const remedy = trouble && REMEDIES[trouble.code]
-  const close = () => setOpen(null)
+  const show = (id: Open | null) => {
+    forget()
+    setOpen(id)
+  }
+  const close = () => show(null)
 
+  /** The question takes the focus, so it comes back afterwards. */
+  const ask = async (question: Parameters<typeof control.ask>[0]) => {
+    const focused = document.activeElement
+    const accepted = await control.ask(question)
+    if (focused instanceof HTMLElement) focused.focus()
+    return accepted
+  }
   const joinAgain = async () => {
     const result = await run((sync) => sync.connectAgain())
     if (result.ok) onJoin(result.value)
   }
   const turnOff = async () => {
     const question = { title: "Turn off sync on this computer?", detail: "Your profiles, settings and keys stay here, and the synced data stays in the bucket.", confirm: "Turn off", safe: true }
-    if (await control.ask(question)) control.report(await control.withSync((sync) => sync.turnOff()))
+    if (await ask(question)) control.report(await control.withSync((sync) => sync.turnOff()))
   }
   const startOver = async (passphrase: string) => {
     const question = {
-      title: "Start over with a new vault?",
-      detail: "The synced data is replaced by what is on this computer. Every other device has to join again, and keys that are only in the bucket are lost.",
+      title: "Start over with what is on this computer?",
+      detail: "It replaces the synced data. Every other device has to join again, and keys that are only in the bucket are lost.",
       confirm: "Start over",
       safe: true,
     }
-    if (!(await control.ask(question))) return
+    if (!(await ask(question))) return
     const result = await run((sync) => sync.startOver(passphrase))
     if (result.ok) close()
   }
@@ -292,7 +315,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
     close()
     control.notify("The passphrase was changed. New devices need the new one.")
   }
-  const toggle = (id: Open) => setOpen(open === id ? null : id)
+  const toggle = (id: Open) => show(open === id ? null : id)
 
   return (
     <>
@@ -309,7 +332,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
             {trouble?.code === "vault_gone" ? "Set up again" : "Enter passphrase"}
           </Button>
         ) : remedy ? (
-          <Button onClick={() => setOpen(remedy)}>Replace token</Button>
+          <Button onClick={() => show(remedy)}>Replace token</Button>
         ) : (
           <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
             Sync now
@@ -326,13 +349,13 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
       <Item label="API token" detail="If the old one was deleted or has expired. This computer stays joined." button={open === "token" ? "Cancel" : "Replace"} onClick={() => toggle("token")}>
         {open === "token" && <Token onDone={close} />}
       </Item>
-      <Item label="Passphrase" detail="Someone who knew the old one can still read the data. Starting over ends that." button={open === "passphrase" ? "Cancel" : "Change"} onClick={() => toggle("passphrase")}>
+      <Item label="Passphrase" detail="Changing it doesn’t lock out someone who knew the old one. Starting over does." button={open === "passphrase" ? "Cancel" : "Change"} onClick={() => toggle("passphrase")}>
         {open === "passphrase" && <NewPassphrase confirm="Change passphrase" busy={busy} error={error} onCancel={close} onDone={(passphrase) => void changePassphrase(passphrase)} />}
       </Item>
 
       <GroupHeading>Stop</GroupHeading>
       <Item label="Turn off on this computer" detail="Forgets the bucket here. Nothing is deleted, here or there." button="Turn off" onClick={() => void turnOff()} />
-      <Item label="Start over" detail="Makes a new vault from what is on this computer and deletes the old one." button={open === "over" ? "Cancel" : "Start over"} onClick={() => toggle("over")}>
+      <Item label="Start over" detail="Replaces the synced data with what is on this computer. Other devices have to join again." button={open === "over" ? "Cancel" : "Start over"} onClick={() => toggle("over")}>
         {open === "over" && <NewPassphrase confirm="Start over" dangerous busy={busy} error={error} onCancel={close} onDone={(passphrase) => void startOver(passphrase)} />}
       </Item>
     </>
@@ -340,14 +363,25 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
 }
 
 function Item({ label, detail, button, onClick, children }: { label: string; detail: string; button: string; onClick(): void; children?: ReactNode }) {
+  const view = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const open = Boolean(children)
+  useEffect(() => {
+    if (!open) return
+    view.current?.scrollIntoView({ block: "nearest" })
+    // What had the focus in there is gone by then. Another part that opened has it already.
+    return () => {
+      if (document.activeElement === document.body) toggle.current?.focus()
+    }
+  }, [open])
   return (
-    <div className="border-b last:border-b-0">
+    <div ref={view} className="scroll-my-3 border-b last:border-b-0">
       <div className={cn(rowClass, "justify-between gap-5 border-b-0")}>
         <div className="min-w-0">
           <p className="text-ui">{label}</p>
           <p className="text-caption text-muted-foreground">{detail}</p>
         </div>
-        <Button variant="outline" aria-label={`${button}: ${label}`} onClick={onClick}>
+        <Button ref={toggle} variant="outline" aria-label={`${button}: ${label}`} onClick={onClick}>
           {button}
         </Button>
       </div>
@@ -369,13 +403,14 @@ function Token({ onDone }: { onDone(): void }) {
   return (
     <form
       className="flex flex-col gap-2 pb-4"
+      onKeyDown={onEscape(onDone)}
       onSubmit={(event) => {
         event.preventDefault()
         if (token.trim() && !busy) void save()
       }}
     >
       <div className="flex gap-2">
-        <Input type="password" aria-label="New API token" placeholder="New token" autoFocus value={token} onChange={(event) => setToken(event.target.value)} />
+        <Input data-unsaved type="password" aria-label="New API token" placeholder="New token" autoFocus value={token} onChange={(event) => setToken(event.target.value)} />
         <Button type="submit" disabled={busy || !token.trim()}>
           {busy ? "Checking…" : "Use token"}
         </Button>
@@ -392,9 +427,11 @@ function ShownCode() {
   useEffect(() => {
     void run((sync) => sync.setupCode()).then((result) => result.ok && setCode(result.value))
   }, [control])
+  const view = useRef<HTMLDivElement>(null)
+  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [code])
   if (!code) return <Problem>{error}</Problem>
   return (
-    <div className="flex flex-wrap items-start gap-5 pb-4">
+    <div ref={view} className="flex flex-wrap items-start gap-5 pb-4">
       {/* Always dark on white, with the empty edge that scanners need. */}
       <svg role="img" aria-label="The setup code as a QR code" viewBox={`-4 -4 ${code.size + 8} ${code.size + 8}`} shapeRendering="crispEdges" className="size-56 shrink-0 rounded-lg bg-[#fff]">
         <path d={code.path} fill="#000" />

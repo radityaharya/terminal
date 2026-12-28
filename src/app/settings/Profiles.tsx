@@ -1,21 +1,30 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowUp, Copy, Pencil, Plus, Trash2, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { isSame } from "@/control/merge"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
+import { filterItems } from "../filter"
+import { freeName } from "@/theme/theme"
 import { useApp, useControl } from "../context"
-import { describeTarget, formatAddress, groupProfiles, isAddress, parseAddress } from "../profiles"
+import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { GroupHeading, Toolbar } from "./SettingsView"
 
 const SSH: Target = { type: "ssh", host: "", user: "", port: null, identityFiles: [], jumps: [] }
 const LOCAL: Target = { type: "local", program: "", args: [], cwd: "" }
+
+/** What a profile opens, and what depends on that. */
+type Opens = Pick<Profile, "target" | "icon" | "fixedTitle">
+const NEW_SERVER: Opens = { target: SSH, icon: "server", fixedTitle: true }
+const NEW_PROGRAM: Opens = { target: LOCAL, icon: "terminal", fixedTitle: false }
 
 const COLORS = [
   { value: "", label: "None" },
@@ -29,6 +38,7 @@ export function Profiles() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
   const { profiles } = settings
+  const [query, setQuery] = useState("")
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
@@ -44,20 +54,54 @@ export function Profiles() {
 
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
 
+  const items = profiles.map((profile) => ({ profile, group: profile.group, label: profile.name, detail: addressOf(profile) }))
+  const found = groupProfiles(filterItems(items, query).map(({ profile }) => profile))
+
+  const view = useRef<HTMLDivElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const editButton = (id: string) => view.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
+
+  const save = async (profile: Profile, before: Profile | null) => {
+    const result = await control.saveProfile(profile, before)
+    if (!result.ok) return result.error.message
+    if (!editButton(profile.id)) flushSync(() => setQuery(""))
+    editButton(profile.id)?.scrollIntoView({ block: "nearest" })
+    close()
+    return null
+  }
+  const remove = async (profile: Profile, button: HTMLElement) => {
+    const buttons = () => [...(view.current?.querySelectorAll<HTMLElement>("[data-delete]") ?? [])]
+    const at = buttons().indexOf(button)
+    control.report(await control.deleteProfile(profile.id))
+    const left = buttons()
+    ;(button.isConnected ? button : (left[at] ?? left[at - 1] ?? addButton.current))?.focus()
+  }
   const add = () =>
-    setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH }, before: null })
+    setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
+  const duplicate = (profile: Profile) =>
+    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: freeName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
   return (
-    <>
+    <div ref={view}>
       <Toolbar>
-        <p className="text-ui text-muted-foreground">
-          {profiles.length === 0 ? "No profiles yet. A profile opens a server or a program in one step." : "Each opens a server or a program in one step."}
-        </p>
-        <Button variant="outline" onClick={add}>
+        {profiles.length === 0 ? (
+          <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
+        ) : (
+          <Input
+            aria-label="Find a profile"
+            placeholder="Find a profile"
+            value={query}
+            data-unsaved={query ? "" : undefined}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+            className="flex-1 basis-60"
+          />
+        )}
+        <Button ref={addButton} variant="outline" onClick={add}>
           <Plus /> Add profile
         </Button>
       </Toolbar>
-      {groups.map(([name, members]) => (
+      {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
             <span title={name} className="block truncate">
@@ -65,43 +109,55 @@ export function Profiles() {
             </span>
           </GroupHeading>
           {members.map((profile) => (
-            <div key={profile.id} className="flex h-10 items-center gap-2 border-b">
-              <ProfileGlyph icon={profile.icon} color={profile.color} />
-              <span className="w-[38%] shrink-0 truncate text-ui" title={profile.name}>
-                {profile.name}
-              </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
-                {addressOf(profile)}
-              </span>
-              <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
+            <div key={profile.id} className="group flex h-10 items-center gap-2 border-b">
+              {/* The pencil does the same for the keyboard, and gets the focus back. */}
+              <div className="flex h-full min-w-0 flex-1 items-center gap-2" onClick={() => editButton(profile.id)?.click()}>
+                <ProfileGlyph icon={profile.icon} color={profile.color} />
+                <span className="w-[42%] shrink-0 truncate text-ui" title={profile.name}>
+                  {profile.name}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
+                  {addressOf(profile)}
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Duplicate ${profile.name}`}
+                title="Duplicate"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => duplicate(profile)}
+              >
+                <Copy />
+              </Button>
+              <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void control.deleteProfile(profile.id).then((result) => control.report(result))}>
+              <Button variant="ghost" size="icon" data-delete aria-label={`Delete ${profile.name}`} title="Delete" onClick={(event) => void remove(profile, event.currentTarget)}>
                 <Trash2 />
               </Button>
             </div>
           ))}
         </section>
       ))}
+      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “{query}”.</p>}
       {editing && (
         <ProfileDialog
           key={editing.profile.id}
           profile={editing.profile}
+          title={editing.before ? "Edit profile" : "Add profile"}
           groups={groups.map(([name]) => name)}
           onCancel={close}
-          onSave={(profile) => {
-            void control.saveProfile(profile, editing.before).then((result) => {
-              if (!result.ok) control.notify(result.error.message, "error")
-            })
-            close()
-          }}
+          onSave={(profile) => save(profile, editing.before)}
+          // Opened from the terminal, it leads back there, and the terminal takes the keyboard by itself.
+          finalFocus={() => control.store.getState().view.type === "settings" && (editButton(editing.profile.id) ?? true)}
         />
       )}
-    </>
+    </div>
   )
 }
 
-function Field({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
+function Field({ label, detail, wrong, children }: { label: string; detail?: string; wrong?: boolean; children(id: string): ReactNode }) {
   const id = useId()
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -109,7 +165,7 @@ function Field({ label, detail, children }: { label: string; detail?: string; ch
         {label}
       </label>
       {children(id)}
-      {detail && <p className="text-caption text-muted-foreground">{detail}</p>}
+      {detail && <p className={cn("text-caption", wrong ? "text-destructive-text" : "text-muted-foreground")}>{detail}</p>}
     </div>
   )
 }
@@ -122,48 +178,54 @@ function leadsTo(profiles: Profile[], from: string, to: string, seen: string[] =
   return target.jumps.some((jump) => jump.type === "profile" && leadsTo(profiles, jump.id, to, [...seen, from]))
 }
 
-const listed = (text: string) => text.split(",").map((part) => part.trim()).filter(Boolean)
+const NOTHING_TYPED: TypedJump = { address: "", keys: "", place: null }
 
-function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onChange(jumps: Jump[]): void }) {
+type JumpHostsProps = {
+  own: string
+  jumps: Jump[]
+  onChange(jumps: Jump[]): void
+  typed: TypedJump
+  onType(typed: TypedJump): void
+  refused: boolean
+  onRefuse(): void
+}
+
+function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: JumpHostsProps) {
   const settings = useApp((state) => state.settings)
-  const [typed, setTyped] = useState("")
-  const [keys, setKeys] = useState("")
-  const [refused, setRefused] = useState(false)
-  /** The typed host that is being changed, by its place. */
-  const [changing, setChanging] = useState<number | null>(null)
+  const view = useRef<HTMLFieldSetElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
   const used = (profile: string) => jumps.some((jump) => jump.type === "profile" && jump.id === profile)
   const servers = settings.profiles
     .filter((profile) => profile.target.type === "ssh" && !used(profile.id) && !leadsTo(settings.profiles, profile.id, own))
     .map((profile) => ({ value: profile.id, label: profile.name }))
   const nameOf = (jump: Jump) =>
     jump.type === "address" ? formatAddress(jump) : (profileOf(settings, jump.id)?.name ?? "A deleted profile")
-  const fill = (address: string, keyFiles: string, place: number | null) => {
-    setTyped(address)
-    setKeys(keyFiles)
-    setChanging(place)
-    setRefused(false)
-  }
   /** Moving or removing hosts would leave a half-made change pointing at the wrong one. */
   const rearrange = (next: Jump[]) => {
-    if (changing !== null) fill("", "", null)
+    if (typed.place !== null) onType(NOTHING_TYPED)
     onChange(next)
   }
+  const remove = (index: number) => {
+    flushSync(() => rearrange(jumps.toSpliced(index, 1)))
+    const others = view.current?.querySelectorAll<HTMLElement>("[data-remove]")
+    ;(others?.[index] ?? others?.[index - 1] ?? addressField.current)?.focus()
+  }
   const saveTyped = () => {
-    const address = parseAddress(typed)
-    setRefused(!address)
-    if (!address) return
-    const jump = { ...address, identityFiles: listed(keys) }
-    onChange(changing === null ? [...jumps, jump] : jumps.with(changing, jump))
-    fill("", "", null)
+    const next = withTypedJump(jumps, typed)
+    if (next) {
+      onChange(next)
+      onType(NOTHING_TYPED)
+    } else onRefuse()
+    addressField.current?.focus()
   }
   const onEnter = (event: KeyboardEvent) => {
-    if (event.key !== "Enter") return
+    if (event.key !== "Enter" || (!typed.address.trim() && !typed.keys.trim())) return
     event.preventDefault()
-    if (typed) saveTyped()
+    saveTyped()
   }
 
   return (
-    <fieldset className="col-span-2 flex min-w-0 flex-col gap-2">
+    <fieldset ref={view} className="col-span-2 flex min-w-0 flex-col gap-2">
       <legend className="mb-1 text-label">Jump hosts</legend>
       <p className="-mt-1 text-caption text-muted-foreground">The connection goes through them in this order.</p>
       {jumps.map((jump, index) => (
@@ -178,21 +240,31 @@ function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onCha
             </span>
           )}
           {jump.type === "address" && (
-            <Button variant="ghost" size="mini" aria-label={`Change ${nameOf(jump)}`} onClick={() => fill(formatAddress(jump), jump.identityFiles.join(", "), index)}>
+            <Button
+              variant="ghost"
+              size="mini"
+              aria-label={`Change ${nameOf(jump)}`}
+              onClick={() => {
+                onType({ address: formatAddress(jump), keys: jump.identityFiles.join(", "), place: index })
+                addressField.current?.focus()
+              }}
+            >
               <Pencil />
             </Button>
           )}
-          {index > 0 && (
+          {jumps.length > 1 && (
             <Button
               variant="ghost"
               size="mini"
               aria-label={`Use ${nameOf(jump)} earlier`}
+              disabled={index === 0}
+              focusableWhenDisabled
               onClick={() => rearrange(jumps.toSpliced(index - 1, 2, jump, jumps[index - 1]))}
             >
               <ArrowUp />
             </Button>
           )}
-          <Button variant="ghost" size="mini" aria-label={`Remove ${nameOf(jump)}`} onClick={() => rearrange(jumps.toSpliced(index, 1))}>
+          <Button variant="ghost" size="mini" data-remove aria-label={`Remove ${nameOf(jump)}`} onClick={() => remove(index)}>
             <X />
           </Button>
         </div>
@@ -205,24 +277,22 @@ function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onCha
           <Field label="Or an address">
             {(id) => (
               <Input
+                ref={addressField}
                 id={id}
                 aria-invalid={refused}
                 placeholder="user@host:port"
-                value={typed}
-                onChange={(event) => {
-                  setTyped(event.target.value)
-                  setRefused(false)
-                }}
+                value={typed.address}
+                onChange={(event) => onType({ ...typed, address: event.target.value })}
                 onKeyDown={onEnter}
               />
             )}
           </Field>
           <Field label="Its key files">
-            {(id) => <Input id={id} placeholder="~/.ssh/id_ed25519" value={keys} onChange={(event) => setKeys(event.target.value)} onKeyDown={onEnter} />}
+            {(id) => <Input id={id} placeholder="~/.ssh/id_ed25519" value={typed.keys} onChange={(event) => onType({ ...typed, keys: event.target.value })} onKeyDown={onEnter} />}
           </Field>
         </div>
-        <Button variant="outline" disabled={!typed} onClick={saveTyped}>
-          {changing === null ? "Add" : "Change"}
+        <Button variant="outline" disabled={!typed.address.trim()} onClick={saveTyped}>
+          {typed.place === null ? "Add" : "Change"}
         </Button>
       </div>
       {refused && <p className="text-caption text-destructive-text">Write it as host, user@host or user@host:port.</p>}
@@ -230,12 +300,26 @@ function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onCha
   )
 }
 
-type DialogProps = { profile: Profile; groups: string[]; onSave(profile: Profile): void; onCancel(): void }
+type DialogProps = {
+  profile: Profile
+  title: string
+  groups: string[]
+  /** Says what went wrong, if anything did. */
+  onSave(profile: Profile): Promise<string | null>
+  onCancel(): void
+  finalFocus: Dialog.Popup.Props["finalFocus"]
+}
 
-function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
+function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }: DialogProps) {
+  const control = useControl()
   const [draft, setDraft] = useState(profile)
-  const [port, setPort] = useState(profile.target.type === "ssh" ? String(profile.target.port ?? "") : "")
+  const savedPort = profile.target.type === "ssh" ? String(profile.target.port ?? "") : ""
+  const [port, setPort] = useState(savedPort)
   const [tried, setTried] = useState(false)
+  const [typedJump, setTypedJump] = useState(NOTHING_TYPED)
+  const [jumpRefused, setJumpRefused] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const groupList = useId()
   const titleSwitch = useId()
   const form = useRef<HTMLFormElement>(null)
@@ -243,8 +327,16 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   const hostField = useRef<HTMLInputElement>(null)
   const change = (next: Partial<Profile>) => setDraft((current) => ({ ...current, ...next }))
   const { target } = draft
+  /** What was filled in for the other kind, for when it is chosen again. */
+  const other = useRef(target.type === "ssh" ? NEW_PROGRAM : NEW_SERVER)
+  const changeKind = (type: Target["type"]) => {
+    if (type === target.type) return
+    const next = other.current
+    other.current = { target, icon: draft.icon, fixedTitle: draft.fixedTitle }
+    change(next)
+  }
 
-  const badPort = port !== "" && !(Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535)
+  const badPort = port !== "" && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)
   const noHost = target.type === "ssh" && target.host.trim() === ""
   // What was there before may stay, so the rest can still be edited.
   const old = profile.target.type === "ssh" ? profile.target : null
@@ -257,35 +349,52 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     change({ target: { ...target, host: address.host, user: address.user || target.user } })
     if (address.port) setPort(String(address.port))
   }
-  const submit = () => {
-    flushSync(() => setTried(true))
+  const submit = async () => {
+    if (saving) return
+    // One that was typed but not added yet belongs to the profile as well.
+    const jumps = target.type === "ssh" ? withTypedJump(target.jumps, typedJump) : []
+    flushSync(() => {
+      setTried(true)
+      setJumpRefused(jumps === null)
+    })
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
-    if (noHost || badHost || badUser || (target.type === "ssh" && badPort)) return
+    if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
     const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
-    onSave({
+    setSaving(true)
+    const problem = await onSave({
       ...draft,
       name,
       group: draft.group.trim(),
-      target: target.type === "ssh" ? { ...target, host: target.host.trim(), user: target.user.trim(), port: port ? Number(port) : null } : target,
+      target: target.type === "ssh" ? { ...target, host: target.host.trim(), user: target.user.trim(), port: port ? Number(port) : null, jumps } : target,
     })
+    setSaving(false)
+    setProblem(problem)
+  }
+
+  const cancel = async () => {
+    const focused = document.activeElement
+    const changed = !isSame(draft, profile) || port !== savedPort || !isSame(typedJump, NOTHING_TYPED)
+    const question = { title: "Discard your changes?", detail: "What you filled in here isn’t saved.", confirm: "Discard changes", safe: true }
+    if (!changed || (await control.ask(question))) onCancel()
+    else if (focused instanceof HTMLElement) focused.focus()
   }
 
   const save = useRef(submit)
   save.current = submit
 
   return (
-    <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && onCancel()}>
+    <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && void cancel()}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdropClass} />
-        <Dialog.Popup initialFocus={profile.name ? nameField : hostField} className={dialogClass("w-120")}>
-          <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
+        <Dialog.Popup initialFocus={profile.name ? nameField : hostField} finalFocus={finalFocus} className={dialogClass("w-120")}>
+          <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{title}</Dialog.Title>
           <form
             ref={form}
             noValidate
             onSubmit={(event) => {
               event.preventDefault()
               flushSync(splitHost)
-              save.current()
+              void save.current()
             }}
             className="flex min-h-0 flex-col"
           >
@@ -301,22 +410,22 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
                     { value: "ssh", label: "A server over SSH" },
                     { value: "local", label: "A program here" },
                   ]}
-                  onChange={(type) => change(type === "ssh" ? { target: SSH, icon: "server", fixedTitle: true } : { target: LOCAL, icon: "terminal", fixedTitle: false })}
+                  onChange={changeKind}
                 />
               )}
             </Field>
             <Field label="Name">{(id) => <Input ref={nameField} id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
                     <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
                 </Field>
-                <Field label="User" detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
+                <Field label="User" wrong={tried && badUser} detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
                   {(id) => <Input id={id} value={target.user} aria-invalid={tried && badUser} onChange={(event) => change({ target: { ...target, user: event.target.value } })} />}
                 </Field>
-                <Field label="Port" detail={badPort ? "Between 1 and 65535" : undefined}>
+                <Field label="Port" wrong={badPort} detail={badPort ? "Between 1 and 65535" : "Empty uses ~/.ssh/config"}>
                   {(id) => <Input id={id} inputMode="numeric" placeholder="22" value={port} aria-invalid={badPort} onChange={(event) => setPort(event.target.value.trim())} />}
                 </Field>
                 <Field label="Key files">
@@ -329,7 +438,18 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
                     />
                   )}
                 </Field>
-                <JumpHosts own={profile.id} jumps={target.jumps} onChange={(jumps) => change({ target: { ...target, jumps } })} />
+                <JumpHosts
+                  own={profile.id}
+                  jumps={target.jumps}
+                  onChange={(jumps) => change({ target: { ...target, jumps } })}
+                  typed={typedJump}
+                  onType={(typed) => {
+                    setTypedJump(typed)
+                    setJumpRefused(false)
+                  }}
+                  refused={jumpRefused}
+                  onRefuse={() => setJumpRefused(true)}
+                />
               </>
             ) : (
               <>
@@ -371,14 +491,19 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
             </Field>
             <div className="col-span-2 flex items-center justify-between gap-5">
               <label htmlFor={titleSwitch} className="text-ui">
-                Keep this name as the title
+                Keep this name on the tab
               </label>
               <Switch id={titleSwitch} checked={draft.fixedTitle} onCheckedChange={(fixedTitle) => change({ fixedTitle })} />
             </div>
               </div>
             </DialogBody>
+            {problem && (
+              <p role="alert" className="shrink-0 border-t px-5 py-3 text-ui wrap-anywhere text-destructive-text select-text">
+                {problem}
+              </p>
+            )}
             <DialogFooter>
-              <Button variant="outline" onClick={onCancel}>
+              <Button variant="outline" onClick={() => void cancel()}>
                 Cancel
               </Button>
               <Button type="submit">Save profile</Button>

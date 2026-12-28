@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { routeOf } from "@/control/store"
-import type { Settings } from "@/ipc/bindings"
-import { formatAddress, parseAddress } from "./profiles"
+import type { Jump, Settings } from "@/ipc/bindings"
+import { formatAddress, parseAddress, withTypedJump } from "./profiles"
 
 test("addresses are read and written the same way", () => {
   for (const text of ["host", "me@host", "me@host:2222", "me@[::1]:22", "fe80::1"]) {
@@ -20,4 +20,14 @@ test("a route lists every server once, nearest first", () => {
   const settings = { profiles: [server("a"), server("b", "a"), server("c", "a", "b"), server("x", "y"), server("y", "x")] }
   expect(routeOf(settings as unknown as Settings, "c")).toEqual(["A", "B"])
   expect(routeOf(settings as unknown as Settings, "x")).toEqual(["X", "Y"])
+})
+
+test("a typed jump host joins the others, or takes the place of the one it changes", () => {
+  const jump = (host: string, ...identityFiles: string[]): Jump => ({ type: "address", user: "", host, port: null, identityFiles })
+  const jumps = [jump("a"), jump("b")]
+  expect(withTypedJump(jumps, { address: " ", keys: "", place: null })).toBe(jumps)
+  expect(withTypedJump(jumps, { address: "c", keys: "~/k, ~/l", place: null })).toEqual([...jumps, jump("c", "~/k", "~/l")])
+  expect(withTypedJump(jumps, { address: "c", keys: "", place: 0 })).toEqual([jump("c"), jump("b")])
+  expect(withTypedJump(jumps, { address: "a b", keys: "", place: null })).toBeNull()
+  expect(withTypedJump(jumps, { address: "", keys: "~/k", place: null })).toBeNull()
 })
