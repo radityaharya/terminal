@@ -3,12 +3,12 @@ import { TOOLS } from "@/ai/tools"
 import { filterItems } from "@/app/filter"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Profile, SavedTabs, Settings, Startup } from "@/ipc/bindings"
+import type { Profile, SavedTabs, Settings, Startup, FileSave } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
-import { type FileView, searchTerms } from "./files"
+import { type Draft, type FileView, searchTerms } from "./files"
 import type { Result } from "./result"
 import { createAppStore, HERE, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
@@ -995,7 +995,7 @@ test("unsaved changes are asked about before a pane, a tab or the window closes"
   for (const close of [() => control.closePane(pane), () => control.closeTab(store.getState().tabs[0].id), () => control.quit()]) {
     const closing = close()
     await settled()
-    expect(store.getState().question).toMatchObject({ detail: "Changes to \u2068notes.md\u2069 on this computer aren’t saved. Closing loses them.", confirm: "Close without saving" })
+    expect(store.getState().question).toMatchObject({ title: "Save changes to \u2068notes.md\u2069?", detail: "It’s on this computer. Without saving, your changes are lost.", confirm: "Save", other: "Don’t save" })
     store.getState().question?.answer(false)
     expect(code(await closing)).toBe("refused")
   }
@@ -1012,7 +1012,7 @@ test("files come back after closing and in the next session, at their place and 
   value(first.control.markUnsaved(first.file, true))
   const closing = first.control.closePane(first.pane)
   await settled()
-  first.store.getState().question?.answer(true)
+  first.store.getState().question?.answer("other")
   value(await closing)
   value(await first.control.reopenTab())
   const back = first.control.focusedPane() ?? ""
@@ -1227,4 +1227,114 @@ test("Settings open on the page that was shown last", async () => {
   control.showTerminal()
   control.openSettings()
   expect(section()).toBe("shortcuts")
+})
+
+/** A file in an editor, with a disk of one version. */
+async function editing() {
+  const at = await beside()
+  const disk = { text: "one", version: "v1", answers: [] as FileSave[], wrote: [] as unknown[] }
+  at.backend.readFile = async () => ({ type: "text", text: disk.text, encoding: "utf8", version: disk.version, cut: false, locked: null })
+  at.backend.writeFile = async (_, text, __, expected, inPlace) => {
+    disk.wrote.push([text, expected, inPlace])
+    const answer = disk.answers.shift() ?? { type: "saved", version: `v${disk.wrote.length + 1}` }
+    if (answer.type === "saved") Object.assign(disk, { text, version: answer.version })
+    return answer
+  }
+  let text = "one"
+  let onDisk = "one"
+  const draft: Draft = {
+    text: () => text,
+    changed: () => text !== onDisk,
+    saved: (written) => ((onDisk = written), text !== onDisk),
+    load: (now) => (text = onDisk = now),
+    jump: () => {},
+  }
+  value(await at.control.readFile(at.file))
+  at.control.keepDraft(at.file, draft, { version: "v1", encoding: "utf8" })
+  const type = (now: string) => {
+    text = now
+    at.control.edited(at.file)
+  }
+  const ref = () => at.store.getState().panes[at.pane].files!.open[0]
+  const asked = async (answer: boolean | "other") => {
+    await settled()
+    const question = at.store.getState().question
+    question?.answer(answer)
+    return question?.title
+  }
+  return { ...at, disk, draft, type, ref, asked }
+}
+
+test("saving writes against the version that was read, and typing marks the file until then", async () => {
+  const { control, disk, file, type, ref } = await editing()
+  value(await control.saveFile(file))
+  expect(disk.wrote).toEqual([])
+  type("two")
+  expect(ref().unsaved).toBe(true)
+  value(await control.saveFile(file))
+  type("three")
+  value(await control.saveFile(file))
+  expect(disk.wrote).toEqual([["two", "v1", false], ["three", "v2", false]])
+  expect([ref().unsaved, ref().saving]).toEqual([false, false])
+  expect(control.textOf(file)).toMatchObject({ value: { text: "three", version: "v3" } })
+})
+
+test("a save that fails keeps the text and says why", async () => {
+  const { control, store, disk, file, type, ref, draft } = await editing()
+  disk.answers.push({ type: "failed", reason: "The disk is full." })
+  type("two")
+  expect((await control.saveFile(file)).ok).toBe(false)
+  expect(store.getState().notice?.text).toBe("Couldn’t save \u2068notes.md\u2069: The disk is full. The file is unchanged.")
+  expect([draft.text(), ref().unsaved]).toEqual(["two", true])
+})
+
+test("a file changed on disk is only written over when agreed to", async () => {
+  const { control, disk, file, type, ref, asked, draft } = await editing()
+  type("mine")
+  disk.answers.push({ type: "changed" })
+  let saving = control.saveFile(file)
+  expect(await asked(false)).toContain("changed on this computer")
+  expect((await saving).ok).toBe(false)
+  expect([disk.wrote.length, ref().unsaved]).toEqual([1, true])
+  disk.answers.push({ type: "changed" })
+  saving = control.saveFile(file)
+  await asked(true)
+  value(await saving)
+  expect(disk.wrote.at(-1)).toEqual(["mine", null, false])
+  type("again")
+  Object.assign(disk, { text: "theirs", version: "other" })
+  disk.answers.push({ type: "changed" })
+  saving = control.saveFile(file)
+  await asked("other")
+  await saving
+  expect([draft.text(), ref().unsaved]).toEqual(["theirs", false])
+})
+
+test("reading again takes over another program's change, unless there are changes here", async () => {
+  const { control, disk, file, type, ref, draft } = await editing()
+  Object.assign(disk, { text: "new", version: "v9" })
+  value(await control.readFile(file))
+  expect([draft.text(), ref().unsaved, ref().stale]).toEqual(["new", false, undefined])
+  type("mine")
+  Object.assign(disk, { text: "newer", version: "v10" })
+  value(await control.readFile(file))
+  expect([draft.text(), ref().stale]).toEqual(["mine", "changed"])
+})
+
+test("closing asks Save, Don't save or Cancel, and a save that fails keeps the pane", async () => {
+  const { control, store, disk, pane, type, asked } = await editing()
+  type("two")
+  let closing = control.closePane(pane)
+  await asked(false)
+  expect((await closing).ok).toBe(false)
+  disk.answers.push({ type: "failed", reason: "The disk is full." })
+  closing = control.closePane(pane)
+  await asked(true)
+  expect((await closing).ok).toBe(false)
+  expect(store.getState().panes[pane]).toBeDefined()
+  closing = control.closePane(pane)
+  await asked(true)
+  value(await closing)
+  expect(disk.text).toBe("two")
+  expect(store.getState().panes[pane]).toBeUndefined()
 })
