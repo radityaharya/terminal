@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { AgentEvent, ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, AgentEvent, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -98,6 +98,7 @@ export interface Backend {
   followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
+  processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
@@ -169,6 +170,7 @@ export const tauriBackend: Backend = {
   },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
+  processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   quit: () => invoke("quit"),

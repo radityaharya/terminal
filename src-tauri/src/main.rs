@@ -620,6 +620,7 @@ fn main() {
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            monitor::details::process_details,
             zellij::zellij_state,
             zellij::zellij_act,
             ports::open_port,
