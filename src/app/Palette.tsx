@@ -120,21 +120,28 @@ export function Commands() {
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }
 
+type Selected = { id?: string; index: number; byPointer: boolean }
+const FIRST: Selected = { index: 0, byPointer: false }
+
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
   const [query, setQuery] = useState("")
-  const [selected, setSelected] = useState(0)
+  /** Kept by its id, as tabs come and go while the list is open. */
+  const [selected, setSelected] = useState<Selected>(FIRST)
   const list = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const shown = useMemo(() => filterItems(items, query), [items, query])
-  const current = Math.min(selected, shown.length - 1)
+  const known = shown.findIndex((item) => item.id === selected.id)
+  const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
 
+  // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
-    list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" })
-  }, [current, shown])
+    if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
+  }, [selected])
 
-  const move = (to: number) => setSelected(Math.min(shown.length - 1, Math.max(0, to)))
+  const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
+  const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[event.key]
     if (step) move(Math.abs(step) === 1 ? (current + step + shown.length) % Math.max(1, shown.length) : current + step)
@@ -171,13 +178,13 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
-                setSelected(0)
+                setSelected({ ...FIRST })
               }}
               onKeyDown={onKeyDown}
               className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-2">
+          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-auto p-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && item.group !== "New" && (
@@ -190,7 +197,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   role="option"
                   tabIndex={-1}
                   aria-selected={index === current}
-                  onPointerMove={() => index !== current && setSelected(index)}
+                  // The web view also reports a move when the list scrolls under a pointer at rest.
+                  onPointerMove={({ movementX, movementY }) => (movementX || movementY) && index !== current && select(index, true)}
                   onClick={(event) => item.run(event.ctrlKey)}
                   onKeyDown={onKeyDown}
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
