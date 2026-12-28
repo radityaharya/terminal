@@ -17,6 +17,11 @@ efforts: { [key in string]: string }, favourites: Array<string>, };
 
 export type Appearance = "system" | "light" | "dark";
 
+/**
+ * Percent of all cores, and bytes per second over all cards and all disks.
+ */
+export type Away = { seconds: number, cpu: number, network: number, disk: number, };
+
 export type BucketKey = { fingerprint: string, name: string, 
 /**
  * Empty when the key isn't what its record says. Then it can't be saved.
@@ -482,7 +487,11 @@ memoryFree: number, swap: Space, disks: Array<Disk>,
 /**
  * Bytes per second, over all disks and all network cards.
  */
-diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, };
+diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, 
+/**
+ * What it averaged since the look before, when that was too long ago to say what happens now.
+ */
+away: Away | null, };
 
 export type TabLayout = "top" | "left";
 

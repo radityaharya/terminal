@@ -65,7 +65,7 @@ fn command(wanted: &[ProcessRef]) -> String {
         &format!("for a in {asked}; do "),
         r#"p=${a%:*}; r=$(cat $p/stat) || continue; r=${r##*") "}; set -- $r; [ "${20}" = "${a#*:}" ] || continue; "#,
         r#"set -- $(ls -ldn $p); u=$3; [ -n "$u" ] || continue; case "$seen" in *" $u "*) ;; *) seen="$seen$u ";; esac; "#,
-        &format!(r#"printf "%s %s " "$a" "$u"; head -c {LONGEST} $p/cmdline | tr "\000-\037\177" "[ *]"; echo; done; "#),
+        &format!(r#"printf "%s %s " "$a" "$u"; head -c {LONGEST} $p/cmdline | tr "\000-\037\177" " "; echo; done; "#),
         r#"echo "@rh users"; for u in $seen; do getent passwd $u || grep "^[^:]*:[^:]*:$u:" /etc/passwd; done; echo "@rh end"'"#,
     ]
     .concat()
@@ -132,6 +132,14 @@ mod tests {
             parse(&shell.args(["-c", &command(&wanted)]).output().unwrap().stdout).unwrap()
         };
         assert_eq!(shell(None), local);
+        // Every program from busybox alone, whose `tr` knows less.
+        if let Some(busybox) = ["/usr/bin/busybox", "/bin/busybox"].into_iter().find(|path| std::path::Path::new(path).exists()) {
+            let folder = tempfile::tempdir().unwrap();
+            for name in ["sh", "cat", "ls", "head", "tr", "grep"] {
+                std::os::unix::fs::symlink(busybox, folder.path().join(name)).unwrap();
+            }
+            assert_eq!(shell(folder.path().to_str()), local);
+        }
         assert_eq!(local.len(), 1);
         assert!(local[0].command.starts_with("sh -c sleep 30; : name with  spaces x @rh users root:x:0: "), "{}", local[0].command);
         assert_eq!(local[0].user, User::from_uid(Uid::current()).unwrap().unwrap().name);

@@ -4,19 +4,6 @@ import { sizeOf } from "./docker"
 export type Sort = "cpu" | "memory"
 export type UsageRow = { key: string; name: string; cpu: number; memory: number; process?: Process }
 
-/** How far back the charts go, in milliseconds. */
-export const SPAN = 120_000
-/** Two looks further apart than this have something missing between them. */
-const APART = 6000
-
-/** What was read when, the oldest first. */
-export type History = { at: number; cpu: number; memory: number; network: number; disk: number }[]
-
-export const remember = (history: History, sample: SystemSample, at: number): History => [
-  ...history.filter((point) => point.at < at && at - point.at <= SPAN),
-  { at, cpu: sample.cpu, memory: share(sample.memory), network: sample.received + sample.sent, disk: sample.diskRead + sample.diskWritten },
-]
-
 export const share = ({ used, total }: { used: number; total: number }) => (total > 0 ? (used / total) * 100 : 0)
 /** Little room is left on a disk, or so much is swapped out that everything gets slow. */
 export const isFull = (space: { used: number; total: number }) => share(space) >= 90
@@ -53,22 +40,6 @@ export function topOf(values: number[], least: number): number {
   const most = Math.max(least, ...values)
   const unit = 10 ** Math.floor(Math.log10(most))
   return ([1, 2, 5].find((step) => step * unit >= most) ?? 10) * unit
-}
-
-/** How much time a chart shows: what has been read, up to `SPAN`, so that the first readings already fill it. */
-export const spanOf = (history: History) => Math.min(SPAN, (history.at(-1)?.at ?? 0) - (history[0]?.at ?? 0))
-export const agoOf = (span: number) => (span <= 0 ? "" : span < 60_000 ? `${Math.max(1, Math.round(span / 1000))} s ago` : `${Math.round(span / 60_000)} min ago`)
-
-/** A line through one figure in a box of 100 by 100, the newest at the right edge. It breaks where nothing was read. */
-export function linePath(history: History, figure: Exclude<keyof History[number], "at">, top: number): string {
-  const end = history.at(-1)?.at ?? 0
-  const span = spanOf(history) || SPAN
-  return history
-    .map((point, index) => {
-      const joined = index > 0 && point.at - history[index - 1].at <= APART
-      return `${joined ? "L" : "M"}${(100 - ((end - point.at) / span) * 100).toFixed(1)} ${(100 - (point[figure] / top) * 100).toFixed(1)}`
-    })
-    .join(" ")
 }
 
 /** Percent of all cores, from the processor time between two looks at the same container. */
