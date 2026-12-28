@@ -12,6 +12,12 @@ export function groupProfiles(profiles: Profile[]): [string, Profile[]][] {
   return [...groups]
 }
 
+/** The name for a copy: “web”, “web 2”, “web 3”. */
+export function copyName(name: string, taken: string[]): string {
+  const stem = name.replace(/ \d+$/, "")
+  for (let count = 2; ; count++) if (!taken.includes(`${stem} ${count}`)) return `${stem} ${count}`
+}
+
 export function describeTarget({ target }: Profile): string {
   if (target.type === "local") return [target.program || "Login shell", ...target.args].join(" ")
   return formatAddress(target)

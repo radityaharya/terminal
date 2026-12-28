@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { routeOf } from "@/control/store"
 import type { Jump, Settings } from "@/ipc/bindings"
-import { formatAddress, parseAddress, withTypedJump } from "./profiles"
+import { copyName, formatAddress, parseAddress, withTypedJump } from "./profiles"
 
 test("addresses are read and written the same way", () => {
   for (const text of ["host", "me@host", "me@host:2222", "me@[::1]:22", "fe80::1"]) {
@@ -30,4 +30,11 @@ test("a typed jump host joins the others, or takes the place of the one it chang
   expect(withTypedJump(jumps, { address: "c", keys: "", place: 0 })).toEqual([jump("c"), jump("b")])
   expect(withTypedJump(jumps, { address: "a b", keys: "", place: null })).toBeNull()
   expect(withTypedJump(jumps, { address: "", keys: "~/k", place: null })).toBeNull()
+})
+
+test("a copy counts on from the name it was made of", () => {
+  expect(copyName("web", ["web"])).toBe("web 2")
+  expect(copyName("web 2", ["web", "web 2"])).toBe("web 3")
+  expect(copyName("サーバー👩‍💻", ["サーバー👩‍💻"])).toBe("サーバー👩‍💻 2")
+  expect(copyName("x".repeat(180), [])).toBe(`${"x".repeat(180)} 2`)
 })

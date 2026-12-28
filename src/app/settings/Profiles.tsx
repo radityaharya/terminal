@@ -11,9 +11,8 @@ import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { filterItems } from "../filter"
-import { freeName } from "@/theme/theme"
 import { useApp, useControl } from "../context"
-import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
+import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { GroupHeading, Toolbar } from "./SettingsView"
@@ -79,7 +78,7 @@ export function Profiles() {
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
   const duplicate = (profile: Profile) =>
-    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: freeName(profile.name, profiles.map(({ name }) => name)) }, before: null })
+    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: copyName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
   return (
     <div ref={view}>
