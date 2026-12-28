@@ -1,6 +1,5 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab, simplifySelection } from "@codemirror/commands"
-import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language"
-import { languages } from "@codemirror/language-data"
+import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language"
 import { SearchCursor, selectNextOccurrence } from "@codemirror/search"
 import { Compartment, EditorSelection, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, type Text } from "@codemirror/state"
 import { Decoration, type DecorationSet, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view"
@@ -11,6 +10,7 @@ import type { FindResult } from "@/engine/types"
 import type { FileRead } from "@/ipc/bindings"
 import { useControl } from "../context"
 import { Document, indentOf } from "./document"
+import { languageFor } from "./language"
 import { MOST_MATCHES } from "./text"
 
 /** Longer files have no colours, which would slow them down. */
@@ -186,7 +186,7 @@ export default function Editor({ ref, file, read, onCursor, font }: Props) {
     held.reveal = false
     cursor(made.state)
     let wanted = true
-    const description = read.text.length <= MOST_COLOURED && LanguageDescription.matchFilename(languages, fileName(file.path))
+    const description = read.text.length <= MOST_COLOURED && languageFor(fileName(file.path), held.state.doc.line(1).text)
     if (description)
       void description.load().then(
         (support) => wanted && made.dispatch({ effects: language.reconfigure(support) }),
