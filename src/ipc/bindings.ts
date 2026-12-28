@@ -565,7 +565,7 @@ revive: boolean, };
 /**
  * What came of an action.
  */
-export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, };
+export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, } | { "type": "naming" };
 
 /**
  * A pane and where it is in its tab, in cells.

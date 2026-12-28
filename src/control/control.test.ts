@@ -3,10 +3,10 @@ import { TOOLS } from "@/ai/tools"
 import { filterItems } from "@/app/filter"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Profile, SavedTabs, Settings, Startup, FileSave } from "@/ipc/bindings"
+import type { Profile, SavedTabs, Settings, Startup, FileSave, ZellijOutcome } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
-import { I_AM_HERE } from "./zellij"
+import { I_AM_HERE, TAKE_IT_BACK } from "./zellij"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import { type Draft, type FileView, searchTerms, shownTabs } from "./files"
@@ -43,7 +43,7 @@ type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: bo
 async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
-  const asked: { zellij: unknown[] } = { zellij: [] }
+  const asked: { zellij: unknown[]; outcome?: ZellijOutcome } = { zellij: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[], kept: [] as { machine: string | null; ended: () => void }[] }
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
@@ -60,7 +60,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     zellijState: async () => ({ program: "/opt/zellij", version: "0.46.2", tooOld: false, saves: true, focuses: true, sessions: [{ name: "forest", ended: false, clients: 0, age: "2s" }] }),
     zellijAct: async (_, __, name, action) => {
       asked.zellij.push({ name, action })
-      return { type: "done", kept: false }
+      return asked.outcome ?? { type: "done", kept: false }
     },
     zellijDetail: async () => null,
     startup: async () => startup,
@@ -182,6 +182,10 @@ test("going to a pane attaches once, types in that pane first and then asks Zell
   expect(fake.panes.get(pane)?.sent).toBe(I_AM_HERE)
   expect(asked.zellij).toEqual([{ name: "forest", action: { type: "go", tab: 4, pane: 7 } }])
   expect(Object.keys(store.getState().panes).length).toBe(2)
+  // Typed into a name, the key is taken back out.
+  asked.outcome = { type: "naming" }
+  expect((await control.goZellij(session, group, { tab: 4, pane: null })).ok).toBe(false)
+  expect(fake.panes.get(pane)?.sent).toBe(I_AM_HERE + I_AM_HERE + TAKE_IT_BACK)
 })
 
 test("a session is attached to again after a restart, unless it was detached from", async () => {

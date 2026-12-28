@@ -73,8 +73,10 @@ const SCRIPT: &str = concat!(
     r#"o=$("$z" delete-session -- "$n" 2>&1 </dev/null) || failed "$o"; until_is "$n" none || failed "$o"; say "done none";; "#,
     r#"rename) [ "$(state "$n")" = running ] || say gone; [ "$(state "$m")" = none ] || say taken; "#,
     r#"o=$("$z" "--session=$n" action rename-session -- "$m" 2>&1 </dev/null) || failed "$o"; until_is "$m" running || failed "$o"; say "done running";; "#,
-    // It acts for whoever typed last there, so the app sends a key from its own pane first.
-    r#"go) [ "$(state "$n")" = running ] || say gone; sleep 0.1 2>/dev/null; case "$m" in "#,
+    // It acts for whoever typed last there, so the app sends a key from its own pane first. While that
+    // pane is naming something, the key's letters end up in the name.
+    r#"go) [ "$(state "$n")" = running ] || say gone; sleep 0.1 2>/dev/null; "#,
+    r#"case "$("$z" "--session=$n" action list-panes --json --all 2>/dev/null </dev/null)" in *"[57360u\""*) say naming;; esac; case "$m" in "#,
     r#"p*) o=$("$z" "--session=$n" action focus-pane-id "terminal_${m#p}" 2>&1 </dev/null) || case "$o" in *"already focused"*) ;; *) failed "$o";; esac;; "#,
     r#"*) o=$("$z" "--session=$n" action go-to-tab-by-id "${m#t}" 2>&1 </dev/null) || failed "$o";; esac; say "done running";; "#,
     r#"esac"#,
@@ -165,6 +167,8 @@ pub enum ZellijOutcome {
     Taken,
     /// It couldn't be saved, so it wasn't ended.
     Unsaved { reason: String },
+    /// The pane it was asked from is naming a tab or pane, so nothing was moved.
+    Naming,
 }
 
 /// The session a pane is attached to.
@@ -332,6 +336,7 @@ fn read_outcome(out: &[u8]) -> Result<ZellijOutcome, String> {
         "running" => Ok(ZellijOutcome::Running),
         "taken" => Ok(ZellijOutcome::Taken),
         "unsaved" => Ok(ZellijOutcome::Unsaved { reason: rest.into() }),
+        "naming" => Ok(ZellijOutcome::Naming),
         "missing" => Err(MISSING.into()),
         _ if rest.is_empty() => Err("Zellij couldn’t do it, and didn’t say why.".into()),
         _ => Err(rest.into()),
@@ -429,7 +434,7 @@ list-sessions) [ -s broken ] && { cat broken >&2; exit 1; }; [ -s sessions ] || 
 --session=*) name=${1#--session=}; grep -qF -- "$name [" sessions || exit 1
   case "$3" in
   list-tabs) cat tabs; exit;;
-  list-panes) cat panes; exit;;
+  list-panes) [ -f panes ] && cat panes; exit 0;;
   list-clients) [ -s clients ] || exit 2; cat clients; exit;;
   save-session) [ -s unsaved ] && { cat unsaved >&2; exit 1; }; touch saved; exit 0;;
   focus-pane-id) exit 0;;
@@ -634,6 +639,11 @@ exit 2
             assert!(fake.text("asked").contains(asked), "{}", fake.text("asked"));
         }
         assert_eq!(fake.act("test", ZellijAction::Go { tab: 0, pane: None }), Ok(ZellijOutcome::Gone));
+        // As JSON words a name that the key's letters were typed into.
+        fake.set("panes", "[\n  {\n    \"title\": \"work[57360u\",\n  }\n]\n");
+        fake.set("asked", "");
+        assert_eq!(fake.act("test-one", ZellijAction::Go { tab: 4, pane: None }), Ok(ZellijOutcome::Naming));
+        assert!(!fake.text("asked").contains("go-to-tab"));
     }
 
     #[test]

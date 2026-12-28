@@ -77,6 +77,8 @@ export type ZellijPlace = { tab: number; pane: number | null }
  * last in the session, so this is typed in the app's pane first, and nobody else's view moves.
  */
 export const I_AM_HERE = "\x1b[57360u"
+/** A Zellij that is naming a tab or pane takes the letters of that key, after its escape, into the name. */
+export const TAKE_IT_BACK = "\x7f".repeat(I_AM_HERE.length - 1)
 
 export const keyOfPane = ({ server, profile, way }: Pick<Pane, "server" | "profile" | "way">) => (server === null ? HERE_KEY : JSON.stringify([profile, way]))
 
@@ -325,7 +327,7 @@ export class Zellij {
   }
 
   /** Shows a tab or pane to whoever typed last in the session, through the connection given. */
-  async go(key: string, name: string, machine: string | null, { tab, pane }: ZellijPlace): Promise<Result> {
+  async go(key: string, name: string, machine: string | null, { tab, pane }: ZellijPlace, takeBack: () => void): Promise<Result> {
     const found = this.session(key, name)
     if (!found) return failed("notFound", "There is no such session.")
     let outcome: ZellijOutcome
@@ -334,6 +336,7 @@ export class Zellij {
     } catch (error) {
       return failed("failed", messageOf(error))
     }
+    if (outcome.type === "naming") takeBack()
     void this.detail(busyWith(key, name))
     return this.outcome(found.group, name, outcome)
   }
@@ -420,6 +423,8 @@ export class Zellij {
         return failed("failed", `There is already a session called ${session} ${onMachine(group)}.`)
       case "unsaved":
         return failed("failed", outcome.reason)
+      case "naming":
+        return failed("failed", "Zellij is waiting for a name there. Finish naming, then try again.")
     }
   }
 

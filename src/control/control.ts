@@ -41,7 +41,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, Zellij, type ZellijPlace } from "./zellij"
+import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, TAKE_IT_BACK, Zellij, type ZellijPlace } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -1037,7 +1037,7 @@ export class Control {
     const now = this.store.getState().panes[pane]
     if (!now || now.state !== "running" || this.going.get(pane) !== turn) return done()
     this.engine(pane).send(I_AM_HERE)
-    return this.zellij.go(group.key, now.zellij!.name, now.machine, place)
+    return this.zellij.go(group.key, now.zellij!.name, now.machine, place, () => this.engine(pane).send(TAKE_IT_BACK))
   }
 
   private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
