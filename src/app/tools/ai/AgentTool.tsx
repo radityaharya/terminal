@@ -57,7 +57,7 @@ export function AgentTool({ agent }: { agent: AgentSession }) {
   const render = (item: Item) => {
     switch (item.type) {
       case "user":
-        return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{item.text}</p>
+        return <p dir="auto" className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{item.text}</p>
       case "reply":
         return <Reply text={item.text} />
       case "tool":

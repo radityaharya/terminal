@@ -298,7 +298,7 @@ function Entries() {
 const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
   switch (entry.type) {
     case "user":
-      return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
+      return <p dir="auto" className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
     case "reply":
       return <Reply text={entry.text} />
     case "step":

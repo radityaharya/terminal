@@ -53,11 +53,12 @@ export function Sides({ conversations, commands, count, children }: Props) {
               </button>
             ))}
           </div>
-          <section aria-label="Conversations" className={cn("flex min-h-0 flex-1 flex-col @min-[1080px]:flex @min-[1080px]:w-60 @min-[1080px]:flex-none @min-[1080px]:border-r", tab !== "conversations" && "hidden")}>
+          {/* The column with the keyboard is the one that stays when there is room for one only. */}
+          <section aria-label="Conversations" onFocus={() => setTab("conversations")} className={cn("flex min-h-0 flex-1 flex-col @min-[1080px]:flex @min-[1080px]:w-60 @min-[1080px]:flex-none @min-[1080px]:border-r", tab !== "conversations" && "hidden")}>
             <h3 className="hidden px-4 pt-3 text-label @min-[1080px]:block">Conversations</h3>
             {conversations}
           </section>
-          <section aria-label="Commands" className={cn("flex min-h-0 flex-1 flex-col @min-[1080px]:order-last @min-[1080px]:flex @min-[1080px]:w-80 @min-[1080px]:flex-none @min-[1080px]:border-l", tab !== "commands" && "hidden")}>
+          <section aria-label="Commands" onFocus={() => setTab("commands")} className={cn("flex min-h-0 flex-1 flex-col @min-[1080px]:order-last @min-[1080px]:flex @min-[1080px]:w-80 @min-[1080px]:flex-none @min-[1080px]:border-l", tab !== "commands" && "hidden")}>
             <h3 className="hidden px-4 pt-3 text-label @min-[1080px]:block">Commands</h3>
             {commands}
           </section>

@@ -45,13 +45,15 @@ export function Log<T extends { id: number }>({ owner, items, render, asked, wai
   const following = useRef(true)
   const [away, setAway] = useState(false)
   /** The first entry in view and where it is, to stay there when another width lays the text out anew. */
-  const top = useRef<{ entry: Element; at: number } | null>(null)
+  const top = useRef<{ entry: Element; at: number; height: number } | null>(null)
   const width = useRef(0)
   const note = (at: Element) => {
     if (at.clientWidth !== width.current) return
     const edge = at.getBoundingClientRect().top
     const entry = !following.current && [...at.querySelectorAll("[data-entry]")].find((entry) => entry.getBoundingClientRect().bottom > edge)
-    top.current = entry ? { entry, at: entry.getBoundingClientRect().top - edge } : null
+    if (!entry) return void (top.current = null)
+    const box = entry.getBoundingClientRect()
+    top.current = { entry, at: box.top - edge, height: box.height }
   }
   useLayoutEffect(() => {
     if (!list.current || !content.current) return
@@ -61,7 +63,12 @@ export function Log<T extends { id: number }>({ owner, items, render, asked, wai
       if (!at) return
       const follows = following.current && !isSelecting(at)
       if (follows) at.scrollTop = at.scrollHeight
-      else if (at.clientWidth !== width.current && top.current?.entry.isConnected) at.scrollTop += top.current.entry.getBoundingClientRect().top - at.getBoundingClientRect().top - top.current.at
+      else if (at.clientWidth !== width.current && top.current?.entry.isConnected) {
+        const box = top.current.entry.getBoundingClientRect()
+        // Of one that is partly above, as much of it stays above as before.
+        const above = top.current.at < 0 ? (top.current.at / top.current.height) * box.height : top.current.at
+        at.scrollTop += box.top - at.getBoundingClientRect().top - above
+      }
       width.current = at.clientWidth
       setAway(!follows && !isAtEnd(at))
     })
