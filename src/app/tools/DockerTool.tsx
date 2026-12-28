@@ -388,7 +388,7 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContaine
       items={(act) => [
         { label: "Copy name", run: () => void control.copyText(row.name).then((result) => control.report(result)) },
         "divider",
-        { label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) },
+        { label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, destructive: true, run: () => act(row.kind, "remove", row.id, row.name) },
       ]}
     >
       {label}
@@ -494,7 +494,7 @@ function ContainerButtons({ container, logs, onRemoved, className, children }: {
         { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) },
         "divider",
         // Docker removes only what isn't running, and nothing is forced here.
-        { label: up ? "Remove (stop it first)" : "Remove", disabled: up, run: () => act("container", "remove", id, name, onRemoved) },
+        { label: up ? "Remove (stop it first)" : "Remove", disabled: up, destructive: true, run: () => act("container", "remove", id, name, onRemoved) },
       ]}
     >
       {children}
@@ -522,7 +522,7 @@ function ProjectButtons({ project, up, down, className, children }: { project: s
           },
         },
         "divider",
-        { label: "Take down", run: () => act("project", "remove", project, project) },
+        { label: "Take down", destructive: true, run: () => act("project", "remove", project, project) },
       ]}
     >
       {children}

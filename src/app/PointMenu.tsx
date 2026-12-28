@@ -2,10 +2,11 @@ import { Menu } from "@base-ui/react/menu"
 import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
 import { type ActionId, keysOf } from "@/control/actions"
+import { cn } from "@/lib/utils"
 import { useApp } from "./context"
 
 export type MenuPoint = { x: number; y: number }
-export type MenuItem = "divider" | { label: string; action?: ActionId; disabled?: boolean; run(): void }
+export type MenuItem = "divider" | { label: string; action?: ActionId; disabled?: boolean; /** What it takes away can’t be brought back. */ destructive?: boolean; run(): void }
 
 /** Opened with a key from its button, a menu starts on its first entry, as one at a trigger does. */
 function startOnFirst(popup: HTMLElement | null) {
@@ -38,7 +39,7 @@ export function PointMenu({ point, align = "start", onClose, items }: { point: M
                   disabled={item.disabled}
                   closeOnClick={false}
                   onClick={() => choose(item.run)}
-                  className="flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-disabled:opacity-50 data-highlighted:bg-hover"
+                  className={cn("flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-disabled:opacity-50 data-highlighted:bg-hover", item.destructive && "text-destructive-text")}
                 >
                   {item.label}
                   {keys && <Kbd keys={keys} />}

@@ -325,7 +325,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
         items={[
           { label: "End process", run: () => end(false) },
           "divider",
-          { label: "Force to end", run: () => end(true) },
+          { label: "Force to end", destructive: true, run: () => end(true) },
         ]}
       />
     </>
