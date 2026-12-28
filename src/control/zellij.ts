@@ -69,6 +69,15 @@ export const busyWith = (key: string, name: string) => JSON.stringify([key, name
 /** What a pane is attached to. */
 export type Attached = ZellijAttach & { renamed?: boolean; /** Ended or deleted from the app since. */ closed?: "ended" | "deleted" }
 
+/** A tab of a session, and a pane of it if one is meant. */
+export type ZellijPlace = { tab: number; pane: number | null }
+
+/**
+ * A press of Num Lock, which programs ignore. Zellij shows a tab or pane to whoever typed
+ * last in the session, so this is typed in the app's pane first, and nobody else's view moves.
+ */
+export const I_AM_HERE = "\x1b[57360u"
+
 export const keyOfPane = ({ server, profile, way }: Pick<Pane, "server" | "profile" | "way">) => (server === null ? HERE_KEY : JSON.stringify([profile, way]))
 
 /** The pane that is attached to this session now. */
@@ -93,6 +102,15 @@ const GONE = 7
 const SSH_FAILED = 255
 const SHOWS = 1500
 
+/** Whether the user left the session of this pane, so that the next start doesn't attach to it again. */
+export const detached = ({ state, exit }: Pick<Pane, "state" | "exit">) => state === "ended" && exit?.code === LEFT_RUNNING
+
+/** Whether starting a pane again makes its session: the button for a missing one, or one never made yet. */
+export const remakes = (zellij: Attached, exit: Pane["exit"]) => exit?.code === NOT_THERE || zellij.create
+
+/** Whether starting a pane again may bring an ended session back, which only a button saying so does. */
+export const revives = (zellij: Attached, exit: Pane["exit"]) => zellij.closed === "ended" || exit?.code === ENDED || zellij.revive
+
 /** What the bar below a pane says of its session, and what its button does. No button when there is nothing to go back to. */
 export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | "server" | "exit" | "error">): { text: string; button: string | null } {
   const session = `“${shownName(zellij!.name)}”`
@@ -108,7 +126,7 @@ export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | 
     case LEFT_RUNNING:
       return { text: `Detached from ${session} ${on}. It is still running.`, button: "Attach" }
     case NOT_THERE:
-      return { text: `${session} isn’t ${on} any more.`, button: null }
+      return { text: `${session} isn’t ${on} any more.`, button: "Start it anew" }
     case TAKEN:
       return { text: `There is already a session called ${session} ${on}.`, button: "Attach" }
     case NO_ZELLIJ:
@@ -127,6 +145,8 @@ export type ZellijHost = {
   backend: Pick<Backend, "zellijState" | "zellijAct" | "zellijDetail">
   ask(question: Omit<Question, "answer">): Promise<boolean>
   later?: typeof later
+  /** What the panes are attached to is kept for the next start. */
+  save?(): void
 }
 
 /** The tabs of a session. What was read stays while another read fails. */
@@ -304,6 +324,20 @@ export class Zellij {
     return group && session && { group, session }
   }
 
+  /** Shows a tab or pane to whoever typed last in the session, through the connection given. */
+  async go(key: string, name: string, machine: string | null, { tab, pane }: ZellijPlace): Promise<Result> {
+    const found = this.session(key, name)
+    if (!found) return failed("notFound", "There is no such session.")
+    let outcome: ZellijOutcome
+    try {
+      outcome = await this.host.backend.zellijAct(machine, found.group.state!.program, name, { type: "go", tab, pane })
+    } catch (error) {
+      return failed("failed", messageOf(error))
+    }
+    void this.detail(busyWith(key, name))
+    return this.outcome(found.group, name, outcome)
+  }
+
   async end(key: string, name: string): Promise<Result> {
     const found = this.session(key, name)
     if (!found) return failed("notFound", "There is no such session.")
@@ -362,6 +396,7 @@ export class Zellij {
     this.host.app.setState(({ panes }) => ({
       panes: Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.zellij?.name === name && keyOfPane(pane) === key ? { ...pane, zellij: { ...pane.zellij, closed } } : pane])),
     }))
+    this.host.save?.()
   }
 
   /** The panes attached to it go on under the new name. */
@@ -369,6 +404,7 @@ export class Zellij {
     this.host.app.setState(({ panes }) => ({
       panes: Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.zellij?.name === name && keyOfPane(pane) === key ? { ...pane, zellij: { ...pane.zellij, name: to, renamed: true } } : pane])),
     }))
+    this.host.save?.()
   }
 
   private outcome(group: Group, name: string, outcome: ZellijOutcome): Result {

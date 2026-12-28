@@ -247,6 +247,21 @@ pub struct SavedFiles {
     pub active: usize,
 }
 
+/// The session a pane was attached to, to attach to it again. Never what was in it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct SavedSession {
+    pub name: String,
+    /// Where Zellij was on that machine.
+    pub program: String,
+}
+
+/// What can't be read leaves that pane a plain terminal.
+fn saved_session<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SavedSession>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(deserializer)?).ok())
+}
+
 /// What can't be read leaves that one pane empty, and every other pane as it was.
 fn saved_files<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SavedFiles>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
@@ -267,6 +282,10 @@ pub enum SavedPane {
         #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "saved_files")]
         #[ts(optional)]
         files: Option<SavedFiles>,
+        /// Only on a pane that was attached to a Zellij session.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "saved_session")]
+        #[ts(optional)]
+        zellij: Option<SavedSession>,
     },
     Split { direction: Direction, ratio: f64, first: Box<SavedPane>, second: Box<SavedPane> },
 }
@@ -546,7 +565,7 @@ mod tests {
     #[test]
     fn a_nested_layout_survives_a_round_trip() {
         let (_directory, store) = store();
-        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()), way: None, files: None });
+        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()), way: None, files: None, zellij: None });
         let root = SavedPane::Split {
             direction: Direction::Row,
             ratio: 0.4,
@@ -573,6 +592,28 @@ mod tests {
         store.save_tabs(&store.tabs()).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&fs::read(store.directory.join(TABS)).unwrap()).unwrap();
         assert_eq!(written, old);
+    }
+
+    /// An older version knows nothing of the session, and keeps every other part of the pane.
+    #[test]
+    fn a_pane_of_a_session_reads_as_a_plain_one_where_sessions_are_unknown() {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "camelCase")]
+        enum Before {
+            Pane { profile: Option<String>, cwd: Option<String>, way: Option<String> },
+        }
+        let (_directory, store) = store();
+        let session = SavedSession { name: "forest".into(), program: "/opt/zellij".into() };
+        let root = SavedPane::Pane { profile: Some("server".into()), cwd: None, way: Some("led".into()), files: None, zellij: Some(session) };
+        let tabs = SavedTabs { tabs: vec![SavedTab { name: None, root }], active: 0 };
+        store.save_tabs(&tabs).unwrap();
+        assert_eq!(store.tabs(), tabs);
+        let mut written: serde_json::Value = serde_json::from_slice(&fs::read(store.directory.join(TABS)).unwrap()).unwrap();
+        let Before::Pane { profile, cwd, way } = serde_json::from_value(written["tabs"][0]["root"].clone()).unwrap();
+        assert_eq!((profile.as_deref(), cwd, way.as_deref()), (Some("server"), None, Some("led")));
+        written["tabs"][0]["root"]["zellij"] = serde_json::json!({ "name": 7 });
+        fs::write(store.directory.join(TABS), written.to_string()).unwrap();
+        assert!(matches!(&store.tabs().tabs[0].root, SavedPane::Pane { zellij: None, way: Some(_), .. }));
     }
 
     #[test]

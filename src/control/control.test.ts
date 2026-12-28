@@ -6,6 +6,7 @@ import type { Backend } from "@/ipc/backend"
 import type { Profile, SavedTabs, Settings, Startup, FileSave } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
+import { I_AM_HERE } from "./zellij"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import { type Draft, type FileView, searchTerms } from "./files"
@@ -37,11 +38,12 @@ const settings = {
   ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
 } as unknown as Settings
 
-type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean }
+type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean; zellij?: { create: boolean; revive: boolean } | null }
 
 async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
+  const asked: { zellij: unknown[] } = { zellij: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[], kept: [] as { machine: string | null; ended: () => void }[] }
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
@@ -55,6 +57,12 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     openedWith: options.openedWith ?? null,
   }
   const backend: Partial<Backend> = {
+    zellijState: async () => ({ program: "/opt/zellij", version: "0.46.2", tooOld: false, saves: true, focuses: true, sessions: [{ name: "forest", ended: false, clients: 0, age: "2s" }] }),
+    zellijAct: async (_, __, name, action) => {
+      asked.zellij.push({ name, action })
+      return { type: "done", kept: false }
+    },
+    zellijDetail: async () => null,
     startup: async () => startup,
     busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)).map((id) => [id, "vim"]),
     saveSettings: async (_, next) => {
@@ -86,8 +94,9 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     return {
       attach: nothing,
       detach: nothing,
-      start: async ({ command }) => {
+      start: async ({ command, zellij }) => {
         pane.command = command
+        pane.zellij = zellij
         if (fake.startError) throw new Error(fake.startError)
         pane.running = true
       },
@@ -124,7 +133,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
   control.subscribe((event) => events.push(event))
   await control.load()
   await settled()
-  return { control, store, events, fake, backend }
+  return { control, store, events, fake, backend, saved, asked }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -138,7 +147,7 @@ const code = (result: Result<unknown>) => (result.ok ? "ok" : result.error.code)
 test("a Zellij session opens in a tab once, closes without a question and keeps the word keys", async () => {
   const { control, fake, store } = await open()
   const group = { key: "here", name: "This computer", machine: null, profile: null }
-  const session = { program: "/opt/zellij", name: "forest", create: true }
+  const session = { program: "/opt/zellij", name: "forest", create: true, revive: false }
   const { pane } = value(control.openZellij(session, group))
   await control.sendText(pane, "")
   // It is made once. Starting it again only attaches.
@@ -158,6 +167,56 @@ test("a Zellij session opens in a tab once, closes without a question and keeps 
   fake.busy.push(pane)
   value(await control.closePane(pane))
   expect(store.getState().question).toBeNull()
+})
+
+test("going to a pane attaches once, types in that pane first and then asks Zellij", async () => {
+  const { control, fake, store, asked } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const session = { program: "/opt/zellij", name: "forest", create: false, revive: false }
+  const { pane } = value(control.openZellij(session, group))
+  value(await control.sendText(pane, ""))
+  Object.assign(fake.panes.get(pane) ?? {}, { takesOver: true })
+  control.zellij.follow()
+  await settled()
+  value(await control.goZellij(session, group, { tab: 4, pane: 7 }))
+  expect(fake.panes.get(pane)?.sent).toBe(I_AM_HERE)
+  expect(asked.zellij).toEqual([{ name: "forest", action: { type: "go", tab: 4, pane: 7 } }])
+  expect(Object.keys(store.getState().panes).length).toBe(2)
+})
+
+test("a session is attached to again after a restart, unless it was detached from", async () => {
+  const { control, fake, saved } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const session = { program: "/opt/zellij", name: "forest", create: true, revive: false }
+  const { pane } = value(control.openZellij(session, group))
+  value(await control.sendText(pane, ""))
+  const kept = async () => {
+    await control.quit()
+    return JSON.stringify(saved.tabs.at(-1))
+  }
+  expect(await kept()).toContain(`"zellij":{"name":"forest","program":"/opt/zellij"}`)
+  fake.panes.get(pane)?.hooks.session({ type: "exited", code: 0, signal: null })
+  expect(await kept()).not.toContain("forest")
+})
+
+test("only a button that says so brings an ended session back or makes a missing one anew", async () => {
+  const { control, fake, store } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const { pane } = value(control.openZellij({ program: "/opt/zellij", name: "forest", create: false, revive: false }, group))
+  value(await control.sendText(pane, ""))
+  const startedWith = async (code: number) => {
+    fake.panes.get(pane)?.hooks.session({ type: "exited", code, signal: null })
+    value(await control.restartPane(pane))
+    const { create, revive } = fake.panes.get(pane)!.zellij!
+    return [create, revive]
+  }
+  expect(await startedWith(0)).toEqual([false, false])
+  expect(await startedWith(255)).toEqual([false, false])
+  // Made or brought back, it is a plain attach again the next time.
+  expect(await startedWith(6)).toEqual([false, true])
+  expect(await startedWith(0)).toEqual([false, false])
+  expect(await startedWith(3)).toEqual([true, false])
+  expect(store.getState().panes[pane].zellij).toMatchObject({ create: false, revive: false })
 })
 
 test("a background pane can be typed into and read without taking the focus", async () => {

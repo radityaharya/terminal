@@ -247,7 +247,20 @@ way: string | null,
 /**
  * Only on a pane that shows files; its other fields are then those of the file in front.
  */
-files?: SavedFiles, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+files?: SavedFiles, 
+/**
+ * Only on a pane that was attached to a Zellij session.
+ */
+zellij?: SavedSession, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+
+/**
+ * The session a pane was attached to, to attach to it again. Never what was in it.
+ */
+export type SavedSession = { name: string, 
+/**
+ * Where Zellij was on that machine.
+ */
+program: string, };
 
 export type SavedTab = { 
 /**
@@ -513,7 +526,7 @@ export type Trouble = { code: Code,
  */
 detail: string | null, };
 
-export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, };
+export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, } | { "type": "go", tab: number, pane: number | null, };
 
 /**
  * The session a pane is attached to.
@@ -522,7 +535,11 @@ export type ZellijAttach = { program: string, name: string,
 /**
  * It is new. Without this it has to be there already.
  */
-create: boolean, };
+create: boolean, 
+/**
+ * One that has ended is brought back. Without this it is left as it is.
+ */
+revive: boolean, };
 
 /**
  * What came of an action.
@@ -532,7 +549,7 @@ export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone
 /**
  * A pane and where it is in its tab, in cells.
  */
-export type ZellijPaneBox = { 
+export type ZellijPaneBox = { id: number, 
 /**
  * What runs in it, or else empty.
  */
@@ -567,12 +584,16 @@ tooOld: boolean,
 /**
  * It can save a session at once. Older ones only do so by themselves, once a minute.
  */
-saves: boolean, sessions: Array<ZellijSession>, };
+saves: boolean, 
+/**
+ * It can be told to show a pane, and not only a tab.
+ */
+focuses: boolean, sessions: Array<ZellijSession>, };
 
 /**
  * The tabs of a running session, in their order.
  */
-export type ZellijTab = { name: string, 
+export type ZellijTab = { id: number, name: string, 
 /**
  * The one last looked at.
  */

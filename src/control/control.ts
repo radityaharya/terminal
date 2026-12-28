@@ -40,7 +40,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type Attached, attachedIn, type Group, keyOfPane, Zellij } from "./zellij"
+import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, Zellij, type ZellijPlace } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -78,6 +78,12 @@ const MAX_FONT = 48
 const RESIZE_STEP = 0.05
 /** A local program that fails sooner than this, before anything was typed, never really started. */
 const QUICK_EXIT = 1000
+/** How often a new attach is looked at before going somewhere in it, for two minutes. */
+const ATTACH_LOOK = 200
+const ATTACH_LOOKS = 600
+/** And how long Zellij then gets to be ready for a key. */
+const ATTACH_SETTLES = 500
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
 /** Enter, Ctrl+C, Ctrl+D and Ctrl+U leave an empty line behind. */
 const ENDS_LINE = /[\r\x03\x04\x15]$/
 /** How long opening or closing a pane may take to reach the screen. */
@@ -178,6 +184,9 @@ export class Control {
   private restoring = false
   private quietUntil = 0
   private sessions: Zellij | undefined
+  /** The last place asked for in each pane, so that an earlier one gives up. */
+  private readonly going = new Map<string, number>()
+  private turns = 0
   private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
@@ -211,7 +220,7 @@ export class Control {
   }
 
   get zellij(): Zellij {
-    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question) }))
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), save: () => this.scheduleSave() }))
   }
 
   /* Reading */
@@ -847,6 +856,8 @@ export class Control {
     // A pane this session was left in takes it up again.
     const left = !split && !session.create && Object.values(this.store.getState().panes).find((pane) => pane.zellij?.name === session.name && pane.state === "ended" && keyOfPane(pane) === group.key)?.id
     if (left) {
+      // What was asked for now counts, and not how it was left.
+      this.patchPane(left, { zellij: session, exit: null })
       this.focusPane(left)
       void this.restartPane(left)
       return done({ pane: left })
@@ -862,6 +873,28 @@ export class Control {
     this.focusPane(pane)
     if (session.create) this.zellij.changed(group.key)
     return done({ pane })
+  }
+
+  /** Goes to a tab or a pane of a session, and attaches to it first when no pane is. */
+  async goZellij(session: Attached, group: Pick<Group, "key" | "name" | "machine" | "profile">, place: ZellijPlace): Promise<Result> {
+    const opened = this.openZellij(session, group)
+    if (!opened.ok) return opened
+    const { pane } = opened.value
+    const turn = ++this.turns
+    this.going.set(pane, turn)
+    // Zellij takes over the screen once it has its session. A new login may wait for a password.
+    let waited = false
+    for (let looks = 0; !this.engines.get(pane)?.takesOver(); looks++) {
+      const state = this.store.getState().panes[pane]?.state
+      if (!state || state === "ended" || looks > ATTACH_LOOKS || this.going.get(pane) !== turn) return done()
+      waited = true
+      await pause(ATTACH_LOOK)
+    }
+    if (waited) await pause(ATTACH_SETTLES)
+    const now = this.store.getState().panes[pane]
+    if (!now || now.state !== "running" || this.going.get(pane) !== turn) return done()
+    this.engine(pane).send(I_AM_HERE)
+    return this.zellij.go(group.key, now.zellij!.name, now.machine, place)
   }
 
   private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
@@ -1071,7 +1104,11 @@ export class Control {
     try {
       // What was renamed during the last attach says nothing about this one.
       const zellij = this.store.getState().panes[id].zellij
-      if (zellij?.renamed || zellij?.closed) this.patchPane(id, { zellij: { ...zellij, renamed: false, closed: undefined } })
+      // Only a button that says so brings an ended session back.
+      const revive = zellij && revives(zellij, pane.exit)
+      const create = zellij && remakes(zellij, pane.exit)
+      if (zellij && (zellij.renamed || zellij.closed || zellij.revive !== revive || zellij.create !== create))
+        this.patchPane(id, { zellij: { ...zellij, create: !!create, revive: !!revive, renamed: false, closed: undefined } })
       const program = this.store.getState().panes[id]
       // A server has made it only once it lets us in.
       if (!remote) this.made(id)
@@ -1365,7 +1402,7 @@ export class Control {
   /** Starting the pane again only attaches, so that a session is made once. */
   private made(id: string) {
     const zellij = this.store.getState().panes[id]?.zellij
-    if (zellij?.create) this.patchPane(id, { zellij: { ...zellij, create: false } })
+    if (zellij?.create || zellij?.revive) this.patchPane(id, { zellij: { ...zellij, create: false, revive: false } })
   }
 
   private sessionExited(id: string, code: number | null, signal: number | null) {
@@ -1376,7 +1413,10 @@ export class Control {
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
     // Its client has left, so the list is out of date.
-    if (pane.zellij) this.zellij.changed(keyOfPane(pane))
+    if (pane.zellij) {
+      this.zellij.changed(keyOfPane(pane))
+      this.scheduleSave()
+    }
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
@@ -2042,7 +2082,7 @@ export class Control {
     return this.attempt(() => this.backend.quit())
   }
 
-  private restorePane({ profile, cwd, way, files }: Extract<SavedPane, { type: "pane" }>): string {
+  private restorePane({ profile, cwd, way, files, zellij }: Extract<SavedPane, { type: "pane" }>): string {
     const { settings } = this.store.getState()
     if (files) {
       const open = files.open.map((file): FileRef => ({ ...file, id: this.nextId("file"), machine: null, unsaved: false }))
@@ -2054,7 +2094,11 @@ export class Control {
       }
       return this.addFilePane({ open, active: Math.min(Math.max(0, files.active), open.length - 1) })
     }
-    return this.addPane(profileOf(settings, profile) ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
+    const own = profileOf(settings, profile)
+    const id = this.addPane(own ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
+    // A server's session is never looked for on this computer, should its profile be gone.
+    if (zellij && (profile === null || own)) this.patchPane(id, { zellij: { ...zellij, create: false, revive: false }, server: own ? own.name : null })
+    return id
   }
 
   private restoreTab(saved: SavedTab): string {
@@ -2077,8 +2121,9 @@ export class Control {
   }
 
   private savedPane(id: string): SavedPane {
-    const { profile, cwd, way, server, files } = this.store.getState().panes[id]
-    if (!files) return { type: "pane", profile, cwd, way }
+    const { profile, cwd, way, server, files, zellij } = this.store.getState().panes[id]
+    const session = zellij && zellij.closed !== "deleted" && !detached(this.store.getState().panes[id]) && (server === null || profile !== null) ? { zellij: { name: zellij.name, program: zellij.program } } : {}
+    if (!files) return { type: "pane", profile, cwd, way, ...session }
     // An older version opens a shell here, which must not be on this computer in a server's folder.
     return { type: "pane", profile, cwd: server !== null && profile === null ? null : cwd, way, files: savedFiles(files) }
   }
