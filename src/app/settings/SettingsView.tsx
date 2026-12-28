@@ -134,13 +134,20 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
   const [draft, setDraft] = useState<string | null>(null)
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
+  const [tried, setTried] = useState(false)
+  /** A small number may only be the start of a longer one. */
+  const refused = !valid && (tried || number > max)
   const commit = () => {
     if (draft !== null && valid && number !== value) change(number)
     setDraft(null)
   }
-  useLeaving(commit)
+  const finish = () => {
+    if (valid || draft?.trim() === "") commit()
+    else setTried(true)
+  }
+  useLeaving(() => valid && commit())
   return (
-    <Setting label={label} detail={valid ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
+    <Setting label={label} detail={!refused ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
       {(id) => (
         <Input
           id={id}
@@ -149,13 +156,16 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
           max={max}
           step={step}
           value={draft ?? value}
-          aria-invalid={!valid}
+          aria-invalid={refused}
           data-unsaved={draft === null ? undefined : ""}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setTried(false)
+          }}
+          onBlur={finish}
           onKeyDown={(event) => {
             // A number that can't be used stays there with the reason, to be corrected.
-            if (event.key === "Enter" && valid) commit()
+            if (event.key === "Enter") finish()
             if (event.key === "Escape") setDraft(null)
           }}
           // On release, so a held key saves once.
