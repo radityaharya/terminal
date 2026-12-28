@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
-import { type Manager, overviewRows, nodeQuestion, questionFor, stackLeftNote, stackQuestion, storedRows, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Manager, overviewRows, pastTask, nodeQuestion, questionFor, stackLeftNote, stackQuestion, storedRows, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
 
 const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
 const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, parallel: 1, previous: null, ...more })
@@ -92,4 +92,17 @@ test("the overview leads to what needs a look, the newest failure first", () => 
 test("a worker names the managers if Docker does", () => {
   expect(workerNote("web-1", ["10.0.0.1", "10.0.0.2"])).toBe("web-1 is a worker, so it can’t show its swarm. A manager can: 10.0.0.1, 10.0.0.2.")
   expect(workerNote("this computer", [])).toBe("This computer is a worker, so it can’t show its swarm.")
+})
+
+test("a task's log says when its lines are only old ones", () => {
+  const task = (id: string, wanted: string) => ({ id, wanted }) as SwarmTask
+  const row = (key: string, name: string) => ({ key, name }) as ReturnType<typeof overviewRows>[number]
+  const rows = [row("old", "api.2"), row("new", "api.2"), row("other", "api.1")]
+  const chosen = { id: "old", name: "api.2" }
+  expect(pastTask([task("old", "running")], rows, chosen)).toBeNull()
+  expect(pastTask([task("old", "ready")], rows, chosen)).toBeNull()
+  expect(pastTask([task("old", "shutdown"), task("new", "running"), task("other", "running")], rows, chosen)).toEqual({ said: "api.2 was replaced. These are the old task’s lines.", next: "new" })
+  expect(pastTask([task("old", "shutdown"), task("other", "running")], rows, chosen)).toEqual({ said: "api.2 has stopped.", next: null })
+  expect(pastTask([task("new", "running")], rows.slice(1), chosen)?.next).toBe("new")
+  expect(pastTask([], [], chosen)?.next).toBeNull()
 })

@@ -14,7 +14,7 @@ import { DockerLogs, END } from "./DockerLogs"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
 import { useRoom } from "./room"
-import { type Leads, type Opened, type SwarmKind, overviewRows, stackServices, storedRows, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Leads, type Opened, type SwarmKind, overviewRows, pastTask, stackServices, storedRows, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
 import { type Spot, SwarmList, useSwarm, useTasks, useVault } from "./SwarmList"
 import { NodeButtons, nodeItems, ServiceButtons, serviceItems, ServiceViews, useChange, useNodeChange, StackButtons, stackItems, useStackRemoval } from "./SwarmService"
 
@@ -170,6 +170,8 @@ function Docker(site: Site) {
   const top = manager ? path.at(-1) : undefined
   /** The task that the opened service's log is narrowed to. */
   const [only, setOnly] = useState<string | null>(null)
+  /** Its name, which outlives the task. */
+  const onlyNamed = useRef("")
   /** How often a task was chosen from the list. */
   const [picked, setPicked] = useState(0)
   /** The service was reached with the arrows, so its log waits until they rest. */
@@ -376,7 +378,11 @@ function Docker(site: Site) {
     if (top.type === "node") return list
     const found = swarm.services.find(({ id }) => id === top.id)
     const narrowed = rows.find(({ key }) => key === only)
-    const log = found && { id: found.id, name: narrowed?.name ?? found.name, up: true, gone: false, service: { tail: tailFor(found.wanted), task: only } }
+    if (narrowed) onlyNamed.current = narrowed.name
+    const name = only ? onlyNamed.current || "One task" : null
+    // Without a current look, nothing is known about the task.
+    const past = only && clock !== null ? pastTask(tasks, rows, { id: only, name: name! }) : null
+    const log = found && { id: found.id, name: name ?? found.name, up: !past, gone: false, service: { tail: tailFor(found.wanted), task: only } }
     const pick = ({ currentTarget }: MouseEvent) => {
       const { right, bottom } = currentTarget.getBoundingClientRect()
       const items: MenuItem[] = [{ label: "All replicas", run: () => setOnly(null) }, "divider", ...rows.map((row) => ({ label: `${row.name} · ${row.detail}`, run: () => setOnly(row.key) }))]
@@ -384,11 +390,19 @@ function Docker(site: Site) {
     }
     const which = (
       <Button variant="ghost" size="row" aria-haspopup="menu" title="Whose lines are shown" onClick={pick} className="max-w-36 gap-1 px-2">
-        <span className="truncate">{only ? (narrowed?.name ?? "One task") : "All"}</span>
+        <span className="truncate">{name ? (past ? `${name}, old` : name) : "All"}</span>
         <ChevronDown />
       </Button>
     )
-    const logView = log && <DockerLogs key={`${log.id} ${only}`} machine={machine} of={log} looked={swarmLooked} quiet={off} lost={lost !== null} extra={which} />
+    const note = past && (
+      <div role="status" className="flex shrink-0 items-center gap-2 border-t py-1 pr-2 pl-4 text-caption text-muted-foreground">
+        <span className="min-w-0 flex-1 py-1">{past.said}</span>
+        <Button variant="ghost" size="row" className="shrink-0 px-2 text-foreground" onClick={() => setOnly(past.next)}>
+          {past.next ? "Show the new one" : "Show all"}
+        </Button>
+      </div>
+    )
+    const logView = log && <DockerLogs key={`${log.id} ${only}`} machine={machine} of={log} looked={swarmLooked} quiet={off} lost={lost !== null} extra={which} past={note} />
     return <ServiceViews key={top.id} tasks={list} log={logView} toLog={picked} wait={stepped} />
   }
   const heading = () => {

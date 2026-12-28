@@ -29,7 +29,7 @@ export function PointMenu({ point, align = "start", onClose, items }: { point: M
     <Menu.Root open onOpenChange={(open) => !open && onClose()}>
       <Menu.Portal>
         <Menu.Positioner anchor={anchor} side="bottom" align={align} className="z-50">
-          <Menu.Popup ref={startOnFirst} className="min-w-56 animate-enter rounded-xl bg-card p-menu shadow-float outline-none">
+          <Menu.Popup ref={startOnFirst} className="corner-scrollbar max-h-(--available-height) min-w-56 animate-enter overflow-y-auto rounded-xl bg-card p-menu shadow-float outline-none">
             {items.map((item, index) => {
               if (item === "divider") return <Menu.Separator key={`divider-${index}`} className="mx-2 my-1 h-px bg-border" />
               const keys = item.action && keysOf(item.action, settings)[0]

@@ -147,6 +147,21 @@ export function taskRows({ services, nodes }: Manager, tasks: SwarmTask[], of: "
   }))
 }
 
+/** The task that a service's log is narrowed to, and what it was last called. */
+export type Narrowed = { id: string; name: string }
+
+/**
+ * Whether that task's lines are only old ones now, with what to say so and the task that took its place.
+ * Null while it is the one that runs.
+ */
+export function pastTask(tasks: SwarmTask[], rows: SwarmRow[], { id, name }: Narrowed): { said: string; next: string | null } | null {
+  const task = tasks.find((task) => task.id === id)
+  if (task?.wanted === "running" || task?.wanted === "ready") return null
+  const next = rows.find((row) => row.name === name && tasks.some((task) => task.id === row.key && task.wanted === "running"))?.key ?? null
+  if (next) return { said: `${name} was replaced. These are the old task’s lines.`, next }
+  return { said: task ? `${name} has stopped.` : `${name} is gone, and Docker no longer keeps it. These are the lines read before.`, next }
+}
+
 /** More failed tasks than these say nothing new. */
 const FAILURES = 50
 
