@@ -157,7 +157,7 @@ function Coloured({ code, language }: { code: string; language?: string }) {
     }
   }, [code, language])
   return (
-    <pre dir="ltr" className="overflow-x-auto rounded-lg bg-current/8 p-3 font-mono whitespace-pre">
+    <pre dir="ltr" className="overflow-x-auto rounded-lg bg-current/8 p-3 font-mono text-(length:--code) whitespace-pre">
       <code>{parts?.code === code ? parts.nodes : code}</code>
     </pre>
   )
@@ -194,7 +194,7 @@ const COMPONENTS: Components = {
       {children}
     </li>
   ),
-  code: ({ children }) => <code className="rounded-sm bg-current/8 px-1 font-mono">{children}</code>,
+  code: ({ children }) => <code className="rounded-sm bg-current/8 px-1 font-mono text-(length:--code)">{children}</code>,
   pre: Code,
   blockquote: ({ children }) => <blockquote className="flex flex-col gap-3 border-l-2 pl-3 text-muted-foreground">{children}</blockquote>,
   hr: () => <hr />,

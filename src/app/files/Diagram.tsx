@@ -69,8 +69,8 @@ export default function Diagram({ source, dark }: { source: string; dark: boolea
   if ("address" in now) return <img src={now.address} alt="Diagram" className="max-w-full self-center" />
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-peach">{now.mistake}</p>
-      <pre className="overflow-x-auto rounded-lg bg-current/8 p-3 font-mono whitespace-pre">{source}</pre>
+      <p className="text-destructive-text">{now.mistake}</p>
+      <pre className="overflow-x-auto rounded-lg bg-current/8 p-3 font-mono text-(length:--code) whitespace-pre">{source}</pre>
     </div>
   )
 }

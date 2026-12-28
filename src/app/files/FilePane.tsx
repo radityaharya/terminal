@@ -344,7 +344,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
                 />
               </div>
               {kind && mode !== "edit" && text?.id === file.id && (
-                <div className={cn("flex min-h-0 flex-col font-sans", mode === "both" ? "w-1/2" : "w-full")} style={{ fontSize: size + 1 }}>
+                <div className={cn("flex min-h-0 flex-col font-sans", mode === "both" ? "w-1/2" : "w-full")} style={{ fontSize: size + 1, "--code": `${size}px`, fontVariantLigatures: ligatures ? "normal" : "none" } as CSSProperties}>
                   <Preview.View
                     key={file.id}
                     ref={(element) => {
