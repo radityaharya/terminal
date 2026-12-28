@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, SquareTerminal, Undo2, X } from "lucide-react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, TextCursorInput, Undo2, X } from "lucide-react"
 import { isValidElement, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -298,7 +298,7 @@ function Code({ children }: { children?: ReactNode }) {
             onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
             onKeyUp={(event) => event.key === "Enter" && void put()}
           >
-            <SquareTerminal />
+            <TextCursorInput />
           </Button>
         )}
         <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)}>
