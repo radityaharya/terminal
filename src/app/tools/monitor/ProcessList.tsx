@@ -107,7 +107,9 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
     virtual.scrollToIndex(shown.indexOf(next))
   }
 
-  wanted.current = query.trim() || order.by === "user" ? (rows ?? []).flatMap(({ process }) => process ?? []) : virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
+  const inView = virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
+  // Those in view come first, as one asking answers only so many.
+  wanted.current = query.trim() || order.by === "user" ? [...new Set([...inView, ...(rows ?? []).flatMap(({ process }) => process ?? [])])] : inView
 
   /** The command of one process that is open where rows show none. It is let go when it closes. */
   const [asked, setAsked] = useState<{ key: string; command: string } | null>(null)
