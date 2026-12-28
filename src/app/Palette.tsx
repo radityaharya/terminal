@@ -131,9 +131,30 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const [selected, setSelected] = useState<Selected>(FIRST)
   const list = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  /** What had the keyboard before, and in which tab. */
+  const [before] = useState(() => ({ focus: document.activeElement, tab: control.store.getState().activeTab }))
+  const chosen = useRef(false)
   const shown = useMemo(() => filterItems(items, query), [items, query])
   const known = shown.findIndex((item) => item.id === selected.id)
   const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
+
+  // However it closes without a choice, the keyboard goes back to where it was. The terminal takes it by itself.
+  useEffect(() => {
+    const field = input.current
+    return () =>
+      queueMicrotask(() => {
+        const { view, activeTab, question } = control.store.getState()
+        const { focus, tab } = before
+        if (chosen.current || field?.isConnected || view.type !== "terminal" || question || activeTab !== tab) return
+        if (focus instanceof HTMLElement && focus !== document.body && !focus.closest(".terminal-host")) focus.focus()
+      })
+  }, [control, before])
+
+  const run = (item: Item | undefined, split: boolean) => {
+    if (!item) return
+    chosen.current = true
+    item.run(split)
+  }
 
   // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
@@ -156,7 +177,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
     else if (key === "PageUp") move(current - page)
     else if (key === "Home" && toEnds) move(0)
     else if (key === "End" && toEnds) move(shown.length - 1)
-    else if (key === "Enter") shown[current]?.run(ctrlKey)
+    else if (key === "Enter") run(shown[current], ctrlKey)
     else return
     event.preventDefault()
   }
@@ -212,7 +233,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   aria-selected={index === current}
                   // The web view also reports a move when the list scrolls under a pointer at rest.
                   onPointerMove={({ movementX, movementY }) => (movementX || movementY) && index !== current && select(index, true)}
-                  onClick={(event) => item.run(event.ctrlKey)}
+                  onClick={(event) => run(item, event.ctrlKey)}
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
