@@ -32,11 +32,19 @@ export default function AiTool() {
     handOver(event)
     assistant.clear()
   }
+  const control = useControl()
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Keys pressed in a menu bubble up to here too, but not as the sidebar's own.
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
+    event.preventDefault()
+    if (assistant.store.getState().running) assistant.stop()
+    else control.showTerminal()
+  }
   // A server that is set up while the sidebar is open must not take the keyboard from the settings.
   const [atOpening] = useState(connected)
   return (
-    <>
+    <div className="contents" onKeyDown={onKeyDown}>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
         <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={startOver}>
           <Plus />
@@ -50,7 +58,7 @@ export default function AiTool() {
       ) : (
         <Connect />
       )}
-    </>
+    </div>
   )
 }
 
@@ -464,10 +472,6 @@ function Composer({ takesKeys }: { takesKeys: boolean }) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       if (!event.repeat) send()
-    }
-    if (event.key === "Escape") {
-      if (running) assistant.stop()
-      else control.showTerminal()
     }
   }
   return (
