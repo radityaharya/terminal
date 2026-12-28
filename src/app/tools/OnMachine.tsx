@@ -21,25 +21,26 @@ export const Trouble = ({ text, trying, onRetry }: { text: string; trying: boole
 )
 
 /** The bar of a tool that is on a machine. Its pin keeps Docker and the monitor there. */
-export function MachineHeader({ title, name, status, usable = true }: { title: string; name: string; status: string; usable?: boolean }) {
+export function MachineHeader({ title, name, status, full = status, usable = true }: { title: string; name: string; status: string; /** The same with more to it, for the tooltip. */ full?: string; usable?: boolean }) {
   const control = useControl()
   const pinned = useApp(({ pin }) => pin !== null)
-  return (
-    <ToolHeader title={title} detail={`${pinned ? `Pinned to ${name}` : name === HERE.name ? "This computer" : name} · ${status}`}>
-      <Button
-        variant="ghost"
-        size="icon"
-        disabled={!pinned && !usable}
-        focusableWhenDisabled
-        aria-label={`Keep Docker and the monitor on ${name}`}
-        aria-pressed={pinned}
-        title={pinned ? "Unpin, to follow the pane in use" : `Pin to ${name}`}
-        onClick={() => control.report(control.togglePin())}
-      >
-        <Pin />
-      </Button>
-    </ToolHeader>
+  const shown = name === HERE.name ? "This computer" : name
+  const pin = (
+    <Button
+      variant="ghost"
+      size="icon"
+      disabled={!pinned && !usable}
+      focusableWhenDisabled
+      aria-label={`Keep Docker and the monitor on ${name}`}
+      aria-pressed={pinned}
+      title={pinned ? "Unpin, to follow the pane in use" : `Pin to ${name}`}
+      onClick={() => control.report(control.togglePin())}
+      className="aria-pressed:[&_svg]:fill-current"
+    >
+      <Pin />
+    </Button>
   )
+  return <ToolHeader title={title} lead={pin} name={shown} detail={status} hint={`${pinned ? `Pinned to ${name}` : shown} · ${full}`} />
 }
 
 const STEPS = { show: "Show its terminal", reconnect: "Reconnect", open: "Connect" }

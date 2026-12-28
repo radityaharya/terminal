@@ -150,7 +150,8 @@ function Docker({ machine }: { machine: Machine }) {
     setOpen(null)
   }
   const running = state?.containers.filter(isUp).length ?? 0
-  const detail = problem ? "Trying again" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
+  const status = problem ? "Retrying" : !state ? "Connecting" : `${running} running`
+  const full = problem || !state ? status : `${running} of ${state.containers.length} containers running`
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
@@ -164,7 +165,7 @@ function Docker({ machine }: { machine: Machine }) {
         <Hold value={holding}>
           {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
           <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-            <MachineHeader title="Docker" name={machine.name} status={detail} />
+            <MachineHeader title="Docker" name={machine.name} status={status} full={full} />
             {problem && !state ? (
               <div role="alert" className="m-auto">
                 <EmptyState title={problem} detail="This tries again by itself.">

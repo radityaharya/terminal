@@ -125,16 +125,20 @@ function Sized({ expanded, children }: { expanded: boolean; children: ReactNode 
   )
 }
 
+type HeaderProps = { title: string; /** Cut last, when a `name` stands before it. */ detail: string; name?: string; hint?: string; /** Belongs to the name. */ lead?: ReactNode; children?: ReactNode }
+
 /** The bar on top of every tool: its name, what it is looking at, and its size. */
-export function ToolHeader({ title, detail, children }: { title: string; detail: string; children?: ReactNode }) {
+export function ToolHeader({ title, detail, name, hint = detail, lead, children }: HeaderProps) {
   const control = useControl()
   const expanded = useApp((state) => state.toolExpanded)
   const { label } = ACTIONS.toggleToolSize
   return (
     <header className="flex h-bar shrink-0 items-center gap-1 border-b pr-2 pl-4">
       <h2 className="text-label">{title}</h2>
-      <span title={detail} className="min-w-0 flex-1 truncate px-1 text-caption text-muted-foreground">
-        {detail}
+      {lead}
+      <span title={hint} className="flex min-w-0 flex-1 px-1 text-caption text-muted-foreground">
+        {name && <span className="truncate">{name}</span>}
+        <span className={name ? "shrink-0 whitespace-pre" : "truncate"}>{name ? ` · ${detail}` : detail}</span>
       </span>
       {children}
       <Button variant="ghost" size="icon" aria-label={label} title={expanded ? "Shrink" : "Expand"} onClick={() => control.toggleToolSize()}>
