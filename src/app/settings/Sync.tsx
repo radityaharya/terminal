@@ -71,14 +71,17 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
   const [address, setAddress] = useState(keptAddress)
   const [secret, setSecret] = useState("")
   const [preview, setPreview] = useState<SyncPreview | null>(null)
-  const [cancelling, setCancelling] = useState(false)
+  /** What the button is waiting for. */
+  const [doing, setDoing] = useState<string | null>(null)
 
   const typeAddress = (text: string) => {
     setAddress(text)
     keptAddress = isBucketAddress(text) ? text : ""
   }
   const connect = async () => {
+    setDoing("Connecting…")
     const result = await run((sync) => (withCode ? sync.connectWithCode(secret) : sync.connect(address, secret)))
+    setDoing(null)
     if (!result.ok) return
     setSecret("")
     setStep(result.value)
@@ -97,8 +100,8 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
     } else setStep(result.value)
   }
   const cancel = () => {
-    setCancelling(true)
-    void run((sync) => sync.cancel()).then(() => setCancelling(false))
+    setDoing(busy ? "Cancelling…" : null)
+    void run((sync) => sync.cancel()).then(() => setDoing(null))
     setPreview(null)
     setStep(null)
     onEnd()
@@ -158,7 +161,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
       <Problem>{error}</Problem>
       <Actions>
         <Button type="submit" disabled={busy || !ready}>
-          {busy && !cancelling ? "Connecting…" : "Continue"}
+          {doing ?? "Continue"}
         </Button>
         <Button
           variant="ghost"
