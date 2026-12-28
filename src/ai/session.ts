@@ -1,6 +1,8 @@
 import { create } from "zustand"
+import type { FileChange } from "@/ipc/bindings"
 import { AcpError, Client } from "./acp/client"
 import { type AgentKind, isTooOld } from "./agents"
+import { inside } from "./shown"
 
 /** How the lines of an agent get there and back. */
 export type AgentLink = {
@@ -28,6 +30,25 @@ export type ToolItem = {
   /** Why it didn't finish, when that was the user's doing. */
   ended?: "refused" | "stopped"
 }
+/** What a turn left different, as far as it was recorded. */
+export type Change = FileChange & {
+  /** None of the agent's tools named it: a command did it, or someone else meanwhile. */
+  unnamed?: boolean
+  /** Not in the folder, so it isn't recorded. */
+  outside?: boolean
+  undone?: boolean
+  /** Why it couldn't be undone. */
+  problem?: string
+}
+export type Turn = { id: number; type: "changes"; before: string; after: string; files: Change[] }
+/** Pictures of the folder, to show what a turn changed and to undo it. */
+export type Keeper = {
+  start(folder: string): Promise<void>
+  take(): Promise<string>
+  changes(before: string, after: string): Promise<FileChange[]>
+  undo(before: string, after: string, path: string): Promise<void>
+  end(): void
+}
 export type PlanEntry = { content: string; status: string }
 export type Item =
   | { id: number; type: "user"; text: string }
@@ -36,6 +57,7 @@ export type Item =
   | { id: number; type: "error"; text: string }
   | { id: number; type: "plan"; entries: PlanEntry[] }
   | ToolItem
+  | Turn
 
 export type Field = {
   key: string
@@ -69,11 +91,13 @@ export type Agent = {
   draft: string
   /** The whole path of the program, for a login in a terminal. */
   program: string | null
+  /** Why nothing can be undone here. */
+  noUndo: string | null
 }
 
 const MAX_OUTPUT = 16_000
 const BATCH = 100
-const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null }
+const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null, noUndo: null }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const object = (value: unknown): Record<string, unknown> => (isObject(value) ? value : {})
@@ -145,13 +169,94 @@ export class AgentSession {
   private timer: ReturnType<typeof setTimeout> | undefined
   private message = ""
   private attempt = 0
+  private closed = false
 
   constructor(
     readonly agent: AgentKind,
     readonly folder: string,
     private readonly start: StartAgent,
     private readonly version: string,
+    private readonly keeper: Keeper | null = null,
   ) {}
+
+  private recording: Promise<void> | null = null
+  private cancelled = false
+
+  /** Learns before the first message whether this folder can be recorded. */
+  private record() {
+    const keeper = this.keeper
+    if (!keeper) return
+    this.recording ??= keeper
+      .start(this.folder)
+      .then(() => keeper.take())
+      .then(
+        () => undefined,
+        (error) => this.unrecorded(error),
+      )
+  }
+
+  private unrecorded(error: unknown) {
+    this.store.setState({ noUndo: error instanceof Error ? error.message : String(error) })
+  }
+
+  private async picture(): Promise<string | null> {
+    await this.recording
+    if (!this.keeper || this.store.getState().noUndo !== null) return null
+    try {
+      return await this.keeper.take()
+    } catch (error) {
+      this.unrecorded(error)
+      return null
+    }
+  }
+
+  /** Adds what differs since the picture `before`, and what the agent changed where no picture reaches. */
+  private async look(before: string | null, since: number) {
+    const after = before === null ? null : await this.picture()
+    let recorded: Change[] = []
+    if (before !== null && after !== null && before !== after) {
+      try {
+        recorded = await this.keeper!.changes(before, after)
+      } catch (error) {
+        this.add({ type: "error", text: `What changed can’t be shown: ${error instanceof Error ? error.message : String(error)}` })
+      }
+    }
+    const whole = (path: string) => `${this.folder.replace(/\/$/, "")}/${path}`
+    const known = new Set(recorded.map((file) => whole(file.path)))
+    const named = new Set<string>()
+    const others = new Map<string, Change>()
+    for (const item of this.store.getState().items) {
+      if (item.type !== "tool" || item.id <= since || item.status !== "completed" || !["edit", "delete", "move"].includes(item.kind)) continue
+      for (const path of new Set([...item.paths, ...item.diffs.map((diff) => diff.path)])) {
+        named.add(path)
+        const outside = path.startsWith("/") && !inside(path, this.folder)
+        // Without pictures, what the agent says it edited is all there is to list.
+        if (!path.startsWith("/") || known.has(path) || (!outside && after !== null && !item.diffs.length)) continue
+        const diff = item.diffs.find((diff) => diff.path === path)
+        const earlier = others.get(path)
+        others.set(path, { path, kind: "changed", before: earlier ? earlier.before : (diff?.before ?? null), after: diff?.after ?? null, undo: false, outside })
+      }
+    }
+    const unsaid = [...others.values()].filter((file) => file.before === null || file.before !== file.after)
+    const files = [...unsaid, ...recorded.map((file) => ({ ...file, unnamed: !named.has(whole(file.path)) }))].sort((a, b) => Number(b.outside ?? false) - Number(a.outside ?? false))
+    if (files.length > 0) this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+  }
+
+  /** Puts a file back as it was before that turn, unless something newer is in it. */
+  async undo(turn: number, path: string) {
+    const item = this.store.getState().items.find((item): item is Turn => item.id === turn && item.type === "changes")
+    if (!item || !this.keeper || this.store.getState().running) return
+    const mark = (part: Partial<Change>) =>
+      this.store.setState(({ items }) => ({
+        items: items.map((other) => (other.id === turn && other.type === "changes" ? { ...other, files: other.files.map((file) => (file.path === path ? { ...file, ...part } : file)) } : other)),
+      }))
+    try {
+      await this.keeper.undo(item.before, item.after, path)
+      mark({ undone: true, problem: undefined })
+    } catch (error) {
+      mark({ problem: error instanceof Error ? error.message : String(error) })
+    }
+  }
 
   /** Starts the program. A conversation it already has goes on where it was. */
   async open(): Promise<void> {
@@ -196,6 +301,7 @@ export class AgentSession {
         this.store.setState({ options: optionsOf(made.configOptions) })
         void this.listEarlier()
       }
+      this.record()
       this.store.setState({ phase: "ready" })
     } catch (error) {
       if (this.client !== client || (client && this.store.getState().phase === "ended")) return
@@ -235,6 +341,8 @@ export class AgentSession {
   /** Ends the program. The agent keeps the conversation itself. */
   close() {
     this.attempt++
+    this.closed = true
+    this.keeper?.end()
     this.store.setState({ phase: "ended", running: false })
     this.drop()
   }
@@ -281,7 +389,15 @@ export class AgentSession {
     if (!message.trim() || running || phase !== "ready" || !client) return false
     this.store.setState({ running: true, earlier: [], draft: draft === message ? "" : draft, title: title || message.trim().split("\n")[0] })
     this.message = ""
-    this.add({ type: "user", text: message.trim() })
+    this.cancelled = false
+    const asked = this.add({ type: "user", text: message.trim() })
+    const before = this.keeper ? await this.picture() : null
+    if (this.client !== client) return true
+    if (this.cancelled) {
+      this.add({ type: "stopped" })
+      this.store.setState({ running: false })
+      return true
+    }
     try {
       const done = object(await client.ask("session/prompt", { sessionId: this.session, prompt: [{ type: "text", text: message.trim() }] }))
       this.flush()
@@ -289,10 +405,14 @@ export class AgentSession {
       else if (done.stopReason === "max_tokens" || done.stopReason === "max_turn_requests") this.add({ type: "error", text: "It stopped at its limit. Send a message to go on." })
       else if (done.stopReason === "refusal") this.add({ type: "error", text: "The model refused to answer this." })
     } catch (error) {
-      if (this.client !== client) return true
+      if (this.closed) return true
+      if (this.client !== client) return (await this.look(before, asked), true)
       if (error instanceof AcpError && error.code === -32000) this.fail(this.explained(error))
       else if (this.store.getState().phase !== "ended") this.add({ type: "error", text: error instanceof Error ? error.message : String(error) })
     }
+    if (this.closed) return true
+    this.flush()
+    await this.look(before, asked)
     if (this.client === client) {
       this.withdraw()
       this.store.setState({ running: false, retrying: null })
@@ -302,6 +422,7 @@ export class AgentSession {
 
   stop() {
     if (!this.store.getState().running || !this.client) return
+    this.cancelled = true
     this.client.tell("session/cancel", { sessionId: this.session })
     this.ending("stopped", () => true)
     this.withdraw()

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test"
 import { OPENCODE } from "./agents"
-import { type AgentEvents, AgentSession, fieldsOf, type StartAgent } from "./session"
+import { type AgentEvents, AgentSession, fieldsOf, type Keeper, type StartAgent } from "./session"
 
 type Message = { id?: number | string; method?: string; params?: any; result?: any }
 
 /** An agent that answers the start by itself; a prompt waits for the test. */
-function fake({ version = "2.6.7", fails }: { version?: string; fails?: object } = {}) {
+function fake({ version = "2.6.7", fails, keeper }: { version?: string; fails?: object; keeper?: Keeper } = {}) {
   const got: Message[] = []
   let events: AgentEvents
   let closed = 0
@@ -24,7 +24,7 @@ function fake({ version = "2.6.7", fails }: { version?: string; fails?: object }
     }
     return { send, close: () => void closed++, program: "/bin/agent" }
   }
-  const session = new AgentSession(OPENCODE, "/project", start, "1")
+  const session = new AgentSession(OPENCODE, "/project", start, "1", keeper)
   const prompted = () => got.findLast((message) => message.method === "session/prompt")!.id
   return { session, got, say, update, prompted, exit: (said: string) => events.exit(said), closed: () => closed, state: () => session.store.getState() }
 }
@@ -98,6 +98,51 @@ test("a step the user turned down or stopped says so", async () => {
   say({ id: prompted(), result: { stopReason: "cancelled" } })
   await sent
   expect(state().items.filter((item) => item.type === "tool")).toMatchObject([{ call: "a", ended: "refused" }, { call: "b", ended: "stopped" }])
+})
+
+test("a turn lists what changed, outside the project first, and undo says why it couldn't", async () => {
+  let taken = 0
+  const undone: string[] = []
+  const keeper = {
+    start: async () => {},
+    take: async () => `tree${++taken}`,
+    changes: async () => ["a.ts", "made.log"].map((path) => ({ path, kind: "changed" as const, before: "1", after: "2", undo: true })),
+    undo: async (before: string, after: string, path: string) => {
+      if (path === "made.log") throw "made.log was changed after this turn, so it wasn’t undone."
+      undone.push(`${before} ${after} ${path}`)
+    },
+    end: () => {},
+  }
+  const { session, update, prompted, say, state } = fake({ keeper })
+  await session.open()
+  const sent = session.send("do it")
+  await settled()
+  const edit = (toolCallId: string, path: string, newText: string) =>
+    update({ sessionUpdate: "tool_call", toolCallId, kind: "edit", status: "completed", locations: [{ path }], content: [{ type: "diff", path, oldText: "x", newText }] })
+  edit("a", "/project/a.ts", "y")
+  edit("b", "/elsewhere/b", "y")
+  edit("c", "/project/back", "x")
+  say({ id: prompted(), result: { stopReason: "end_turn" } })
+  await sent
+  const turn = state().items.at(-1)!
+  expect(turn).toMatchObject({
+    type: "changes",
+    before: "tree2",
+    after: "tree3",
+    files: [{ path: "/elsewhere/b", outside: true, undo: false }, { path: "a.ts", unnamed: false }, { path: "made.log", unnamed: true }],
+  })
+  await session.undo(turn.id, "a.ts")
+  await session.undo(turn.id, "made.log")
+  expect(undone).toEqual(["tree2 tree3 a.ts"])
+  expect(state().items.at(-1)).toMatchObject({ files: [{}, { undone: true }, { problem: "made.log was changed after this turn, so it wasn’t undone." }] })
+})
+
+test("a folder that can't be recorded says so before the first message", async () => {
+  const keeper = { start: () => Promise.reject("git isn’t installed on this computer"), take: async () => "", changes: async () => [], undo: async () => {}, end: () => {} }
+  const { session, state } = fake({ keeper })
+  await session.open()
+  await settled()
+  expect(state().noUndo).toBe("git isn’t installed on this computer")
 })
 
 test("a program that ends is told, and starting again takes the conversation up", async () => {
