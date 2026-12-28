@@ -41,11 +41,21 @@ export function Profiles() {
 
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
 
+  const view = useRef<HTMLDivElement>(null)
+  const editButton = (id: string) => view.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
+
+  const save = async (profile: Profile, before: Profile | null) => {
+    const result = await control.saveProfile(profile, before)
+    if (!result.ok) return result.error.message
+    editButton(profile.id)?.scrollIntoView({ block: "nearest" })
+    setEditing(null)
+    return null
+  }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
 
   return (
-    <>
+    <div ref={view}>
       <Toolbar>
         <p className="text-ui text-muted-foreground">
           {profiles.length === 0 ? "No profiles yet. A profile opens a server or a program in one step." : "Each opens a server or a program in one step."}
@@ -70,7 +80,7 @@ export function Profiles() {
               <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
                 {addressOf(profile)}
               </span>
-              <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
+              <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
               <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void control.deleteProfile(profile.id).then((result) => control.report(result))}>
@@ -86,15 +96,11 @@ export function Profiles() {
           profile={editing.profile}
           groups={groups.map(([name]) => name)}
           onCancel={() => setEditing(null)}
-          onSave={(profile) => {
-            void control.saveProfile(profile, editing.before).then((result) => {
-              if (!result.ok) control.notify(result.error.message, "error")
-            })
-            setEditing(null)
-          }}
+          onSave={(profile) => save(profile, editing.before)}
+          finalFocus={() => editButton(editing.profile.id) ?? true}
         />
       )}
-    </>
+    </div>
   )
 }
 
@@ -241,9 +247,16 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
   )
 }
 
-type DialogProps = { profile: Profile; groups: string[]; onSave(profile: Profile): void; onCancel(): void }
+type DialogProps = {
+  profile: Profile
+  groups: string[]
+  /** Says what went wrong, if anything did. */
+  onSave(profile: Profile): Promise<string | null>
+  onCancel(): void
+  finalFocus: Dialog.Popup.Props["finalFocus"]
+}
 
-function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
+function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: DialogProps) {
   const control = useControl()
   const [draft, setDraft] = useState(profile)
   const savedPort = profile.target.type === "ssh" ? String(profile.target.port ?? "") : ""
@@ -251,6 +264,8 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   const [tried, setTried] = useState(false)
   const [typedJump, setTypedJump] = useState(NOTHING_TYPED)
   const [jumpRefused, setJumpRefused] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const groupList = useId()
   const titleSwitch = useId()
   const form = useRef<HTMLFormElement>(null)
@@ -280,7 +295,8 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     change({ target: { ...target, host: address.host, user: address.user || target.user } })
     if (address.port) setPort(String(address.port))
   }
-  const submit = () => {
+  const submit = async () => {
+    if (saving) return
     // One that was typed but not added yet belongs to the profile as well.
     const jumps = target.type === "ssh" ? withTypedJump(target.jumps, typedJump) : []
     flushSync(() => {
@@ -290,12 +306,15 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
     const name = draft.name.trim() || (target.type === "ssh" ? target.host.trim() : target.program || "Shell")
-    onSave({
+    setSaving(true)
+    const problem = await onSave({
       ...draft,
       name,
       group: draft.group.trim(),
       target: target.type === "ssh" ? { ...target, host: target.host.trim(), user: target.user.trim(), port: port ? Number(port) : null, jumps } : target,
     })
+    setSaving(false)
+    setProblem(problem)
   }
 
   const cancel = async () => {
@@ -313,7 +332,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
     <Dialog.Root open disablePointerDismissal onOpenChange={(open) => !open && void cancel()}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdropClass} />
-        <Dialog.Popup initialFocus={profile.name ? nameField : hostField} className={dialogClass("w-120")}>
+        <Dialog.Popup initialFocus={profile.name ? nameField : hostField} finalFocus={finalFocus} className={dialogClass("w-120")}>
           <Dialog.Title className={`${dialogTitleClass} shrink-0 border-b px-5 py-4`}>{profile.name ? "Edit profile" : "Add profile"}</Dialog.Title>
           <form
             ref={form}
@@ -321,7 +340,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
             onSubmit={(event) => {
               event.preventDefault()
               flushSync(splitHost)
-              save.current()
+              void save.current()
             }}
             className="flex min-h-0 flex-col"
           >
@@ -424,6 +443,11 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
             </div>
               </div>
             </DialogBody>
+            {problem && (
+              <p role="alert" className="shrink-0 border-t px-5 py-3 text-ui wrap-anywhere text-destructive-text select-text">
+                {problem}
+              </p>
+            )}
             <DialogFooter>
               <Button variant="outline" onClick={() => void cancel()}>
                 Cancel
