@@ -79,6 +79,13 @@ export function parseServer(text: string): Server | { unknown: string } | null {
   return server.host ? server : null
 }
 
+/** The name a server gets from what is typed as its host. Empty while that can't be used. */
+export function nameFromHost(text: string): string {
+  const server = parseServer(text)
+  if (server) return "host" in server ? server.host : ""
+  return isAddress(text.trim()) ? text.trim() : ""
+}
+
 export const listed = (text: string) => text.split(",").map((part) => part.trim()).filter(Boolean)
 
 /** A jump host as it is typed. `place` is that of the one being changed, or null for another one. */

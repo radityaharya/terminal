@@ -12,7 +12,7 @@ import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { filterItems } from "../filter"
 import { useApp, useControl } from "../context"
-import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, parseServer, type TypedJump, withTypedJump } from "../profiles"
+import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, nameFromHost, parseServer, type TypedJump, withTypedJump } from "../profiles"
 import { type MenuPoint, PointMenu } from "../PointMenu"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
@@ -389,7 +389,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     if (server.port) setPort(String(server.port))
     if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
   }
-  const nameWhenEmpty = target.type === "ssh" ? target.host.trim() : target.program || "Shell"
+  const nameWhenEmpty = target.type === "ssh" ? nameFromHost(target.host) : target.program || "Shell"
   const submit = async () => {
     if (saving) return
     // One that was typed but not added yet belongs to the profile as well.
@@ -400,7 +400,8 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     })
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
-    const name = draft.name.trim() || nameWhenEmpty
+    // A host from before may stay, even one that gives no name.
+    const name = draft.name.trim() || nameWhenEmpty || (target.type === "ssh" ? target.host.trim() : "")
     setSaving(true)
     const problem = await onSave({
       ...draft,
