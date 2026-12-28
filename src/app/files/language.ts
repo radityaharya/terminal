@@ -2,8 +2,14 @@ import { LanguageDescription } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 
 /** What the editor's own list doesn't have. */
-const ALL = [
-  ...languages,
+const ALL: LanguageDescription[] = [
+  ...languages.filter(({ name }) => name !== "Markdown"),
+  // The editor's own has no colours for the code inside.
+  LanguageDescription.of({
+    name: "Markdown",
+    extensions: ["md", "markdown", "mdown", "mkd"],
+    load: () => import("@codemirror/lang-markdown").then(({ markdown, markdownLanguage }) => markdown({ base: markdownLanguage, codeLanguages: ALL })),
+  }),
   LanguageDescription.of({ name: "HCL", alias: ["terraform", "tf"], extensions: ["tf", "tfvars", "hcl"], load: () => import("codemirror-lang-hcl").then(({ hcl }) => hcl()) }),
   LanguageDescription.of({ name: "Nix", extensions: ["nix"], load: () => import("@replit/codemirror-lang-nix").then(({ nix }) => nix()) }),
   LanguageDescription.of({ name: "GraphQL", alias: ["gql"], extensions: ["graphql", "gql"], load: () => import("cm6-graphql").then(({ graphqlLanguageSupport }) => graphqlLanguageSupport()) }),
