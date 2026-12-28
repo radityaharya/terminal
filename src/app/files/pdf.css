@@ -1,0 +1,136 @@
+/* What the pages need of the stylesheet of PDF.js, whose own also styles a whole viewer. */
+
+.pdfViewer .page {
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  margin: 0 auto 8px;
+  direction: ltr;
+  overflow: clip;
+  background: white;
+}
+
+.pdfViewer .canvasWrapper {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.pdfViewer .canvasWrapper canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdfViewer :is(.textLayer, .annotationLayer) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.pdfViewer [data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pdfViewer [data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pdfViewer [data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.pdfViewer .textLayer {
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  forced-color-adjust: none;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdfViewer .textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.pdfViewer .textLayer > :not(.markedContent),
+.pdfViewer .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdfViewer .textLayer .markedContent {
+  display: contents;
+}
+
+.pdfViewer .textLayer ::selection {
+  color: transparent;
+  background: rgb(0 90 255 / 0.3);
+}
+.pdfViewer .textLayer br::selection {
+  background: transparent;
+}
+
+.pdfViewer .textLayer .endOfContent {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  display: block;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.pdfViewer .textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* The paper is white in every theme, so these are too. */
+.pdfViewer .textLayer .highlight {
+  position: static;
+  border-radius: 2px;
+  background: rgb(255 196 0 / 0.4);
+}
+.pdfViewer .textLayer .highlight.selected {
+  /* Found, it is scrolled to the top, where the find bar is. */
+  scroll-margin-top: 96px;
+  background: rgb(255 110 0 / 0.55);
+}
+
+.pdfViewer .annotationLayer {
+  pointer-events: none;
+}
+
+/* Only links can be used. The rest is drawn with the page. */
+.pdfViewer .annotationLayer section {
+  display: none;
+}
+.pdfViewer .annotationLayer section.linkAnnotation {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  z-index: 2;
+}
+.pdfViewer .annotationLayer .linkAnnotation > a {
+  position: absolute;
+  inset: 0;
+}
+.pdfViewer .annotationLayer .linkAnnotation > a:focus-visible {
+  outline: 2px solid rgb(0 90 255);
+}

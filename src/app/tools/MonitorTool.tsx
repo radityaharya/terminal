@@ -11,8 +11,9 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, type History, percent, processRows, remember, type Sort, type UsageRow, upFor } from "./monitor"
+import { arrange, containerRows, percent, processRows, type Sort, type UsageRow, upFor } from "./monitor"
 import { Figures } from "./monitor/Figures"
+import { type History, type Reach, record, SPAN } from "./monitor/history"
 import { useRoom } from "./room"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { useDetails } from "./monitor/details"
@@ -28,13 +29,15 @@ const TALL = 52
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: History }
 
 /** Asks for a sample every two seconds while the tool is open. After a failure the last one stays, and it is asked for less often. */
-function useSamples({ machine, lost }: Site, withContainers: boolean) {
+function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
   const control = useControl()
   const [seen, setSeen] = useState<Seen | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [trying, setTrying] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const failures = useRef(0)
+  /** No look has been answered since the monitor opened on this machine. */
+  const opened = useRef(true)
   useEffect(() => {
     if (lost) {
       failures.current = 0
@@ -51,6 +54,9 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
       setTrying(failures.current > 0)
       const [sample, usage] = await Promise.all([control.systemSample(machine), withContainers ? control.dockerUsage(machine) : null])
       if (!on) return
+      // Only then is an average of the time since the last look about a time it was closed. Any later one is a gap.
+      const fresh = opened.current
+      opened.current = false
       setTrying(false)
       setProblem(sample.ok ? null : sample.error.message)
       if (!sample.ok) {
@@ -66,11 +72,8 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
       missed = usage?.ok === false ? missed + 1 : 0
       // Docker may miss one look without the list leaving.
       const keeps = missed === 1
-      setSeen((last) => ({
-        sample: sample.value,
-        containers: keeps && Array.isArray(last?.containers) ? last.containers : containers,
-        history: remember(last?.history ?? [], sample.value, Date.now()),
-      }))
+      const history = record(server, fresh ? sample.value : { ...sample.value, away: null }, Date.now())
+      setSeen((last) => ({ sample: sample.value, containers: keeps && Array.isArray(last?.containers) ? last.containers : containers, history }))
       callOff = later(look, first ? SOON : EVERY)
     }
     void look()
@@ -78,24 +81,25 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
       on = false
       callOff()
     }
-  }, [control, machine, lost, attempt, withContainers])
+  }, [control, machine, server, lost, attempt, withContainers])
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
 type List = "processes" | "containers"
 
-/** What a machine is doing. Another one starts with empty charts, but keeps the list and its order. */
+/** What a machine is doing. Another one has its own charts, but keeps the list, its order and how far back they go. */
 export default function MonitorTool() {
   const [list, setList] = useState<List>("processes")
   const [sort, setSort] = useState<Sort>("cpu")
+  const [range, setRange] = useState<Reach>(SPAN)
   const site = useSite()
-  return <Monitor key={site.server} {...{ site, list, setList, sort, setSort }} />
+  return <Monitor key={site.server} {...{ site, list, setList, sort, setSort, range, setRange }} />
 }
 
 /** From medium on the cores are among the figures. */
 const about = ({ cores, uptime }: SystemSample, compact: boolean) => (compact || uptime === null ? `${cores} ${cores === 1 ? "core" : "cores"}` : `up ${upFor(uptime)}`)
 
-function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void }) {
+function Monitor({ site, list, setList, sort, setSort, range, setRange }: { site: Site; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void; range: Reach; setRange(range: Reach): void }) {
   const control = useControl()
   const [query, setQuery] = useState("")
   const { machine, lost } = site
@@ -129,7 +133,7 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
         ) : (
           <>
             <div className={cn("flex min-h-0 flex-1", !wide && "flex-col")}>
-              <Figures sample={seen.sample} history={seen.history} room={room} current={!lost && !problem} />
+              <Figures sample={seen.sample} history={seen.history} range={range} onRange={setRange} room={room} current={!lost && !problem} />
               <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", wide && "border-l")}>
                 <div className={cn("flex shrink-0 border-t border-b", joined ? "items-center" : "flex-col", wide && "border-t-0")}>
                   <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !joined && "pt-2")}>

@@ -44,6 +44,15 @@ export type FileView = {
   findCount(): FindResult
   endFind(): void
   replace?(query: string, insert: string, all: boolean): FindResult
+  /** For a view with a size of its own. False when it has none to change. */
+  zoom?(step: number | "reset"): boolean
+}
+
+/** Which of a pane's files have a tab where there is room for so many. The one in front always has one. */
+export function shownTabs(count: number, active: number, room: number): number[] {
+  const shown = Array.from({ length: Math.min(count, Math.max(1, room)) }, (_, at) => at)
+  if (active >= shown.length) shown[shown.length - 1] = active
+  return shown
 }
 
 export const frontFile = (files: Files | null): FileRef | undefined => files?.open[files.active]

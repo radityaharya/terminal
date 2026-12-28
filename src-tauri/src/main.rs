@@ -346,6 +346,11 @@ fn read_file(path: PathBuf, head: bool) -> files::FileRead {
     files::read(&path, head)
 }
 
+#[tauri::command(async)]
+fn read_pdf(path: PathBuf) -> Result<tauri::ipc::Response, String> {
+    files::pdf(&path).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 async fn fetch_picture(url: String) -> files::FileRead {
     files::fetch(&url).await
@@ -640,6 +645,7 @@ fn main() {
             sftp::keep_server_files,
             sftp::find_server_files,
             sftp::read_server_file,
+            sftp::read_server_pdf,
             sftp::write_server_file,
             sftp::stop_server_reads,
             sftp::read_server_picture,
@@ -672,6 +678,7 @@ fn main() {
             desktop::double_click_time,
             find_files,
             read_file,
+            read_pdf,
             write_file,
             fetch_picture,
             theme::import_theme,

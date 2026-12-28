@@ -8,7 +8,7 @@ import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
-import { type Draft, type FileView, searchTerms } from "./files"
+import { type Draft, type FileView, searchTerms, shownTabs } from "./files"
 import type { Result } from "./result"
 import { createAppStore, HERE, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
@@ -1211,6 +1211,19 @@ test("a click on a path looks on the machine that the screen is of", async () =>
   expect(asked.length).toBe(1)
 })
 
+test("a PDF of this computer is read from here, and takes the zoom keys", async () => {
+  const { control, backend } = await open()
+  const asked: string[] = []
+  backend.readPdf = async (path: string) => (asked.push(path), new ArrayBuffer(4))
+  const { pane, file } = value(control.openFile("/tmp/a.pdf"))
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(asked).toEqual(["/tmp/a.pdf"])
+  const steps: (number | "reset")[] = []
+  control.attachView(pane, { focus() {}, reload() {}, selection: () => "", find: () => ({ index: -1, count: 0 }), findCount: () => ({ index: -1, count: 0 }), endFind() {}, zoom: (step: number | "reset") => (steps.push(step), true) })
+  control.zoom(1)
+  expect([steps, control.store.getState().zoom]).toEqual([[1], 0])
+})
+
 test("an open file is read once shown, keeps the same answer while unchanged, and is forgotten when closed", async () => {
   const { control, backend, pane, file } = await beside()
   let text = "one"
@@ -1280,6 +1293,95 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   value(await control.closePane(pane))
   expect(calls).toContainEqual(["stop", file])
   expect(calls.at(-1)).toEqual(["keep"])
+})
+
+test("a server's PDF is fetched once over its own connection, and dropped with its file", async () => {
+  const { control, fake, backend } = await open()
+  backend.readPdf = async () => {
+    throw new Error("touched this computer's file")
+  }
+  const asked: unknown[] = []
+  let lost = false
+  backend.readServerPdf = async (machine, path, owner) => {
+    if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    asked.push([machine, path, owner])
+    return new ArrayBuffer(4)
+  }
+  backend.stopServerReads = async (owner) => void asked.push(["stop", owner])
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  const { file, pane } = value(control.openFile("/srv/plan.pdf", { from: login }))
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(value(await control.readPdf(file, "1")).byteLength).toBe(4)
+  expect(asked).toEqual([["server-1", "/srv/plan.pdf", file]])
+  lost = true
+  expect((await control.readPdf(file, "2")).ok).toBe(false)
+  expect(control.store.getState().panes[pane].files!.open[0].offline).toBe(true)
+  value(await control.closePane(pane))
+  expect(asked.at(-1)).toEqual(["stop", file])
+})
+
+test("Reconnect starts the ended terminal beside the file, not one in another tab", async () => {
+  const { control, store, fake } = await open()
+  const login = async () => {
+    const { pane } = value(control.openTab({ profile: "server" }))
+    value(await control.sendText(pane, ""))
+    fake.panes.get(pane)!.hooks.session({ type: "connected", machine: `machine-${pane}` })
+    return pane
+  }
+  const other = await login()
+  const own = await login()
+  const { file } = value(control.openFile("/etc/hosts", { from: own }))
+  for (const pane of [other, own]) fake.panes.get(pane)!.hooks.session({ type: "exited", code: 255, signal: null })
+  value(control.reconnectFile(file))
+  await settled()
+  expect([control.focusedPane(), store.getState().panes[other].state]).toEqual([own, "ended"])
+})
+
+test("a file moves to a split or a tab of its own with what is unsaved in it", async () => {
+  const { control, store, pane, file, backend } = await beside()
+  const stopped: string[] = []
+  backend.stopServerReads = async (owner) => void stopped.push(owner)
+  const second = value(control.openFile("/tmp/two", { from: pane })).file
+  control.keepDraft(second, { text: () => "typed", changed: () => true, saved: () => true, load() {}, jump() {} }, { version: "1", encoding: "utf8" })
+  control.edited(second)
+  const draft = control.draftOf(second)
+  const names = (id: string) => store.getState().panes[id]?.files?.open.map((other) => other.id)
+  const split = value(control.moveFile(pane, second, "split")).pane
+  expect([names(pane), names(split), control.focusedPane()]).toEqual([[file], [second], split])
+  expect(store.getState().tabs.length).toBe(1)
+  const moved = value(control.moveFile(split, second, "tab")).pane
+  expect(store.getState().tabs.length).toBe(2)
+  expect([names(split), names(moved)]).toEqual([undefined, [second]])
+  expect(control.draftOf(second)).toBe(draft)
+  expect(store.getState().panes[moved].files!.open[0].unsaved).toBe(true)
+  // Where it is already alone there is nowhere to move it.
+  expect(value(control.moveFile(moved, second, "tab")).pane).toBe(moved)
+})
+
+test("closing the others asks about what is unsaved, and keeps this one", async () => {
+  const { control, store, pane, file } = await beside()
+  const second = value(control.openFile("/tmp/two", { from: pane })).file
+  const third = value(control.openFile("/tmp/three", { from: pane })).file
+  control.markUnsaved(third, true)
+  const asked = control.closeOtherFiles(pane, second)
+  await settled()
+  store.getState().question!.answer(false)
+  expect((await asked).ok).toBe(false)
+  expect(store.getState().panes[pane].files!.open.map((other) => other.id)).toEqual([file, second, third])
+  const again = control.closeOtherFiles(pane, second)
+  await settled()
+  store.getState().question!.answer("other")
+  expect((await again).ok).toBe(true)
+  expect(store.getState().panes[pane].files).toMatchObject({ active: 0, open: [{ id: second }] })
+})
+
+test("the file in front always has a tab", () => {
+  expect(shownTabs(2, 1, 5)).toEqual([0, 1])
+  expect(shownTabs(6, 1, 3)).toEqual([0, 1, 2])
+  expect(shownTabs(6, 5, 3)).toEqual([0, 1, 5])
+  expect(shownTabs(6, 4, 0)).toEqual([4])
 })
 
 test("Settings open on the page that was shown last", async () => {
