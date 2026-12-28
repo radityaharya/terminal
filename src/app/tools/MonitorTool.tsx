@@ -1,10 +1,11 @@
-import { LoaderCircle } from "lucide-react"
+import { ChevronDown, LoaderCircle } from "lucide-react"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import type { ContainerUsage, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Service, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
+import { type MenuPoint, PointMenu } from "../PointMenu"
 import { SearchField } from "./DockerTool"
 import { containerRows, processRows, type UsageRow, upFor } from "./monitor"
 import { Figures } from "./monitor/Figures"
@@ -12,11 +13,16 @@ import { type History, type Reach, record, SPAN } from "./monitor/history"
 import { useRoom } from "./room"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { ProcessList } from "./monitor/ProcessList"
+import { Services } from "./monitor/ServiceList"
+import { usePoll } from "./monitor/services"
 import { BY_CPU, type Order } from "./monitor/tree"
 import { later, waitAfter } from "./retry"
 
 const EVERY = 2000
 const SOON = 500
+/** Failed services are looked for this often, and all of them while they are listed. */
+const FAILED_EVERY = 30_000
+const LISTED_EVERY = 10_000
 
 /** `containers` is a text when Docker can't tell. */
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: History }
@@ -78,7 +84,8 @@ function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
-type List = "processes" | "containers"
+type List = "processes" | "containers" | "services"
+const NAMES: Record<List, string> = { processes: "Processes", containers: "Containers", services: "Services" }
 
 /** What a machine is doing. Another one has its own charts, but keeps the list, how it is arranged and how far back they go. */
 export default function MonitorTool() {
@@ -104,6 +111,23 @@ function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, s
   /** The lists and the filter share one line. */
   const joined = room.width === "medium" || (room.low && !wide)
   const { seen, problem, trying, retry } = useSamples(site, list === "containers")
+  const failed = usePoll(() => control.serviceList(machine, false), FAILED_EVERY, !lost, "failed")
+  const [service, setService] = useState<Service | null>(null)
+  const all = usePoll(() => control.serviceList(machine, true), LISTED_EVERY, !lost && list === "services" && !service, "all")
+  // Without systemd there are none, and nothing speaks of them.
+  const services = failed.value != null
+  const shownList = list === "services" && !services ? "processes" : list
+  /** While they are listed, that list knows more than the last look for failed ones. */
+  const broken = (shownList === "services" && all.value ? all.value : (failed.value ?? [])).filter(({ state }) => state === "failed").length
+  const lists: List[] = services ? ["processes", "containers", "services"] : ["processes", "containers"]
+  /** A low and narrow tool has no room for all of them beside the filter. */
+  const menu = services && room.low && room.width === "compact"
+  const [choosing, setChoosing] = useState<MenuPoint | null>(null)
+  const choose = (id: List) => {
+    setService(null)
+    setList(id)
+  }
+  const named = (id: List) => (id === "services" && broken > 0 ? `${NAMES[id]}, ${broken} failed` : NAMES[id])
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
@@ -133,17 +157,47 @@ function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, s
               <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", wide && "border-l")}>
                 <div className={cn("flex shrink-0 border-t border-b", joined ? "items-center" : "flex-col", wide && "border-t-0")}>
                   <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !joined && "pt-2")}>
-                    {(["processes", "containers"] as const).map((id) => (
-                      <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
-                        {id === "processes" ? "Processes" : "Containers"}
+                    {menu ? (
+                      <Button
+                        variant="ghost"
+                        size="row"
+                        aria-haspopup="menu"
+                        onClick={({ currentTarget }) => {
+                          const { left, bottom } = currentTarget.getBoundingClientRect()
+                          setChoosing({ x: left, y: bottom + 4 })
+                        }}
+                        className="gap-1 px-2"
+                      >
+                        {NAMES[shownList]}
+                        {broken > 0 && <span role="img" aria-label={`${broken} services failed`} className="size-2 rounded-full bg-peach" />}
+                        <ChevronDown />
                       </Button>
-                    ))}
+                    ) : (
+                      lists.map((id) => (
+                        <Button key={id} variant="ghost" size="row" aria-pressed={id === shownList} title={id === "services" ? named(id) : undefined} onClick={() => choose(id)} className="gap-1 px-2">
+                          {NAMES[id]}
+                          {id === "services" && broken > 0 && (
+                            <span className="flex items-center gap-1 text-caption">
+                              <span className="size-2 rounded-full bg-peach" />
+                              {broken}
+                              <span className="sr-only">failed</span>
+                            </span>
+                          )}
+                        </Button>
+                      ))
+                    )}
                   </nav>
-                  <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />
+                  {/* One open service leaves nothing to filter. */}
+                  {!(shownList === "services" && service) && <SearchField label={`Filter ${shownList}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />}
                 </div>
-                <ProcessList key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} order={order} onOrder={setOrder} tree={tree} onTree={setTree} query={query} />
+                {shownList === "services" ? (
+                  <Services machine={machine} lost={lost !== null} services={all.value ?? undefined} problem={all.problem} onRetry={all.retry} query={query} open={service} onOpen={setService} troubled={problem !== null} />
+                ) : (
+                  <ProcessList key={shownList} machine={machine} lost={lost !== null} rows={shownList === "processes" ? processRows(seen.sample.processes) : seen.containers} order={order} onOrder={setOrder} tree={tree} onTree={setTree} query={query} />
+                )}
               </div>
             </div>
+            <PointMenu point={choosing} onClose={() => setChoosing(null)} items={lists.map((id) => ({ label: named(id), run: () => choose(id) }))} />
             {lost && <Lost text={lost} below />}
             {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </>

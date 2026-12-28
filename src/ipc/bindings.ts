@@ -274,7 +274,31 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
+export type Service = { name: string, 
+/**
+ * The user's own, and not the system's.
+ */
+user: boolean, state: ServiceState, description: string, };
+
 export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" };
+
+export type ServiceDetail = { 
+/**
+ * What systemd calls it, and what it says.
+ */
+name: string, value: string, };
+
+export type ServiceReport = { 
+/**
+ * As it is now, unless systemd didn't say.
+ */
+state: ServiceState | null, details: Array<ServiceDetail>, log: Array<string>, 
+/**
+ * The user may not read all of it.
+ */
+denied: boolean, };
+
+export type ServiceState = "failed" | "starting" | "running" | "finished" | "stopped";
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
