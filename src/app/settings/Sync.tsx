@@ -195,6 +195,9 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
   const [made, setMade] = useState(false)
   const long = [...passphrase.trim().normalize("NFKC")].length >= SHORTEST
   const same = passphrase.trim() === again.trim()
+  const [left, setLeft] = useState(false)
+  /** While it is being typed, a part of it is no mistake. */
+  const different = again !== "" && !same && (left || !passphrase.trim().startsWith(again.trim()))
   const ready = long && same && !busy
   const make = async () => {
     const result = await control.withSync((sync) => sync.madePassphrase())
@@ -231,8 +234,8 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
           {made ? "Make another" : "Make one"}
         </Button>
       </FieldRow>
-      <FieldRow id="sync-again" label="The same passphrase again" detail={again && !same ? "The two are different." : "Nobody can recover it. Without it, the synced data can’t be read."}>
-        <Input id="sync-again" type="password" value={again} aria-invalid={again !== "" && !same} onChange={(event) => setAgain(event.target.value)} />
+      <FieldRow id="sync-again" label="The same passphrase again" detail={different ? "The two are different." : "Nobody can recover it. Without it, the synced data can’t be read."}>
+        <Input id="sync-again" type="password" value={again} aria-invalid={different} onFocus={() => setLeft(false)} onBlur={() => setLeft(true)} onChange={(event) => setAgain(event.target.value)} />
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
