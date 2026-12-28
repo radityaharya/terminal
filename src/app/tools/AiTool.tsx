@@ -125,17 +125,20 @@ function ConversationsButton() {
   const search = useRef<HTMLInputElement>(null)
   const before = useRef<Element | null>(null)
   const opened = useRef(false)
+  /** A question takes the list's place, and has the keyboard. */
+  const asking = useRef(false)
   const medium = useRoom().width === "medium"
   const message = () => panel?.querySelector<HTMLElement>("[data-message]")
   const change = (next: boolean) => {
     if (next) {
       before.current = document.activeElement
       opened.current = false
+      asking.current = false
       setQuery("")
     }
     setOpen(next)
   }
-  const finalFocus = () => (opened.current ? (message() ?? true) : before.current instanceof HTMLElement && before.current !== document.body ? before.current : true)
+  const finalFocus = () => (asking.current ? false : opened.current ? (message() ?? true) : before.current instanceof HTMLElement && before.current !== document.body ? before.current : true)
   // At wide the column takes its place, and the keyboard mustn't go with it.
   const isOpen = useRef(open)
   isOpen.current = open
@@ -171,10 +174,14 @@ function ConversationsButton() {
                 setOpen(false)
               }}
               onRemove={(gone) => {
-                opened.current = true
+                const from = before.current
+                asking.current = true
                 setOpen(false)
-                // Back to the list afterwards, where it was asked from.
-                void conversations.remove(gone).then(() => change(true))
+                // Back to the list afterwards, and from there to where the keyboard was before it.
+                void conversations.remove(gone).then(() => {
+                  change(true)
+                  before.current = from
+                })
               }}
             />
           </Popover.Popup>
