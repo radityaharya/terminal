@@ -3,6 +3,7 @@ import { Import, Plus, Search } from "lucide-react"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
+import type { Control } from "@/control/control"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -91,6 +92,13 @@ export function Switcher() {
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
 
+/** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
+function leaveFor(control: Control, id: ActionId) {
+  if (id === "openSettings" || id === "openSwitcher") return
+  if ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id)) control.closeSearch()
+  else control.showTerminal()
+}
+
 /** What other apps call these. */
 const ALSO: Partial<Record<ActionId, string>> = {
   splitRight: "vertical side by side",
@@ -124,7 +132,7 @@ export function Commands() {
           terms: ALSO[id],
           keys: keysOf(id, settings)[0],
           run: () => {
-            control.showTerminal()
+            leaveFor(control, id)
             runAction(control, id)
           },
         }
@@ -136,7 +144,7 @@ export function Commands() {
         detail: inUse ? "In use" : undefined,
         terms: "use switch theme colors colours",
         run: () => {
-          control.showTerminal()
+          control.closeSearch()
           void control.chooseTheme(id).then((result) => control.report(result))
         },
       })),
@@ -181,7 +189,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       queueMicrotask(() => {
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
-        if (chosen.current || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
+        if ((chosen.current && view.type !== "settings") || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
         // What opened in the meantime, such as find, keeps it.
         const now = document.activeElement
         if (now && now !== document.body && !now.closest(".terminal-host")) return
