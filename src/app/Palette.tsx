@@ -7,39 +7,17 @@ import { paneIds } from "@/control/layout"
 import { profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
+import { type Findable, filterItems } from "./filter"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
 
-type Item = {
+type Item = Findable & {
   id: string
-  group: string
-  label: string
-  detail?: string
   icon?: ReactNode
   keys?: string
-  /** Extra words to match. */
-  terms?: string
   /** What the keys do with it, shown while it is the current one. */
   hint?: string
   run(split: boolean): void
-}
-
-function filterItems(items: Item[], query: string): Item[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return items
-  const matching = items.filter((item) => {
-    const text = `${item.label} ${item.group} ${item.detail ?? ""} ${item.terms ?? ""}`.toLowerCase()
-    return words.every((word) => text.includes(word))
-  })
-  const rank = (item: Item) => {
-    const label = item.label.toLowerCase()
-    return label.startsWith(words[0]) ? 0 : label.includes(words[0]) ? 1 : 2
-  }
-  // Groups stay together, led by the one with the best match.
-  const best = new Map<string, number>()
-  for (const item of matching) best.set(item.group, Math.min(best.get(item.group) ?? 2, rank(item)))
-  const order = [...best.keys()].sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0))
-  return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
