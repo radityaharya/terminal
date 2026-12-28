@@ -187,6 +187,10 @@ impl Body {
     }
 }
 
+/// The files this app made beside others and couldn't remove, each with the one it was made for.
+/// No other is ever removed: a name like theirs may be a save under way, from another computer too.
+static LEFT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
 struct Session {
     child: Child,
     send: Sender<Vec<u8>>,
@@ -695,9 +699,32 @@ impl Session {
     /// Writes over the file as `files::write` does here: in one step, with its permissions and owner,
     /// and never over another version without being told to.
     fn write(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
+        let saved = self.put_in_place(path, bytes, expected, in_place)?;
+        if matches!(saved, FileSave::Saved { .. }) {
+            self.clear_left(path, bytes);
+        }
+        Ok(saved)
+    }
+
+    /// Takes away what an earlier save of this file couldn't, once nothing is only in there.
+    fn clear_left(&mut self, path: &str, saved: &[u8]) {
+        let left: Vec<String> = guard(&LEFT).iter().filter(|(of, _)| of == path).map(|(_, left)| left.clone()).collect();
+        for left in left {
+            let Ok(handle) = self.open_file(&left, FOR_READING, None) else { continue };
+            let held = self.contents(&handle, saved.len() + 1);
+            let _ = self.close(&handle);
+            if held.is_ok_and(|held| saved.starts_with(&held)) && self.done(REMOVE, Body::default().string(&left)).is_ok() {
+                guard(&LEFT).retain(|(_, other)| *other != left);
+            }
+        }
+    }
+
+    fn put_in_place(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
         // Whatever comes of it, the next look reads the file.
         guard(&self.seen).remove(path);
         let target = self.target(path)?;
+        // By the path alone: two logins don't say whether they reach the same server.
+        let Some(_turn) = files::turn(&target) else { return Ok(FileSave::Failed { reason: files::BUSY.into() }) };
         let old = match self.attributes(STAT, target.as_bytes()) {
             Ok(found) if !found.is_file() => return Ok(FileSave::Failed { reason: "It isn’t a file any more.".into() }),
             Ok(found) => Some(found),
@@ -734,9 +761,9 @@ impl Session {
         let mode = if old.is_some() { 0o600 } else { 0o666 };
         let handle = self.open_file(&beside, FOR_WRITING | CREATE | NEW_ONLY, Some(mode))?;
         let outcome = self.fill(&beside, &handle, &target, old, bytes, expected);
-        // What is left beside it is of no use to anyone.
-        if !matches!(outcome, Ok(FileSave::Saved { .. })) && !self.broken {
-            let _ = self.done(REMOVE, Body::default().string(&beside));
+        // What is left beside it is of no use to anyone. Where it can't go now, its name is kept.
+        if !matches!(outcome, Ok(FileSave::Saved { .. })) && (self.broken || self.done(REMOVE, Body::default().string(&beside)).is_err()) {
+            guard(&LEFT).push((path.into(), beside));
         }
         outcome
     }
@@ -769,6 +796,8 @@ impl Session {
             && let Some(server) = &self.commands
             && let Some(reason) = keep_access_list(server, target, beside)
         {
+            // A lost connection says nothing either, and there is nothing to agree to then.
+            self.attributes(STAT, target.as_bytes())?;
             return Ok(FileSave::InPlace { reason: reason.into() });
         }
         self.flush(handle)?;
@@ -850,9 +879,9 @@ fn whole(home: Option<&str>, folder: Option<&str>, path: &str) -> Option<String>
     Some(format!("/{}", parts.join("/")))
 }
 
-/// The folder of the one shell on this connection, read from /proc by a channel beside it. With more
-/// than one, or another program that stands for another place in front of it, none is known.
-pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { n++; t = \$6 } END { print n + 0, t + 0 }"); echo "@rh $1"; [ "$1" = 1 ] || exit 0; cat /proc/$2/comm; readlink /proc/$2/cwd'"#;
+/// What is in front of each shell on this connection and the folder it is in, read from /proc by a
+/// channel beside them: which of them a name was printed by isn't known.
+pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { print \$6 }"); echo "@rh $#"; for t; do printf "%s\0%s\0" "$(cat /proc/$t/comm)" "$(readlink /proc/$t/cwd)"; done'"#;
 
 /// Programs whose output names files of another machine or a container.
 const ELSEWHERE: [&str; 8] = ["ssh", "mosh-client", "docker", "podman", "kubectl", "machinectl", "lxc", "chroot"];
@@ -868,20 +897,26 @@ enum Place {
     Elsewhere,
 }
 
+/// Only what holds for every shell is certain.
 fn place(output: &str) -> Place {
-    let mut lines = output.lines().skip_while(|line| !line.starts_with("@rh "));
-    if lines.next() != Some("@rh 1") {
+    let Some((count, shells)) = output.find("@rh ").and_then(|at| output[at + 4..].split_once('\n')) else { return Place::Unknown };
+    let fields: Vec<&str> = shells.split_terminator('\0').collect();
+    if count.parse::<usize>().ok().and_then(|count| count.checked_mul(2)) != Some(fields.len()) {
         return Place::Unknown;
     }
-    let Some(front) = lines.next() else { return Place::Unknown };
+    let mut places = fields.chunks_exact(2).map(|shell| place_of(shell[0], shell[1]));
+    let Some(first) = places.next() else { return Place::Unknown };
+    if places.all(|other| other == first) { first } else { Place::Unknown }
+}
+
+fn place_of(front: &str, folder: &str) -> Place {
     if ELSEWHERE.contains(&front) {
-        return Place::Elsewhere;
+        Place::Elsewhere
+    } else if HIDING.contains(&front) || !folder.starts_with('/') || folder.ends_with(" (deleted)") {
+        Place::Unknown
+    } else {
+        Place::Folder(folder.into())
     }
-    if HIDING.contains(&front) {
-        return Place::Unknown;
-    }
-    let folder = lines.collect::<Vec<_>>().join("\n");
-    if folder.starts_with('/') && !folder.ends_with(" (deleted)") { Place::Folder(folder) } else { Place::Unknown }
 }
 
 /// The same as a folder alone, where it is certain.
@@ -1103,6 +1138,37 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn of_two_saves_at_once_over_two_sessions_one_is_told() {
+        let (Some(mut first), Some(mut second)) = (served(), served()) else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("both.txt").display().to_string();
+        for _ in 0..50 {
+            fs::write(&file, "one").unwrap();
+            let read = files::version_of(b"one");
+            let (a, b) = thread::scope(|scope| {
+                let a = scope.spawn(|| first.write(&file, b"from a", Some(&read), false).unwrap());
+                let b = scope.spawn(|| second.write(&file, b"from b", Some(&read), false).unwrap());
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert!(matches!((&a, &b), (FileSave::Saved { .. }, FileSave::Changed) | (FileSave::Changed, FileSave::Saved { .. })), "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_leftover_of_its_own_goes_once_all_in_it_is_saved() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name).display().to_string();
+        let file = at("kept.txt");
+        for (name, text) in [(".half.saving", "new te"), (".other.saving", "typed and lost"), (".theirs.saving", "new te")] {
+            fs::write(at(name), text).unwrap();
+        }
+        guard(&LEFT).extend([(file.clone(), at(".half.saving")), (file.clone(), at(".other.saving"))]);
+        assert!(matches!(session.write(&file, b"new text", None, false), Ok(FileSave::Saved { .. })));
+        assert_eq!([".half.saving", ".other.saving", ".theirs.saving"].map(|name| Path::new(&at(name)).exists()), [false, true, true]);
+    }
 
     #[test]
     fn a_save_keeps_the_access_list_or_says_that_it_cannot() {
@@ -1371,11 +1437,17 @@ while True:
 
     #[test]
     fn a_folder_is_only_taken_when_it_is_certain() {
-        assert_eq!(place("motd\n@rh 1\nzsh\n/srv/a b\n"), Place::Folder("/srv/a b".into()));
-        assert_eq!(place("@rh 2\n"), Place::Unknown);
-        assert_eq!(place("@rh 1\ndocker\n/srv\n"), Place::Elsewhere);
-        assert_eq!(place("@rh 1\nzellij\n/srv\n"), Place::Unknown);
-        assert_eq!(place("@rh 1\nzsh\n"), Place::Unknown);
+        assert_eq!(place("motd\n@rh 1\nzsh\0/srv/a b\0"), Place::Folder("/srv/a b".into()));
+        assert_eq!(place("@rh 2\nzsh\0/srv\0vim\0/srv\0"), Place::Folder("/srv".into()));
+        assert_eq!(place("@rh 2\nzsh\0/srv\0zsh\0/tmp\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0sudo\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0ssh\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nssh\0/srv\0docker\0/tmp\0"), Place::Elsewhere);
+        // One that can't be read, or whose answer was cut off.
+        assert_eq!(place("@rh 2\nzsh\0/srv\0zsh\0\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 1\nzellij\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 0\n"), Place::Unknown);
         assert_eq!(place(""), Place::Unknown);
         assert_eq!(whole(Some("/home/me"), None, "~/a/./b"), Some("/home/me/a/b".into()));
         assert_eq!(whole(Some("/home/me"), None, "~other/a"), None);

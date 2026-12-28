@@ -18,7 +18,7 @@ function workers() {
         const say = (data: unknown) => void (!over && worker.onmessage?.call(worker as Worker, { data } as MessageEvent))
         queueMicrotask(() => {
           say("drawing")
-          if (source !== "endless") say({ size: source.length })
+          if (source !== "endless") say({ svg: source })
         })
       },
     }
@@ -32,7 +32,7 @@ test("a diagram that takes too long is given up, and the ones after it are still
   const draw = drawing(start, 20)
   const signal = new AbortController().signal
   const answers = await Promise.all(["one", "endless", "two"].map((source) => draw({ source, options: {} }, signal)))
-  expect(answers).toEqual([{ size: 3 }, "slow", { size: 3 }])
+  expect(answers).toEqual([{ svg: "one" }, "slow", { svg: "two" }])
   expect(made).toEqual({ started: 2, stopped: 1 })
 })
 
@@ -43,7 +43,7 @@ test("one that is no longer wanted doesn't hold up the next", async () => {
   void draw({ source: "endless", options: {} }, gone.signal)
   const after = draw({ source: "two", options: {} }, new AbortController().signal)
   gone.abort()
-  expect(await after).toEqual({ size: 3 })
+  expect(await after).toEqual({ svg: "two" })
   expect(made).toEqual({ started: 2, stopped: 1 })
 })
 

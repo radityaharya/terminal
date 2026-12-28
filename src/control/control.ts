@@ -90,10 +90,10 @@ const RESIZE_STEP = 0.05
 /** A local program that fails sooner than this, before anything was typed, never really started. */
 const QUICK_EXIT = 1000
 /** How often a new attach is looked at before going somewhere in it, for two minutes. */
-const ATTACH_LOOK = 200
-const ATTACH_LOOKS = 600
-/** And how long Zellij then gets to be ready for a key. */
-const ATTACH_SETTLES = 500
+const ATTACH_LOOK = 50
+const ATTACH_LOOKS = 2400
+/** And how long it then gets after its first frame to be ready for a key. */
+const ATTACH_SETTLES = 150
 const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
 /** Enter, Ctrl+C, Ctrl+D and Ctrl+U leave an empty line behind. */
 const ENDS_LINE = /[\r\x03\x04\x15]$/
@@ -248,7 +248,7 @@ export class Control {
   }
 
   get zellij(): Zellij {
-    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), save: () => this.scheduleSave() }))
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), notify: (message) => this.notify(message), save: () => this.scheduleSave() }))
   }
 
   /* Reading */
@@ -305,6 +305,12 @@ export class Control {
     if (!Number.isInteger(lines) || lines < 1 || lines > MAX_SCROLLBACK_READ)
       return failed("invalid", `Ask for 1 to ${MAX_SCROLLBACK_READ} lines.`)
     return this.withEngine(pane, (engine) => engine.scrollback(lines))
+  }
+
+  /** What the next command in a pane prints by itself, null for as long as that can't be told. */
+  watchOutput(pane: string): () => string | null {
+    const watched = this.withEngine(pane, (engine) => engine.watchOutput())
+    return watched.ok ? watched.value : () => null
   }
 
   /* Tabs */
@@ -1148,9 +1154,13 @@ export class Control {
     const { pane } = opened.value
     const turn = ++this.turns
     this.going.set(pane, turn)
-    // Zellij takes over the screen once it has its session. A new login may wait for a password.
+    // Zellij draws on the other screen once its server has this client. A new login may wait for a password.
+    const drawn = () => {
+      const engine = this.engines.get(pane)
+      return engine?.takesOver() && engine.screen().trim() !== ""
+    }
     let waited = false
-    for (let looks = 0; !this.engines.get(pane)?.takesOver(); looks++) {
+    for (let looks = 0; !drawn(); looks++) {
       const state = this.store.getState().panes[pane]?.state
       if (!state || state === "ended" || looks > ATTACH_LOOKS || this.going.get(pane) !== turn) return done()
       waited = true

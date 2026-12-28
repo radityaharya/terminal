@@ -28,7 +28,9 @@ function open(machines: Record<string, ZellijState | null | Error>, outcomes: Ze
         return fake.outcomes.shift() ?? { type: "done", kept: true }
       },
   }
+  const notices: string[] = []
   const zellij = new Zellij({
+    notify: (message) => void notices.push(message),
     app,
     backend,
     ask: async (question) => {
@@ -42,7 +44,7 @@ function open(machines: Record<string, ZellijState | null | Error>, outcomes: Ze
   })
   const connect = (...panes: Pane[]) => app.setState({ panes: Object.fromEntries(panes.map((pane, index) => [String(index), pane])) })
   const group = (key: string) => zellij.store.getState().groups.find((group) => group.key === key)
-  return { app, zellij, fake, backend, asked, acted, connect, group }
+  return { app, zellij, notices, fake, backend, asked, acted, connect, group }
 }
 
 test("two connections to one server are one machine", () => {
@@ -117,7 +119,7 @@ test("ending asks first, names the machine, and saves before it ends", async () 
 })
 
 test("when saving fails, nothing is ended until the user says so", async () => {
-  const { zellij, fake, asked, acted } = open({ [HERE_KEY]: state(true, session("forest")) })
+  const { zellij, fake, asked, acted, notices } = open({ [HERE_KEY]: state(true, session("forest")) })
   zellij.follow()
   await settled()
   fake.outcomes = [{ type: "unsaved", reason: "No room." }]
@@ -128,6 +130,7 @@ test("when saving fails, nothing is ended until the user says so", async () => {
   fake.outcomes = [{ type: "unsaved", reason: "No room." }, { type: "done", kept: false }]
   expect((await zellij.end(HERE_KEY, "forest")).ok).toBe(true)
   expect(acted.at(-1)?.[2]).toEqual({ type: "end", save: false })
+  expect(notices).toEqual(["“forest” on this computer is gone: Zellij hadn’t saved it, so it can’t be brought back."])
 })
 
 test("one that can't save at once isn't asked to", async () => {
