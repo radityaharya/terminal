@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, WrapText } from "lucide-react"
-import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -24,10 +24,10 @@ function isSelected(at: HTMLElement): boolean {
 }
 
 /** Whose log it is: a container's, or that of all the tasks of a service. One that is `gone` leaves its log to read. */
-export type LogOf = { id: string; name: string; up: boolean; gone: boolean; service?: { tail: number } }
+export type LogOf = { id: string; name: string; up: boolean; gone: boolean; service?: { tail: number; task: string | null } }
 
 /** A log as it is written. Only the lines in view exist on the page. `looked` is when its owner was last looked at. With `quiet`, what is below says why the log stands still, and while its server is `lost` nothing is read. */
-export function DockerLogs({ machine, of, looked, quiet, lost }: { machine: Machine; of: LogOf; looked: number; quiet: boolean; lost: boolean }) {
+export function DockerLogs({ machine, of, looked, quiet, lost, extra }: { machine: Machine; of: LogOf; looked: number; quiet: boolean; lost: boolean; /** Stands beside the search. */ extra?: ReactNode }) {
   const control = useControl()
   const { id, up, gone, service } = of
   const what = service ? "service" : "container"
@@ -69,7 +69,7 @@ export function DockerLogs({ machine, of, looked, quiet, lost }: { machine: Mach
     let first = true
     // Why it couldn't be read stays until it can.
     setEnded((last) => (last?.error ? last : null))
-    const follow = service ? control.followService.bind(control, machine, id, service.tail) : control.followContainer.bind(control, machine, id, TAIL)
+    const follow = service ? control.followService.bind(control, machine, id, service.task, service.tail) : control.followContainer.bind(control, machine, id, TAIL)
     return follow((event) => {
       if (event.type === "ended") setEnded(event)
       if (event.type !== "lines") return
@@ -178,6 +178,7 @@ export function DockerLogs({ machine, of, looked, quiet, lost }: { machine: Mach
         <SearchField label="Search the log" value={query} onChange={setQuery} className="min-w-0 flex-1 border-b-0">
           {wanted && <span className="shrink-0 font-mono text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
         </SearchField>
+        {extra}
         <Button
           variant="ghost"
           size="icon"

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
-import { type Manager, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Manager, overviewRows, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
 
 const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
 const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, parallel: 1, previous: null, ...more })
@@ -60,6 +60,16 @@ test("what stops something is asked, naming the service and the machine", () => 
   expect(questionFor({ type: "rollback" }, service("api", { wanted: 4, previous: { image: "birch:0", wanted: 3 } }), "web-1")?.detail).toBe("Image birch:1 becomes birch:0, and 4 replicas become 3. Its other settings go back too.")
   expect(tailFor(3)).toBe(334)
   expect(tailFor(100)).toBe(50)
+})
+
+test("the overview leads to what needs a look, the newest failure first", () => {
+  const found = swarm({
+    services: [service("api", { running: 1 }), service("web")],
+    nodes: [node("cedar"), node("maple", { availability: "drain" })],
+    tasks: [task("old", { state: "failed", at: "2026-01-02T11:10:00Z" }), task("new", { state: "rejected", at: "2026-01-02T11:50:00Z" }), task("long ago", { state: "failed", at: "2026-01-01T00:00:00Z" })],
+  })
+  expect(overviewRows(found, NOW, NOW).map(({ key, opens }) => [key, opens?.type, opens?.id])).toEqual([["maple", "node", "maple"], ["api", "service", "api"], ["new", "service", "api"], ["old", "service", "api"]])
+  expect(overviewRows(swarm({ services: [service("web")] }), NOW, NOW)).toEqual([])
 })
 
 test("a worker names the managers if Docker does", () => {

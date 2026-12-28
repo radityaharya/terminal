@@ -10,6 +10,7 @@ import { useRoom } from "./room"
 import { questionFor } from "./swarm"
 
 const MOST = 9999
+const REST = 300
 
 /** Makes a change to a service, after asking where something stops. Whether it was made. */
 export function useChange(machine: Machine, changed: () => Promise<unknown>) {
@@ -122,13 +123,21 @@ export function ServiceButtons({ machine, service, off, change, focus, onMore }:
 }
 
 /** A service's tasks and its log: one above the other with room for both, and else by turns. */
-export function ServiceViews({ tasks, log }: { tasks: ReactNode; log: ReactNode }) {
+export function ServiceViews({ tasks, log, toLog, wait }: { tasks: ReactNode; log: ReactNode; /** Another one of these brings the log into view. */ toLog: string | null; /** The log starts after a moment, as the arrows may move on. */ wait: boolean }) {
   const { width, low } = useRoom()
   const both = width !== "compact" && !low
   const [view, setView] = useState<"tasks" | "log">("tasks")
   /** A log is read once it has been in sight, and from then on stays. */
   const seen = useRef(false)
-  seen.current ||= both || view === "log"
+  const [rested, setRested] = useState(!wait)
+  useEffect(() => {
+    const timer = setTimeout(() => setRested(true), REST)
+    return () => clearTimeout(timer)
+  }, [])
+  useEffect(() => {
+    if (toLog) setView("log")
+  }, [toLog])
+  seen.current ||= rested && (both || view === "log")
   // The one out of sight keeps its size, so that its scroll place stays.
   const part = (name: typeof view, children: ReactNode) => (
     <div

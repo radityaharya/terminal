@@ -308,12 +308,16 @@ async fn named(place: &Place, service: &str, labels: &mut HashMap<String, String
 }
 
 /// All tasks' lines from one stream, which takes in those that start later.
-pub(super) async fn follow_logs(place: &Place, service: &str, tail: u32, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
+pub(super) async fn follow_logs(place: &Place, service: &str, task: Option<&str>, tail: u32, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
     let id = checked(service)?;
     let found = list(place, &format!("/services/{id}")).await?;
     let name = text(&found["Spec"]["Name"]);
     let framed = found["Spec"]["TaskTemplate"]["ContainerSpec"]["TTY"] != true;
-    let path = format!("/services/{id}/logs?follow=1&stdout=1&stderr=1&timestamps=1&details=1&tail={tail}");
+    let of = match task {
+        Some(task) => format!("tasks/{}", checked(task)?),
+        None => format!("services/{id}"),
+    };
+    let path = format!("/{of}/logs?follow=1&stdout=1&stderr=1&timestamps=1&details=1&tail={tail}");
     let mut log = Log::request(place, &path, framed).await?;
     let mut labels = HashMap::new();
 
