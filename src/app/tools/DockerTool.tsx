@@ -2,9 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
-import { busyKey, HERE, type Machine, placeOf } from "@/control/store"
+import { busyKey, HERE, type Machine } from "@/control/store"
 import type { DockerAction, DockerContainer, DockerKind, DockerState } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
@@ -12,7 +11,7 @@ import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
 import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
-import { Trouble } from "./OnMachine"
+import { heading, OnMachine, Trouble } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
 import { ToolHeader } from "./ToolRail"
 
@@ -96,7 +95,7 @@ function useDocker(machine: Machine) {
   return { state: data, looked: dataUpdatedAt, problem, trying, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
-const OnMachine = createContext(HERE)
+const On = createContext(HERE)
 /** When the lists shown were read, and a way to read them again. */
 const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
 type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
@@ -105,32 +104,17 @@ const ShowMenu = createContext((_menu: OpenMenu) => {})
 /** Something that begins in a moment unless it is cancelled. */
 type Held = { id: string; text: string; cancelled?: boolean; run(): void }
 const Hold = createContext({ held: null as Held | null, hold: (_held: Held) => {} })
-const heading = (name: string) => (name === HERE.name ? "This computer" : name)
 
-/** Docker on the machine of the pane in use. Another machine starts from the beginning. */
+/** Another machine starts from the beginning. */
 export default function DockerTool() {
-  const control = useControl()
-  const pane = useApp(({ tabs, activeTab }) => tabs.find(({ id }) => id === activeTab)?.activePane)
-  const { id, name, problem, state } = useApp(
-    useShallow((app) => {
-      const { machine, problem, state } = placeOf(app, pane)
-      return { ...machine, problem, state }
-    }),
-  )
-  const machine = useMemo(() => ({ id, name }), [id, name])
-  if (problem === null)
-    return (
-      <OnMachine value={machine}>
-        <Docker key={id} machine={machine} />
-      </OnMachine>
-    )
   return (
-    <div className="contents" onKeyDown={({ key }) => key === "Escape" && control.showTerminal()}>
-      <ToolHeader title="Docker" detail={`${heading(name)} · Not connected`} />
-      <div role="alert" className="m-auto">
-        <EmptyState title={problem}>{state === "ended" && pane && <Button onClick={() => void control.restartPane(pane)}>Reconnect</Button>}</EmptyState>
-      </div>
-    </div>
+    <OnMachine title="Docker">
+      {(machine) => (
+        <On value={machine}>
+          <Docker key={machine.id} machine={machine} />
+        </On>
+      )}
+    </OnMachine>
   )
 }
 
@@ -181,7 +165,7 @@ function Docker({ machine }: { machine: Machine }) {
         <Hold value={holding}>
           {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
           <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-            <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
+            <ToolHeader title="Docker" detail={`${heading(machine)} · ${detail}`} />
             {problem && !state ? (
               <div role="alert" className="m-auto">
                 <EmptyState title={problem} detail="This tries again by itself.">
@@ -399,7 +383,7 @@ type Act = (kind: DockerKind, action: DockerAction, id: string, name: string, af
 /** A row with one direct action, and the rest in a menu that a right click opens too. While something runs, the first button shows it, and none of them moves. */
 function Actions({ id, name, className, children, direct, items }: { id: string; name: string; className?: string; children?: ReactNode; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
-  const machine = useContext(OnMachine)
+  const machine = useContext(On)
   const { looked, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
   /** Docker is done, but the list shows how it was until it was read at this time. */
@@ -444,7 +428,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
 
 function ContainerButtons({ container, logs, onRemoved, className, children }: { container: DockerContainer; logs: (() => void) | null; onRemoved?(): void; className?: string; children?: ReactNode }) {
   const control = useControl()
-  const machine = useContext(OnMachine)
+  const machine = useContext(On)
   const { id, name } = container
   const up = isUp(container)
   const shell = () => control.report(control.openContainerShell(machine, id, name))
