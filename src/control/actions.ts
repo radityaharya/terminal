@@ -128,6 +128,13 @@ export const ACTIONS = {
   openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: toggleView("switcher", (control) => control.openSwitcher()) },
   openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: toggleView("commands", (control) => control.openCommands()) },
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
+  stopAgent: {
+    label: "Stop the agent",
+    group: "App",
+    keys: ["Ctrl+Shift+X"],
+    // While none is working the key is the program's.
+    run: (control) => (control.agent?.running() ? control.stopAgent() : false),
+  },
   toggleDocker: { label: "Open or close Docker", group: "App", keys: ["Ctrl+Shift+O"], run: (control) => control.toggleTool("docker") },
   toggleMonitor: { label: "Open or close the monitor", group: "App", keys: ["Ctrl+Shift+M"], run: (control) => control.toggleTool("monitor") },
   askWhy: { label: "Ask why the last command failed", group: "App", keys: [], run: pane((control, id) => control.askWhy(id)) },

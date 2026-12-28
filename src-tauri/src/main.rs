@@ -606,6 +606,7 @@ fn main() {
             desktop::read_clipboard,
             desktop::write_clipboard,
             desktop::open_link,
+            desktop::choose_folder,
             theme::import_theme,
             theme::export_theme,
             sync::commands::sync_status,

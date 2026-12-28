@@ -74,6 +74,8 @@ export interface Backend {
   startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
   writeAgent(id: string, line: string): Promise<void>
   closeAgent(id: string): Promise<void>
+  /** The folder the user picks, or null when they change their mind. */
+  chooseFolder(start: string): Promise<string | null>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
   stopAiReply(id: string): Promise<void>
   /** `machine` is a server's connection, and null for this computer. */
@@ -134,6 +136,7 @@ export const tauriBackend: Backend = {
   startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
   writeAgent: (id, line) => invoke("write_agent", { id, line }),
   closeAgent: (id) => invoke("close_agent", { id }),
+  chooseFolder: (start) => invoke("choose_folder", { start }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
   dockerState: (machine) => invoke("docker_state", { machine }),

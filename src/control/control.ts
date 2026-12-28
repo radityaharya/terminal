@@ -146,6 +146,8 @@ export class Control {
   private saves = 0
   /** Ends with the last save, because each one builds on the one before. */
   private saving: Promise<unknown> = Promise.resolve()
+  /** The coding agent's conversation, once there is something that holds one. */
+  agent: { running(): boolean; stop(): void } | null = null
 
   constructor(
     readonly store: AppStore,
@@ -1582,7 +1584,16 @@ export class Control {
     if (startup.openedWith) this.openFromOutside(startup.openedWith)
   }
 
+  /** Stops what the coding agent is doing, from wherever the keyboard is. */
+  stopAgent(): Result {
+    if (!this.agent?.running()) return failed("invalid", "No agent is working.")
+    this.agent.stop()
+    return done()
+  }
+
   async quit(): Promise<Result> {
+    if (this.agent?.running() && !(await this.ask({ title: "Close this window?", detail: "The agent is still working. Closing stops it.", confirm: "Close window" })))
+      return failed("refused", "The window was kept open.")
     if (!(await this.mayDiscard())) return failed("refused", "The window was kept open.")
     const { panes } = this.store.getState()
     if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")

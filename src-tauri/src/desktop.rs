@@ -88,6 +88,29 @@ pub async fn on_main<T: Send + 'static>(
     receiver.await.map_err(|_| "The desktop didn’t answer.".into())
 }
 
+/// None means the user changed their mind.
+#[tauri::command]
+pub async fn choose_folder(app: AppHandle, window: WebviewWindow, start: String) -> Result<Option<String>, String> {
+    on_main(&app, move |sender| {
+        let parent = window.gtk_window().ok();
+        let dialog = FileChooserNative::new(Some("Choose a folder"), parent.as_ref(), FileChooserAction::SelectFolder, Some("Choose"), Some("Cancel"));
+        dialog.set_modal(true);
+        dialog.set_current_folder(start);
+        // Nothing else holds the dialog, so it holds itself until it is answered.
+        let held = Rc::new(RefCell::new(Some(dialog.clone())));
+        let sender = Cell::new(Some(sender));
+        dialog.connect_response(move |dialog, response| {
+            let path = (response == ResponseType::Accept).then(|| dialog.filename()).flatten();
+            if let Some(sender) = sender.take() {
+                let _ = sender.send(path.map(|path| path.display().to_string()));
+            }
+            held.take();
+        });
+        dialog.show();
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn monospace_fonts(
     app: AppHandle,

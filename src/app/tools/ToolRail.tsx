@@ -1,11 +1,11 @@
 import { Activity, Container, Maximize2, Minimize2, Sparkles, X } from "lucide-react"
-import type { ComponentType, MouseEvent, ReactNode } from "react"
+import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useState } from "react"
 import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneToAskAbout, type ToolId } from "@/control/store"
 import { TERMINAL, WIDTHS } from "@/control/widths"
-import { useApp, useAssistant, useControl, useKeys } from "../context"
+import { useAgentChats, useApp, useAssistant, useControl, useKeys } from "../context"
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
 import { Resizer, roomFor, useWidth } from "../Resizer"
@@ -69,8 +69,15 @@ function RailButton({ id }: { id: ToolId }) {
   const open = useApp((state) => state.tool === id)
   const keys = useKeys(action)
   const asks = useStore(useAssistant().store, (state) => state.entries.some((entry) => entry.type === "step" && entry.state === "waiting"))
+  const agent = useStore(useAgentChats().store, (state) => state.agent)
+  const [agentAsks, setAgentAsks] = useState(false)
+  useEffect(() => {
+    const look = () => setAgentAsks((agent?.store.getState().requests.length ?? 0) > 0)
+    look()
+    return agent?.store.subscribe(look)
+  }, [agent])
   // With the sidebar away, a request would wait with nothing to show for it.
-  const waiting = id === "ai" && !open && asks
+  const waiting = id === "ai" && !open && (asks || agentAsks)
   const label = waiting ? `${name}, waiting for you` : name
   return (
     <Button
