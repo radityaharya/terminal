@@ -771,6 +771,8 @@ impl Session {
             && let Some(server) = &self.commands
             && let Some(reason) = keep_access_list(server, target, beside)
         {
+            // A lost connection says nothing either, and there is nothing to agree to then.
+            self.attributes(STAT, target.as_bytes())?;
             return Ok(FileSave::InPlace { reason: reason.into() });
         }
         self.flush(handle)?;
