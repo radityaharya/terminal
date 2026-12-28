@@ -1,14 +1,15 @@
 import { Plus, Search, Settings2 } from "lucide-react"
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react"
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
 import { paneTitle, profileOf, type Tab } from "@/control/store"
-import type { Profile } from "@/ipc/bindings"
+import type { Direction, Profile } from "@/ipc/bindings"
 import { TERMINAL, WIDTHS } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
+import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
 import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
@@ -119,15 +120,38 @@ const RowHint = ({ action }: { action: ActionId }) => (
 
 function ProfileRow({ profile }: { profile: Profile }) {
   const control = useControl()
-  const open = () => {
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const pane = useApp((state) => state.tabs.find((tab) => tab.id === state.activeTab)?.activePane)
+  const open = (direction?: Direction) => {
     if (control.store.getState().view.type !== "terminal") control.showTerminal()
-    control.openTab({ profile: profile.id })
+    if (direction && pane) control.splitPane(pane, direction, { profile: profile.id })
+    else control.openTab({ profile: profile.id })
   }
   return (
-    <button type="button" onPointerEnter={titleWhenCut} className={row} onClick={open}>
-      <ProfileGlyph icon={profile.icon} color={profile.color} />
-      <span className="truncate">{profile.name}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onPointerEnter={titleWhenCut}
+        className={row}
+        onClick={() => open()}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          setMenu({ x: event.clientX, y: event.clientY })
+        }}
+      >
+        <ProfileGlyph icon={profile.icon} color={profile.color} />
+        <span className="truncate">{profile.name}</span>
+      </button>
+      <PointMenu
+        point={menu}
+        onClose={() => setMenu(null)}
+        items={[
+          { label: "Open in a new tab", run: () => open() },
+          { label: "Open in a split right", disabled: !pane, run: () => open("row") },
+          { label: "Open in a split down", disabled: !pane, run: () => open("column") },
+        ]}
+      />
+    </>
   )
 }
 
