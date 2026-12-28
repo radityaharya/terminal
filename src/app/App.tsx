@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, paletteOf, themeOf } from "@/control/store"
+import { isDark, paletteOf, type Question, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
@@ -104,18 +104,24 @@ function Empty() {
 
 function QuestionDialog() {
   const question = useApp((state) => state.question)
-  if (!question) return null
+  return question && <QuestionView question={question} />
+}
+
+function QuestionView({ question }: { question: Question }) {
+  // Whoever was writing somewhere goes on there. Otherwise the terminal has the keyboard already.
+  const [before] = useState(() => document.activeElement)
+  const finalFocus = () => before instanceof HTMLElement && before !== document.body && before.isConnected && !before.closest(".terminal-host") && before
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
-          finalFocus={false}
+          finalFocus={finalFocus}
           className={dialogClass("w-96")}
         >
           <DialogBody>
-            <AlertDialog.Title className={dialogTitleClass}>{question.title}</AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
+            <AlertDialog.Title className={cn(dialogTitleClass, "wrap-anywhere")}>{question.title}</AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 text-ui wrap-anywhere text-muted-foreground">{question.detail}</AlertDialog.Description>
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" autoFocus={question.safe} onClick={() => question.answer(false)}>
