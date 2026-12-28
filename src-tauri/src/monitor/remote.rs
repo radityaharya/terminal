@@ -357,8 +357,10 @@ pub fn end_process(pid: i32, started: u64, force: bool, run: impl FnOnce(&str) -
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
     use std::os::unix::fs::symlink;
-    use std::process::{Child, Command};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command, Stdio};
 
     use super::*;
 
@@ -563,51 +565,61 @@ mod tests {
         Some((folder, path))
     }
 
-    fn sleeper() -> Child {
-        Command::new("/bin/sleep").arg("60").spawn().unwrap()
+    /// Names for processes of the test's own. The long one is cut by the kernel, so it has to be asked for.
+    const IDLERS: [&str; 5] = ["rh-idle", "rh idle) S 1", "rh-idle (2", "rh-idle-with-a-long-name", "rh-idle-last"];
+
+    /// A process that keeps its name and its memory: it has named itself and said so, and now only waits.
+    fn idler(name: &str) -> Child {
+        let script = r#"printf %s "$1" > /proc/$$/comm; echo; read line"#;
+        let mut command = Command::new("/bin/sh");
+        command.arg0(name).args(["-c", script, name, &name[..name.len().min(SHORT)]]);
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+        child
     }
 
-    /// Both read a moment apart, so sizes and lists may differ a little.
+    /// Both read a moment apart. Other programs come, go and grow meanwhile, so only what stays is compared.
     fn agrees_with_the_local_monitor(run: impl Fn(&str) -> Result<Vec<u8>, String>) {
-        let mut child = sleeper();
-        let pid = child.id() as i32;
+        let mut idlers = IDLERS.map(idler);
         let here = super::super::sample(&mut None);
         let mut last = None;
         let there = sample(&mut last, &run).unwrap();
         assert_eq!((there.cores, there.memory.total, there.swap.total), (here.cores, here.memory.total, here.swap.total));
-        assert!(there.memory.used.abs_diff(here.memory.used) < here.memory.total / 10);
+        assert!(there.memory.used > 0 && there.memory.used < there.memory.total);
         let sizes = |sample: &SystemSample| sample.disks.iter().map(|disk| (disk.mount.clone(), disk.space.total)).collect::<Vec<_>>();
         assert_eq!(sizes(&there), sizes(&here));
-        let known: HashMap<_, _> = there.processes.iter().map(|process| ((process.pid, process.started), process)).collect();
-        let shared: Vec<_> = here.processes.iter().filter_map(|process| Some((process, *known.get(&(process.pid, process.started))?))).collect();
-        assert!(shared.len() * 10 > here.processes.len() * 9, "{} of {}", shared.len(), here.processes.len());
-        // The other tests run in this process and use its memory.
-        for (here, there) in shared.iter().filter(|(here, _)| here.pid != std::process::id() as i32) {
-            assert!(there.memory.abs_diff(here.memory) <= here.memory / 2 + (32 << 20), "{}: {} and {}", here.name, here.memory, there.memory);
+        let found = |sample: &SystemSample, pid: u32| sample.processes.iter().find(|process| process.pid == pid as i32).cloned().expect("an idle process");
+        for (name, child) in IDLERS.iter().zip(&idlers) {
+            let (here, there) = (found(&here, child.id()), found(&there, child.id()));
+            assert_eq!((here.name.as_str(), there.name.as_str()), (*name, *name));
+            assert_eq!((there.started, there.memory), (here.started, here.memory), "{name}");
+            assert!(here.memory > 0 && here.can_end && there.can_end, "{name}");
         }
-        let renamed = shared.iter().filter(|(here, there)| here.name != there.name).count();
-        assert!(renamed * 50 <= shared.len(), "{renamed} of {} have another name", shared.len());
-        let sleeping = shared.iter().find(|(process, _)| process.pid == pid).unwrap();
-        assert!(sleeping.0.can_end && sleeping.1.can_end);
-        assert!(shared.iter().all(|(here, there)| here.can_end || !there.can_end));
-        let own = std::process::id() as i32;
-        assert!(there.processes.iter().any(|process| process.pid == own && !process.can_end));
+        let own = std::process::id();
+        assert!(!found(&there, own).can_end);
 
-        let started = sleeping.1.started;
+        let child = &mut idlers[0];
+        let (pid, started) = (child.id() as i32, found(&there, child.id()).started);
         assert_eq!(end_process(pid, started + 1, true, &run).unwrap_err(), "It has already ended.");
         assert!(child.try_wait().unwrap().is_none());
         end_process(pid, started, false, &run).unwrap();
         assert!(!child.wait().unwrap().success());
         assert_eq!(end_process(pid, started, false, &run).unwrap_err(), "It has already ended.");
-        let started = there.processes.iter().find(|process| process.pid == own).unwrap().started;
-        assert!(end_process(own, started, true, &run).unwrap_err().contains("connection"));
+        let started = found(&there, own).started;
+        assert!(end_process(own as i32, started, true, &run).unwrap_err().contains("connection"));
         assert!(end_process(1, 1, true, |_| panic!("nothing is run for this")).is_err());
-        if let Some(other) = here.processes.iter().find(|process| process.pid > 1 && super::super::owner(process.pid) == Some(0))
+        // One of root's that both saw.
+        let root = |process: &&Process| process.pid > 1 && super::super::owner(process.pid) == Some(0);
+        if let Some(other) = here.processes.iter().filter(root).find_map(|one| there.processes.iter().find(|other| other.pid == one.pid))
             && !nix::unistd::Uid::current().is_root()
         {
-            assert!(!known[&(other.pid, other.started)].can_end);
+            assert!(!other.can_end);
         }
         assert!(sample(&mut last, &run).is_ok());
+        for mut child in idlers {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 
     #[test]
