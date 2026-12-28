@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
@@ -20,6 +20,7 @@ export function Ai() {
   const ai = useApp((state) => state.settings.ai)
   const [address, setAddress] = useState<string | null>(null)
   const [key, setKey] = useState("")
+  const keyField = useRef<HTMLInputElement>(null)
   const saved = useQuery({
     queryKey: ["ai-key", ai.baseUrl],
     enabled: ai.baseUrl !== "",
@@ -41,8 +42,15 @@ export function Ai() {
     control.report(result)
     if (!result.ok) return
     setKey("")
+    // The button that was pressed can't be used any more. Whoever moved on meanwhile stays there.
+    const { activeElement } = document
+    if (activeElement === document.body || keyField.current?.parentElement?.contains(activeElement)) keyField.current?.focus()
     void queries.invalidateQueries({ queryKey: ["ai-key"] })
     void queries.invalidateQueries({ queryKey: ["models"] })
+  }
+  const removeKey = async () => {
+    const question = { title: "Remove the key for this server?", detail: "It’s deleted from the system keyring and can’t be brought back. The AI sidebar may stop working without it.", confirm: "Remove key", safe: true }
+    if (await control.ask(question)) await saveKey("")
   }
   const keyDetail = !ai.baseUrl
     ? "Set the server address first."
@@ -71,6 +79,7 @@ export function Ai() {
       </FieldRow>
       <FieldRow id="ai-key" label="Key" detail={keyDetail}>
         <Input
+          ref={keyField}
           id="ai-key"
           type="password"
           placeholder={saved.data ? "Saved" : ""}
@@ -83,7 +92,7 @@ export function Ai() {
           Save key
         </Button>
         {saved.data && (
-          <Button variant="outline" onClick={() => void saveKey("")}>
+          <Button variant="outline" onClick={() => void removeKey()}>
             Remove
           </Button>
         )}
