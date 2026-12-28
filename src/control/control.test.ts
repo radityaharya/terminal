@@ -1242,9 +1242,11 @@ test("a server's file goes over its connection, is held by it, and goes on over 
     const said = JSON.stringify(["keep", ...machines])
     if (said !== JSON.stringify(calls.findLast((call) => (call as string[])[0] === "keep") ?? ["keep"])) calls.push(JSON.parse(said))
   }
-  backend.readServerFile = async (machine) => {
+  let unchanged = false
+  backend.readServerFile = async (machine, _path, _head, known) => {
     calls.push(["read", machine])
     if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    if (unchanged && known === "v1") return null
     return { type: "text", text: "one", encoding: "utf8", version: "v1", cut: false, locked: null }
   }
   const { pane: login } = value(control.openTab({ profile: "server" }))
@@ -1255,6 +1257,8 @@ test("a server's file goes over its connection, is held by it, and goes on over 
   expect(first.ok).toBe(true)
   expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
   const ref = () => store.getState().panes[pane].files!.open[0]
+  unchanged = true
+  expect(await control.readFile(file)).toBe(first)
 
   lost = true
   fake.panes.get(login)!.hooks.session({ type: "exited", code: 255, signal: null })

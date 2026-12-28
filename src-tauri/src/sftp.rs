@@ -92,11 +92,13 @@ impl Error {
 }
 
 /// What is known of a file there.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Attributes {
     size: Option<u64>,
     owner: Option<(u32, u32)>,
     mode: Option<u32>,
+    /// To the second.
+    changed: Option<u32>,
 }
 
 impl Attributes {
@@ -148,7 +150,8 @@ impl<'a> Fields<'a> {
             found.mode = Some(self.number()?);
         }
         if flags & 8 != 0 {
-            self.take(8)?;
+            self.number()?;
+            found.changed = Some(self.number()?);
         }
         if flags & 0x8000_0000 != 0 {
             for _ in 0..self.number()? {
@@ -195,6 +198,14 @@ struct Session {
     /// By when the whole of what is being done has to be done.
     deadline: Instant,
     broken: bool,
+    /// The files read over this session, as they were then.
+    seen: HashMap<String, Seen>,
+}
+
+/// A file as it was when it was last read. `version` is none where no text came of it.
+struct Seen {
+    of: Attributes,
+    version: Option<String>,
 }
 
 impl Session {
@@ -221,7 +232,7 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false };
+        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false, seen: HashMap::new() };
         session.put(INIT, &Body::default().number(3).0)?;
         let (kind, data) = session.answer()?;
         if kind != VERSION {
@@ -444,13 +455,28 @@ impl Session {
         Ok(found)
     }
 
+    /// Reads the file unless it looks as it did when `known` was read from it, which is then None.
+    /// Another version of the same size, written within the same second, looks the same: saving
+    /// compares the contents and finds it.
+    fn read_again(&mut self, path: &str, head: bool, known: Option<&str>) -> Result<Option<FileRead>> {
+        if let Some(seen) = self.seen.get(path) {
+            let (of, version) = (seen.of, seen.version.clone());
+            if (version.is_none() || version.as_deref() == known) && self.attributes(STAT, path.as_bytes())? == of {
+                return Ok(version.is_none().then(|| FileRead::Binary { size: of.size.unwrap_or(0) as f64 }));
+            }
+        }
+        self.read(path, head).map(Some)
+    }
+
     fn read(&mut self, path: &str, head: bool) -> Result<FileRead> {
+        self.seen.remove(path);
         // Looked at before it is opened, as opening a pipe or a device can do something.
         if !path.starts_with('/') || !self.attributes(STAT, path.as_bytes())?.is_file() {
             return Ok(FileRead::Special);
         }
         let handle = self.open_file(path, FOR_READING, None)?;
-        let size = self.attributes(FSTAT, &handle)?.size.unwrap_or(0);
+        let of = self.attributes(FSTAT, &handle)?;
+        let size = of.size.unwrap_or(0);
         if size > files::WHOLE && !head {
             self.close(&handle)?;
             return Ok(FileRead::Large { size: size as f64 });
@@ -465,7 +491,14 @@ impl Session {
         }
         bytes.truncate(most);
         let version = files::version_of(&bytes);
-        let Some((text, encoding, lossy)) = files::decode(bytes, cut) else { return Ok(FileRead::Binary { size: size as f64 }) };
+        // Without a size and a time, a change couldn't be told from none.
+        let known = of.size.is_some() && of.changed.is_some();
+        let Some((text, encoding, lossy)) = files::decode(bytes, cut) else {
+            if known {
+                self.seen.insert(path.into(), Seen { of, version: None });
+            }
+            return Ok(FileRead::Binary { size: size as f64 });
+        };
         let locked = if cut {
             Some("Only the first 1 MB is shown")
         } else if lossy {
@@ -475,6 +508,9 @@ impl Session {
         } else {
             None
         };
+        if known {
+            self.seen.insert(path.into(), Seen { of, version: Some(version.clone()) });
+        }
         Ok(FileRead::Text { text, encoding, version, cut, locked: locked.map(str::to_string) })
     }
 
@@ -553,6 +589,8 @@ impl Session {
     /// Writes over the file as `files::write` does here: in one step, with its permissions and owner,
     /// and never over another version without being told to.
     fn write(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
+        // Whatever comes of it, the next look reads the file.
+        self.seen.remove(path);
         let target = self.target(path)?;
         let old = match self.attributes(STAT, target.as_bytes()) {
             Ok(found) if !found.is_file() => return Ok(FileSave::Failed { reason: "It isn’t a file any more.".into() }),
@@ -802,13 +840,13 @@ pub async fn find_server_files(shares: State<'_, Shares>, files: State<'_, Serve
 }
 
 #[tauri::command]
-pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, head: bool) -> std::result::Result<FileRead, String> {
+pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, head: bool, known: Option<String>) -> std::result::Result<Option<FileRead>, String> {
     let kept = files.of(&shares, &machine)?;
     blocking(move || {
         // Errors that say something of the file are answers, and the rest are failures.
-        kept.with(|session| match session.read(&path, head) {
-            Err(Error::Refused(NOT_THERE)) => Ok(FileRead::Missing),
-            Err(Error::Refused(code)) => Ok(FileRead::Refused { reason: if code == DENIED { "You don’t have permission to read it.".into() } else { Error::Refused(code).words() } }),
+        kept.with(|session| match session.read_again(&path, head, known.as_deref()) {
+            Err(Error::Refused(NOT_THERE)) => Ok(Some(FileRead::Missing)),
+            Err(Error::Refused(code)) => Ok(Some(FileRead::Refused { reason: if code == DENIED { "You don’t have permission to read it.".into() } else { Error::Refused(code).words() } })),
             read => read,
         })
     })
@@ -889,6 +927,35 @@ mod tests {
         assert!(matches!(session.write(&link, b"mine", None, false), Ok(FileSave::Saved { .. })));
         assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn an_unchanged_file_is_not_read_again_and_saving_still_looks_inside() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a");
+        let path = file.display().to_string();
+        fs::write(&file, "one").unwrap();
+        let (_, version) = text(session.read_again(&path, false, None).unwrap().unwrap());
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(None));
+        // The interface holds something else, or nothing.
+        assert!(session.read_again(&path, false, None).unwrap().is_some());
+        // Made read-only, which leaves size and time as they were.
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(matches!(session.read_again(&path, false, Some(&version)), Ok(Some(FileRead::Text { locked: Some(_), .. }))));
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        session.read_again(&path, false, None).unwrap();
+        // Another version of the same size and time.
+        let time = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::write(&file, "two").unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(time).unwrap();
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(None));
+        assert_eq!(session.write(&path, b"mine", Some(&version), false), Ok(FileSave::Changed));
+        assert_eq!(text(session.read_again(&path, false, Some(&version)).unwrap().unwrap()).0, "two");
+        fs::write(&file, "three").unwrap();
+        assert!(session.read_again(&path, false, Some(&version)).unwrap().is_some());
+        fs::remove_file(&file).unwrap();
+        assert_eq!(session.read_again(&path, false, Some(&version)), Err(Error::Refused(NOT_THERE)));
     }
 
     #[test]
