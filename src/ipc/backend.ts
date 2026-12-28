@@ -15,7 +15,9 @@ import type {
   FileChange,
   FileRead,
   FileSave,
+  FoundFolder,
   Imported,
+  LeftOver,
   LocalKey,
   Model,
   PaneSize,
@@ -125,16 +127,20 @@ export interface Backend {
   saveAiKey(baseUrl: string, key: string): Promise<void>
   listAiModels(baseUrl: string): Promise<Model[]>
   /** The whole path of the program it started. It rejects with `missing` when there is none. */
-  startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
+  /** With a `machine` it runs on that server. `key` marks what it starts. */
+  startAgent(id: string, agent: string, machine: string | null, folder: string, key: string, receive: (event: AgentEvent) => void): Promise<string>
+  findFolder(machine: string | null, path: string): Promise<FoundFolder>
+  leftOver(machine: string | null, key: string, all: boolean): Promise<LeftOver[]>
+  endLeft(machine: string | null, key: string, pids: number[]): Promise<void>
   writeAgent(id: string, line: string): Promise<void>
   closeAgent(id: string): Promise<void>
   /** Starts a place for pictures of the folder. It rejects, saying why, when there can be none. */
-  startUndo(id: string, folder: string): Promise<void>
-  takePicture(id: string): Promise<string>
-  pictureChanges(id: string, before: string, after: string): Promise<FileChange[]>
+  startUndo(id: string, machine: string | null, folder: string): Promise<void>
+  takePicture(id: string, machine: string | null): Promise<string>
+  pictureChanges(id: string, machine: string | null, before: string, after: string): Promise<FileChange[]>
   /** It rejects when the file is newer than the picture after. */
-  undoFile(id: string, before: string, after: string, path: string): Promise<void>
-  endUndo(id: string): Promise<void>
+  undoFile(id: string, machine: string | null, before: string, after: string, path: string): Promise<void>
+  endUndo(id: string, machine: string | null): Promise<void>
   /** The folder the user picks, or null when they change their mind. */
   chooseFolder(start: string): Promise<string | null>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
@@ -209,14 +215,17 @@ export const tauriBackend: Backend = {
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
-  startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
+  startAgent: (id, agent, machine, folder, key, receive) => invoke("start_agent", { id, agent, machine, folder, key, channel: new Channel<AgentEvent>(receive) }),
+  findFolder: (machine, path) => invoke("find_folder", { machine, path }),
+  leftOver: (machine, key, all) => invoke("left_over", { machine, key, all }),
+  endLeft: (machine, key, pids) => invoke("end_left", { machine, key, pids }),
   writeAgent: (id, line) => invoke("write_agent", { id, line }),
   closeAgent: (id) => invoke("close_agent", { id }),
-  startUndo: (id, folder) => invoke("start_undo", { id, folder }),
-  takePicture: (id) => invoke("take_picture", { id }),
-  pictureChanges: (id, before, after) => invoke("picture_changes", { id, before, after }),
-  undoFile: (id, before, after, path) => invoke("undo_file", { id, before, after, path }),
-  endUndo: (id) => invoke("end_undo", { id }),
+  startUndo: (id, machine, folder) => invoke("start_undo", { id, machine, folder }),
+  takePicture: (id, machine) => invoke("take_picture", { id, machine }),
+  pictureChanges: (id, machine, before, after) => invoke("picture_changes", { id, machine, before, after }),
+  undoFile: (id, machine, before, after, path) => invoke("undo_file", { id, machine, before, after, path }),
+  endUndo: (id, machine) => invoke("end_undo", { id, machine }),
   chooseFolder: (start) => invoke("choose_folder", { start }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),

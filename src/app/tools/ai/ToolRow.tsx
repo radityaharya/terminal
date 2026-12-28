@@ -4,7 +4,6 @@ import { diffLines, visible } from "@/ai/diff"
 import type { Diff, ToolItem } from "@/ai/session"
 import { toolWords } from "@/ai/shown"
 import { cn } from "@/lib/utils"
-import { useApp } from "../../context"
 import { Exact } from "./Text"
 
 const MARK = { same: " ", removed: "-", added: "+" }
@@ -44,9 +43,8 @@ function counts(diffs: Diff[]) {
 }
 
 /** `over` means the turn it belongs to has ended, so nothing of it is still running. */
-export function ToolRow({ tool, folder, waiting, over }: { tool: ToolItem; folder: string; waiting: boolean; over: boolean }) {
+export function ToolRow({ tool, folder, home, waiting, over }: { tool: ToolItem; folder: string; home: string; waiting: boolean; over: boolean }) {
   const [open, setOpen] = useState(false)
-  const home = useApp((state) => state.home)
   const { verb, what, outside } = toolWords(tool, folder, home)
   const unfinished = tool.status === "pending" || tool.status === "in_progress"
   const badExit = tool.exit !== null && tool.exit !== 0

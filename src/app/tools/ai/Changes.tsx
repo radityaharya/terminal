@@ -6,7 +6,7 @@ import type { AgentSession, Change, Turn } from "@/ai/session"
 import { atHome } from "@/ai/shown"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { useApp } from "../../context"
+import { useHome } from "./AgentPicker"
 import { handOver } from "./Log"
 import { DiffView } from "./ToolRow"
 
@@ -14,7 +14,7 @@ const WORD = { added: "new", changed: "", removed: "removed" }
 
 function File({ agent, turn, file }: { agent: AgentSession; turn: number; file: Change }) {
   const [open, setOpen] = useState(false)
-  const home = useApp((state) => state.home)
+  const home = useHome(agent)
   const running = useStore(agent.store, (state) => state.running)
   const diff = file.before !== null && file.after !== null ? { path: file.path, before: file.before, after: file.after } : null
   const count = diff && diffLines(diff.before, diff.after)
