@@ -1,5 +1,6 @@
 import { KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
-import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } from "react"
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
@@ -60,6 +61,9 @@ export function Status({ panes }: { panes: Pane[] }) {
   )
 }
 
+/** How often a tab held past the end of a full list moves on by one. */
+const PAST_END_TIME = 250
+
 /** Lets tabs be dragged into another order along one axis, and gives them a menu. */
 export function TabList({ axis, className, children }: { axis: "x" | "y"; className?: string; children: ReactNode }) {
   const control = useControl()
@@ -78,9 +82,25 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
     control.splitPane(menu?.pane ?? target.activePane, direction)
   }
   const at = (event: PointerEvent) => (axis === "x" ? event.clientX : event.clientY)
+  const pastEnd = useRef<{ step: number; timer: ReturnType<typeof setInterval> } | null>(null)
+  const moveOn = (step: number) => {
+    if (pastEnd.current?.step === step) return
+    clearInterval(pastEnd.current?.timer)
+    pastEnd.current = step === 0 ? null : { step, timer: setInterval(() => moveBy(step), PAST_END_TIME) }
+  }
+  const moveBy = (step: number) => {
+    const tab = drag.current?.tab
+    const { tabs } = control.store.getState()
+    const index = tabs.findIndex((other) => other.id === tab)
+    if (!tab || index < 0 || !tabs[index + step]) return
+    flushSync(() => control.moveTab(tab, index + step))
+    list.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }
   const stop = () => {
     drag.current = null
+    moveOn(0)
   }
+  useEffect(() => () => clearInterval(pastEnd.current?.timer), [])
 
   const onPointerMove = (event: PointerEvent) => {
     const { current } = drag
@@ -90,10 +110,16 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
       current.moving = true
       list.current.setPointerCapture(event.pointerId)
     }
+    const room = (list.current.parentElement as HTMLElement).getBoundingClientRect()
+    const [start, end] = axis === "x" ? [room.left, room.right] : [room.top, room.bottom]
+    const past = at(event) < start ? -1 : at(event) > end ? 1 : 0
+    moveOn(past)
+    // Past the end it counts as being at the end, because the tabs further on are hidden.
+    const point = Math.min(end, Math.max(start, at(event)))
     const others = [...list.current.querySelectorAll<HTMLElement>("[data-tab]")].filter((item) => item.dataset.tab !== current.tab)
     const index = others.filter((item) => {
       const box = item.getBoundingClientRect()
-      return at(event) > (axis === "x" ? box.left + box.width / 2 : box.top + box.height / 2)
+      return point > (axis === "x" ? box.left + box.width / 2 : box.top + box.height / 2)
     }).length
     if (control.store.getState().tabs[index]?.id !== current.tab) control.moveTab(current.tab, index)
   }
