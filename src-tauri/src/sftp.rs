@@ -5,7 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -34,6 +34,7 @@ const MOST_NAMES: usize = 20_000;
 const NO_SFTP: &str = "This server doesn’t offer file access (SFTP), so its files can’t be opened here.";
 const NONSENSE: &str = "This server’s file access answered with nonsense.";
 const SILENT: &str = "The server took too long to answer.";
+const STOPPED: &str = "It is no longer wanted.";
 const UNSURE: &str = "The connection was lost at the last step, so it may or may not have been saved.";
 
 const INIT: u8 = 1;
@@ -198,8 +199,26 @@ struct Session {
     /// By when the whole of what is being done has to be done.
     deadline: Instant,
     broken: bool,
-    /// The files read over this session, as they were then.
-    seen: HashMap<String, Seen>,
+    /// The files read from this server, as they were then.
+    seen: Arc<Mutex<HashMap<String, Seen>>>,
+    /// Set when what is being read is no longer wanted.
+    stop: Arc<AtomicBool>,
+}
+
+enum Raw {
+    Answer(FileRead),
+    /// With what was known of the file when it was opened.
+    Bytes(Vec<u8>, Attributes),
+}
+
+/// What a look at a file came to.
+#[derive(Debug, PartialEq)]
+enum Looked {
+    /// As the interface has it.
+    Same,
+    Read(FileRead),
+    /// A picture, whose bytes are still to be fetched.
+    Picture,
 }
 
 /// A file as it was when it was last read. `version` is none where no text came of it.
@@ -232,7 +251,7 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false, seen: HashMap::new() };
+        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false, seen: Arc::default(), stop: Arc::default() };
         session.put(INIT, &Body::default().number(3).0)?;
         let (kind, data) = session.answer()?;
         if kind != VERSION {
@@ -354,6 +373,10 @@ impl Session {
         let mut again = VecDeque::new();
         let mut under_way = HashMap::new();
         loop {
+            // What is on its way would be taken for the answers to the next request.
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(self.broke(STOPPED));
+            }
             while under_way.len() < WINDOW {
                 let (from, length) = match again.pop_front() {
                     Some(gap) => gap,
@@ -455,31 +478,112 @@ impl Session {
         Ok(found)
     }
 
-    /// Reads the file unless it looks as it did when `known` was read from it, which is then None.
+    /// Reads the file unless it looks as it did when `known` was read from it.
     /// Another version of the same size, written within the same second, looks the same: saving
     /// compares the contents and finds it.
-    fn read_again(&mut self, path: &str, head: bool, known: Option<&str>) -> Result<Option<FileRead>> {
-        if let Some(seen) = self.seen.get(path) {
-            let (of, version) = (seen.of, seen.version.clone());
+    fn read_again(&mut self, path: &str, head: bool, known: Option<&str>) -> Result<Looked> {
+        let seen = guard(&self.seen).get(path).map(|seen| (seen.of, seen.version.clone()));
+        if let Some((of, version)) = seen {
             if (version.is_none() || version.as_deref() == known) && self.attributes(STAT, path.as_bytes())? == of {
-                return Ok(version.is_none().then(|| FileRead::Binary { size: of.size.unwrap_or(0) as f64 }));
+                return Ok(match version {
+                    Some(_) => Looked::Same,
+                    None => Looked::Read(FileRead::Binary { size: of.size.unwrap_or(0) as f64 }),
+                });
             }
         }
-        self.read(path, head).map(Some)
+        self.look(path, head)
     }
 
-    fn read(&mut self, path: &str, head: bool) -> Result<FileRead> {
-        self.seen.remove(path);
+    /// Opens a file to read it, and says what is known of it. None for what isn't a file.
+    fn opened(&mut self, path: &str) -> Result<Option<(Vec<u8>, Attributes)>> {
         // Looked at before it is opened, as opening a pipe or a device can do something.
         if !path.starts_with('/') || !self.attributes(STAT, path.as_bytes())?.is_file() {
-            return Ok(FileRead::Special);
+            return Ok(None);
         }
         let handle = self.open_file(path, FOR_READING, None)?;
         let of = self.attributes(FSTAT, &handle)?;
+        Ok(Some((handle, of)))
+    }
+
+    /// The bytes of a file as they are, at most one more than `most`, which tells that there is more.
+    /// `start` looks at the first of them and at the size that was said, and may answer without the rest.
+    fn raw(&mut self, path: &str, most: usize, start: impl FnOnce(&[u8], u64) -> Option<FileRead>) -> Result<Raw> {
+        let Some((handle, of)) = self.opened(path)? else { return Ok(Raw::Answer(FileRead::Special)) };
+        let first = self.contents(&handle, CHUNK)?;
+        if let Some(answer) = start(&first, of.size.unwrap_or(0)) {
+            self.close(&handle)?;
+            return Ok(Raw::Answer(answer));
+        }
+        let bytes = self.contents(&handle, most + 1)?;
+        self.close(&handle)?;
+        Ok(Raw::Bytes(bytes, of))
+    }
+
+    /// The picture that the file is by its first bytes, within the limits of one on this computer.
+    fn picture(&mut self, path: &str) -> Result<FileRead> {
+        guard(&self.seen).remove(path);
+        let raw = self.raw(path, files::PICTURE as usize, |first, size| match files::picture_kind(first) {
+            None => Some(FileRead::Binary { size: size as f64 }),
+            // What the start already rules out isn't fetched.
+            Some(mime) => Some(files::picture(mime, first, size)).filter(|read| matches!(read, FileRead::Refused { .. })),
+        })?;
+        let (bytes, of) = match raw {
+            Raw::Answer(answer) => return Ok(answer),
+            Raw::Bytes(bytes, of) => (bytes, of),
+        };
+        let size = of.size.unwrap_or(0).max(bytes.len() as u64);
+        // It may be another by now.
+        let Some(mime) = files::picture_kind(&bytes) else { return Ok(FileRead::Binary { size: size as f64 }) };
+        let read = files::picture(mime, &bytes, size);
+        if let FileRead::Picture { version, .. } = &read {
+            if of.size.is_some() && of.changed.is_some() {
+                guard(&self.seen).insert(path.into(), Seen { of, version: Some(version.clone()) });
+            }
+        }
+        Ok(read)
+    }
+
+    /// The bytes of a file that was looked at and found to be a PDF.
+    fn pdf(&mut self, path: &str) -> Result<std::result::Result<Vec<u8>, String>> {
+        let raw = self.raw(path, files::PDF as usize, |_, size| (size > files::PDF).then(|| files::pdf_of(size, String::new())))?;
+        Ok(match raw {
+            Raw::Answer(FileRead::Refused { reason }) => Err(reason),
+            Raw::Answer(_) => Err("This isn’t a file.".into()),
+            Raw::Bytes(bytes, _) if bytes.len() as u64 > files::PDF => Err(files::TOO_LARGE_PDF.into()),
+            Raw::Bytes(bytes, _) => Ok(bytes),
+        })
+    }
+
+    /// A picture that a document names, which may be an SVG, and that is text.
+    fn beside(&mut self, path: &str) -> Result<FileRead> {
+        if path.to_ascii_lowercase().ends_with(".svg") {
+            if let Looked::Read(read) = self.look(path, false)? {
+                return Ok(read);
+            }
+        }
+        self.picture(path)
+    }
+
+    fn look(&mut self, path: &str, head: bool) -> Result<Looked> {
+        guard(&self.seen).remove(path);
+        let Some((handle, of)) = self.opened(path)? else { return Ok(Looked::Read(FileRead::Special)) };
         let size = of.size.unwrap_or(0);
+        let first = self.contents(&handle, 32)?;
+        if files::picture_kind(&first).is_some() {
+            self.close(&handle)?;
+            return Ok(Looked::Picture);
+        }
+        if files::is_pdf(std::path::Path::new(path), &first) {
+            self.close(&handle)?;
+            let version = format!("{size}-{}", of.changed.unwrap_or(0));
+            if of.size.is_some() && of.changed.is_some() {
+                guard(&self.seen).insert(path.into(), Seen { of, version: Some(version.clone()) });
+            }
+            return Ok(Looked::Read(files::pdf_of(size, version)));
+        }
         if size > files::WHOLE && !head {
             self.close(&handle)?;
-            return Ok(FileRead::Large { size: size as f64 });
+            return Ok(Looked::Read(FileRead::Large { size: size as f64 }));
         }
         let most = if head { files::HEAD } else { files::WHOLE } as usize;
         // One more than wanted tells whether there is more, whatever size was said.
@@ -487,7 +591,7 @@ impl Session {
         self.close(&handle)?;
         let cut = bytes.len() > most;
         if cut && !head {
-            return Ok(FileRead::Large { size: size.max(bytes.len() as u64) as f64 });
+            return Ok(Looked::Read(FileRead::Large { size: size.max(bytes.len() as u64) as f64 }));
         }
         bytes.truncate(most);
         let version = files::version_of(&bytes);
@@ -495,9 +599,9 @@ impl Session {
         let known = of.size.is_some() && of.changed.is_some();
         let Some((text, encoding, lossy)) = files::decode(bytes, cut) else {
             if known {
-                self.seen.insert(path.into(), Seen { of, version: None });
+                guard(&self.seen).insert(path.into(), Seen { of, version: None });
             }
-            return Ok(FileRead::Binary { size: size as f64 });
+            return Ok(Looked::Read(FileRead::Binary { size: size as f64 }));
         };
         let locked = if cut {
             Some("Only the first 1 MB is shown")
@@ -509,9 +613,9 @@ impl Session {
             None
         };
         if known {
-            self.seen.insert(path.into(), Seen { of, version: Some(version.clone()) });
+            guard(&self.seen).insert(path.into(), Seen { of, version: Some(version.clone()) });
         }
-        Ok(FileRead::Text { text, encoding, version, cut, locked: locked.map(str::to_string) })
+        Ok(Looked::Read(FileRead::Text { text, encoding, version, cut, locked: locked.map(str::to_string) }))
     }
 
     /// Opening it for writing, without emptying it, is the only way to ask.
@@ -590,7 +694,7 @@ impl Session {
     /// and never over another version without being told to.
     fn write(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
         // Whatever comes of it, the next look reads the file.
-        self.seen.remove(path);
+        guard(&self.seen).remove(path);
         let target = self.target(path)?;
         let old = match self.attributes(STAT, target.as_bytes()) {
             Ok(found) if !found.is_file() => return Ok(FileSave::Failed { reason: "It isn’t a file any more.".into() }),
@@ -722,7 +826,7 @@ fn whole(home: Option<&str>, folder: Option<&str>, path: &str) -> Option<String>
 
 /// The folder of the one shell on this connection, read from /proc by a channel beside it. With more
 /// than one, or another program that stands for another place in front of it, none is known.
-const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; n=0; for d in /proc/[0-9]*; do s=$(cat $d/stat) || continue; set -- ${s##*") "}; [ "$2" = "$PPID" ] && [ "$5" != 0 ] && { n=$((n+1)); t=$6; }; done; echo "@rh $n"; [ $n = 1 ] || exit 0; cat /proc/$t/comm; readlink /proc/$t/cwd'"#;
+pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { n++; t = \$6 } END { print n + 0, t + 0 }"); echo "@rh $1"; [ "$1" = 1 ] || exit 0; cat /proc/$2/comm; readlink /proc/$2/cwd'"#;
 
 /// Programs whose output names files of another machine or a container.
 const ELSEWHERE: [&str; 8] = ["ssh", "mosh-client", "docker", "podman", "kubectl", "machinectl", "lxc", "chroot"];
@@ -754,16 +858,55 @@ fn place(output: &str) -> Place {
     if folder.starts_with('/') && !folder.ends_with(" (deleted)") { Place::Folder(folder) } else { Place::Unknown }
 }
 
+/// The same as a folder alone, where it is certain.
+pub(crate) fn folder_of_shell(output: &str) -> Option<String> {
+    match place(output) {
+        Place::Folder(folder) => Some(folder),
+        _ => None,
+    }
+}
+
 /// One server's session, opened when first needed and kept while its connection is.
 struct Kept {
     connection: Arc<Connection>,
     session: Mutex<Option<Session>>,
+    /// A second one for pictures, so that a save never waits behind one.
+    aside: Mutex<Option<Session>>,
+    seen: Arc<Mutex<HashMap<String, Seen>>>,
 }
 
 impl Kept {
     /// Does something over the session, on a new one if the last one broke.
     fn with<T>(&self, run: impl FnOnce(&mut Session) -> Result<T>) -> std::result::Result<T, String> {
         let mut held = guard(&self.session);
+        self.open(&mut held)?;
+        Self::run(&mut held, run)
+    }
+
+    /// Reads something large, one at a time, until `stop` is set.
+    fn fetch<T>(&self, stop: &Arc<AtomicBool>, run: impl FnOnce(&mut Session) -> Result<T>) -> std::result::Result<T, String> {
+        let mut held = guard(&self.aside);
+        if stop.load(Ordering::Relaxed) {
+            return Err(STOPPED.into());
+        }
+        // A server may allow one session only, and then the picture goes over that one.
+        if self.open(&mut held).is_err() {
+            held = guard(&self.session);
+            self.open(&mut held)?;
+        }
+        let read = Self::run(&mut held, |session| {
+            session.stop = stop.clone();
+            let read = run(session);
+            session.stop = Arc::default();
+            read
+        });
+        match read {
+            Err(_) if !self.connection.alive() => Err(CLOSED.into()),
+            read => read,
+        }
+    }
+
+    fn open(&self, held: &mut Option<Session>) -> std::result::Result<(), String> {
         if held.as_mut().is_some_and(|session| session.broken || !matches!(session.child.try_wait(), Ok(None))) {
             *held = None;
         }
@@ -773,7 +916,14 @@ impl Kept {
                 Error::Broken(why) if why != SILENT && self.connection.alive() => NO_SFTP.to_string(),
                 error => error.words(),
             })?);
+            if let Some(session) = held {
+                session.seen = self.seen.clone();
+            }
         }
+        Ok(())
+    }
+
+    fn run<T>(held: &mut Option<Session>, run: impl FnOnce(&mut Session) -> Result<T>) -> std::result::Result<T, String> {
         let session = held.as_mut().ok_or(CLOSED)?;
         session.deadline = Instant::now() + WHOLE_TIME;
         let done = run(session);
@@ -784,16 +934,29 @@ impl Kept {
     }
 }
 
+/// Errors that say something of the file are answers, and the rest are failures.
+fn answered(read: Result<FileRead>) -> Result<FileRead> {
+    match read {
+        Err(Error::Refused(NOT_THERE)) => Ok(FileRead::Missing),
+        Err(Error::Refused(code)) => Ok(FileRead::Refused { reason: if code == DENIED { "You don’t have permission to read it.".into() } else { Error::Refused(code).words() } }),
+        read => read,
+    }
+}
+
 #[derive(Default)]
-pub struct ServerFiles(Mutex<HashMap<String, Arc<Kept>>>);
+pub struct ServerFiles {
+    kept: Mutex<HashMap<String, Arc<Kept>>>,
+    /// Set to give up on the pictures an open file waits for, by the file.
+    wanted: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
 
 impl ServerFiles {
     fn of(&self, shares: &Shares, machine: &str) -> std::result::Result<Arc<Kept>, String> {
-        if let Some(kept) = guard(&self.0).get(machine) {
+        if let Some(kept) = guard(&self.kept).get(machine) {
             return Ok(kept.clone());
         }
         let connection = shares.find(machine)?;
-        let kept = guard(&self.0).entry(machine.into()).or_insert_with(|| Arc::new(Kept { connection, session: Mutex::default() })).clone();
+        let kept = guard(&self.kept).entry(machine.into()).or_insert_with(|| Arc::new(Kept { connection, session: Mutex::default(), aside: Mutex::default(), seen: Arc::default() })).clone();
         Ok(kept)
     }
 }
@@ -804,7 +967,7 @@ impl ServerFiles {
 pub async fn keep_server_files(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machines: Vec<String>, terminals: Vec<String>) -> std::result::Result<(), String> {
     let kept: Vec<_> = machines.iter().filter_map(|machine| files.of(&shares, machine).ok()).collect();
     let dropped: Vec<_> = {
-        let mut held = guard(&files.0);
+        let mut held = guard(&files.kept);
         let gone: Vec<String> = held.keys().filter(|machine| !machines.contains(machine) && !terminals.contains(machine)).cloned().collect();
         gone.iter().filter_map(|machine| held.remove(machine)).collect()
     };
@@ -839,18 +1002,49 @@ pub async fn find_server_files(shares: State<'_, Shares>, files: State<'_, Serve
     .await
 }
 
+/// Nothing when the file looks as `known` was read from it. `owner` is the open file that asks.
 #[tauri::command]
-pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, head: bool, known: Option<String>) -> std::result::Result<Option<FileRead>, String> {
+#[allow(clippy::too_many_arguments)]
+pub async fn read_server_file(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, head: bool, known: Option<String>, owner: String) -> std::result::Result<Option<FileRead>, String> {
     let kept = files.of(&shares, &machine)?;
+    let stop = guard(&files.wanted).entry(owner).or_default().clone();
     blocking(move || {
-        // Errors that say something of the file are answers, and the rest are failures.
-        kept.with(|session| match session.read_again(&path, head, known.as_deref()) {
-            Err(Error::Refused(NOT_THERE)) => Ok(Some(FileRead::Missing)),
-            Err(Error::Refused(code)) => Ok(Some(FileRead::Refused { reason: if code == DENIED { "You don’t have permission to read it.".into() } else { Error::Refused(code).words() } })),
-            read => read,
+        let looked = kept.with(|session| match session.read_again(&path, head, known.as_deref()) {
+            Err(error) => answered(Err(error)).map(Looked::Read),
+            looked => looked,
+        })?;
+        Ok(match looked {
+            Looked::Same => None,
+            Looked::Read(read) => Some(read),
+            Looked::Picture => Some(kept.fetch(&stop, |session| answered(session.picture(&path)))?),
         })
     })
     .await
+}
+
+/// A picture that the open file `owner` names, from its own server.
+#[tauri::command]
+pub async fn read_server_picture(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, owner: String) -> std::result::Result<FileRead, String> {
+    let kept = files.of(&shares, &machine)?;
+    let stop = guard(&files.wanted).entry(owner).or_default().clone();
+    blocking(move || kept.fetch(&stop, |session| answered(session.beside(&path)))).await
+}
+
+/// The bytes of a PDF that the open file `owner` shows, from its own server.
+#[tauri::command]
+pub async fn read_server_pdf(shares: State<'_, Shares>, files: State<'_, ServerFiles>, machine: String, path: String, owner: String) -> std::result::Result<tauri::ipc::Response, String> {
+    let kept = files.of(&shares, &machine)?;
+    let stop = guard(&files.wanted).entry(owner).or_default().clone();
+    let bytes = blocking(move || kept.fetch(&stop, |session| session.pdf(&path))).await??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The file was closed, so what it still waits for is left.
+#[tauri::command]
+pub fn stop_server_reads(files: State<'_, ServerFiles>, owner: String) {
+    if let Some(stop) = guard(&files.wanted).remove(&owner) {
+        stop.store(true, Ordering::Relaxed);
+    }
 }
 
 #[tauri::command]
@@ -887,6 +1081,16 @@ mod tests {
     fn served() -> Option<Session> {
         let server = ["/usr/lib/ssh/sftp-server", "/usr/lib/openssh/sftp-server", "/usr/libexec/openssh/sftp-server"].into_iter().find(|path| Path::new(path).exists())?;
         Some(Session::open(Command::new(server), ANSWER).unwrap())
+    }
+
+    impl Session {
+        fn read(&mut self, path: &str, head: bool) -> Result<FileRead> {
+            match self.look(path, head)? {
+                Looked::Read(read) => Ok(read),
+                Looked::Picture => self.picture(path),
+                Looked::Same => unreachable!(),
+            }
+        }
     }
 
     fn text(read: FileRead) -> (String, String) {
@@ -936,24 +1140,24 @@ mod tests {
         let file = folder.path().join("a");
         let path = file.display().to_string();
         fs::write(&file, "one").unwrap();
-        let (_, version) = text(session.read_again(&path, false, None).unwrap().unwrap());
-        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(None));
+        let (_, version) = text(read_of(session.read_again(&path, false, None)));
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(Looked::Same));
         // The interface holds something else, or nothing.
-        assert!(session.read_again(&path, false, None).unwrap().is_some());
+        assert!(matches!(session.read_again(&path, false, None), Ok(Looked::Read(_))));
         // Made read-only, which leaves size and time as they were.
         fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
-        assert!(matches!(session.read_again(&path, false, Some(&version)), Ok(Some(FileRead::Text { locked: Some(_), .. }))));
+        assert!(matches!(session.read_again(&path, false, Some(&version)), Ok(Looked::Read(FileRead::Text { locked: Some(_), .. }))));
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
         session.read_again(&path, false, None).unwrap();
         // Another version of the same size and time.
         let time = fs::metadata(&file).unwrap().modified().unwrap();
         fs::write(&file, "two").unwrap();
         fs::File::options().write(true).open(&file).unwrap().set_modified(time).unwrap();
-        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(None));
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(Looked::Same));
         assert_eq!(session.write(&path, b"mine", Some(&version), false), Ok(FileSave::Changed));
-        assert_eq!(text(session.read_again(&path, false, Some(&version)).unwrap().unwrap()).0, "two");
+        assert_eq!(text(read_of(session.read_again(&path, false, Some(&version)))).0, "two");
         fs::write(&file, "three").unwrap();
-        assert!(session.read_again(&path, false, Some(&version)).unwrap().is_some());
+        assert!(matches!(session.read_again(&path, false, Some(&version)), Ok(Looked::Read(_))));
         fs::remove_file(&file).unwrap();
         assert_eq!(session.read_again(&path, false, Some(&version)), Err(Error::Refused(NOT_THERE)));
     }
@@ -974,6 +1178,98 @@ mod tests {
         assert!(matches!(session.write(&path, b"newer", None, false), Ok(FileSave::Failed { .. })));
         assert_eq!(fs::read_to_string(&file).unwrap(), "new");
         assert!(!session.broken);
+    }
+
+    fn read_of(looked: Result<Looked>) -> FileRead {
+        match looked {
+            Ok(Looked::Read(read)) => read,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn png(width: u32, height: u32, length: usize) -> Vec<u8> {
+        let mut bytes = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &width.to_be_bytes(), &height.to_be_bytes()].concat();
+        bytes.resize(length, 0);
+        bytes
+    }
+
+    #[test]
+    fn a_pdf_is_known_by_its_start_or_its_name_and_held_to_the_limit() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a");
+        let path = file.display().to_string();
+        fs::write(&file, b"%PDF-1.7\n").unwrap();
+        let Ok(Looked::Read(FileRead::Pdf { version, .. })) = session.look(&path, false) else { panic!() };
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(Looked::Same));
+        assert_eq!(session.pdf(&path), Ok(Ok(b"%PDF-1.7\n".to_vec())));
+        fs::File::options().write(true).open(&file).unwrap().set_len(files::PDF + 1).unwrap();
+        assert!(matches!(session.look(&path, false), Ok(Looked::Read(FileRead::Refused { .. }))));
+        assert_eq!(session.pdf(&path), Ok(Err(files::TOO_LARGE_PDF.into())));
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_bytes_and_held_to_the_limits() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.png");
+        let path = file.display().to_string();
+        fs::write(&file, png(4, 3, 100_000)).unwrap();
+        assert_eq!(session.look(&path, false), Ok(Looked::Picture));
+        let FileRead::Picture { mime, size, version, .. } = session.picture(&path).unwrap() else { panic!() };
+        assert_eq!((mime.as_str(), size), ("image/png", 100_000.0));
+        assert_eq!(session.read_again(&path, false, Some(&version)), Ok(Looked::Same));
+        assert_eq!(session.read_again(&path, false, None), Ok(Looked::Picture));
+        // Too many pixels, and too many bytes, which is told from the start alone.
+        fs::write(&file, png(100_000, 100_000, 64)).unwrap();
+        assert!(matches!(session.picture(&path), Ok(FileRead::Refused { .. })));
+        fs::write(&file, png(4, 3, 64)).unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_len(files::PICTURE + 1).unwrap();
+        assert!(matches!(session.picture(&path), Ok(FileRead::Refused { .. })));
+        // An SVG is text.
+        let drawing = folder.path().join("b.SVG");
+        fs::write(&drawing, "<svg xmlns=\"http://www.w3.org/2000/svg\"/>").unwrap();
+        assert!(matches!(session.beside(&drawing.display().to_string()), Ok(FileRead::Text { .. })));
+        // A name that says picture, with something else inside.
+        fs::write(&file, "not a picture").unwrap();
+        assert!(matches!(session.read(&path, false), Ok(FileRead::Text { .. })));
+        assert!(matches!(session.picture(&path), Ok(FileRead::Binary { .. })));
+        fs::write(&file, png(4, 3, 200_000)).unwrap();
+        session.stop.store(true, Ordering::Relaxed);
+        assert_eq!(session.picture(&path), Err(Error::Broken(STOPPED)));
+        assert!(session.broken);
+    }
+
+    #[test]
+    fn a_server_that_lies_about_a_picture_s_size_is_believed_no_further() {
+        // It says 8 bytes, and then sends a PNG for as long as it is asked.
+        let script = r#"
+import struct, sys
+def get(n):
+    data = sys.stdin.buffer.read(n)
+    if len(data) < n: sys.exit()
+    return data
+def send(kind, body):
+    sys.stdout.buffer.write(struct.pack(">IB", len(body) + 1, kind) + body); sys.stdout.buffer.flush()
+while True:
+    length, kind = struct.unpack(">IB", get(5)); body = get(length - 1); id = body[:4]
+    if kind == 1: send(2, struct.pack(">I", 3))
+    elif kind in (17, 8): send(105, id + struct.pack(">IQIII", 13, 8, 0o100644, 1, 1))
+    elif kind == 3: send(102, id + struct.pack(">I", 1) + b"h")
+    elif kind == 4: send(101, id + struct.pack(">III", 0, 0, 0))
+    elif kind == 5:
+        at, wanted = struct.unpack(">QI", body[-12:])
+        head = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + struct.pack(">II", 4, 3)
+        data = (head + bytes(wanted))[:wanted] if at == 0 else bytes(wanted)
+        send(103, id + struct.pack(">I", len(data)) + data)
+"#;
+        if Command::new("python3").arg("-V").stdout(Stdio::null()).status().is_err() {
+            return;
+        }
+        let mut command = Command::new("python3");
+        command.args(["-c", script]);
+        let mut session = Session::open(command, ANSWER).unwrap();
+        assert!(matches!(session.picture("/a.png"), Ok(FileRead::Refused { .. })));
     }
 
     #[test]

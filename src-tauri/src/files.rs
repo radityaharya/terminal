@@ -23,8 +23,10 @@ pub(crate) const WHOLE: u64 = 10 * 1024 * 1024;
 /// How much of such a file.
 pub(crate) const HEAD: u64 = 1024 * 1024;
 /// Larger pictures aren't shown, by their bytes on disk or once unpacked.
-const PICTURE: u64 = 32 * 1024 * 1024;
+pub(crate) const PICTURE: u64 = 32 * 1024 * 1024;
 const PIXELS: u64 = 100_000_000;
+/// A PDF is held whole in memory while it is shown.
+pub(crate) const PDF: u64 = 200 * 1024 * 1024;
 /// The same for one that comes from the network.
 const FETCHED: usize = 10 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -43,7 +45,9 @@ pub enum FileRead {
     Text { text: String, encoding: Encoding, version: String, cut: bool, locked: Option<String> },
     Large { size: f64 },
     /// `data` is Base64.
-    Picture { mime: String, data: String, size: f64 },
+    Picture { mime: String, data: String, size: f64, version: String },
+    /// Its bytes are asked for apart. `version` changes when the file does.
+    Pdf { size: f64, version: String },
     Binary { size: f64 },
     Missing,
     /// A folder, a pipe or a device.
@@ -120,13 +124,18 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
     }
     // It may be a pipe by now, which would wait for a writer.
     let file = File::options().read(true).custom_flags(OFlag::O_NONBLOCK.bits()).open(path)?;
-    let size = file.metadata()?.len();
+    let meta = file.metadata()?;
+    let size = meta.len();
     let mut file = file;
     let mut first = Vec::new();
     (&mut file).take(32).read_to_end(&mut first)?;
     if let Some(mime) = picture_kind(&first) {
         file.take(PICTURE).read_to_end(&mut first)?;
         return Ok(picture(mime, &first, size.max(first.len() as u64)));
+    }
+    // By its name too, so that a damaged one is called that and not shown as text.
+    if is_pdf(path, &first) {
+        return Ok(pdf_of(size, format!("{size}-{}-{}", meta.mtime(), meta.mtime_nsec())));
     }
     let file = io::Cursor::new(first).chain(file);
     if size > WHOLE && !head {
@@ -159,7 +168,32 @@ fn contents(path: &Path, head: bool) -> io::Result<FileRead> {
     })
 }
 
-fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) const TOO_LARGE_PDF: &str = "It is a PDF of more than 200 MB.";
+
+pub(crate) fn is_pdf(path: &Path, first: &[u8]) -> bool {
+    first.starts_with(b"%PDF-") || path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+}
+
+pub(crate) fn pdf_of(size: u64, version: String) -> FileRead {
+    if size > PDF { FileRead::Refused { reason: TOO_LARGE_PDF.into() } } else { FileRead::Pdf { size: size as f64, version } }
+}
+
+/// The bytes of a file that `read` called a PDF.
+pub fn pdf(path: &Path) -> Result<Vec<u8>, String> {
+    let failed = |error: io::Error| error.to_string();
+    if !path.is_absolute() || !fs::metadata(path).map_err(failed)?.is_file() {
+        return Err("This isn’t a file.".into());
+    }
+    let file = File::options().read(true).custom_flags(OFlag::O_NONBLOCK.bits()).open(path).map_err(failed)?;
+    let mut bytes = Vec::new();
+    file.take(PDF + 1).read_to_end(&mut bytes).map_err(failed)?;
+    if bytes.len() as u64 > PDF {
+        return Err(TOO_LARGE_PDF.into());
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn picture_kind(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
@@ -202,7 +236,7 @@ fn dimensions(mime: &str, bytes: &[u8]) -> Option<(u64, u64)> {
     }
 }
 
-fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
+pub(crate) fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     let refused = |reason: &str| FileRead::Refused { reason: reason.into() };
     if size > PICTURE {
         return refused("It is a picture of more than 32 MB.");
@@ -210,7 +244,7 @@ fn picture(mime: &str, bytes: &[u8], size: u64) -> FileRead {
     if dimensions(mime, bytes).is_some_and(|(width, height)| width.saturating_mul(height) > PIXELS) {
         return refused("It is a picture of more than 100 million pixels.");
     }
-    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64 }
+    FileRead::Picture { mime: mime.into(), data: BASE64_STANDARD.encode(bytes), size: size as f64, version: version_of(bytes) }
 }
 
 /// A picture from the web, which is only asked for after a click.
@@ -456,6 +490,18 @@ mod tests {
         assert_eq!(dimensions("image/jpeg", &jpeg), Some((40, 30)));
         assert!(matches!(read_bytes(&jpeg), FileRead::Picture { mime, .. } if mime == "image/jpeg"));
         assert_eq!(text(read_bytes(b"GIF is a format")).0, "GIF is a format");
+    }
+
+    #[test]
+    fn a_pdf_is_known_by_its_start_or_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes, is) in [("a", &b"%PDF-1.7\n"[..], true), ("b.PDF", b"broken", true), ("c.txt", b"about %PDF-", false)] {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(matches!(read(&path, false), FileRead::Pdf { .. }), is, "{name}");
+            assert_eq!(pdf(&path).unwrap(), bytes);
+        }
+        assert!(pdf(dir.path()).is_err());
     }
 
     #[test]

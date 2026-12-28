@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { Import, PanelsRightBottom, Plus, Search } from "lucide-react"
+import { FileSearch, Import, PanelsRightBottom, Plus, Search } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
@@ -61,6 +61,16 @@ export function Switcher() {
     const list: Item[] = [
       { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) },
     ]
+    if (tabs.length > 0)
+      list.push({
+        id: "file",
+        group: "New",
+        label: ACTIONS.findFile.label,
+        icon: <FileSearch className="size-4" />,
+        keys: keysOf("findFile", settings)[0],
+        hint: "Enter lists the files here",
+        run: () => control.openFileList(),
+      })
     if (tabbyFound && settings.profiles.length === 0)
       list.push({
         id: "import",
@@ -149,7 +159,7 @@ export function Switcher() {
 
 /** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
 function leaveFor(control: Control, id: ActionId) {
-  if (id === "openSettings" || id === "openSwitcher") return
+  if (id === "openSettings" || id === "openSwitcher" || id === "findFile") return
   // At once, as in `runInView`.
   flushSync(() => ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id) ? control.closeSearch() : control.showTerminal()))
 }
@@ -167,6 +177,7 @@ const ALSO: Partial<Record<ActionId, string>> = {
   toggleDocker: "containers",
   togglePin: "keep stay server follow",
   openSettings: "preferences options configuration",
+  findFile: "find search path edit",
   editTheme: "colors colours",
   zoomIn: "bigger larger font size",
   zoomOut: "smaller font size",
@@ -289,7 +300,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       queueMicrotask(() => {
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
-        if ((chosen.current && view.type !== "settings") || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
+        if ((chosen.current && view.type !== "settings") || field?.isConnected || view.type === "switcher" || view.type === "commands" || view.type === "files" || question || activeTab !== tab) return
         // What opened in the meantime, such as find, keeps it.
         const now = document.activeElement
         if (now && now !== document.body && !now.closest(".terminal-host")) return

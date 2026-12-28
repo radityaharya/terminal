@@ -4,6 +4,7 @@ mod config;
 mod desktop;
 mod docker;
 mod files;
+mod listing;
 mod launch;
 mod marks;
 mod monitor;
@@ -345,6 +346,11 @@ fn read_file(path: PathBuf, head: bool) -> files::FileRead {
     files::read(&path, head)
 }
 
+#[tauri::command(async)]
+fn read_pdf(path: PathBuf) -> Result<tauri::ipc::Response, String> {
+    files::pdf(&path).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 async fn fetch_picture(url: String) -> files::FileRead {
     files::fetch(&url).await
@@ -529,6 +535,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
     app.manage(sftp::ServerFiles::default());
+    app.manage(listing::Listings::default());
     let saved = Arc::new(Saved::new(store));
     app.manage(sync::commands::start(app.handle(), saved.clone()));
     app.manage(App {
@@ -638,7 +645,12 @@ fn main() {
             sftp::keep_server_files,
             sftp::find_server_files,
             sftp::read_server_file,
+            sftp::read_server_pdf,
             sftp::write_server_file,
+            sftp::stop_server_reads,
+            sftp::read_server_picture,
+            listing::list_files,
+            listing::stop_listing,
             monitor::details::process_details,
             zellij::zellij_state,
             zellij::zellij_act,
@@ -666,6 +678,7 @@ fn main() {
             desktop::double_click_time,
             find_files,
             read_file,
+            read_pdf,
             write_file,
             fetch_picture,
             theme::import_theme,

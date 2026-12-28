@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import type {
+  Listed,
   AgentEvent,
   BucketKey,
   ChatEvent,
@@ -108,13 +109,22 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  readPdf(path: string): Promise<ArrayBuffer>
   /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
   writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** A picture from the web. */
   fetchPicture(url: string): Promise<FileRead>
   /** Which of these names are files on the server, from the folder its shell is in if that is certain. */
   findServerFiles(machine: string, paths: string[]): Promise<(string | null)[]>
-  readServerFile(machine: string, path: string, head: boolean, known: string | null): Promise<FileRead | null>
+  readServerFile(machine: string, path: string, head: boolean, known: string | null, owner: string): Promise<FileRead | null>
+  /** A picture that the open file `owner` names, from its server. */
+  readServerPicture(machine: string, path: string, owner: string): Promise<FileRead>
+  /** The files below a folder, told as they are found. Without a folder, that of the server's shell. */
+  listFiles(id: string, machine: string | null, folder: string | null, receive: (listed: Listed) => void): Promise<void>
+  stopListing(id: string): Promise<void>
+  readServerPdf(machine: string, path: string, owner: string): Promise<ArrayBuffer>
+  /** Leaves what the open file `owner` still waits for. */
+  stopServerReads(owner: string): Promise<void>
   writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Holds these servers' connections for their open files. Only `terminals` keep anything besides. */
   keepServerFiles(machines: string[], terminals: string[]): Promise<void>
@@ -206,10 +216,16 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  readPdf: (path) => invoke("read_pdf", { path }),
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   fetchPicture: (url) => invoke("fetch_picture", { url }),
   findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
-  readServerFile: (machine, path, head, known) => invoke("read_server_file", { machine, path, head, known }),
+  readServerFile: (machine, path, head, known, owner) => invoke("read_server_file", { machine, path, head, known, owner }),
+  readServerPicture: (machine, path, owner) => invoke("read_server_picture", { machine, path, owner }),
+  readServerPdf: (machine, path, owner) => invoke("read_server_pdf", { machine, path, owner }),
+  listFiles: (id, machine, folder, receive) => invoke("list_files", { id, machine, folder, events: new Channel<Listed>(receive) }),
+  stopListing: (id) => invoke("stop_listing", { id }),
+  stopServerReads: (owner) => invoke("stop_server_reads", { owner }),
   writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
   keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),
   doubleClickTime: () => invoke("double_click_time"),

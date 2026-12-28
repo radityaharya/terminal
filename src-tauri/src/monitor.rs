@@ -77,6 +77,19 @@ pub struct SystemSample {
     drives: Vec<DriveActivity>,
     cards: Vec<CardActivity>,
     processes: Vec<Process>,
+    /// What it averaged since the look before, when that was too long ago to say what happens now.
+    away: Option<Away>,
+}
+
+/// Percent of all cores, and bytes per second over all cards and all disks.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct Away {
+    seconds: f64,
+    cpu: f64,
+    network: f64,
+    disk: f64,
 }
 
 /// Bytes per second, and the percent of the time it had something to do.
@@ -123,6 +136,8 @@ pub struct Disk {
 #[ts(export, export_to = "bindings.ts")]
 pub struct Process {
     pid: i32,
+    /// The one that started it, or that took it over.
+    parent: i32,
     /// When it started, in ticks since boot. With the pid it names this process and no later one.
     #[ts(type = "number")]
     started: u64,
@@ -264,6 +279,13 @@ fn between(old: &Counters, new: &Counters, seconds: f64) -> Between {
     }
 }
 
+fn away(old: &Counters, new: &Counters, seconds: f64) -> Away {
+    let Between { cpu, drives, cards, .. } = between(old, new, seconds);
+    let network = cards.iter().map(|card| card.received + card.sent).sum();
+    let disk = drives.iter().map(|drive| drive.read + drive.written).sum();
+    Away { seconds, cpu, network, disk }
+}
+
 /// The first number of /proc/uptime.
 fn uptime(text: &str) -> Option<f64> {
     text.split(' ').next()?.parse().ok().filter(|time: &f64| time.is_finite() && *time >= 0.0)
@@ -358,9 +380,13 @@ fn count(page: u64) -> (Counters, Vec<Seen>) {
 
 fn sample(last: &mut Option<Counters>) -> SystemSample {
     let page = sysconf(SysconfVar::PAGE_SIZE).ok().flatten().unwrap_or(4096) as u64;
-    let before = match last.take().filter(|last| last.at.elapsed() < LONGEST) {
-        Some(before) => before,
-        None => count(page).0,
+    let (before, away) = match last.take() {
+        Some(before) if before.at.elapsed() < LONGEST => (before, None),
+        old => {
+            let before = count(page).0;
+            let away = old.map(|old| away(&old, &before, (before.at - old.at).as_secs_f64()));
+            (before, away)
+        }
     };
     sleep(SHORTEST.saturating_sub(before.at.elapsed()));
     let (now, seen) = count(page);
@@ -376,7 +402,7 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
             let used = used.saturating_sub(before.processes.get(&(pid, started)).copied().unwrap_or(0));
             let can_end = owner(pid) == Some(me) && !is_app(pid, parent, &name);
             let name = full_name(name, &fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default());
-            Process { pid, started, name, cpu: used as f64 / ticks * 100.0, memory, can_end }
+            Process { pid, parent, started, name, cpu: used as f64 / ticks * 100.0, memory, can_end }
         })
         .collect();
     let result = SystemSample {
@@ -399,6 +425,7 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
         drives,
         cards,
         processes,
+        away,
     };
     *last = Some(now);
     result

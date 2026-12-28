@@ -40,7 +40,7 @@ fn command(slow: bool, names: &[i32]) -> String {
         r#"exec 2>/dev/null; export LC_ALL=C; s() { echo "@rh $1"; }; "#,
         if slow { r#"k=$(uname -s); [ "$k" = Linux ] && [ -r /proc/stat ] || { s other; echo "$k"; exit; }; "# } else { "" },
         "cd /proc; ",
-        r#"s uptime; cat uptime loadavg; "#,
+        r#"s uptime; cat uptime loadavg sys/kernel/random/boot_id; "#,
         r#"s cpu; grep "^cpu" stat; "#,
         r#"s disk; cat diskstats; "#,
         r#"s network; cat net/dev; "#,
@@ -85,6 +85,8 @@ pub struct Reading {
     counters: Counters,
     /// The server's own clock, in seconds since it started, so a slow connection changes no rate.
     uptime: f64,
+    /// Another one after every start of the machine.
+    boot: String,
     load: Option<[f64; 3]>,
     cores: usize,
     memory: Space,
@@ -237,6 +239,7 @@ fn read(output: &[u8], old: Option<&Reading>, slow: bool, asked: &[i32]) -> Resu
             processes: processes.iter().map(|process| ((process.pid, process.started), process.ticks)).collect(),
         },
         uptime,
+        boot: lines("uptime").get(2).copied().unwrap_or_default().to_owned(),
         load: lines("uptime").get(1).and_then(|line| load(line)),
         cores: lines("cpu").len().saturating_sub(1).max(1),
         memory,
@@ -274,12 +277,12 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         // The reading's own shell and commands are gone by now.
         .filter(|process| process.pid != now.shell && process.parent != now.shell)
         .map(|process| {
-            let &Seen { pid, started, ticks, memory, .. } = process;
+            let &Seen { pid, parent, started, ticks, memory, .. } = process;
             let used = ticks.saturating_sub(old.processes.get(&(pid, started)).copied().unwrap_or(0));
             let can_end = pid > 1 && now.slow.user.is_some() && now.owners.get(&pid).copied() == now.slow.user && !connection.contains(&pid);
             let known = now.names.get(&(pid, started)).filter(|(short, _)| *short == process.name);
             let name = known.map_or(&process.name, |(_, whole)| whole).clone();
-            Process { pid, started, name, cpu: share(used), memory, can_end }
+            Process { pid, parent, started, name, cpu: share(used), memory, can_end }
         })
         .collect();
     SystemSample {
@@ -299,21 +302,27 @@ fn between(before: &Reading, now: &Reading) -> SystemSample {
         drives,
         cards,
         processes,
+        away: None,
     }
 }
 
 /// A sample since the reading before, which stays in `last` for the next. Blocks, and runs a
 /// command twice when there is no recent reading. `run` returns what the command printed.
 pub fn sample(last: &mut Option<Reading>, mut run: impl FnMut(&str) -> Result<Vec<u8>, String>) -> Result<SystemSample, String> {
-    let before = match last.take().filter(|last| last.counters.at.elapsed() < LONGEST) {
-        Some(before) => before,
-        None => read(&run(&command(true, &[]))?, None, true, &[])?,
+    let (before, away) = match last.take() {
+        Some(before) if before.counters.at.elapsed() < LONGEST => (before, None),
+        old => {
+            let before = read(&run(&command(true, &[]))?, None, true, &[])?;
+            let since = old.filter(|old| old.boot == before.boot && before.uptime > old.uptime);
+            let away = since.map(|old| super::away(&old.counters, &before.counters, before.uptime - old.uptime));
+            (before, away)
+        }
     };
     sleep(SHORTEST.saturating_sub(before.counters.at.elapsed()));
     let slow = before.slow.at.elapsed() >= SLOW;
     let names = before.unnamed();
     let now = read(&run(&command(slow, &names))?, Some(&before), slow, &names)?;
-    let result = between(&before, &now);
+    let result = SystemSample { away, ..between(&before, &now) };
     *last = Some(now);
     Ok(result)
 }
@@ -403,6 +412,25 @@ mod tests {
         let processes: Vec<_> = sample.processes.iter().map(|process| (process.pid, process.name.as_str(), process.cpu, process.can_end)).collect();
         assert_eq!(processes, [(1, "init", 0.0, false), (40, "sshd-session", 0.0, false), (60, "a-name-that-is-long", 15.0, true)]);
         assert_eq!((sample.processes[2].started, sample.processes[2].memory), (555, 3 * 4096));
+    }
+
+    #[test]
+    fn a_long_pause_gives_an_average_unless_the_machine_started_again() {
+        let look = |old: Option<Reading>, text: String| {
+            let mut last = old.map(|mut old| {
+                old.counters.at = old.counters.at.checked_sub(LONGEST).unwrap();
+                old
+            });
+            sample(&mut last, |_| Ok(text.clone().into_bytes())).unwrap().away
+        };
+        let booted = |text: String, boot: &str| text.replace("0.30 1/90 77\n", &format!("0.30 1/90 77\n{boot}\n"));
+        let old = || first(booted(BEFORE.into(), "a").as_bytes()).unwrap();
+        let later = booted(after().replace("102.00 5.0", "160.00 5.0"), "a");
+        let away = look(Some(old()), later.clone()).unwrap();
+        assert_eq!((away.seconds, away.cpu, away.network, away.disk), (60.0, 40.0, 10.0, 6144.0 / 60.0));
+        assert_eq!(look(Some(old()), later.replace("\na\n", "\nb\n")), None);
+        assert_eq!(look(Some(old()), booted(BEFORE.replace("100.00 5.0", "3.00 5.0"), "a")), None);
+        assert_eq!(look(None, later), None);
     }
 
     #[test]

@@ -17,6 +17,11 @@ efforts: { [key in string]: string }, favourites: Array<string>, };
 
 export type Appearance = "system" | "light" | "dark";
 
+/**
+ * Percent of all cores, and bytes per second over all cards and all disks.
+ */
+export type Away = { seconds: number, cpu: number, network: number, disk: number, };
+
 export type BucketKey = { fingerprint: string, name: string, 
 /**
  * Empty when the key isn't what its record says. Then it can't be saved.
@@ -158,7 +163,7 @@ path: string, kind: ChangeKind,
  */
 before: string | null, after: string | null, undo: boolean, };
 
-export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "picture", mime: string, data: string, size: number, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
+export type FileRead = { "type": "text", text: string, encoding: Encoding, version: string, cut: boolean, locked: string | null, } | { "type": "large", size: number, } | { "type": "picture", mime: string, data: string, size: number, version: string, } | { "type": "pdf", size: number, version: string, } | { "type": "binary", size: number, } | { "type": "missing" } | { "type": "special" } | { "type": "refused", reason: string, };
 
 export type FileSave = { "type": "saved", version: string, } | { "type": "changed" } | { "type": "gone" } | { "type": "inPlace", reason: string, } | { "type": "failed", reason: string, };
 
@@ -181,10 +186,14 @@ export type Jump = { "type": "profile", id: string, } | { "type": "address", hos
 
 export type LeftOver = { pid: number, command: string, };
 
+export type Limit = "names" | "time";
+
 /**
  * The line at a prompt that can select text.
  */
 export type Line = "none" | "empty" | "text" | "selected";
+
+export type Listed = { "type": "folder", folder: string, } | { "type": "files", names: Array<string>, } | { "type": "done", short: Limit | null, unread: boolean, } | { "type": "noFolder" } | { "type": "failed", reason: string, };
 
 export type LocalKey = { fingerprint: string, path: string, kind: string, encrypted: boolean, };
 
@@ -205,6 +214,10 @@ width: number, height: number, };
 export type Previous = { image: string, wanted: number | null, };
 
 export type Process = { pid: number, 
+/**
+ * The one that started it, or that took it over.
+ */
+parent: number, 
 /**
  * When it started, in ticks since boot. With the pid it names this process and no later one.
  */
@@ -495,7 +508,11 @@ memoryFree: number, swap: Space, disks: Array<Disk>,
 /**
  * Bytes per second, over all disks and all network cards.
  */
-diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, };
+diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, 
+/**
+ * What it averaged since the look before, when that was too long ago to say what happens now.
+ */
+away: Away | null, };
 
 export type TabLayout = "top" | "left";
 

@@ -1,6 +1,7 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
 import type {
+  Listed,
   ContainerUsage,
   Current,
   Direction,
@@ -166,6 +167,9 @@ export class Control {
   private readonly views = new Map<string, FileView>()
   /** What was last read of each open file, so that it shows at once when it comes back into view. */
   private readonly texts = new Map<string, Result<FileRead>>()
+  /** The bytes of the servers' PDFs that are open, with what they were read from. */
+  private readonly pdfs = new Map<string, { version: string; bytes: Promise<Result<ArrayBuffer>> }>()
+  private readonly loading = new Map<string, Promise<Result<FileRead>>>()
   /** The files that are open in an editor, with what they were on disk when last read or written. */
   private readonly drafts = new Map<string, Held>()
   private readonly fileSaves = new Map<string, Promise<Result>>()
@@ -472,8 +476,8 @@ export class Control {
   }
 
   /** Whether no file has unsaved changes, or the user saves them or lets them go. */
-  private async mayLose(panes: string[], only?: string): Promise<boolean> {
-    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && (only === undefined || file.id === only)) ?? [])
+  private async mayLose(panes: string[], which: (file: string) => boolean = () => true): Promise<boolean> {
+    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && which(file.id)) ?? [])
     if (unsaved.length === 0) return true
     const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
     const one = unsaved.length === 1
@@ -545,16 +549,68 @@ export class Control {
     const open = () => this.store.getState().panes[pane]?.files?.open ?? []
     if (!open().some(({ id }) => id === file)) return failed("notFound", "There is no such file.")
     if (open().length === 1) return this.closePane(pane)
-    if (!(await this.mayLose([pane], file))) return failed("refused", "The file was kept open.")
+    if (!(await this.mayLose([pane], (id) => id === file))) return failed("refused", "The file was kept open.")
     // The list may have changed while the question was open.
     const files = this.store.getState().panes[pane]?.files
     const at = open().findIndex(({ id }) => id === file)
     if (!files || at < 0) return done()
     const left = files.open.filter(({ id }) => id !== file)
-    this.texts.delete(file)
-    this.drafts.delete(file)
+    this.forget(files.open[at])
     this.showFiles(pane, { open: left, active: Math.min(files.active > at ? files.active - 1 : files.active, left.length - 1) })
     return done()
+  }
+
+  /** Closes every file of a pane but this one. */
+  async closeOtherFiles(pane: string, file: string): Promise<Result> {
+    const open = () => this.store.getState().panes[pane]?.files?.open ?? []
+    if (!open().some(({ id }) => id === file)) return failed("notFound", "There is no such file.")
+    // Only these are asked about, and only these close, whatever is opened meanwhile.
+    const others = new Set(open().flatMap(({ id }) => (id === file ? [] : [id])))
+    if (!(await this.mayLose([pane], (id) => others.has(id)))) return failed("refused", "The files were kept open.")
+    const closing = open().filter(({ id }) => others.has(id))
+    const left = open().filter(({ id }) => !others.has(id))
+    if (closing.length === 0 || left.length === 0) return done()
+    for (const ref of closing) this.forget(ref)
+    this.showFiles(pane, { open: left, active: Math.max(0, left.findIndex(({ id }) => id === file)) })
+    return done()
+  }
+
+  /**
+   * Gives a file a pane of its own, beside this one or in a new tab. It keeps its id, and with it
+   * its unsaved text, what can be undone and its place.
+   */
+  moveFile(pane: string, file: string, to: "split" | "tab"): Result<{ pane: string }> {
+    const tab = this.tabOf(pane)
+    const files = this.store.getState().panes[pane]?.files
+    const ref = files?.open.find(({ id }) => id === file)
+    if (!tab || !files || !ref) return failed("notFound", "There is no such file.")
+    const at = files.open.indexOf(ref)
+    const left = files.open.filter((other) => other !== ref)
+    if (left.length === 0 && (to === "split" || tab.root.type === "pane")) return done({ pane })
+    if (this.store.getState().finding === pane) this.closeFind()
+    const added = this.addFilePane({ open: [ref], active: 0 })
+    if (to === "split") this.putBeside(tab, pane, "row", added)
+    if (left.length > 0) this.showFiles(pane, { open: left, active: Math.min(files.active > at ? files.active - 1 : files.active, left.length - 1) })
+    if (to === "tab") {
+      const id = this.insertTab({ name: null, root: { type: "pane", id: added }, activePane: added })
+      this.events.emit({ type: "paneOpened", pane: added, tab: id })
+    }
+    if (left.length === 0) this.dropEmptied(pane)
+    this.focusPane(added)
+    this.scheduleSave()
+    return done({ pane: added })
+  }
+
+  /** A file pane whose only file has moved to another tab. */
+  private dropEmptied(pane: string) {
+    const tab = this.tabOf(pane)
+    const root = tab && removePane(tab.root, pane)
+    if (!tab || !root) return
+    // What it had is open elsewhere now, so none of it is let go.
+    this.patchPane(pane, { files: null })
+    this.releasePane(pane)
+    const activePane = tab.activePane === pane ? (heirOf(tab.root, pane) ?? paneIds(root)[0]) : tab.activePane
+    this.patchTab(tab.id, { root, activePane, maximized: null })
   }
 
   /** Brings one of a pane's files to the front, and the pane with it. */
@@ -579,7 +635,17 @@ export class Control {
     // A file that was shown in part goes on being shown that way.
     const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
     const writes = this.drafts.get(file)?.writes
-    const read = await this.readFrom(ref, part, before)
+    // A server's file that takes long is fetched once, however often it is looked at meanwhile.
+    const key = ref.server !== null && !before?.ok ? `${file} ${part} ${ref.machine}` : null
+    let reading = key === null ? undefined : this.loading.get(key)
+    if (!reading) {
+      reading = this.readFrom(ref, part, before)
+      if (key !== null) {
+        this.loading.set(key, reading)
+        void reading.finally(() => this.loading.delete(key))
+      }
+    }
+    const read = await reading
     // What was read before stays on screen while its server can't be reached.
     if (!read.ok && before?.ok && this.fileRef(file)?.offline) return before
     const held = this.drafts.get(file)
@@ -602,13 +668,51 @@ export class Control {
     this.patchFile(file, view)
   }
 
+  /**
+   * The bytes of an open PDF. A server's are kept while the file is open, so that they are
+   * fetched once, and only in memory.
+   */
+  async readPdf(file: string, version: string): Promise<Result<ArrayBuffer>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    if (ref.server === null) return this.attempt(() => this.backend.readPdf(ref.path))
+    let kept = this.pdfs.get(file)
+    if (kept?.version !== version) {
+      const machine = this.machineOf(ref)
+      if (!machine) return this.unreached(ref)
+      // Kept from the start, so that one that is under way isn't asked for again.
+      kept = { version, bytes: this.attempt(() => this.backend.readServerPdf(machine, ref.path, ref.id)) }
+      this.pdfs.set(file, kept)
+      const read = await kept.bytes
+      if (read.ok) this.reach((other) => other.id === file, machine)
+      else if (this.pdfs.get(file) === kept) this.pdfs.delete(file)
+    }
+    const read = await kept.bytes
+    if (!read.ok) return isClosed(read.error.message) && this.fileRef(file) ? this.unreached(ref) : read
+    // A copy each time, as the viewer keeps what it is given.
+    return done(read.value.slice(0))
+  }
+
   /** A file that an open one refers to, such as a picture in Markdown. */
   async readBeside(file: string, path: string): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
     if (!ref) return failed("notFound", "There is no such file.")
-    // Its paths are the server's, and never name a file of this computer.
-    if (ref.server !== null) return failed("invalid", "Pictures on a server can’t be shown yet.")
-    return this.attempt(() => this.backend.readFile(path, false))
+    // A server's paths are its own, and never name a file of this computer.
+    if (ref.server === null) return this.attempt(() => this.backend.readFile(path, false))
+    const machine = this.machineOf(ref)
+    if (!machine) return this.unreached(ref)
+    const read = await this.attempt(() => this.backend.readServerPicture(machine, path, file))
+    if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
+    if (read.ok) this.reach((other) => other.id === file, machine)
+    return read
+  }
+
+  /** Leaves what a closed file still waits for from its server. */
+  private forget({ id, server }: FileRef) {
+    this.texts.delete(id)
+    this.drafts.delete(id)
+    this.pdfs.delete(id)
+    if (server !== null) void this.backend.stopServerReads(id)
   }
 
   fetchPicture(url: string): Promise<Result<FileRead>> {
@@ -736,8 +840,8 @@ export class Control {
     if (ref.server === null) return this.attempt(() => this.backend.readFile(ref.path, head))
     const machine = this.machineOf(ref)
     if (!machine) return this.unreached(ref)
-    const known = before?.ok && before.value.type === "text" ? before.value.version : null
-    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head, known))
+    const known = before?.ok && (before.value.type === "text" || before.value.type === "picture" || before.value.type === "pdf") ? before.value.version : null
+    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head, known, ref.id))
     if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
     if (!read.ok) return read
     this.reach((other) => other.id === ref.id, machine)
@@ -776,7 +880,10 @@ export class Control {
     const panes = Object.values(this.store.getState().panes)
     const holder = panes.find(({ files }) => files?.open.some(({ id }) => id === file))
     if (!ref || !holder) return failed("notFound", "There is no such file.")
-    const ended = panes.find(({ kind, profile, state }) => kind === "terminal" && profile !== null && profile === ref.profile && state === "ended")
+    const over = panes.filter(({ kind, profile, state }) => kind === "terminal" && profile !== null && profile === ref.profile && state === "ended")
+    // One beside the file rather than one in another tab.
+    const beside = this.store.getState().tabs.map(({ root }) => paneIds(root)).find((ids) => ids.includes(holder.id)) ?? []
+    const ended = over.find(({ id }) => beside.includes(id)) ?? over[0]
     if (ended) {
       void this.restartPane(ended.id)
       return this.focusPane(ended.id)
@@ -1074,8 +1181,7 @@ export class Control {
     this.engines.delete(id)
     this.views.delete(id)
     for (const file of this.store.getState().panes[id]?.files?.open ?? []) {
-      this.texts.delete(file.id)
-      this.drafts.delete(file.id)
+      this.forget(file)
     }
     this.unfinished.delete(id)
     this.startedAt.delete(id)
@@ -1534,7 +1640,9 @@ export class Control {
   }
 
   zoom(step: number | "reset"): Result {
-    const { zoom } = this.store.getState()
+    const { zoom, view } = this.store.getState()
+    // A PDF has a zoom of its own, and the text around it stays as it is.
+    if (view.type === "terminal" && this.views.get(this.focusedPane() ?? "")?.zoom?.(step)) return done()
     const { fontSize } = settingsInUse(this.store.getState())
     const wanted = step === "reset" ? 0 : zoom + step
     this.store.setState({ zoom: Math.min(MAX_FONT - fontSize, Math.max(MIN_FONT - fontSize, wanted)) })
@@ -1758,6 +1866,49 @@ export class Control {
 
   openCommands() {
     this.setView({ type: "commands" })
+  }
+
+  openFileList() {
+    this.setView({ type: "files" })
+  }
+
+  /**
+   * Whose files to list: those of the terminal in use. From a file, those of its tab's terminal, or else
+   * of the file's own folder. No `folder` for a server's terminal, whose shell is asked.
+   */
+  fileSource(): { pane: string; server: string | null; folder: string | null; machine: string | null } | null {
+    const { panes, home } = this.store.getState()
+    const focused = this.focusedPane() ?? ""
+    const tab = focused ? this.tabOf(focused) : undefined
+    if (!tab) return null
+    const terminals = paneIds(tab.root).filter((id) => !this.isFile(id))
+    const last = this.lastTerminal.get(tab.id)
+    const pane = panes[this.isFile(focused) ? (terminals.find((id) => id === last) ?? terminals[0] ?? focused) : focused]
+    if (!pane) return null
+    const file = frontFile(pane.files)
+    if (file) return { pane: pane.id, server: file.server, folder: folderOf(file.path), machine: file.server === null ? null : this.machineOf(file) }
+    if (pane.server === null) return { pane: pane.id, server: null, folder: pane.cwd || home, machine: null }
+    const on = pane.connected && pane.state === "running" ? pane.machine : null
+    return { pane: pane.id, server: pane.server, folder: null, machine: on }
+  }
+
+  /** Tells of the files below the folder, as they are found. Returns what stops the looking. */
+  listFiles({ server, machine, folder }: { server: string | null; machine: string | null; folder: string | null }, receive: (listed: Listed) => void): () => void {
+    const gone = () => receive({ type: "failed", reason: `\u2068${server}\u2069 isn’t connected.` })
+    if (server !== null && !machine) {
+      gone()
+      return () => {}
+    }
+    const id = this.nextId("list")
+    this.backend.listFiles(id, machine, folder, receive).catch((error) => receive({ type: "failed", reason: isClosed(messageOf(error)) ? `\u2068${server}\u2069 isn’t connected.` : messageOf(error) }))
+    return () => void this.backend.stopListing(id)
+  }
+
+  /** The full path of a typed one, if a file is there, on that machine. */
+  async fileAt({ server, machine }: { server: string | null; machine: string | null }, path: string): Promise<string | null> {
+    if (server !== null && !machine) return null
+    const found = await this.attempt(() => (server === null ? this.backend.findFiles("", null, [path]) : this.backend.findServerFiles(machine!, [path])))
+    return found.ok ? (found.value[0] ?? null) : null
   }
 
   /** Leaves the search or the commands without a choice, for the settings page they were opened on or the terminal. */
@@ -2040,9 +2191,11 @@ export class Control {
   /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */
   async endProcess(machine: Machine, { pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
     if (!canEnd) return failed("refused", `It belongs to another user or to ${machine.id === null ? "this app" : "this connection"}, so it can’t be ended from here.`)
+    // A name is whatever the process calls itself, and must not turn the words around it.
+    const named = `\u2068${name}\u2069`
     const detail = force
-      ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
-      : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
+      ? `${named}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
+      : `${named}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
     if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process" }))) return failed("refused", "Nothing was ended.")
     return this.attempt(() => this.backend.endProcess(machine.id, pid, started, force))
   }

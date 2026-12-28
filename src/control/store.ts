@@ -65,7 +65,7 @@ export type Pin = Login & {
 export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
 export type ToolId = "ai" | "docker" | "monitor" | "zellij"
 export type SettingsPage = Extract<View, { type: "settings" }>
-export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
+export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "files" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
 
 export type Question = {
   title: string
