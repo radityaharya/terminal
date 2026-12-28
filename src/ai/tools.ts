@@ -121,7 +121,7 @@ const pause = (milliseconds: number, signal: AbortSignal) =>
   })
 
 /** Everything from the command's own line on, or the last lines if it isn't there. */
-export function outputOf(control: Control, id: string, command: string): string {
+function outputOf(control: Control, id: string, command: string): string {
   const read = control.readScrollback(id, READ_LINES)
   if (!read.ok) return ""
   const at = read.value.lastIndexOf(command.split("\n")[0])

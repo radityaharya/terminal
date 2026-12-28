@@ -53,6 +53,8 @@ export interface PaneEngine {
   /** Logical lines; wrapped rows are joined. */
   screen(): string
   scrollback(lines: number): string
+  /** From now on follows the next command. The result tells what it printed, or null if that can't be told. */
+  watchOutput(): () => string | null
   find(query: string, direction: "next" | "previous"): FindResult
   /** The matches by now, without moving. */
   findCount(): FindResult

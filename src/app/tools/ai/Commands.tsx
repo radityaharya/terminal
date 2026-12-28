@@ -16,12 +16,7 @@ export type Command = {
   output: string
 }
 
-/** Without the line of the prompt, which only says the command again. */
-function lastLines(output: string, command: string) {
-  const lines = output.trimEnd().split("\n")
-  if (lines[0]?.endsWith(command.split("\n")[0])) lines.shift()
-  return lines.slice(-3).join("\n")
-}
+const lastLines = (output: string) => output.trimEnd().split("\n").slice(-3).join("\n")
 
 /** What ran in this conversation, newest last. */
 export function Commands({ commands }: { commands: Command[] }) {
@@ -70,7 +65,7 @@ function Card({ command: { id, command, where, running, note, code, output } }: 
     else control.notify(result.error.message, result.error.code === "failed" ? "error" : "plain")
   }
   const keep = (event: MouseEvent) => event.preventDefault()
-  const last = lastLines(output, command)
+  const last = lastLines(output)
   return (
     <div className="flex shrink-0 flex-col gap-1.5 rounded-lg border p-2 [contain-intrinsic-size:auto_100px] [content-visibility:auto]">
       <button type="button" title={command} onMouseDown={keep} onClick={({ currentTarget }) => goTo(currentTarget, id)} className="min-h-mini rounded-xs text-left font-mono text-meta">

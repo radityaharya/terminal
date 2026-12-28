@@ -6,7 +6,7 @@ import { failed, messageOf, type Result } from "@/control/result"
 import { paneTitle, tabTitle } from "@/control/store"
 import type { Backend } from "@/ipc/backend"
 import type { ChatError, ChatEvent } from "@/ipc/bindings"
-import { type Arguments, outputOf, type Tool, type ToolContext, TOOL_LIST, toolNamed } from "./tools"
+import { type Arguments, type Tool, type ToolContext, TOOL_LIST, toolNamed } from "./tools"
 
 /** `ask` waits for a yes before every action; `full` doesn't. */
 export type Mode = "ask" | "full"
@@ -330,17 +330,18 @@ export class Assistant {
       return answer(failed("refused", signal.aborted ? "The user stopped this before it ran." : "The user refused this action."))
     }
     this.patch(step, { state: "running" })
+    const printed = ran && this.control.watchOutput(ran.pane)
     const result = await this.run(tool, args, { control: this.control, signal, stamp: stamped?.value, machine })
     if (!result.ok && result.error.code === "changed") return withdrawn()
     const told = answer(result)
     const left = leftBehind(result, signal.aborted)
     const value = (result.ok ? result.value : undefined) as { terminal_output?: string; exit_code?: number | null } | undefined
-    const after = ran && { ...ran, code: value?.exit_code ?? null, output: value?.terminal_output ?? (result.ok ? "" : result.error.message) }
+    const after = ran && { ...ran, code: value?.exit_code ?? null, output: printed?.() ?? (result.ok ? "" : result.error.message) }
     this.patch(step, { state: left ?? (result.ok ? "done" : "failed"), shared: readable(result), ...(after && { ran: after }) })
     // How it ended is only for the user to see. What the model was told stays as it was.
     if (left)
       this.untilOver(String(args.pane), (code) =>
-        this.patch(step, { state: "done", ...(after && { ran: { ...after, code, output: outputOf(this.control, after.pane, after.command) || after.output } }) }),
+        this.patch(step, { state: "done", ...(after && { ran: { ...after, code, output: printed?.() ?? "" } }) }),
       )
     return told
   }
