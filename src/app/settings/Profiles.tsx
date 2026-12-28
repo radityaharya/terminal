@@ -17,6 +17,11 @@ import { GroupHeading, Toolbar } from "./SettingsView"
 const SSH: Target = { type: "ssh", host: "", user: "", port: null, identityFiles: [], jumps: [] }
 const LOCAL: Target = { type: "local", program: "", args: [], cwd: "" }
 
+/** What a profile opens, and what depends on that. */
+type Opens = Pick<Profile, "target" | "icon" | "fixedTitle">
+const NEW_SERVER: Opens = { target: SSH, icon: "server", fixedTitle: true }
+const NEW_PROGRAM: Opens = { target: LOCAL, icon: "terminal", fixedTitle: false }
+
 const COLORS = [
   { value: "", label: "None" },
   { value: "#ffb38a", label: "Peach" },
@@ -36,7 +41,7 @@ export function Profiles() {
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
 
   const add = () =>
-    setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH }, before: null })
+    setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
 
   return (
     <>
@@ -234,6 +239,14 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
   const hostField = useRef<HTMLInputElement>(null)
   const change = (next: Partial<Profile>) => setDraft((current) => ({ ...current, ...next }))
   const { target } = draft
+  /** What was filled in for the other kind, for when it is chosen again. */
+  const other = useRef(target.type === "ssh" ? NEW_PROGRAM : NEW_SERVER)
+  const changeKind = (type: Target["type"]) => {
+    if (type === target.type) return
+    const next = other.current
+    other.current = { target, icon: draft.icon, fixedTitle: draft.fixedTitle }
+    change(next)
+  }
 
   const badPort = port !== "" && !(Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535)
   const noHost = target.type === "ssh" && target.host.trim() === ""
@@ -292,7 +305,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel }: DialogProps) {
                     { value: "ssh", label: "A server over SSH" },
                     { value: "local", label: "A program here" },
                   ]}
-                  onChange={(type) => change(type === "ssh" ? { target: SSH, icon: "server", fixedTitle: true } : { target: LOCAL, icon: "terminal", fixedTitle: false })}
+                  onChange={changeKind}
                 />
               )}
             </Field>
