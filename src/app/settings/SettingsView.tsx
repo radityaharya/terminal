@@ -141,6 +141,7 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
   const [tried, setTried] = useState(false)
+  const entered = useRef(false)
   /** A small number may only be the start of a longer one. */
   const refused = !valid && (tried || number > max)
   const commit = () => {
@@ -169,6 +170,11 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
             setTried(false)
           }}
           onBlur={finish}
+          // As with Tab, a click into the field selects the number, so typing replaces it. Another click places the cursor.
+          onPointerDown={(event) => {
+            entered.current = document.activeElement !== event.currentTarget
+          }}
+          onClick={(event) => entered.current && event.currentTarget.select()}
           onKeyDown={(event) => {
             // A number that can't be used stays there with the reason, to be corrected.
             if (event.key === "Enter") finish()
