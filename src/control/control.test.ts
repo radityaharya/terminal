@@ -1519,3 +1519,22 @@ test("closing one file of several asks about its changes only, and the last one 
   value(await closing)
   expect(store.getState().panes[pane]).toBeUndefined()
 })
+
+test("a tool that fills the window makes way for what is gone to", async () => {
+  const { control, store } = await open()
+  control.openTool("docker")
+  const full = () => store.getState().toolFull
+  control.toggleToolFull()
+  control.openCommands()
+  control.closeSearch()
+  expect(full()).toBe(true)
+  control.toggleToolSize()
+  expect([full(), store.getState().toolExpanded]).toEqual([false, false])
+  for (const leave of [() => control.showTerminal(), () => control.openTab(), () => control.openSettings(), () => control.closeTool()]) {
+    control.openTool("docker")
+    control.showTerminal()
+    control.toggleToolFull()
+    leave()
+    expect(full()).toBe(false)
+  }
+})

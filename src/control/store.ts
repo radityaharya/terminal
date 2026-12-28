@@ -104,6 +104,8 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  /** The tool covers the terminal, which keeps its size behind it. */
+  toolFull: boolean
   /** Zellij was seen somewhere since the app started. Until then nothing of it is shown. */
   zellijFound: boolean
   pin: Pin | null
@@ -154,6 +156,7 @@ export const createAppStore = () =>
     behind: null,
     tool: null,
     toolExpanded: false,
+    toolFull: false,
     zellijFound: false,
     pin: null,
     logins: {},

@@ -323,6 +323,7 @@ export class Control {
   focusTab(id: string): Result {
     const tab = this.tab(id)
     if (!tab) return failed("notFound", "There is no such tab.")
+    this.leaveFull()
     this.recent = [id, ...this.recent.filter((other) => other !== id)]
     this.store.setState((state) => ({
       activeTab: id,
@@ -1101,7 +1102,10 @@ export class Control {
     this.releasePane(pane)
     const activePane = current.activePane === pane ? (heirOf(current.root, pane) ?? paneIds(root)[0]) : current.activePane
     this.patchTab(current.id, { root, activePane, maximized: null })
+    // One that goes behind a tool isn't gone to.
+    const { toolFull } = this.store.getState()
     if (this.store.getState().activeTab === current.id) this.focusTab(current.id)
+    this.store.setState({ toolFull })
     this.scheduleSave()
     return done()
   }
@@ -1789,6 +1793,8 @@ export class Control {
     const before = shownDraft(state)
     const behind = view.type === "terminal" || view.type === "settings" ? null : settingsPage(state)
     this.store.setState({ view, behind })
+    // The page is where the terminal is, which a tool may cover.
+    if (view.type === "settings") this.leaveFull()
     if (!draft) return
     if (before && !shownDraft({ draft, view, behind })) {
       if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
@@ -1879,6 +1885,8 @@ export class Control {
   closeSearch() {
     const { behind } = this.store.getState()
     if (behind) this.setView(behind)
+    // Nothing was chosen, so a tool that fills the window goes on doing so.
+    else if (this.store.getState().toolFull) this.setView({ type: "terminal" })
     else this.showTerminal()
   }
 
@@ -1893,6 +1901,7 @@ export class Control {
   }
 
   showTerminal() {
+    this.leaveFull()
     this.setView({ type: "terminal" })
     this.focusEngine(this.focusedPane())
   }
@@ -1902,7 +1911,7 @@ export class Control {
   }
 
   closeTool() {
-    this.store.setState({ tool: null })
+    this.store.setState({ tool: null, toolFull: false })
     this.focusEngine(this.focusedPane())
   }
 
@@ -1911,8 +1920,22 @@ export class Control {
     else this.openTool(tool)
   }
 
+  /** Shrinking a tool that fills the window brings it back to the size it had. */
   toggleToolSize() {
-    this.store.setState(({ toolExpanded }) => ({ toolExpanded: !toolExpanded }))
+    this.store.setState(({ toolExpanded, toolFull }) => (toolFull ? { toolFull: false } : { toolExpanded: !toolExpanded }))
+  }
+
+  toggleToolFull() {
+    this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
+  }
+
+  private leaveFull() {
+    if (this.store.getState().toolFull) this.store.setState({ toolFull: false })
+  }
+
+  /** Back to the pane in use, once it can be seen again. */
+  giveKeyboard() {
+    this.focusEngine(this.focusedPane())
   }
 
   /** Keeps Docker and the monitor on the machine they show, or lets them follow the pane in use again. */

@@ -35,7 +35,7 @@ export function keepTyping(control: Control): () => void {
     const home = place()
     if (home) return home.focus({ preventScroll: true })
     const pane = control.focusedPane()
-    if (pane && !document.querySelector(POPUP) && document.activeElement === document.body) control.focusPane(pane)
+    if (pane && !control.store.getState().toolFull && !document.querySelector(POPUP) && document.activeElement === document.body) control.focusPane(pane)
   }
 
   const onFocus = ({ target }: FocusEvent) => {

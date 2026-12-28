@@ -34,8 +34,8 @@ const STAYS: ActionId[] = ["openSwitcher", "openCommands", "findFile", "openSett
 function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {
   // Without that tab the program gets the key, and nothing is closed for it.
   if (id.startsWith("tab") && !canRun(id, control.store.getState())) return false
-  const { type } = control.store.getState().view
-  if (type === "terminal") return runAction(control, id, giveKey)
+  const { view: { type }, toolFull } = control.store.getState()
+  if (type === "terminal") return toolFull ? runBehind(control, id, giveKey) : runAction(control, id, giveKey)
   if (type !== "settings") {
     if (STAYS.includes(id)) return runAction(control, id, giveKey)
     flushSync(() => (id === "closeTab" ? control.closeSearch() : control.showTerminal()))
@@ -46,6 +46,19 @@ function runInView(control: Control, id: ActionId, giveKey: () => void): boolean
   if (group === "Tabs") flushSync(() => control.showTerminal())
   else if (group !== "App" && !ZOOMS.includes(id)) return false
   return id === "closeTab" || runAction(control, id, giveKey)
+}
+
+/** A tool covers the terminal. Nothing is typed into it, and going to a tab or pane shows it first. */
+function runBehind(control: Control, id: ActionId, giveKey: () => void): boolean {
+  const { group } = ACTIONS[id] as Action
+  if (group === "Terminal" || group === "Typing") return false
+  // What looks open is what closes.
+  if (id === "closeTab" || id === "closePane") flushSync(() => control.showTerminal())
+  else {
+    if (group === "Tabs" || group === "Panes") flushSync(() => control.showTerminal())
+    return runAction(control, id, giveKey)
+  }
+  return true
 }
 
 const ZOOMS: ActionId[] = ["zoomIn", "zoomOut", "resetZoom"]
