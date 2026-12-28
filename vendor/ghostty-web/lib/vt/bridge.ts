@@ -85,6 +85,8 @@ export interface NativeSearch {
     needle: string,
     direction: 'next' | 'previous'
   ): { resultIndex: number; resultCount: number } | null;
+  /** Catch up with the terminal without moving. The index is -1 while no match is selected. */
+  count(): { resultIndex: number; resultCount: number };
   /** Free the session and remove its highlights. Idempotent, also after the terminal is freed. */
   dispose(): void;
 }
@@ -1799,6 +1801,23 @@ export class NativeTerminal {
       find: (needle, direction) => {
         if (!this.searches.has(search)) throw new Error('libghostty-vt: search disposed');
         return this.findMatch(search, handle, needle, direction);
+      },
+      count: () => {
+        if (!this.searches.has(search)) throw new Error('libghostty-vt: search disposed');
+        if (this.instance.writing) {
+          throw new Error('libghostty-vt: search while a write is in progress');
+        }
+        const { abi, L } = this;
+        abi.check(ex.ghostty_search_run(handle), 'search_run');
+        this.highlightsValid = false;
+        const { out, out2 } = this.scratch!;
+        abi.check(ex.ghostty_search_get(handle, L.searchData.TOTAL_MATCHES, out2), 'search_get');
+        const selected = ex.ghostty_search_get(handle, L.searchData.SELECTED_INDEX, out);
+        if (selected !== L.result.NO_VALUE) abi.check(selected, 'search_get SELECTED_INDEX');
+        return {
+          resultIndex: selected === L.result.NO_VALUE ? -1 : abi.view().getUint32(out, true),
+          resultCount: abi.view().getUint32(out2, true),
+        };
       },
       dispose: () => {
         if (!this.searches.delete(search)) return;
