@@ -153,7 +153,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
           <FieldRow id="sync-address" label="Bucket address" detail="The S3 API address in the bucket’s settings at Cloudflare">
             <Input id="sync-address" placeholder="https://<account>.r2.cloudflarestorage.com/<bucket>" value={address} onChange={(event) => typeAddress(event.target.value)} className="font-mono text-meta" />
           </FieldRow>
-          <FieldRow id="sync-token" label="API token" detail="Needs Object Read & Write for this bucket only. What signs in to the bucket is kept in the system keyring.">
+          <FieldRow id="sync-token" label="API token" detail="Needs Object Read & Write for this bucket only. Your sign-in is saved in the system keyring.">
             <Input id="sync-token" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} />
           </FieldRow>
         </>
@@ -164,7 +164,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
           {doing ?? "Continue"}
         </Button>
         <Button
-          variant="ghost"
+          variant="outline"
           onClick={() => {
             forget()
             setSecret("")
