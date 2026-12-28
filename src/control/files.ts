@@ -13,7 +13,12 @@ export type FileRef = SavedFile & {
   /** For a file with a preview: which of the two is shown, and whether both are where there is room. */
   view?: "edit" | "preview"
   both?: boolean
+  /** Its server's connection was lost, and no other leads there yet. */
+  offline?: boolean
 }
+
+/** As the app says it of a connection that is gone. */
+export const isClosed = (reason: string) => reason.includes("connection to this server has closed")
 
 /** The text of a file as the editor holds it. */
 export type Draft = {

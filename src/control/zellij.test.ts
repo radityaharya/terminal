@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
-import type { ZellijAction, ZellijOutcome, ZellijState } from "@/ipc/bindings"
+import type { ZellijAction, ZellijOutcome, ZellijState, ZellijTab } from "@/ipc/bindings"
 import { createAppStore, type Pane, type Question } from "./store"
-import { attachedIn, freeName, HERE_KEY, keyOfPane, leftText, nameProblem, shownName, sitesOf, useOf, Zellij } from "./zellij"
+import { attachedIn, busyWith, freeName, HERE_KEY, keyOfPane, leftText, nameProblem, shownName, sitesOf, useOf, Zellij } from "./zellij"
 
-const session = (name: string, ended = false) => ({ name, ended, clients: ended ? null : 0 })
+const session = (name: string, ended = false) => ({ name, ended, clients: ended ? null : 0, age: "2s" })
 const state = (saves: boolean, ...sessions: ZellijState["sessions"]): ZellijState => ({ program: "/opt/zellij", version: saves ? "0.46.2" : "0.41.2", tooOld: false, saves, sessions })
 const pane = (machine: string, server: string, running = true) => ({ machine, server, state: running ? "running" : "ended" }) as Pane
 
@@ -14,21 +14,23 @@ function open(machines: Record<string, ZellijState | null | Error>, outcomes: Ze
   const asked: Omit<Question, "answer">[] = []
   const acted: [string | null, string, ZellijAction][] = []
   const fake = { machines, outcomes, answers: [] as boolean[], looked: [] as string[], timers: new Map<() => void, number>(), fail: "" }
-  const zellij = new Zellij({
-    app,
-    backend: {
-      zellijState: async (machine) => {
+  const backend = {
+      zellijState: async (machine: string | null) => {
         fake.looked.push(machine ?? HERE_KEY)
         const found = fake.machines[machine ?? HERE_KEY]
         if (found instanceof Error) throw found.message
         return found
       },
-      zellijAct: async (machine, _, name, action) => {
+      zellijDetail: async (_machine: string | null, _program: string, _name: string): Promise<ZellijTab[] | null> => null,
+      zellijAct: async (machine: string | null, _: string, name: string, action: ZellijAction): Promise<ZellijOutcome> => {
         acted.push([machine, name, action])
         if (fake.fail) throw fake.fail
         return fake.outcomes.shift() ?? { type: "done", kept: true }
       },
-    },
+  }
+  const zellij = new Zellij({
+    app,
+    backend,
     ask: async (question) => {
       asked.push(question)
       return fake.answers.shift() ?? true
@@ -40,7 +42,7 @@ function open(machines: Record<string, ZellijState | null | Error>, outcomes: Ze
   })
   const connect = (...panes: Pane[]) => app.setState({ panes: Object.fromEntries(panes.map((pane, index) => [String(index), pane])) })
   const group = (key: string) => zellij.store.getState().groups.find((group) => group.key === key)
-  return { app, zellij, fake, asked, acted, connect, group }
+  return { app, zellij, fake, backend, asked, acted, connect, group }
 }
 
 test("two connections to one server are one machine", () => {
@@ -147,6 +149,26 @@ test("a connection that breaks during an action is not said to have failed or wo
   const asked = zellij.delete("server-1", "old")
   connect()
   expect(await asked).toEqual({ ok: false, error: { code: "failed", message: "The connection broke off. “old” may or may not have been deleted." } })
+})
+
+test("tabs are read only for what the view shows, while it is watched", async () => {
+  const { zellij, backend } = open({ [HERE_KEY]: state(true, session("forest"), session("old", true), session("meadow")) })
+  const asked: string[] = []
+  backend.zellijDetail = async (_machine, _program, name) => (asked.push(name), [{ name: "Tab #1", active: true, panes: [] }])
+  zellij.follow()
+  await settled()
+  const stop = zellij.watch()
+  await settled()
+  expect(asked).toEqual([])
+  zellij.want([busyWith(HERE_KEY, "forest"), busyWith(HERE_KEY, "old")])
+  await settled()
+  // An ended one has none to read, and one that isn't open isn't asked.
+  expect(asked).toEqual(["forest"])
+  await zellij.look(HERE_KEY)
+  expect(asked).toEqual(["forest", "forest"])
+  stop()
+  await zellij.look(HERE_KEY)
+  expect(asked.length).toBe(2)
 })
 
 test("no timer is left once nobody looks", async () => {

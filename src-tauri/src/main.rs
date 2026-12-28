@@ -9,6 +9,7 @@ mod marks;
 mod monitor;
 mod ports;
 mod session;
+mod sftp;
 mod share;
 mod single;
 mod snapshot;
@@ -527,6 +528,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
+    app.manage(sftp::ServerFiles::default());
     let saved = Arc::new(Saved::new(store));
     app.manage(sync::commands::start(app.handle(), saved.clone()));
     app.manage(App {
@@ -633,9 +635,14 @@ fn main() {
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            sftp::keep_server_files,
+            sftp::find_server_files,
+            sftp::read_server_file,
+            sftp::write_server_file,
             monitor::details::process_details,
             zellij::zellij_state,
             zellij::zellij_act,
+            zellij::zellij_detail,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,

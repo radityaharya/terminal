@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm"
 import { Button } from "@/components/ui/button"
 import { fileName, folderOf, type FileRef } from "@/control/files"
 import type { FileRead } from "@/ipc/bindings"
+import { ownPort } from "@/control/links"
 import { useControl } from "../context"
 import { loadable } from "../loadable"
 import { previewColours } from "./highlight"
@@ -49,13 +50,16 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
       setState({ key, problem: made ? undefined : !result.ok ? result.error.message : result.value.type === "refused" ? result.value.reason : result.value.type === "missing" ? "It isn’t there." : "It isn’t a picture." })
       setTimes((times) => times + 1)
     })
+  // What a server calls its own is not to be asked of this computer.
+  const unreachable = file.server !== null && (target.type === "file" || (target.type === "web" && ownPort(target.url) !== null))
   // One beside the document comes at once. One from the web waits for a click.
   useEffect(() => {
-    if (target.type === "file" && !pictures.has(key)) take(control.readBeside(file.id, key))
+    if (target.type === "file" && !unreachable && !pictures.has(key)) take(control.readBeside(file.id, key))
   }, [key])
 
   if (address) return <img src={address} alt={alt ?? ""} className="inline max-w-full" />
   const name = alt || (target.type === "file" ? fileName(target.path) : "Picture")
+  if (unreachable) return <span className="text-muted-foreground">{name}: pictures on a server can’t be shown yet.</span>
   if (target.type === "web") {
     return (
       <span className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-1 text-muted-foreground" title={target.url}>
@@ -96,7 +100,7 @@ function Link({ href, children, id }: { href?: string; children?: ReactNode; id?
   const target = targetOf(href ?? "", folderOf(file.path) ?? "/")
   if (target.type === "none") return <span id={id}>{children}</span>
   const follow = (from: HTMLElement) => {
-    if (target.type === "web") void control.openLink(target.url).then((result) => control.report(result))
+    if (target.type === "web") void control.openLinkFrom(pane, target.url).then((result) => control.report(result))
     else if (target.type === "file") control.report(control.openFile(target.path, { from: pane, line: target.line }))
     else {
       const all = [...(from.closest("[data-preview]")?.querySelectorAll("[id]") ?? [])]

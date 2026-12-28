@@ -38,6 +38,7 @@ import type {
   ZellijAction,
   ZellijOutcome,
   ZellijState,
+  ZellijTab,
 } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
@@ -109,6 +110,12 @@ export interface Backend {
   writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** A picture from the web. */
   fetchPicture(url: string): Promise<FileRead>
+  /** Which of these names are files on the server, from the folder its shell is in if that is certain. */
+  findServerFiles(machine: string, paths: string[]): Promise<(string | null)[]>
+  readServerFile(machine: string, path: string, head: boolean): Promise<FileRead>
+  writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
+  /** Holds these servers' connections for their open files. Only `terminals` keep anything besides. */
+  keepServerFiles(machines: string[], terminals: string[]): Promise<void>
   /** Within this many milliseconds, a second click makes a double click. */
   doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
@@ -152,6 +159,7 @@ export interface Backend {
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
+  zellijDetail(machine: string | null, program: string, name: string): Promise<ZellijTab[] | null>
   quit(): Promise<void>
   sync: SyncBackend
 }
@@ -194,6 +202,10 @@ export const tauriBackend: Backend = {
   readFile: (path, head) => invoke("read_file", { path, head }),
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   fetchPicture: (url) => invoke("fetch_picture", { url }),
+  findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
+  readServerFile: (machine, path, head) => invoke("read_server_file", { machine, path, head }),
+  writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
+  keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),
   doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
@@ -230,6 +242,7 @@ export const tauriBackend: Backend = {
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
+  zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),
   quit: () => invoke("quit"),
   sync: {
     status: () => invoke("sync_status"),

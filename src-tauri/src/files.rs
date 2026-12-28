@@ -19,9 +19,9 @@ use ts_rs::TS;
 use crate::config::expand_home;
 
 /// Larger files are only shown in part.
-const WHOLE: u64 = 10 * 1024 * 1024;
+pub(crate) const WHOLE: u64 = 10 * 1024 * 1024;
 /// How much of such a file.
-const HEAD: u64 = 1024 * 1024;
+pub(crate) const HEAD: u64 = 1024 * 1024;
 /// Larger pictures aren't shown, by their bytes on disk or once unpacked.
 const PICTURE: u64 = 32 * 1024 * 1024;
 const PIXELS: u64 = 100_000_000;
@@ -76,7 +76,7 @@ pub enum FileSave {
     Failed { reason: String },
 }
 
-fn version_of(bytes: &[u8]) -> String {
+pub(crate) fn version_of(bytes: &[u8]) -> String {
     BASE64_STANDARD.encode(digest(&SHA256, bytes))
 }
 
@@ -244,7 +244,7 @@ async fn fetched(url: &str) -> Result<FileRead, String> {
 }
 
 /// None for what isn't text. The last value is whether something was lost on the way.
-fn decode(mut bytes: Vec<u8>, cut: bool) -> Option<(String, Encoding, bool)> {
+pub(crate) fn decode(mut bytes: Vec<u8>, cut: bool) -> Option<(String, Encoding, bool)> {
     if let [0xff, 0xfe, rest @ ..] | [0xfe, 0xff, rest @ ..] = bytes.as_slice() {
         let little = bytes[0] == 0xff;
         let units = rest.chunks_exact(2).map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) });
@@ -281,7 +281,7 @@ fn decode(mut bytes: Vec<u8>, cut: bool) -> Option<(String, Encoding, bool)> {
     }
 }
 
-fn encode(text: &str, encoding: Encoding) -> Result<Vec<u8>, String> {
+pub(crate) fn encode(text: &str, encoding: Encoding) -> Result<Vec<u8>, String> {
     Ok(match encoding {
         Encoding::Utf8 => text.as_bytes().to_vec(),
         Encoding::Utf8Bom => [&[0xef, 0xbb, 0xbf], text.as_bytes()].concat(),
