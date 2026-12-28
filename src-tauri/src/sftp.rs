@@ -743,7 +743,9 @@ impl Session {
             let handle = self.open_file(&target, FOR_WRITING | CREATE | TRUNCATE, None)?;
             self.put_contents(&handle, bytes)?;
             self.flush(&handle)?;
+            let of = self.attributes(FSTAT, &handle)?;
             self.close(&handle)?;
+            self.remember(path, of, bytes);
             return Ok(saved);
         }
         if old.is_some() {
@@ -760,7 +762,7 @@ impl Session {
         // A new file gets what the user's new files get.
         let mode = if old.is_some() { 0o600 } else { 0o666 };
         let handle = self.open_file(&beside, FOR_WRITING | CREATE | NEW_ONLY, Some(mode))?;
-        let outcome = self.fill(&beside, &handle, &target, old, bytes, expected);
+        let outcome = self.fill(path, &beside, &handle, &target, old, bytes, expected);
         // What is left beside it is of no use to anyone. Where it can't go now, its name is kept.
         if !matches!(outcome, Ok(FileSave::Saved { .. })) && (self.broken || self.done(REMOVE, Body::default().string(&beside)).is_err()) {
             guard(&LEFT).push((path.into(), beside));
@@ -776,7 +778,8 @@ impl Session {
     }
 
     /// Writes the new file and puts it in the old one's place.
-    fn fill(&mut self, beside: &str, handle: &[u8], target: &str, old: Option<Attributes>, bytes: &[u8], expected: Option<&str>) -> Result<FileSave> {
+    #[allow(clippy::too_many_arguments)]
+    fn fill(&mut self, path: &str, beside: &str, handle: &[u8], target: &str, old: Option<Attributes>, bytes: &[u8], expected: Option<&str>) -> Result<FileSave> {
         self.put_contents(handle, bytes)?;
         if let Some(old) = old {
             let new = self.attributes(FSTAT, handle)?;
@@ -801,6 +804,8 @@ impl Session {
             return Ok(FileSave::InPlace { reason: reason.into() });
         }
         self.flush(handle)?;
+        // Of the new file itself, which renaming leaves as it is.
+        let of = self.attributes(FSTAT, handle)?;
         self.close(handle)?;
         // Once more, as writing took a moment.
         if let Some(changed) = self.moved_on(target, expected)? {
@@ -814,7 +819,19 @@ impl Session {
         };
         match replaced {
             Err(Error::Broken(_)) => Err(Error::Broken(UNSURE)),
-            replaced => replaced.map(|()| FileSave::Saved { version: files::version_of(bytes) }),
+            replaced => replaced.map(|()| {
+                self.remember(path, of, bytes);
+                FileSave::Saved { version: files::version_of(bytes) }
+            }),
+        }
+    }
+
+    /// What was just written is known, so the next look needn't fetch it.
+    fn remember(&mut self, path: &str, of: Attributes, bytes: &[u8]) {
+        // Only what a look would take for the same text again.
+        let text = bytes.len() as u64 <= files::WHOLE && files::picture_kind(bytes).is_none() && !files::is_pdf(std::path::Path::new(path), bytes);
+        if text && of.size == Some(bytes.len() as u64) && of.changed.is_some() {
+            guard(&self.seen).insert(path.into(), Seen { of, version: Some(files::version_of(bytes)) });
         }
     }
 }
@@ -1168,6 +1185,21 @@ mod tests {
         guard(&LEFT).extend([(file.clone(), at(".half.saving")), (file.clone(), at(".other.saving"))]);
         assert!(matches!(session.write(&file, b"new text", None, false), Ok(FileSave::Saved { .. })));
         assert_eq!([".half.saving", ".other.saving", ".theirs.saving"].map(|name| Path::new(&at(name)).exists()), [false, true, true]);
+    }
+
+    #[test]
+    fn what_was_saved_isnt_fetched_again_until_it_changes() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("list.txt");
+        let file = path.display().to_string();
+        fs::write(&path, "one").unwrap();
+        for (text, in_place) in [("two", false), ("three", true)] {
+            let Ok(FileSave::Saved { version }) = session.write(&file, text.as_bytes(), None, in_place) else { panic!("not saved") };
+            assert_eq!(session.read_again(&file, false, Some(&version)).unwrap(), Looked::Same);
+            fs::write(&path, "another one").unwrap();
+            assert!(matches!(session.read_again(&file, false, Some(&version)).unwrap(), Looked::Read(FileRead::Text { .. })));
+        }
     }
 
     #[test]
