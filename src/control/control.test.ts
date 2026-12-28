@@ -812,7 +812,7 @@ test("the search leads back to the settings page it was opened on, unless someth
   control.closeSearch()
   expect(view()).toEqual({ type: "terminal" })
   control.openSettings()
-  expect(view()).toEqual({ type: "settings", section: "appearance" })
+  expect(view()).toEqual({ type: "settings", section: "shortcuts" })
 })
 
 test("a theme that is being edited is still open after a look at the search", async () => {
@@ -1128,4 +1128,18 @@ test("the search finds a tab by any of its files, by name, folder and machine", 
   const ref = (path: string, server: string | null) => ({ id: path, path, server, machine: null, profile: null, way: null, line: 1, column: 1, unsaved: false })
   const terms = searchTerms([ref("/srv/forest/front.ts", null), ref("/etc/behind.conf", "Cedar")])
   for (const query of ["behind", "forest", "cedar", "etc"]) expect(filterItems([{ group: "Open", label: "front.ts", terms }], query)).toHaveLength(1)
+})
+
+test("Settings open on the page that was shown last", async () => {
+  const { control, store } = await open()
+  const section = () => {
+    const { view } = store.getState()
+    return view.type === "settings" ? view.section : undefined
+  }
+  control.openSettings()
+  expect(section()).toBe("appearance")
+  control.openSettings("shortcuts")
+  control.showTerminal()
+  control.openSettings()
+  expect(section()).toBe("shortcuts")
 })

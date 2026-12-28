@@ -555,6 +555,12 @@ export class GhosttyTerminal {
     this.impl.setCellPixelSize(widthPx, heightPx);
   }
 
+  /** The modifyOtherKeys level a program asked for: 0, 1 or 2. */
+  getModifyOtherKeys(): number {
+    this.assertLive();
+    return this.impl.getModifyOtherKeys();
+  }
+
   /** The active screen's Kitty keyboard protocol flags. */
   getKittyKeyboardFlags(): number {
     this.assertLive();

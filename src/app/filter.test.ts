@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTabs, filterItems, marksOf, paneSought, withLastUsed } from "./filter"
+import { describeTabs, filterItems, marksOf, paneSought, tabNote, withLastUsed } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -128,4 +128,14 @@ test("the letters that were found are marked, as they are written in the name", 
   expect(marked("서울", "서우")).toEqual(["서울"])
   expect(marked("🚀 launch pad", "🚀lpad")).toEqual(["🚀", "l", "pad"])
   expect(marked("خادم الاختبار", "خـا")).toEqual(["خادم"])
+})
+
+test("tabs of one name also say how they are doing", () => {
+  const home = pane("~", "/home/me")
+  const about = describeTabs([{ label: "~", panes: [home], note: "In use" }, { label: "~", panes: [home], note: "Exit code 1" }, { label: "web", panes: [pane("web")], note: "Ended" }], "/home/me")
+  expect(about.map(({ detail }) => detail)).toEqual(["In use", "Exit code 1", undefined])
+  const idle = { state: "running" as const, commandRunning: false, failed: null }
+  expect(tabNote([idle], false)).toBe("")
+  expect(tabNote([idle, { ...idle, failed: 2 }], true)).toBe("In use, Exit code 2")
+  expect(tabNote([{ ...idle, commandRunning: true }, { ...idle, state: "ended" }], false)).toBe("Ended")
 })

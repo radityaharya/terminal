@@ -1,16 +1,18 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
-import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
-import type { Control } from "@/control/control"
+import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, reasonAgainst, runAction } from "@/control/actions"
+import { type Control, isFailure } from "@/control/control"
 import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
-import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
+import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, tabNote, withLastUsed } from "./filter"
+import { hideLoneHeadings } from "./headings"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { iconOf, ProfileGlyph } from "./tabs"
@@ -21,6 +23,8 @@ type Item = Findable & {
   keys?: string
   /** What the keys do with it, shown while it is the current one. */
   hint?: string
+  /** Why it can’t be chosen now. */
+  unavailable?: string
   run(split: boolean, query: string): void
 }
 
@@ -31,6 +35,7 @@ const OPENS_TAB = "Enter opens it in a tab"
 export function Switcher() {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
+  const activeTab = useApp((state) => state.activeTab)
   const panes = useApp((state) => state.panes)
   const settings = useApp((state) => state.settings)
   const home = useApp((state) => state.home)
@@ -60,6 +65,10 @@ export function Switcher() {
     const described = tabs.map((tab) => ({
       label: tabTitle(tab, { panes, settings }),
       panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []).map((pane) => ({ id: pane.id, title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })),
+      note: tabNote(
+        paneIds(tab.root).flatMap((id) => panes[id] ?? []).map(({ state, commandRunning, lastCode }) => ({ state, commandRunning, failed: isFailure(lastCode) ? lastCode : null })),
+        tab.id === activeTab,
+      ),
     }))
     const about = describeTabs(described, home)
     for (const [index, tab] of tabs.entries()) {
@@ -94,7 +103,7 @@ export function Switcher() {
           run: open(profile.id),
         })
     return list
-  }, [control, tabs, panes, settings, home, tabbyFound])
+  }, [control, tabs, activeTab, panes, settings, home, tabbyFound])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
@@ -102,8 +111,8 @@ export function Switcher() {
 /** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
 function leaveFor(control: Control, id: ActionId) {
   if (id === "openSettings" || id === "openSwitcher") return
-  if ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id)) control.closeSearch()
-  else control.showTerminal()
+  // At once, as in `runInView`.
+  flushSync(() => ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id) ? control.closeSearch() : control.showTerminal()))
 }
 
 /** What other apps call these. */
@@ -137,8 +146,11 @@ export function Commands() {
     () => [
       ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState()) && canRun(id, control.store.getState())).map((id): Item => {
         const action: Action = ACTIONS[id]
+        const unavailable = reasonAgainst(id, control.store.getState())
         return {
           id,
+          unavailable,
+          hint: unavailable,
           group: action.group,
           label: action.label,
           terms: ALSO[id],
@@ -240,7 +252,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }, [control, before])
 
   const run = (item: Item | undefined, split: boolean) => {
-    if (!item) return
+    if (!item || item.unavailable) return
     chosen.current = true
     item.run(split, query)
   }
@@ -259,6 +271,18 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   useEffect(() => {
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
   }, [selected, labelCut, detailCut])
+
+  // After every change of the rows or of the room for them. Scrolling is told by the list.
+  useLayoutEffect(() => {
+    if (list.current) hideLoneHeadings(list.current)
+  })
+  useEffect(() => {
+    const box = list.current
+    if (!box) return
+    const observer = new ResizeObserver(() => hideLoneHeadings(box))
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
 
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
@@ -321,11 +345,11 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           </div>
           {/* It leaves room for the field and one line below, so more lines there grow the window and not into the rows. */}
           {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
+          <div ref={list} onScroll={(event) => hideLoneHeadings(event.currentTarget)} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
-                  <div dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
+                  <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
                     {item.group}
                   </div>
                 )}
@@ -333,6 +357,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   id={`${id}-${index}`}
                   role="option"
                   aria-selected={index === current}
+                  aria-disabled={item.unavailable !== undefined || undefined}
                   // The web view also reports a move when the list scrolls under a pointer at rest.
                   onPointerMove={({ clientX, clientY }) => {
                     const last = pointer.current
@@ -340,10 +365,10 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                     if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
                   }}
                   onClick={(event) => run(item, event.ctrlKey)}
-                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
+                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover", item.unavailable && "text-muted-foreground")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
+                  <span dir="auto" className={cn("truncate text-left", !item.detail ? "min-w-0 flex-1" : item.noted ? "min-w-1/2" : "w-1/2 shrink-0")} title={item.label}>
                     <Marked text={item.label} ranges={item.marks.label} />
                   </span>
                   {item.detail && (

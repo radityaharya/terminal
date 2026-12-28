@@ -1,7 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import type { Settings } from "@/ipc/bindings"
+import type { Direction, Settings } from "@/ipc/bindings"
 import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
+import { isDivided } from "./layout"
 import type { Result } from "./result"
 import { type AppState, toolPlace, type View } from "./store"
 
@@ -201,6 +202,22 @@ export function isUseful(id: ActionId, state: AppState): boolean {
   if (id === "toggleToolSize") return tool !== null
   if (id === "togglePin") return pin !== null || ((tool === "docker" || tool === "monitor") && toolPlace(state).problem === null)
   return id !== "toggleSidebar" || settings.tabLayout === "left"
+}
+
+const RESIZES: Partial<Record<ActionId, Direction>> = { widenPane: "row", narrowPane: "row", heightenPane: "column", shortenPane: "column" }
+
+/** Why an action that a list offers would do nothing now. */
+export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom, settings }: AppState): string | undefined {
+  const at = tabs.findIndex((tab) => tab.id === activeTab)
+  const tab = tabs[at]
+  if (id === "moveTabLeft" && at === 0) return "This is already the first tab."
+  if (id === "moveTabRight" && at === tabs.length - 1) return "This is already the last tab."
+  if (id === "resetZoom" && zoom === 0) return "The text is at its normal size."
+  if (id === "restoreTheme" && settings.theme === DEFAULT_THEME) return "The built-in theme is already in use."
+  const direction = RESIZES[id]
+  // A divider moves the pane only when the pane is on one side of it.
+  if (direction && tab && !isDivided(tab.root, tab.activePane, direction))
+    return direction === "row" ? "No pane is beside this one." : "No pane is above or below this one."
 }
 
 /** Newer than many settings files, so they leave a key alone that is in use there. */

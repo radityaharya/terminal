@@ -399,10 +399,10 @@ export const TOOLS = {
     run: async ({ control, machine }, args) => {
       const read = await control.systemSample(machine)
       if (!read.ok) return read
-      const { processes, ...figures } = read.value
+      const { processes, cpu, cores, memory, swap, disks, diskRead, diskWritten, received, sent } = read.value
       const sort = args.sort === "memory" ? "memory" : "cpu"
       const count = Math.min(100, Math.max(1, Number(args.count) || 15))
-      return done({ machine: machine.name, ...figures, processes: processes.toSorted((a, b) => b[sort] - a[sort]).slice(0, count) })
+      return done({ machine: machine.name, cpu, cores, memory, swap, disks, diskRead, diskWritten, received, sent, processes: processes.toSorted((a, b) => b[sort] - a[sort]).slice(0, count) })
     },
   },
   end_process: {

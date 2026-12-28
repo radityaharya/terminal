@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
+import { ArrowLeft, ChevronDown, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal, X } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { busyKey, HERE } from "@/control/store"
@@ -13,6 +13,8 @@ import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
+import { type Opened, type SwarmKind, stackServices, swarmRows, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Spot, SwarmList, useSwarm, useTasks } from "./SwarmList"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -20,6 +22,15 @@ const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "volume", name: "Volumes", none: "No volumes yet", hint: "Volumes you create show up here by themselves." },
   { kind: "network", name: "Networks", none: "No networks yet", hint: "Networks you create show up here by themselves." },
 ]
+type Kind = Listed | SwarmKind
+const SWARM: { kind: SwarmKind; name: string; none: string; hint: string }[] = [
+  { kind: "services", name: "Services", none: "No services yet", hint: "Services you create show up here by themselves." },
+  { kind: "stacks", name: "Stacks", none: "No stacks yet", hint: "Stacks you deploy show up here by themselves." },
+  { kind: "nodes", name: "Nodes", none: "No nodes", hint: "The machines of the swarm show up here." },
+]
+const isSwarm = (kind: Kind | null): kind is SwarmKind => SWARM.some((item) => item.kind === kind)
+/** The list last used on each server, until the app closes. */
+const used = new Map<string, Kind>()
 const HEADING = 36
 /** 52 and the line below. */
 const ROW = 53
@@ -103,8 +114,8 @@ function useDocker({ machine, server, lost }: Site) {
 
 const On = createContext(HERE)
 /** When the lists shown were read, a way to read them again, and whether their server is lost. */
-const Look = createContext({ looked: 0, lost: false, refetch: async () => ({ dataUpdatedAt: 0 }) })
-type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
+const Look = createContext({ looked: 0, lost: false, stale: false, refetch: async () => ({ dataUpdatedAt: 0 }) })
+type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[]; /** It only chooses what is shown, so it works on a lost server too. */ views?: boolean }
 /** Of the tool and not of a row, which may leave or change while its menu is open. */
 const ShowMenu = createContext((_menu: OpenMenu) => {})
 /** Something that begins in a moment unless it is cancelled. */
@@ -125,9 +136,38 @@ function Docker(site: Site) {
   const { machine, lost } = site
   const control = useControl()
   const { state, looked, problem, trying, refetch, retry } = useDocker(site)
-  const look = useMemo(() => ({ looked, lost: lost !== null, refetch }), [looked, lost, refetch])
-  const [kind, setKind] = useState<Listed>("container")
+  // While the lists can't be read anew they are old, and nothing shown in them is acted on.
+  const stale = lost !== null || problem !== null
+  const look = useMemo(() => ({ looked, lost: lost !== null, stale, refetch }), [looked, lost, stale, refetch])
+  /** `null` until one was chosen here: services for a manager, and else containers. */
+  const [chosen, setChosen] = useState<Kind | null>(() => used.get(site.server) ?? null)
   const [query, setQuery] = useState("")
+  /** What is open in the swarm, the last on top. */
+  const [path, setPath] = useState<Opened[]>([])
+  /** Where each list of the swarm was left, the list itself first. */
+  const spots = useRef<{ current: Spot | undefined }[]>([])
+  const spot = (depth: number) => (spots.current[depth] ??= { current: undefined })
+  const [troubled, setTroubled] = useState(false)
+  const reachable = lost === null && problem === null
+  const listed = path.length > 0 || chosen === null || isSwarm(chosen)
+  // The swarm is read after the first lists, which show that Docker answers. Only later ones say that it may have changed.
+  const firstLook = useRef(looked)
+  firstLook.current ||= looked
+  const { swarm, problem: swarmProblem, looked: swarmLooked, refetch: lookAtSwarm } = useSwarm(site, reachable, listed, looked === firstLook.current ? 0 : looked)
+  const manager = swarm?.type === "manager" ? swarm : null
+  const kind: Kind = chosen === null ? (manager ? "services" : "container") : isSwarm(chosen) && swarm && !manager ? "container" : chosen
+  /** Better a moment of waiting than a list that jumps to another. */
+  const deciding = reachable && (chosen === null || isSwarm(chosen)) && swarm === undefined && swarmProblem === null
+  const top = manager ? path.at(-1) : undefined
+  const service = top?.type === "service" ? top.id : null
+  const { tasks: newer, looked: tasksLooked, problem: tasksProblem } = useTasks(site, service, reachable)
+  const choose = (next: Kind) => {
+    from.current = null
+    spots.current = []
+    used.set(site.server, next)
+    setChosen(next)
+    setTroubled(false)
+  }
   /** The container whose log is open, as it was then. */
   const [open, setOpen] = useState<DockerContainer | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
@@ -158,13 +198,84 @@ function Docker(site: Site) {
     setOpen(null)
   }
   const running = state?.containers.filter(isUp).length ?? 0
-  const status = lost ? "Not connected" : problem ? "Retrying" : !state ? "Connecting" : `${running} running`
-  const full = lost || problem || !state ? status : `${running} of ${state.containers.length} containers running`
+  const part = manager ? `Manager, ${manager.nodes.length} ${manager.nodes.length === 1 ? "node" : "nodes"}` : null
+  const status = lost ? "Not connected" : problem || (manager && swarmProblem) ? "Retrying" : !state ? "Connecting" : (part ?? `${running} running`)
+  const full = lost || problem || !state ? status : [part, `${running} of ${state.containers.length} containers running`, swarm?.type === "none" ? "Not in a swarm" : null].filter(Boolean).join(" · ")
+
+  // The server's time at the look, and what has passed here since.
+  const now = manager ? timeOf(manager.now) + (Date.now() - swarmLooked) || Date.now() : 0
+  const clock = reachable && !swarmProblem && !tasksProblem ? now : null
+  const trouble = manager && troubleOf(manager, now)
+  const swarmTrouble = swarmProblem ?? tasksProblem ?? (swarm?.type === "broken" ? swarm.error : null)
+  const onMenu = (event: MouseEvent, name: string) => {
+    event.preventDefault()
+    setMenu({ x: event.clientX, y: event.clientY, align: "start", views: true, items: [{ label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }] })
+  }
+  const onMore = ({ currentTarget }: MouseEvent) => {
+    const { left, bottom } = currentTarget.getBoundingClientRect()
+    setMenu({ x: left, y: bottom + 4, align: "start", views: true, items: KINDS.slice(1).map((item) => ({ label: item.name, run: () => choose(item.kind) })) })
+  }
+  const tab = (value: Kind, name: string) => (
+    <Button key={value} variant="ghost" size="row" aria-pressed={value === kind} onClick={() => choose(value)} className={manager ? "px-1.5" : "px-2"}>
+      {name}
+    </Button>
+  )
+  /** The list `depth` steps in. */
+  const swarmList = (swarm: NonNullable<typeof manager>) => {
+    const depth = path.length
+    const back = { stale: stale || swarmProblem !== null || tasksProblem !== null, from: spot(depth), focus: !typingInTerminal(), onMenu, onOpen: (opened: Opened) => {
+      // What was left further in belonged to something else.
+      spots.current.length = depth + 1
+      setPath([...path, opened])
+    } }
+    if (!top) {
+      const { name, none, hint } = SWARM.find((item) => item.kind === kind) ?? SWARM[0]
+      const rows = swarmRows(swarm, kind as SwarmKind, query, now, troubled && kind === "services")
+      if (rows.length === 0) return query.trim() ? <EmptyState title={`Nothing matches “${query.trim()}”.`} /> : <EmptyState title={troubled ? "Nothing is wrong now" : none} detail={troubled ? undefined : hint} />
+      return <SwarmList key={kind} label={name} rows={rows} {...back} />
+    }
+    if (top.type === "stack") {
+      const rows = stackServices(swarm, top.id, now)
+      return rows.length === 0 ? <EmptyState title="This stack was removed." /> : <SwarmList key={`stack ${top.id}`} label={`Services of ${top.id}`} rows={rows} {...back} />
+    }
+    const there = top.type === "service" ? swarm.services.some(({ id }) => id === top.id) : swarm.nodes.some(({ id }) => id === top.id)
+    if (!there) return <EmptyState title={`This ${top.type} was removed.`} />
+    const tasks = top.type === "node" ? swarm.tasks.filter(({ node }) => node === top.id) : ((tasksLooked > swarmLooked ? newer : null) ?? swarm.tasks.filter((task) => task.service === top.id))
+    if (tasks.length === 0) return <EmptyState title="No tasks" detail={top.type === "node" ? "Nothing runs on this node." : "Nothing was started for this service."} />
+    return <SwarmList key={`${top.type} ${top.id}`} label="Tasks" rows={taskRows(swarm, tasks, top.type, clock)} {...back} />
+  }
+  const heading = () => {
+    if (!manager || !top) return null
+    const found = top.type === "service" ? manager.services.find(({ id }) => id === top.id) : null
+    const node = top.type === "node" ? manager.nodes.find(({ id }) => id === top.id) : null
+    // As its row says it, without the word for all being well, which the count already tells.
+    const said = found && swarmRows(manager, "services", "", now).find(({ key }) => key === found.id)?.detail.split(" · ").filter((part) => part !== "Running")
+    const about = found
+      ? [found.image, `${found.running} of ${found.wanted} running`, ...(said ?? [])]
+      : node
+        ? [swarmRows(manager, "nodes", "", now).find(({ key }) => key === node.id)?.detail, node.address]
+        : []
+    const name = found?.name ?? node?.name ?? (top.type === "stack" ? top.id : "Service")
+    return (
+      <>
+        <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
+          <Button key={`${top.type} ${top.id}`} variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back" title="Back (Escape)" onClick={() => setPath(path.slice(0, -1))}>
+            <ArrowLeft />
+          </Button>
+          <span title={name} onContextMenu={(event) => onMenu(event, name)} className="min-w-0 flex-1 truncate px-1 text-label">
+            <bdi>{name}</bdi>
+          </span>
+        </div>
+        {about.length > 0 && <p className="shrink-0 border-b px-4 py-2 text-caption wrap-anywhere text-muted-foreground select-text">{about.filter(Boolean).join(" · ")}</p>}
+      </>
+    )
+  }
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
     const last = held.at(-1)
     if (last) drop(last)
+    else if (top) setPath(path.slice(0, -1))
     else if (open) toList()
     else control.showTerminal()
   }
@@ -196,29 +307,61 @@ function Docker(site: Site) {
                 </div>
                 <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={lost !== null || problem !== null} lost={lost !== null} />
               </>
+            ) : top && manager ? (
+              <>
+                {heading()}
+                {swarmList(manager)}
+              </>
             ) : (
               <>
-                <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
-                  {KINDS.map((item) => (
-                    <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
-                      from.current = null
-                      setKind(item.kind)
-                    }} className="px-2">
-                      {item.name}
-                    </Button>
-                  ))}
+                <nav aria-label="Docker lists" className={cn("flex shrink-0 flex-wrap pt-2", manager ? "px-1" : "gap-1 px-2", deciding && chosen === null && "invisible")}>
+                  {manager ? (
+                    <>
+                      {SWARM.map((item) => tab(item.kind, item.name))}
+                      {tab("container", "Containers")}
+                      {/* Its name stays, so that the row never grows. The field below names the list. */}
+                      <Button variant="ghost" size="row" aria-haspopup="menu" title={KINDS.slice(1).find((item) => item.kind === kind)?.name} aria-pressed={KINDS.slice(1).some((item) => item.kind === kind)} onClick={onMore} className="gap-1 px-1.5">
+                        More
+                        <ChevronDown />
+                      </Button>
+                    </>
+                  ) : (
+                    KINDS.map((item) => tab(item.kind, item.name))
+                  )}
                 </nav>
-                <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
-                {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
+                <SearchField label={`Filter ${isSwarm(kind) ? kind : `${kind}s`}`} value={query} onChange={setQuery} />
+                {!state || deciding ? <Loading on={machine.name} /> : isSwarm(kind) ? (manager ? swarmList(manager) : <div className="flex-1" />) : <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} />}
+                {/* While only those are shown, the way back stays. */}
+                {(trouble || (troubled && kind === "services")) && isSwarm(kind) && (
+                  <button
+                    type="button"
+                    aria-pressed={troubled}
+                    title={troubled ? "Show all services" : "Show these services"}
+                    onClick={() => {
+                      choose("services")
+                      setTroubled(!(troubled && kind === "services"))
+                    }}
+                    className="flex shrink-0 items-center gap-2 border-t px-4 py-2 text-left text-caption hover:bg-hover focus-visible:ring-inset aria-pressed:bg-muted"
+                  >
+                    {trouble && <span className="size-2 shrink-0 rounded-full bg-peach" />}
+                    {trouble ?? "Show all services"}
+                  </button>
+                )}
               </>
+            )}
+            {!lost && (swarm?.type === "worker" || swarm?.type === "locked") && (
+              <p role="status" className="shrink-0 border-t px-4 py-2 text-caption wrap-anywhere text-muted-foreground select-text">
+                {swarm.type === "worker" ? workerNote(machine.name, swarm.managers) : `The swarm on ${machine.name} is locked. Unlock it there with docker swarm unlock.`}
+              </p>
             )}
             {held.map((item) => (
               <Coming key={item.id} held={item} onOver={() => drop(item)} />
             ))}
             {lost && state && <Lost text={lost} below />}
             {!lost && problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
+            {reachable && state && swarmTrouble && <Trouble text={swarmTrouble} trying={false} onRetry={() => void lookAtSwarm()} />}
           </div>
-          <PointMenu point={lost ? null : menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
+          <PointMenu point={stale && !menu?.views ? null : menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
         </Hold>
       </ShowMenu>
     </Look>
@@ -297,6 +440,7 @@ const typingInTerminal = () => document.activeElement?.closest(".terminal-host")
 type RowsProps = { state: DockerState; kind: Listed; query: string; from: RefObject<Place | null>; onOpen(container: DockerContainer): void }
 
 function Rows({ state, kind, query, from, onOpen }: RowsProps) {
+  const { stale } = useContext(Look)
   const rows = useMemo(() => rowsOf(state, kind, query), [state, kind, query])
   const list = useRef<HTMLDivElement>(null)
   const virtual = useVirtualizer({
@@ -329,7 +473,7 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
     return query.trim() ? <EmptyState title={`Nothing matches “${query.trim()}”.`} /> : <EmptyState title={none} detail={hint} />
   }
   return (
-    <div ref={list} data-rows aria-label={`${kind}s`} className="soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll">
+    <div ref={list} data-rows aria-label={`${kind}s`} className={cn("soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll", stale && "opacity-60")}>
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start, size }) => (
           <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
@@ -412,7 +556,7 @@ type Act = (kind: DockerKind, action: DockerAction, id: string, name: string, af
 function Actions({ id, name, className, children, direct, items }: { id: string; name: string; className?: string; children?: ReactNode; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
   const machine = useContext(On)
-  const { looked, lost, refetch } = useContext(Look)
+  const { looked, stale, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
@@ -432,7 +576,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
     showMenu({ x: right, y: bottom + 4, align: "end", items: items(act) })
   }
   const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
-    if (!busy && !lost) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
+    if (!busy && !stale) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
   }
   return (
     <div data-row={id} onContextMenu={onContextMenu} className={cn("flex items-center gap-1", className)}>
@@ -441,7 +585,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
       <Button
         variant="ghost"
         size="icon"
-        disabled={busy || lost}
+        disabled={busy || stale}
         focusableWhenDisabled
         aria-label={busy && !direct ? `Working on ${name}` : `More for ${name}`}
         title="More"
@@ -457,7 +601,7 @@ function Actions({ id, name, className, children, direct, items }: { id: string;
 function ContainerButtons({ container, logs, onRemoved, className, children }: { container: DockerContainer; logs: (() => void) | null; onRemoved?(): void; className?: string; children?: ReactNode }) {
   const control = useControl()
   const machine = useContext(On)
-  const { lost } = useContext(Look)
+  const { stale } = useContext(Look)
   const { id, name } = container
   const up = isUp(container)
   const shell = () => control.report(control.openContainerShell(machine, id, name))
@@ -469,14 +613,14 @@ function ContainerButtons({ container, logs, onRemoved, className, children }: {
       direct={(act, busy) => (
         <>
           {!logs && up && (
-            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" disabled={lost} focusableWhenDisabled onClick={shell}>
+            <Button variant="ghost" size="icon" aria-label={`Open a shell in ${name}`} title="Open a shell" disabled={stale} focusableWhenDisabled onClick={shell}>
               <SquareTerminal />
             </Button>
           )}
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy || lost}
+            disabled={busy || stale}
             focusableWhenDisabled
             aria-label={busy ? `Working on ${name}` : `${up ? "Stop" : "Start"} ${name}`}
             title={up ? "Stop" : "Start"}
