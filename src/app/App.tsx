@@ -185,7 +185,7 @@ function NoticeView({ notice }: { notice: Notice }) {
   const [openedByKeys, setOpenedByKeys] = useState(false)
   const isFolded = folded === notice.id
   useEffect(() => {
-    if (isFolded || pointed || focused) return
+    if (isFolded || pointed || focused || notice.lasting) return
     const pass = () => {
       if (notice.tone !== "error") return control.dismissNotice()
       setFolded(notice.id)

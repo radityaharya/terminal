@@ -1575,6 +1575,34 @@ test("what is typed in another file while closing saves is asked about too", asy
   expect(store.getState().panes[pane].files!.open.map((other) => other.id)).toEqual([file, second])
 })
 
+test("closing says it still saves, takes a second try for nothing, and asks when the save failed", async () => {
+  const { control, store, pane, file, type, backend, asked } = await editing()
+  value(control.openFile("/tmp/two", { from: pane }))
+  control.showFile(pane, file)
+  let land!: () => void
+  let writes = 0
+  backend.writeFile = async () => {
+    writes++
+    await new Promise<void>((resolve) => (land = resolve))
+    return { type: "failed", reason: "The disk is full." }
+  }
+  type("two")
+  const saving = control.saveFile(file)
+  const closing = control.closeFile(pane, file)
+  await new Promise((resolve) => setTimeout(resolve, 1100))
+  expect(store.getState().notice).toMatchObject({ lasting: true, text: expect.stringContaining("Still saving") })
+  control.dismissNotice()
+  expect((await control.closeFile(pane, file)).ok).toBe(false)
+  expect(store.getState().notice?.text).toContain("Still saving")
+  expect(store.getState().question).toBeNull()
+  land()
+  await saving
+  expect(await asked(false)).toContain("Save changes")
+  expect((await closing).ok).toBe(false)
+  expect(store.getState().notice?.text).toContain("The disk is full")
+  expect([writes, store.getState().panes[pane].files!.open.length, store.getState().question]).toEqual([1, 2, null])
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {
