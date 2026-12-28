@@ -82,6 +82,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const home = useApp((state) => state.home)
   const family = useApp((state) => settingsInUse(state).fontFamily)
   const weight = useApp((state) => settingsInUse(state).fontWeight)
+  const ligatures = useApp((state) => settingsInUse(state).ligatures)
   const size = useApp((state) => Math.min(48, Math.max(6, settingsInUse(state).fontSize + state.zoom)))
   const palette = useApp(paletteOf)
   const theme = useApp(themeOf)
@@ -240,7 +241,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           className={cn("flex min-h-0 flex-1 flex-col outline-none transition-opacity", dimmed && "opacity-70")}
         >
           {shown && file ? (
-            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight, "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
+            <div className="flex min-h-0 flex-1 flex-col py-2" style={{ fontFamily: fontOf(family), fontSize: size, fontWeight: weight, fontVariantLigatures: ligatures ? "normal" : "none", "--line": `${Math.round(size * 1.5)}px` } as CSSProperties}>
               <Editor.View
                 key={file.id}
                 ref={(handle) => {

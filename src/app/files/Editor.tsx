@@ -66,6 +66,7 @@ const colours = HighlightStyle.define([
   { tag: [t.string, t.special(t.string), t.regexp, t.inserted], color: "var(--syn-string)" },
   { tag: [t.number, t.unit, t.constant(t.name), t.changed], color: "var(--syn-number)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.tagName, t.heading], color: "var(--syn-function)" },
+  { tag: t.definition(t.propertyName), color: "var(--syn-function)" },
   { tag: [t.typeName, t.className, t.namespace, t.attributeName, t.url, t.link], color: "var(--syn-type)" },
   { tag: [t.comment, t.meta], color: "var(--syn-comment)" },
   { tag: [t.invalid, t.deleted], color: "var(--syn-error)" },
