@@ -82,7 +82,7 @@ type Answers = Record<string, string | string[] | boolean>
 
 const mark = "size-3.5 shrink-0 appearance-none border border-muted-foreground checked:border-foreground focus-visible:outline-2 focus-visible:outline-ring"
 
-const input = "h-row w-full rounded-sm border border-input bg-transparent px-2 text-ui outline-none select-text focus-visible:border-ring"
+const input = "h-8 w-full shrink-0 rounded-sm border border-input bg-transparent px-2 text-ui outline-none select-text focus-visible:border-ring"
 
 function FieldInput({ field, answers, set }: { field: Field; answers: Answers; set(key: string, value: string | string[] | boolean): void }) {
   const chosen = answers[field.key]
