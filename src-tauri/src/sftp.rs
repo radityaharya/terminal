@@ -187,6 +187,10 @@ impl Body {
     }
 }
 
+/// The files this app made beside others and couldn't remove, each with the one it was made for.
+/// No other is ever removed: a name like theirs may be a save under way, from another computer too.
+static LEFT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
 struct Session {
     child: Child,
     send: Sender<Vec<u8>>,
@@ -695,6 +699,27 @@ impl Session {
     /// Writes over the file as `files::write` does here: in one step, with its permissions and owner,
     /// and never over another version without being told to.
     fn write(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
+        let saved = self.put_in_place(path, bytes, expected, in_place)?;
+        if matches!(saved, FileSave::Saved { .. }) {
+            self.clear_left(path, bytes);
+        }
+        Ok(saved)
+    }
+
+    /// Takes away what an earlier save of this file couldn't, once nothing is only in there.
+    fn clear_left(&mut self, path: &str, saved: &[u8]) {
+        let left: Vec<String> = guard(&LEFT).iter().filter(|(of, _)| of == path).map(|(_, left)| left.clone()).collect();
+        for left in left {
+            let Ok(handle) = self.open_file(&left, FOR_READING, None) else { continue };
+            let held = self.contents(&handle, saved.len() + 1);
+            let _ = self.close(&handle);
+            if held.is_ok_and(|held| saved.starts_with(&held)) && self.done(REMOVE, Body::default().string(&left)).is_ok() {
+                guard(&LEFT).retain(|(_, other)| *other != left);
+            }
+        }
+    }
+
+    fn put_in_place(&mut self, path: &str, bytes: &[u8], expected: Option<&str>, in_place: bool) -> Result<FileSave> {
         // Whatever comes of it, the next look reads the file.
         guard(&self.seen).remove(path);
         let target = self.target(path)?;
@@ -736,9 +761,9 @@ impl Session {
         let mode = if old.is_some() { 0o600 } else { 0o666 };
         let handle = self.open_file(&beside, FOR_WRITING | CREATE | NEW_ONLY, Some(mode))?;
         let outcome = self.fill(&beside, &handle, &target, old, bytes, expected);
-        // What is left beside it is of no use to anyone.
-        if !matches!(outcome, Ok(FileSave::Saved { .. })) && !self.broken {
-            let _ = self.done(REMOVE, Body::default().string(&beside));
+        // What is left beside it is of no use to anyone. Where it can't go now, its name is kept.
+        if !matches!(outcome, Ok(FileSave::Saved { .. })) && (self.broken || self.done(REMOVE, Body::default().string(&beside)).is_err()) {
+            guard(&LEFT).push((path.into(), beside));
         }
         outcome
     }
@@ -1123,6 +1148,20 @@ mod tests {
             });
             assert!(matches!((&a, &b), (FileSave::Saved { .. }, FileSave::Changed) | (FileSave::Changed, FileSave::Saved { .. })), "{a:?} {b:?}");
         }
+    }
+
+    #[test]
+    fn a_leftover_of_its_own_goes_once_all_in_it_is_saved() {
+        let Some(mut session) = served() else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name).display().to_string();
+        let file = at("kept.txt");
+        for (name, text) in [(".half.saving", "new te"), (".other.saving", "typed and lost"), (".theirs.saving", "new te")] {
+            fs::write(at(name), text).unwrap();
+        }
+        guard(&LEFT).extend([(file.clone(), at(".half.saving")), (file.clone(), at(".other.saving"))]);
+        assert!(matches!(session.write(&file, b"new text", None, false), Ok(FileSave::Saved { .. })));
+        assert_eq!([".half.saving", ".other.saving", ".theirs.saving"].map(|name| Path::new(&at(name)).exists()), [false, true, true]);
     }
 
     #[test]
