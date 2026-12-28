@@ -42,7 +42,7 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
   const report = (result: Result<unknown>) => control.report(result)
   const remove = async (theme: Theme) => {
     const confirmed = await control.ask({
-      title: `Delete ${theme.name}?`,
+      title: `Delete \u2068${theme.name}\u2069?`,
       detail: theme.id === used ? "The built-in theme takes its place." : "The theme in use stays as it is.",
       confirm: "Delete theme",
       safe: true,

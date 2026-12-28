@@ -954,7 +954,7 @@ export class Control {
   async deleteProfile(id: string): Promise<Result> {
     const profile = profileOf(this.store.getState().settings, id)
     if (!profile) return failed("notFound", "There is no such profile.")
-    const asked = { title: `Delete ${profile.name}?`, detail: "Open tabs keep running. The server itself isn’t touched.", confirm: "Delete profile", safe: true }
+    const asked = { title: `Delete \u2068${profile.name}\u2069?`, detail: "Open tabs keep running. The server itself isn’t touched.", confirm: "Delete profile", safe: true }
     if (!(await this.ask(asked))) return failed("refused", "Nothing was removed.")
     // The list may have changed while the question was open.
     return this.changeSettings({ profiles: this.store.getState().settings.profiles.filter((other) => other.id !== id) })
