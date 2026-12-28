@@ -164,10 +164,11 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
       if (!key || event.repeat) return
       if (key === "Escape") onCancel()
       else if (key === "Enter" && presses.length > 0) onSave(keys)
-      else if (presses.length === 0 && !canStart(key)) setRefused(true)
-      else if (presses.length < limit) {
+      else if ((presses.length === 0 || limit === 1) && !canStart(key)) setRefused(true)
+      else if (presses.length < limit || limit === 1) {
         setRefused(false)
-        setPresses([...presses, key])
+        // With room for one press only, another one corrects it.
+        setPresses(limit === 1 ? [key] : [...presses, key])
       }
     }
     window.addEventListener("keydown", onKeyDown, true)
