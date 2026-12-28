@@ -33,7 +33,7 @@ import type {
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { countFrom1, type FileRef, type Files, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
+import { countFrom1, type FileRef, type Files, type FilesOn, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
 import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
@@ -484,12 +484,13 @@ export class Control {
   /* Files */
 
   /** Shows a file of the machine that `from` is on: in the file pane of its tab, or else in a new one beside it. */
-  openFile(path: string, { from = this.focusedPane(), line = 1, column = 1, focus = true }: { from?: string; line?: number; column?: number; focus?: boolean } = {}): Result<{ pane: string; file: string }> {
+  openFile(path: string, { from = this.focusedPane(), line = 1, column = 1, focus = true, on }: { from?: string; line?: number; column?: number; focus?: boolean; on?: FilesOn } = {}): Result<{ pane: string; file: string }> {
     const tab = from ? this.tabOf(from) : undefined
     const source = this.store.getState().panes[from ?? ""]
     if (!tab || !source) return failed("notFound", "There is no such pane.")
     if (!path) return failed("invalid", "There is no file to open.")
-    const { server, machine, profile, way } = source
+    // Of the machine of the pane it was asked from, unless another one is named.
+    const { server, machine, profile, way } = on ?? source
     const file: FileRef = { id: this.nextId("file"), path, server, machine, profile, way, line: countFrom1(line), column: countFrom1(column), unsaved: false }
     // A file is open once, so there are never two unsaved copies of it.
     for (const pane of Object.values(this.store.getState().panes)) {
@@ -515,6 +516,17 @@ export class Control {
     }
     if (focus) this.focusPane(pane)
     return done({ pane, file: file.id })
+  }
+
+  /** Reads again what is open of these files, after something else has written them. Unsaved text stays. */
+  reloadFiles(which: (file: FileRef) => boolean) {
+    for (const [pane, { files }] of Object.entries(this.store.getState().panes)) {
+      for (const file of files?.open.filter(which) ?? []) {
+        const view = frontFile(files)?.id === file.id ? this.views.get(pane) : undefined
+        if (view) view.reload()
+        else if (this.texts.has(file.id)) void this.readFile(file.id)
+      }
+    }
   }
 
   /** Closes one file of a pane, and with the last one the pane. */

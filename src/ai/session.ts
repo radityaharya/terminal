@@ -40,7 +40,21 @@ export type Change = FileChange & {
   /** Why it couldn't be undone. */
   problem?: string
 }
-export type Turn = { id: number; type: "changes"; before: string; after: string; files: Change[] }
+export type Turn = {
+  id: number
+  type: "changes"
+  before: string
+  after: string
+  files: Change[]
+  /** What “Undo all” left as it was. */
+  kept?: string[]
+}
+/** The files open in panes on the machine the agent works on. */
+export type Panes = {
+  /** Shows anew what is open of the folder and of these other files. */
+  reload(folder: string, others: string[]): void
+  unsaved(path: string): boolean
+}
 /** Pictures of the folder, to show what a turn changed and to undo it. */
 export type Keeper = {
   start(folder: string): Promise<void>
@@ -190,6 +204,7 @@ export class AgentSession {
     /** The server it works on, by name. Null on this computer. */
     readonly server: string | null = null,
     private readonly processes: Processes | null = null,
+    private readonly panes: Panes | null = null,
   ) {}
 
   /** A turn the connection cut off, whose changes are still to be looked at. */
@@ -238,7 +253,7 @@ export class AgentSession {
         this.add({ type: "error", text: `What changed can’t be shown: ${error instanceof Error ? error.message : String(error)}` })
       }
     }
-    const whole = (path: string) => `${this.folder.replace(/\/$/, "")}/${path}`
+    const whole = (path: string) => this.whole(path)
     const known = new Set(recorded.map((file) => whole(file.path)))
     const named = new Set<string>()
     const others = new Map<string, Change>()
@@ -256,9 +271,24 @@ export class AgentSession {
     }
     const unsaid = [...others.values()].filter((file) => file.before === null || file.before !== file.after)
     const files = [...unsaid, ...recorded.map((file) => ({ ...file, unnamed: !named.has(whole(file.path)) }))].sort((a, b) => Number(b.outside ?? false) - Number(a.outside ?? false))
+    this.panes?.reload(this.folder, files.filter((file) => file.outside).map((file) => file.path))
     if (files.length === 0) return
     if (note) this.add({ type: "note", text: note })
     this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+  }
+
+  /** Where a file of a turn is. Those outside the folder have their whole path. */
+  whole(path: string): string {
+    return path.startsWith("/") ? path : `${this.folder.replace(/\/$/, "")}/${path}`
+  }
+
+  /** Undoes every file of a turn that can be, and says which ones were left. */
+  async undoAll(turn: number) {
+    const found = () => this.store.getState().items.find((item): item is Turn => item.id === turn && item.type === "changes")
+    const wanted = found()?.files.filter((file) => file.undo && !file.undone) ?? []
+    for (const file of wanted) await this.undo(turn, file.path)
+    const kept = found()?.files.filter((file) => !file.undone && wanted.some((other) => other.path === file.path)).map((file) => file.path) ?? []
+    this.store.setState(({ items }) => ({ items: items.map((item) => (item.id === turn && item.type === "changes" ? { ...item, kept } : item)) }))
   }
 
   /** Puts a file back as it was before that turn, unless something newer is in it. */
@@ -271,7 +301,9 @@ export class AgentSession {
       }))
     try {
       await this.keeper.undo(item.before, item.after, path)
-      mark({ undone: true, problem: undefined })
+      const at = this.whole(path)
+      mark({ undone: true, problem: this.panes?.unsaved(at) ? "It has unsaved text in a pane, which was left as it is." : undefined })
+      this.panes?.reload(this.folder, [at])
     } catch (error) {
       mark({ problem: error instanceof Error ? error.message : String(error) })
     }
