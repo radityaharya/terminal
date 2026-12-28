@@ -97,7 +97,7 @@ You can change them in Settings.
 
 ## Status
 
-Early. It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider. Files only open from this computer for now, and unsaved changes are lost if the app crashes. OpenCode also only works on this computer, from version 2.6. Zellij needs 0.39 or newer. Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
+Early. It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider. Files of a server open only for one from a saved profile that offers SFTP, saving there can drop a file’s access lists (ACLs), and unsaved changes are lost if the app crashes. OpenCode also only works on this computer, from version 2.6. Zellij needs 0.39 or newer. Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
 
 In full control mode, the AI can run commands without asking.
 
