@@ -77,3 +77,9 @@ test("held keys open and close things once, but go on moving", () => {
   expect(held("ArrowRight", "ArrowRight")).toEqual(["cycleTab"])
   expect(held("Equal", "=")).toEqual(["zoom"])
 })
+
+test("in a file's text the keys for panes work, unlike in other fields", () => {
+  const inside = (selector: string | null) => Object.assign(new HTMLElement(), { closest: (asked: string) => (asked === selector ? {} : null), matches: () => true })
+  expect(press({ type: "terminal" }, "KeyS", "S", inside("[data-file]"))).toEqual(["splitPane"])
+  expect(press({ type: "terminal" }, "KeyS", "S", inside(null))).toEqual([])
+})
