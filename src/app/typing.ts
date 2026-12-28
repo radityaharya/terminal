@@ -44,8 +44,8 @@ export function keepTyping(control: Control): () => void {
   const onMouseDown = ({ target, defaultPrevented }: MouseEvent) => {
     if (defaultPrevented) return
     text = target instanceof Element && !target.closest("button, a") ? target.closest(".select-text") : null
-    // In a conversation, what is typed next is the next message.
-    last = text?.closest("[data-tool]")?.querySelector("textarea") ?? last
+    // In a conversation, what is typed next is the next message. Beside a terminal, it is for that one.
+    last = text?.closest("[data-tool]")?.querySelector("textarea") ?? text?.closest("section[aria-label=Terminal]")?.querySelector<HTMLElement>(".terminal-host") ?? last
   }
   const onClick = () => {
     if (isAway() && (getSelection()?.isCollapsed ?? true)) goBack()
