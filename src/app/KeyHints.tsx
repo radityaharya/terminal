@@ -1,9 +1,10 @@
 import { useMemo } from "react"
 import { Kbd, readable } from "@/components/ui/kbd"
-import { ACTIONS, type ActionId } from "@/control/actions"
+import { type Action, ACTIONS, type ActionId, isUseful, KEY_ONLY } from "@/control/actions"
 import { actionsByShortcut } from "@/control/shortcuts"
+import { isFailure } from "@/control/control"
 import { type AppState, paneToAskAbout } from "@/control/store"
-import { useApp } from "./context"
+import { useApp, useControl } from "./context"
 
 /** What each action needs next while a sequence waits. */
 function useNextKeys(): Map<ActionId, string> | null {
@@ -35,6 +36,16 @@ export function KeyHint({ action }: { action: ActionId }) {
 
 const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ?? 0)
 
+/** Whether the key would do something now. */
+function canRun(action: ActionId, state: AppState): boolean {
+  const { group } = ACTIONS[action] as Action
+  if (action === "askWhy") return isFailure(state.panes[state.tabs.find((tab) => tab.id === state.activeTab)?.activePane ?? ""]?.lastCode ?? null)
+  if (action === "closeTab" || action === "renameTab") return state.tabs.length > 0
+  if (tabNumber(action) > 0) return tabNumber(action) <= state.tabs.length
+  if (["Panes", "Terminal", "Typing"].includes(group) && !/zoom/i.test(action) && (state.tabs.length === 0 || state.view.type === "settings")) return false
+  return KEY_ONLY.includes(action) || isUseful(action, state)
+}
+
 /** Actions whose hint already shows on a button. */
 function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppState, "settings" | "tabs" | "tool"> & { asks: boolean }): boolean {
   const number = tabNumber(action)
@@ -50,6 +61,7 @@ function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppSta
 
 /** The rest, in a small bar over the bottom of the terminal. */
 export function KeyHintBar() {
+  const control = useControl()
   const pressed = useApp((state) => state.pressed)
   const settings = useApp((state) => state.settings)
   const tabs = useApp((state) => state.tabs)
@@ -57,8 +69,7 @@ export function KeyHintBar() {
   const asks = useApp((state) => paneToAskAbout(state) !== null)
   const next = useNextKeys()
   if (!pressed || !next) return null
-  const useful = (action: ActionId) => (action !== "toggleSidebar" || settings.tabLayout === "left") && (action !== "toggleToolSize" || tool !== null)
-  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs, tool, asks }))
+  const rest = [...next].filter(([action]) => canRun(action, control.store.getState()) && !hasButton(action, { settings, tabs, tool, asks }))
   return (
     <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">
       <div data-hint-bar className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">
