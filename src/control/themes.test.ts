@@ -108,7 +108,7 @@ test("a draft shows only in its editor, and waits there with its changes", async
 test("only a changed draft asks before it is dropped, and switching themes keeps it", async () => {
   const { control, store, fake } = await open()
   const answer = async (leaving: Promise<Result<unknown>>, accepted: boolean) => {
-    expect(store.getState().question).toMatchObject({ title: "Discard your changes?", safe: true })
+    expect(store.getState().question).toMatchObject({ title: "Discard your changes?" })
     store.getState().question?.answer(accepted)
     return code(await leaving)
   }

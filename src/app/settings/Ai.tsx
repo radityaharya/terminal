@@ -59,7 +59,7 @@ export function Ai() {
     void queries.invalidateQueries({ queryKey: ["models"] })
   }
   const removeKey = async () => {
-    const question = { title: "Remove the key for this server?", detail: "It’s deleted from the system keyring and can’t be brought back. The AI sidebar may stop working without it.", confirm: "Remove key", safe: true }
+    const question = { title: "Remove the key for this server?", detail: "It’s deleted from the system keyring and can’t be brought back. The AI sidebar may stop working without it.", confirm: "Remove key" }
     if (await control.ask(question)) await saveKey("")
   }
   const keyDetail = !ai.baseUrl

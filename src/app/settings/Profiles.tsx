@@ -416,7 +416,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
   const cancel = async () => {
     const focused = document.activeElement
     const changed = !isSame(draft, profile) || port !== savedPort || keys !== savedKeys || !isSame(typedJump, NOTHING_TYPED)
-    const question = { title: "Discard your changes?", detail: "What you filled in here isn’t saved.", confirm: "Discard changes", safe: true }
+    const question = { title: "Discard your changes?", detail: "What you filled in here isn’t saved.", confirm: "Discard changes" }
     if (!changed || (await control.ask(question))) onCancel()
     else if (focused instanceof HTMLElement) focused.focus()
   }

@@ -313,7 +313,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
     if (result.ok) onJoin(result.value)
   }
   const turnOff = async () => {
-    const question = { title: "Turn off sync on this computer?", detail: "Your profiles, settings and keys stay here, and the synced data stays in the bucket.", confirm: "Turn off", safe: true }
+    const question = { title: "Turn off sync on this computer?", detail: "Your profiles, settings and keys stay here, and the synced data stays in the bucket.", confirm: "Turn off" }
     if (await ask(question)) control.report(await control.withSync((sync) => sync.turnOff()))
   }
   const startOver = async (passphrase: string) => {
@@ -321,7 +321,6 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
       title: "Start over with what is on this computer?",
       detail: "It replaces the synced data. Every other device has to join again, and keys that are only in the bucket are lost.",
       confirm: "Start over",
-      safe: true,
     }
     if (!(await ask(question))) return
     const result = await run((sync) => sync.startOver(passphrase))

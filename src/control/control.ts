@@ -961,7 +961,7 @@ export class Control {
   async deleteProfile(id: string): Promise<Result> {
     const profile = profileOf(this.store.getState().settings, id)
     if (!profile) return failed("notFound", "There is no such profile.")
-    const asked = { title: `Delete \u2068${profile.name}\u2069?`, detail: "Open tabs keep running. The server itself isn’t touched.", confirm: "Delete profile", safe: true }
+    const asked = { title: `Delete \u2068${profile.name}\u2069?`, detail: "Open tabs keep running. The server itself isn’t touched.", confirm: "Delete profile" }
     if (!(await this.ask(asked))) return failed("refused", "Nothing was removed.")
     // The list may have changed while the question was open.
     return this.changeSettings({ profiles: this.store.getState().settings.profiles.filter((other) => other.id !== id) })
@@ -1022,7 +1022,7 @@ export class Control {
   private async mayDiscard(): Promise<boolean> {
     const { draft } = this.store.getState()
     if (!draft?.changed) return true
-    return this.ask({ title: "Discard your changes?", detail: `Your changes to “${draft.theme.name}” aren’t saved and can’t be brought back.`, confirm: "Discard changes", safe: true })
+    return this.ask({ title: "Discard your changes?", detail: `Your changes to “${draft.theme.name}” aren’t saved and can’t be brought back.`, confirm: "Discard changes" })
   }
 
   /** Closes the editor without saving. */
@@ -1352,7 +1352,7 @@ export class Control {
   async dockerAct(machine: Machine, kind: DockerKind, action: DockerAction, id: string, name = id): Promise<Result> {
     if (action === "remove") {
       const { title, detail, confirm } = REMOVALS[kind](name, machine.name)
-      if (!(await this.ask({ title, detail, confirm, safe: true }))) return failed("refused", "Nothing was removed.")
+      if (!(await this.ask({ title, detail, confirm }))) return failed("refused", "Nothing was removed.")
     }
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
@@ -1389,7 +1389,7 @@ export class Control {
     const detail = force
       ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
       : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
-    if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process", safe: true }))) return failed("refused", "Nothing was ended.")
+    if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process" }))) return failed("refused", "Nothing was ended.")
     return this.attempt(() => this.backend.endProcess(machine.id, pid, started, force))
   }
 
