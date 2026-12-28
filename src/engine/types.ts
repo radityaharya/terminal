@@ -49,6 +49,8 @@ export interface PaneEngine {
   screen(): string
   scrollback(lines: number): string
   find(query: string, direction: "next" | "previous"): FindResult
+  /** The matches by now, without moving. */
+  findCount(): FindResult
   endFind(): void
   scroll(to: Scroll): void
   clear(): void
