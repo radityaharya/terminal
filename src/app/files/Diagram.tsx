@@ -1,10 +1,6 @@
-import { useEffect, useRef, useState } from "react"
-import { detectType, load, mount, type Mounted, type MountOptions, PeleError } from "pele/lazy"
-import { DRAW_TIME, leaveRoom, takeRoom, tryDrawing } from "./draw"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { DRAW_TIME, draw, leaveRoom, takeRoom } from "./draw"
 import { mistakeIn } from "./links"
-
-/** Diagrams come from files that nobody vouched for: nothing in one is followed or fetched. */
-const OPTIONS: MountOptions = { links: false, images: false, zoom: false }
 
 /** The SVG is in the page to take its colours. A shadow keeps its ids and class names apart from the app's. */
 const STYLE = ":host { display: block; contain: paint } svg { display: block; margin-inline: auto }"
@@ -19,53 +15,64 @@ let count = 0
 
 export default function Diagram({ source }: { source: string }) {
   const host = useRef<HTMLDivElement>(null)
-  const drawing = useRef<Mounted>(null)
   const [id] = useState(() => `diagram-${++count}`)
-  const [shown, setShown] = useState<{ source: string; mistake?: string }>()
+  /** The last drawing stays while the next one is made, so that typing doesn't make it blink. */
+  const [shown, setShown] = useState<{ source: string; svg?: string; mistake?: string }>()
   const [failed, setFailed] = useState(false)
+  /** A diagram is laid out to fit, where it can be. Unknown until it is measured. */
+  const [width, setWidth] = useState<number>()
+
+  useLayoutEffect(() => {
+    const at = host.current
+    if (!at) return
+    setWidth(at.clientWidth)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(() => at.clientWidth > 0 && setWidth(at.clientWidth), 200)
+    })
+    observer.observe(at)
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [failed])
 
   useEffect(() => {
-    let wanted = true
+    if (width === undefined) return
     const gone = new AbortController()
-    // Drawing can't be interrupted here, so each one is tried first where it can.
-    void tryDrawing({ source, options: { links: false, images: false } }, gone.signal).then(async (outcome) => {
-      if (!wanted) return
-      if (outcome === "unloaded") return setFailed(true)
-      const not = outcome === "slow" ? outcome : takeRoom(id, outcome.size)
-      if (not) {
-        drawing.current?.destroy()
-        drawing.current = null
-        host.current?.shadowRoot?.replaceChildren()
-        leaveRoom(id)
-        return setShown({ source, mistake: NOT_DRAWN[not] })
-      }
-      await load(detectType(source))
-      if (!wanted) return
-      const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: "open" })
-      if (drawing.current) drawing.current.update(source)
-      else {
-        const style = document.createElement("style")
-        style.textContent = STYLE
-        const container = document.createElement("div")
-        root.replaceChildren(style, container)
-        drawing.current = mount(container, source, OPTIONS)
-      }
-      const { error } = drawing.current
-      setShown({ source, mistake: error ? mistakeIn(error instanceof PeleError ? error.line : 0, String((error as Error).message ?? error)) : undefined })
-    }).catch(() => wanted && setFailed(true))
-    return () => {
-      wanted = false
-      gone.abort()
+    const style = getComputedStyle(host.current!)
+    const options = {
+      // Diagrams come from files that nobody vouched for: nothing in one is followed or fetched.
+      links: false,
+      images: false,
+      idPrefix: `${id}-`,
+      fontFamily: style.getPropertyValue("--pele-font").trim() || undefined,
+      fontFamilyMono: style.getPropertyValue("--pele-font-mono").trim() || undefined,
+      maxWidth: width || undefined,
     }
-  }, [source, id])
-  useEffect(
-    () => () => {
-      drawing.current?.destroy()
-      drawing.current = null
-      leaveRoom(id)
-    },
-    [id],
-  )
+    void draw({ source, options }, gone.signal).then((drawn) => {
+      if (gone.signal.aborted) return
+      if (drawn === "unloaded") return setFailed(true)
+      const not = drawn === "slow" ? drawn : "svg" in drawn ? takeRoom(id, drawn.svg.length) : null
+      const mistake = not ? NOT_DRAWN[not] : drawn !== "slow" && "reason" in drawn ? mistakeIn(drawn.line, drawn.reason) : undefined
+      if (mistake) leaveRoom(id)
+      setShown({ source, mistake, svg: !mistake && drawn !== "slow" && "svg" in drawn ? drawn.svg : undefined })
+    })
+    return () => gone.abort()
+  }, [source, width, id])
+
+  useLayoutEffect(() => {
+    if (!shown) return
+    const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: "open" })
+    if (shown.svg === undefined) return root.replaceChildren()
+    const style = document.createElement("style")
+    style.textContent = STYLE
+    const drawing = document.createElement("div")
+    drawing.innerHTML = shown.svg
+    root.replaceChildren(style, drawing)
+  }, [shown])
+  useEffect(() => () => leaveRoom(id), [id])
 
   if (failed) return <p className="text-muted-foreground">Diagrams couldn’t be loaded. Restart the app and try again.</p>
   return (

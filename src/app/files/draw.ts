@@ -1,4 +1,4 @@
-import type { Asked, Tried } from "./diagram.worker"
+import type { Asked, Drawn, Said } from "./diagram.worker"
 
 /** How long one diagram may take before it is given up. */
 export const DRAW_TIME = 2000
@@ -23,14 +23,14 @@ export function takeRoom(id: string, size: number): "large" | "full" | null {
 
 export const leaveRoom = (id: string) => void drawn.delete(id)
 
-export type Outcome = { size: number } | "slow" | "unloaded"
+export type Outcome = Drawn | "slow" | "unloaded"
 type Waiting = Asked & { signal: AbortSignal; end: (outcome: Outcome) => void }
 
 /** What `Worker` gives, as far as it is used. */
 export type Drawer = Pick<Worker, "postMessage" | "terminate" | "onmessage" | "onerror">
 
 /**
- * Diagrams are tried one after another by one worker, so that a document full of them doesn't
+ * Diagrams are drawn one after another by one worker, so that a document full of them doesn't
  * start as many. One that takes too long takes its worker with it.
  */
 export function drawing(start: () => Drawer, time = DRAW_TIME) {
@@ -60,7 +60,7 @@ export function drawing(start: () => Drawer, time = DRAW_TIME) {
     // No one wants it any more, and it may be the one that never ends.
     const abandon = () => finish("slow", false)
     job.signal.addEventListener("abort", abandon)
-    worker.onmessage = ({ data }: MessageEvent<Tried>) => {
+    worker.onmessage = ({ data }: MessageEvent<Said>) => {
       if (data === "drawing") timer = setTimeout(() => finish("slow", false), time)
       else finish(data, data !== "unloaded")
     }
@@ -75,4 +75,4 @@ export function drawing(start: () => Drawer, time = DRAW_TIME) {
     })
 }
 
-export const tryDrawing = drawing(() => new Worker(new URL("./diagram.worker.ts", import.meta.url), { type: "module" }))
+export const draw = drawing(() => new Worker(new URL("./diagram.worker.ts", import.meta.url), { type: "module" }))

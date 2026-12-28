@@ -5,8 +5,8 @@ import { dirname, join } from "node:path"
 import type { Plugin } from "vite"
 import { PDF_DATA } from "./pdfjs"
 
-/** What gets in without being bundled as code: imported by the style sheet, or copied into the repository. */
-const ALSO = ["node_modules/tailwindcss", "vendor/ghostty-web", ...PDF_DATA]
+/** What gets in without being bundled as code of the page: imported by the style sheet or a worker, or copied into the repository. */
+const ALSO = ["node_modules/tailwindcss", "node_modules/pele", "vendor/ghostty-web", ...PDF_DATA]
 const FONTS = "public/fonts"
 const NOTICE = /^(licen[cs]e|copying|copyright|notice|unlicense|third[-_ ]?party)/i
 
