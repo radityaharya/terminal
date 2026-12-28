@@ -4,7 +4,8 @@ import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, Doc
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
+import { countFrom1, type FileRef, type Files, type FileView, fileName, folderOf, frontFile, sameFile, savedFiles } from "./files"
+import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
@@ -19,6 +20,9 @@ type Closed = { root: SavedPane } & ({ name: string | null; at: number; had: Lay
 
 export type PaneInfo = {
   id: string
+  kind: Pane["kind"]
+  /** The file in front, in a file pane. */
+  file: string | null
   tab: string
   title: string
   profile: string | null
@@ -59,6 +63,10 @@ const REMOVALS: Record<DockerKind, (name: string, on: string) => { title: string
   network: (name, on) => ({ title: `Remove this network from ${on}?`, detail: `${name} is deleted. No container uses it now.`, confirm: "Remove network" }),
   project: (name, on) => ({ title: `Take down this project on ${on}?`, detail: `All containers and networks of ${name} are stopped and deleted. Its volumes stay.`, confirm: "Take down" }),
 }
+
+const NOT_A_TERMINAL = "This pane shows a file, not a terminal."
+/** A file opens below when a pane beside it would be narrower than this. */
+const BESIDE_WIDTH = 320
 
 /** Keys that only our zsh integration knows. */
 const COPY_LINE = "\x1b[7777;1~"
@@ -118,6 +126,7 @@ function encodeKey(key: string): string | undefined {
 export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
+  private readonly views = new Map<string, FileView>()
   private readonly startedAt = new Map<string, number>()
   /** Where each pane's login leads, as it was when it began. */
   private readonly ways = new Map<string, string | null>()
@@ -170,6 +179,8 @@ export class Control {
     const { activeTab, settings } = this.store.getState()
     return {
       id: pane.id,
+      kind: pane.kind,
+      file: frontFile(pane.files)?.path ?? null,
       tab: tab.id,
       title: paneTitle(pane, settings),
       profile: pane.profile,
@@ -375,8 +386,9 @@ export class Control {
   }
 
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
+    if (!(await this.mayLose(panes, what))) return false
     // A login that is still being tried has nothing to lose.
-    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running")
+    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id))
     const busy = await this.backend.busySessions(running).catch(() => [])
     if (busy.length === 0) return true
     const program = busy[0][1] || "A program"
@@ -392,23 +404,118 @@ export class Control {
     return answer.finally(stop)
   }
 
+  /** Whether no file has unsaved changes, or the user lets them go. */
+  private async mayLose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
+    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved) ?? [])
+    if (unsaved.length === 0) return true
+    const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
+    const detail = names.length === 1 ? `Changes to ${names[0]} aren’t saved. Closing loses them.` : `${names.length} files have changes that aren’t saved: ${names.join(", ")}. Closing loses them.`
+    return this.ask({ title: `Close this ${what}?`, detail, confirm: "Close without saving" })
+  }
+
+  /* Files */
+
+  /** Shows a file of the machine that `from` is on: in the file pane of its tab, or else in a new one beside it. */
+  openFile(path: string, { from = this.focusedPane(), line = 1, column = 1, focus = true }: { from?: string; line?: number; column?: number; focus?: boolean } = {}): Result<{ pane: string; file: string }> {
+    const tab = from ? this.tabOf(from) : undefined
+    const source = this.store.getState().panes[from ?? ""]
+    if (!tab || !source) return failed("notFound", "There is no such pane.")
+    if (!path) return failed("invalid", "There is no file to open.")
+    const { server, machine, profile, way } = source
+    const file: FileRef = { id: this.nextId("file"), path, server, machine, profile, way, line: countFrom1(line), column: countFrom1(column), unsaved: false }
+    // A file is open once, so there are never two unsaved copies of it.
+    for (const pane of Object.values(this.store.getState().panes)) {
+      const at = pane.files?.open.findIndex((other) => sameFile(other, file)) ?? -1
+      if (!pane.files || at < 0) continue
+      const open = pane.files.open.map((other, index) => (index === at ? { ...other, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
+      this.showFiles(pane.id, { open, active: at })
+      if (focus) this.focusPane(pane.id)
+      return done({ pane: pane.id, file: open[at].id })
+    }
+    const ids = paneIds(tab.root)
+    const holder = [source.id, ...ids].find((id) => this.isFile(id))
+    const files = holder ? this.store.getState().panes[holder].files : null
+    let pane = holder
+    if (pane && files) this.showFiles(pane, { open: [...files.open, file], active: files.open.length })
+    else {
+      pane = this.addFilePane({ open: [file], active: 0 })
+      const width = (arrange(tab.root).panes.get(source.id)?.width ?? 1) * (this.room?.().width ?? Number.POSITIVE_INFINITY)
+      this.putBeside(tab, source.id, width / 2 < BESIDE_WIDTH ? "column" : "row", pane)
+    }
+    if (focus) this.focusPane(pane)
+    return done({ pane, file: file.id })
+  }
+
+  markUnsaved(file: string, unsaved: boolean): Result {
+    const pane = Object.values(this.store.getState().panes).find(({ files }) => files?.open.some(({ id }) => id === file))
+    if (!pane?.files) return failed("notFound", "There is no such file.")
+    this.patchPane(pane.id, { files: { ...pane.files, open: pane.files.open.map((other) => (other.id === file ? { ...other, unsaved } : other)) } })
+    return done()
+  }
+
+  /** Puts a file pane's view in touch, to give it the keyboard. Returns what takes it away again. */
+  attachView(pane: string, view: FileView): () => void {
+    this.views.set(pane, view)
+    if (this.focusedPane() === pane) this.focusEngine(pane)
+    return () => {
+      if (this.views.get(pane) === view) this.views.delete(pane)
+    }
+  }
+
+  private isFile(pane: string): boolean {
+    return this.store.getState().panes[pane]?.kind === "file"
+  }
+
+  /** What a file pane takes from the file in front. */
+  private fromFront(files: Files): Partial<Pane> {
+    const file = frontFile(files)
+    if (!file) return { files }
+    const { server, machine, profile, way, path } = file
+    return { files, server, machine, profile, way, cwd: folderOf(path) }
+  }
+
+  private showFiles(pane: string, files: Files) {
+    this.patchPane(pane, this.fromFront(files))
+    this.events.emit({ type: "titleChanged", pane, title: paneTitle(this.store.getState().panes[pane], this.store.getState().settings) })
+    this.scheduleSave()
+  }
+
+  private addFilePane(files: Files): string {
+    const id = this.addPane(null, null)
+    this.patchPane(id, { kind: "file", state: "running", ...this.fromFront(files) })
+    return id
+  }
+
   /* Panes */
 
   splitPane(pane: string, direction: Direction, options: OpenOptions = {}): Result<{ pane: string }> {
     const tab = this.tabOf(pane)
     const source = this.store.getState().panes[pane]
     if (!tab || !source) return failed("notFound", "There is no such pane.")
-    const profile = options.profile === undefined ? source.profile : options.profile
+    const file = source.kind === "file"
+    const own = options.profile === undefined
+    // A file outlasts its profile, and then there is only this computer's shell left to offer for a local one.
+    const profile = !own ? options.profile! : file && !profileOf(this.store.getState().settings, source.profile) ? null : source.profile
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
-    const added = this.addPane(profile, options.cwd ?? source.cwd)
+    if (file && own && source.server !== null && profile === null) {
+      const reason = `There is no saved server to open a terminal on ${source.server} with.`
+      this.notify(reason)
+      return failed("invalid", reason)
+    }
+    // From a file, a profile that leads elsewhere by now waits for the user, as a restored pane does.
+    const added = this.addPane(profile, options.cwd ?? (file && source.server !== null ? null : source.cwd), null, HERE, file && own ? source.way : null)
+    this.putBeside(tab, pane, direction, added)
+    if (options.focus !== false) this.focusPane(added)
+    else void this.start(added)
+    return done({ pane: added })
+  }
+
+  private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
     const root = splitPane(tab.root, pane, direction, { split: this.nextId("split"), pane: added })
     this.patchTab(tab.id, { root, maximized: null })
     this.events.emit({ type: "paneOpened", pane: added, tab: tab.id })
-    if (options.focus !== false) this.focusPane(added)
-    else void this.start(added)
     this.scheduleSave()
-    return done({ pane: added })
   }
 
   focusPane(pane: string): Result {
@@ -420,7 +527,7 @@ export class Control {
   }
 
   /** Called when the browser itself moved focus into a pane, for example by a click. */
-  private notePaneFocus(pane: string) {
+  notePaneFocus(pane: string) {
     const tab = this.tabOf(pane)
     if (!tab || tab.activePane === pane) return
     this.patchTab(tab.id, { activePane: pane })
@@ -503,6 +610,7 @@ export class Control {
   async restartPane(pane: string): Promise<Result> {
     const current = this.store.getState().panes[pane]
     if (!current) return failed("notFound", "There is no such pane.")
+    if (current.kind === "file") return failed("invalid", NOT_A_TERMINAL)
     if (current.state !== "ended") return failed("invalid", "The program is still running.")
     this.patchPane(pane, { state: "waiting", way: null })
     return this.start(pane)
@@ -513,6 +621,8 @@ export class Control {
     const own = profileOf(this.store.getState().settings, profile)
     const pane: Pane = {
       id,
+      kind: "terminal",
+      files: null,
       profile,
       command,
       server: own?.target.type === "ssh" ? own.name : machine.id && machine.name,
@@ -539,6 +649,7 @@ export class Control {
   private releasePane(id: string) {
     this.engines.get(id)?.dispose()
     this.engines.delete(id)
+    this.views.delete(id)
     this.unfinished.delete(id)
     this.startedAt.delete(id)
     this.ways.delete(id)
@@ -555,6 +666,7 @@ export class Control {
 
   /** Puts a pane's terminal on screen, and starts its program the first time. */
   attach(pane: string, container: HTMLElement): () => void {
+    if (this.isFile(pane)) return () => {}
     const engine = this.engine(pane)
     engine.attach(container)
     if (this.focusedPane() === pane) this.focusEngine(pane)
@@ -614,6 +726,7 @@ export class Control {
 
   /** What a pane is right now, to act on it later only if it is still the same. */
   stampOf(pane: string): Promise<Result<Stamp | null>> {
+    if (this.isFile(pane)) return Promise.resolve(failed("invalid", NOT_A_TERMINAL))
     return this.attempt(() => this.backend.stampSession(pane))
   }
 
@@ -629,6 +742,7 @@ export class Control {
   }
 
   private async input(pane: string, text: string, stamp?: Stamp | null): Promise<Result> {
+    if (this.isFile(pane)) return failed("invalid", NOT_A_TERMINAL)
     const started = await this.start(pane)
     if (!started.ok) return started
     if (this.store.getState().panes[pane]?.state === "ended") return failed("notRunning", "The program in this pane has ended.")
@@ -652,6 +766,12 @@ export class Control {
 
   openFind(pane: string): Result {
     if (!this.tabOf(pane)) return failed("notFound", "There is no such pane.")
+    if (this.isFile(pane)) {
+      const view = this.views.get(pane)
+      if (!view?.find) return failed("invalid", NOT_A_TERMINAL)
+      view.find()
+      return done()
+    }
     this.store.setState(({ findAsked }) => ({ finding: pane, findAsked: findAsked + 1 }))
     return done()
   }
@@ -713,6 +833,7 @@ export class Control {
 
   /** Pastes `text`, or what is on the clipboard. When there is nothing, `otherwise` runs, or else it is said. */
   async paste(pane: string, text?: string, otherwise?: () => void): Promise<Result> {
+    if (this.isFile(pane)) return failed("invalid", NOT_A_TERMINAL)
     const engine = this.engines.get(pane)
     if (!engine) return failed("notFound", "There is no such pane.")
     let empty = false
@@ -891,11 +1012,17 @@ export class Control {
   private keepWays(before: Settings, after: Settings) {
     const follow = (node: SavedPane): SavedPane => {
       if (node.type === "split") return { ...node, first: follow(node.first), second: follow(node.second) }
-      return node.way !== null && node.way === wayOf(before, node.profile) ? { ...node, way: wayOf(after, node.profile) } : node
+      const files = node.files && { ...node.files, open: node.files.open.map(moved) }
+      return { ...moved(node), ...(files && { files }) }
     }
+    const moved = <T extends { profile: string | null; way: string | null }>(led: T): T =>
+      led.way !== null && led.way === wayOf(before, led.profile) ? { ...led, way: wayOf(after, led.profile) } : led
     for (const closed of this.closed) closed.root = follow(closed.root)
-    for (const { id, profile, way } of Object.values(this.store.getState().panes))
-      if (way !== null && way === wayOf(before, profile)) this.patchPane(id, { way: wayOf(after, profile) })
+    for (const pane of Object.values(this.store.getState().panes)) {
+      const files = pane.files && { ...pane.files, open: pane.files.open.map(moved) }
+      const way = moved(pane).way
+      if (files || way !== pane.way) this.patchPane(pane.id, { way, ...(files && { files }) })
+    }
     this.scheduleSave()
   }
 
@@ -1226,8 +1353,8 @@ export class Control {
     const state = this.store.getState()
     const { pin, logins } = state
     if (!pin || pin.profile === null || toolPlace(state).problem === null) return
-    const next = Object.values(state.panes).find(({ machine, state }) => {
-      const login = state === "running" && logins[machine ?? ""]
+    const next = Object.values(state.panes).find(({ kind, machine, state }) => {
+      const login = kind === "terminal" && state === "running" && logins[machine ?? ""]
       return login && login.profile === pin.profile && login.way === pin.way
     })
     if (next) this.usePin({ ...pin, machine: { id: next.machine, name: next.server ?? pin.machine.name }, kept: true })
@@ -1459,8 +1586,18 @@ export class Control {
     return this.attempt(() => this.backend.quit())
   }
 
-  private restorePane({ profile, cwd, way }: Extract<SavedPane, { type: "pane" }>): string {
+  private restorePane({ profile, cwd, way, files }: Extract<SavedPane, { type: "pane" }>): string {
     const { settings } = this.store.getState()
+    if (files) {
+      const open = files.open.map((file): FileRef => ({ ...file, id: this.nextId("file"), machine: null, unsaved: false }))
+      // Without a list, what the pane had in front still says which machine it was on.
+      if (open.length === 0) {
+        const id = this.addPane(profile, cwd, null, HERE, way)
+        this.patchPane(id, { kind: "file", files: { open, active: 0 }, state: "running" })
+        return id
+      }
+      return this.addFilePane({ open, active: Math.min(Math.max(0, files.active), open.length - 1) })
+    }
     return this.addPane(profileOf(settings, profile) ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
   }
 
@@ -1484,8 +1621,10 @@ export class Control {
   }
 
   private savedPane(id: string): SavedPane {
-    const { profile, cwd, way } = this.store.getState().panes[id]
-    return { type: "pane", profile, cwd, way }
+    const { profile, cwd, way, server, files } = this.store.getState().panes[id]
+    if (!files) return { type: "pane", profile, cwd, way }
+    // An older version opens a shell here, which must not be on this computer in a server's folder.
+    return { type: "pane", profile, cwd: server !== null && profile === null ? null : cwd, way, files: savedFiles(files) }
   }
 
   private savedTab(tab: Tab): SavedTab {
@@ -1549,11 +1688,12 @@ export class Control {
 
   private focusEngine(pane: string | undefined) {
     if (Date.now() < this.quietUntil) return
-    if (pane && this.store.getState().view.type === "terminal") this.engines.get(pane)?.focus()
+    if (pane && this.store.getState().view.type === "terminal") (this.views.get(pane) ?? this.engines.get(pane))?.focus()
   }
 
   private withEngine<T>(pane: string, use: (engine: PaneEngine) => T): Result<T> {
     if (!this.store.getState().panes[pane]) return failed("notFound", "There is no such pane.")
+    if (this.isFile(pane)) return failed("invalid", NOT_A_TERMINAL)
     const engine = this.engines.get(pane)
     return engine ? done(use(engine)) : failed("notRunning", "This pane hasn’t started yet.")
   }

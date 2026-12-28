@@ -1,4 +1,4 @@
-import { KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
+import { File, KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
 import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -6,7 +6,7 @@ import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
 import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
-import type { Direction, ProfileIcon } from "@/ipc/bindings"
+import type { Direction, Profile, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl, useKeys } from "./context"
@@ -15,10 +15,10 @@ import { type MenuPoint, PointMenu } from "./PointMenu"
 
 /** What the tab strip and the sidebar share. They only differ in how tabs are laid out. */
 
-const ICONS = { terminal: SquareTerminal, server: Server, key: KeyRound, monitor: Monitor }
+const ICONS = { terminal: SquareTerminal, server: Server, key: KeyRound, monitor: Monitor, file: File }
 
 /** Always 20px wide, so names line up whether or not a profile has a colour. */
-export function ProfileGlyph({ icon, color }: { icon: ProfileIcon; color?: string }) {
+export function ProfileGlyph({ icon, color }: { icon: ProfileIcon | "file"; color?: string }) {
   const Icon = ICONS[icon]
   return (
     <span
@@ -64,6 +64,9 @@ export function Status({ panes }: { panes: Pane[] }) {
 
 /** How often a tab held past the end of a full list moves on by one. */
 const PAST_END_TIME = 250
+
+/** The profile's colour stays on a file pane, as it tells which machine the file is on. */
+export const iconOf = (pane: Pane | undefined, profile: Profile | undefined) => (pane?.kind === "file" ? "file" : (profile?.icon ?? "terminal"))
 
 /** Lets tabs be dragged into another order along one axis, and gives them a menu. */
 export function TabList({ axis, className, children }: { axis: "x" | "y"; className?: string; children: ReactNode }) {
@@ -255,7 +258,7 @@ export function useTab(tab: Tab) {
     renaming,
     ids: paneIds(tab.root),
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
-    glyph: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
+    glyph: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
     button: {
       // The close button takes the place of the status while the pointer is here.
       onPointerEnter: (event: PointerEvent<HTMLElement>) => {

@@ -46,6 +46,11 @@ function runInView(control: Control, id: ActionId, giveKey: () => void): boolean
 
 const ZOOMS: ActionId[] = ["zoomIn", "zoomOut", "resetZoom"]
 
+/** In a file, the keys for panes and zoom work as they do in a terminal. */
+const worksInFiles = (id: ActionId) => (ACTIONS[id] as Action).group === "Panes" || ZOOMS.includes(id)
+
+const inFile = (target: EventTarget | null) => target instanceof Element && target.closest("[data-file]") !== null
+
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && !target.closest(".terminal-host") && target.matches("input, textarea, [contenteditable]")
 
@@ -105,7 +110,8 @@ export function listenForShortcuts(control: Control): () => void {
       // Selected text can't take what is pasted, so it goes where typed text would.
       const place = placeOfTyping()
       if (step.actions.some((id) => id === "paste" || id === "pasteOrGiveKey")) place?.focus({ preventScroll: true })
-      const allowed = step.actions.filter((id) => !inField(place ?? event.target) || (worksInFields(id) && !EDITS_TEXT.includes(keys)))
+      const at = place ?? event.target
+      const allowed = step.actions.filter((id) => !inField(at) || ((worksInFields(id) || (inFile(at) && worksInFiles(id))) && !EDITS_TEXT.includes(keys)))
       const ran = allowed.map((id) => runInView(control, id, giveBack(event)))
       if (!ran.includes(true)) used = pressed !== null && !step.pass
     }

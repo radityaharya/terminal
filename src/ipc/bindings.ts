@@ -186,11 +186,26 @@ export type ProfileIcon = "terminal" | "server" | "key" | "monitor";
 
 export type RightClick = "paste" | "menu";
 
+/**
+ * A file that was open in a pane. Never its contents.
+ */
+export type SavedFile = { path: string, 
+/**
+ * The server it is on, by name, and null on this computer. Kept so that it is never looked for on another machine.
+ */
+server: string | null, profile: string | null, way: string | null, line: number, column: number, };
+
+export type SavedFiles = { open: Array<SavedFile>, active: number, };
+
 export type SavedPane = { "type": "pane", profile: string | null, cwd: string | null, 
 /**
  * Where the profile led when the user last started it.
  */
-way: string | null, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+way: string | null, 
+/**
+ * Only on a pane that shows files; its other fields are then those of the file in front.
+ */
+files?: SavedFiles, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
 
 export type SavedTab = { 
 /**

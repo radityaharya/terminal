@@ -225,6 +225,34 @@ pub enum Direction {
     Column,
 }
 
+/// A file that was open in a pane. Never its contents.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct SavedFile {
+    pub path: String,
+    /// The server it is on, by name, and null on this computer. Kept so that it is never looked for on another machine.
+    pub server: Option<String>,
+    pub profile: Option<String>,
+    pub way: Option<String>,
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct SavedFiles {
+    pub open: Vec<SavedFile>,
+    pub active: usize,
+}
+
+/// What can't be read leaves that one pane empty, and every other pane as it was.
+fn saved_files<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SavedFiles>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok((!value.is_null()).then(|| serde_json::from_value(value).unwrap_or_default()))
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export, export_to = "bindings.ts")]
@@ -235,6 +263,10 @@ pub enum SavedPane {
         /// Where the profile led when the user last started it.
         #[serde(default)]
         way: Option<String>,
+        /// Only on a pane that shows files; its other fields are then those of the file in front.
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "saved_files")]
+        #[ts(optional)]
+        files: Option<SavedFiles>,
     },
     Split { direction: Direction, ratio: f64, first: Box<SavedPane>, second: Box<SavedPane> },
 }
@@ -514,7 +546,7 @@ mod tests {
     #[test]
     fn a_nested_layout_survives_a_round_trip() {
         let (_directory, store) = store();
-        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()), way: None });
+        let pane = || Box::new(SavedPane::Pane { profile: None, cwd: Some("/tmp".into()), way: None, files: None });
         let root = SavedPane::Split {
             direction: Direction::Row,
             ratio: 0.4,
@@ -529,5 +561,36 @@ mod tests {
         let tabs = SavedTabs { tabs: vec![SavedTab { name: Some("work".into()), root }], active: 0 };
         store.save_tabs(&tabs).unwrap();
         assert_eq!(store.tabs(), tabs);
+    }
+
+    #[test]
+    fn tabs_saved_before_there_were_files_load_and_save_unchanged() {
+        let (_directory, store) = store();
+        let old = serde_json::json!({ "tabs": [{ "name": null, "root": { "type": "split", "direction": "row", "ratio": 0.5,
+            "first": { "type": "pane", "profile": null, "cwd": "/tmp", "way": null },
+            "second": { "type": "pane", "profile": "server", "cwd": null, "way": "led" } } }], "active": 0 });
+        fs::write(store.directory.join(TABS), old.to_string()).unwrap();
+        store.save_tabs(&store.tabs()).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(store.directory.join(TABS)).unwrap()).unwrap();
+        assert_eq!(written, old);
+    }
+
+    #[test]
+    fn a_broken_list_of_files_costs_only_its_own_pane() {
+        let (_directory, store) = store();
+        let file = serde_json::json!({ "path": "/tmp/a", "server": null, "profile": null, "way": null, "line": 3, "column": 1 });
+        for broken in [serde_json::json!("nonsense"), serde_json::json!({ "open": [{ "path": 7 }], "active": 0 })] {
+            let tabs = serde_json::json!({ "tabs": [{ "name": "work", "root": { "type": "split", "direction": "row", "ratio": 0.5,
+                "first": { "type": "pane", "profile": null, "cwd": null, "way": null, "files": broken },
+                "second": { "type": "pane", "profile": null, "cwd": null, "way": null, "files": { "open": [file], "active": 0 } } } }], "active": 0 });
+            fs::write(store.directory.join(TABS), tabs.to_string()).unwrap();
+            let loaded = store.tabs();
+            let SavedPane::Split { first, second, .. } = &loaded.tabs[0].root else { panic!("{loaded:?}") };
+            let held = |pane: &SavedPane| match pane {
+                SavedPane::Pane { files: Some(files), .. } => files.open.len(),
+                _ => panic!("{pane:?}"),
+            };
+            assert_eq!((held(first), held(second)), (0, 1));
+        }
     }
 }

@@ -5,6 +5,7 @@ import { arrange, type Divider, type Rect } from "@/control/layout"
 import { type Pane, profileOf, routeOf, type Tab } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
+import { FilePane, placeItems } from "./files/FilePane"
 import { FindBar } from "./FindBar"
 import { FooterButton } from "./FooterButton"
 import { type MenuPoint, PointMenu } from "./PointMenu"
@@ -35,7 +36,7 @@ export function Panes({ tab }: { tab: Tab }) {
   return (
     <div ref={area} className="group/panes relative min-h-0 flex-1">
       {[...panes].map(([id, rect]) => (
-        <PaneView key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
+        <AnyPane key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
       ))}
       {dividers.map((divider) => (
         <DividerHandle key={divider.split.id} tab={tab.id} divider={divider} area={area} />
@@ -98,6 +99,11 @@ function DividerHandle({ tab, divider, area }: { tab: string; divider: Divider; 
   )
 }
 
+function AnyPane(props: { id: string; rect: Rect; dimmed: boolean }) {
+  const file = useApp((state) => state.panes[props.id]?.kind === "file")
+  return file ? <FilePane id={props.id} style={place(props.rect)} dimmed={props.dimmed} /> : <PaneView {...props} />
+}
+
 function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolean }) {
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
@@ -153,13 +159,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           { label: "Select all", action: "selectAll", run: () => control.selectAll(id) },
           { label: "Find", action: "find", run: () => control.openFind(id) },
           "divider",
-          { label: "Split right", action: "splitRight", run: () => control.splitPane(id, "row") },
-          { label: "Split down", action: "splitDown", run: () => control.splitPane(id, "column") },
-          ...(tab?.root.type === "split"
-            ? [{ label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const]
-            : []),
-          "divider",
-          { label: "Close", action: "closePane", run: () => void control.closePane(id) },
+          ...placeItems(control, id, tab),
         ]}
       />
     </section>

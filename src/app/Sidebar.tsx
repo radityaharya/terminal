@@ -12,7 +12,7 @@ import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, placesOf, ProfileGlyph, RenameField, renamingClass, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
+import { iconOf, keepFocus, placesOf, ProfileGlyph, RenameField, renamingClass, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -224,7 +224,7 @@ function PaneRow({ id, place, tabTitle, current }: { id: string; place: string; 
         current && "text-foreground",
       )}
     >
-      <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />
+      <ProfileGlyph icon={iconOf(pane, profile)} color={profile?.color} />
       <span className="shrink-0">{place}</span>
       <span dir="auto" className="mr-auto min-w-0 truncate font-normal text-muted-foreground">
         {title !== tabTitle && title}

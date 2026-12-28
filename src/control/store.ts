@@ -1,11 +1,15 @@
 import { create } from "zustand"
 import type { Line, Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme } from "@/ipc/bindings"
 import type { PaneState } from "./events"
+import { fileName, type Files, frontFile } from "./files"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
 
 export type Pane = {
   id: string
+  /** A file pane never has a program: it is "running" from the start, and its other fields are those of the file in front. */
+  kind: "terminal" | "file"
+  files: Files | null
   profile: string | null
   /** The command it was opened with. Never saved, so a restart can't run it again. */
   command: string[] | null
@@ -234,7 +238,7 @@ export function placeOf({ panes }: Pick<AppState, "panes">, id: string | null | 
   if (!pane || pane.server === null) return { machine: HERE, problem: null, state: "running" }
   const { server: name, machine, state } = pane
   const problem =
-    state === "ended" ? `${name} isn’t connected.`
+    state === "ended" || (pane.kind === "file" && machine === null) ? `${name} isn’t connected.`
     : state !== "running" ? `${name} isn’t connected yet. Finish logging in from its terminal.`
     : machine === null ? `The connection to ${name} can’t be shared, so only its terminal works.`
     : null
@@ -260,7 +264,8 @@ export function toolPlace({ pin, logins: known, panes, tabs, activeTab, settings
   const { id } = pin.machine
   const machine = same ? { id, name: profile.name } : pin.machine
   const key = keyOf(machine, pin)
-  const all = Object.values(panes)
+  // Only a terminal holds a connection.
+  const all = Object.values(panes).filter((pane) => pane.kind !== "file")
   if (id === null || pin.kept || all.some((pane) => pane.machine === id && pane.state === "running")) return { machine, key, problem: null, step: null, login: null }
   const closed = `The connection to ${machine.name} has closed.`
   if (!same) return { machine, key, problem: profile ? `${closed} Its profile was changed since it was pinned.` : closed, step: null, login: null }
@@ -274,6 +279,10 @@ export function toolPlace({ pin, logins: known, panes, tabs, activeTab, settings
 export const busyKey = (machine: string | null, id: string) => (machine === null ? id : `${machine} ${id}`)
 
 export function paneTitle(pane: Pane, settings: Settings): string {
+  if (pane.kind === "file") {
+    const file = frontFile(pane.files)
+    return file ? fileName(file.path) : "File"
+  }
   const profile = profileOf(settings, pane.profile)
   if (profile?.fixedTitle) return profile.name
   // A restored pane that hasn't started yet is known by its folder.
