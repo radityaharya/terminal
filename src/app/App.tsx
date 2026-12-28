@@ -4,7 +4,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, type Notice, paletteOf, type Question, themeOf } from "@/control/store"
+import { isDark, type Notice, paletteOf, type Question, settingsPage, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
@@ -41,6 +41,7 @@ export function App() {
   const paper = useApp((state) => (state.loaded ? paletteOf(state).terminal.background : undefined))
   const theme = useApp(themeOf)
   const view = useApp((state) => state.view)
+  const page = useApp(settingsPage)
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
   const toolOpen = useApp((state) => state.tool !== null)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
@@ -65,11 +66,11 @@ export function App() {
         <main className={cn("flex min-h-0 flex-1 gap-2 px-2 pb-2", sidebar && (toolOpen ? "min-[1000px]:pl-0" : "pl-0"))}>
           <div
             // The sheet takes the terminal's own colour, so no edge shows around the text.
-            style={view.type !== "settings" && tab ? { background: paper } : undefined}
+            style={!page && tab ? { background: paper } : undefined}
             className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
           >
-            {view.type === "settings" ? (
-              <Settings.View section={view.section} />
+            {page ? (
+              <Settings.View section={page.section} />
             ) : tab ? (
               <Panes key={tab.id} tab={tab} />
             ) : (

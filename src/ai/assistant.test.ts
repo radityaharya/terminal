@@ -79,7 +79,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
         send(text)
         return true
       },
-      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
+      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), findCount: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
       clear: nothing, takesMouse: () => false, takesOver: () => false, apply: nothing, focus: nothing, dispose: nothing,
     }
   }

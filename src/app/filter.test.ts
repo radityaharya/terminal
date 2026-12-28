@@ -53,3 +53,14 @@ test("a tab is told apart by its panes, its server or its folder", () => {
   expect(describeTab("/usr", [pane("/usr", "/")], "/home/me")).toBe("/")
   expect(describeTab("atlas", [pane("atlas", null, "atlas")], "/home/me")).toBeUndefined()
 })
+
+test("names in other scripts are found as they are typed", () => {
+  const names = [item("バックアップ"), item("ハブ"), item("خادم الاختبار"), item("🚀 launch pad"), item("서울")]
+  const only = (query: string) => filterItems(names, query).map(({ label }) => label)
+  expect(only("ﾊﾞｯｸ")).toEqual(["バックアップ"])
+  expect(only("ハ")).toEqual(["ハブ"])
+  expect(only("ｌａｕｎｃｈ")).toEqual(["🚀 launch pad"])
+  expect(only("🚀lpad")).toEqual(["🚀 launch pad"])
+  expect(only("خـادم")).toEqual(["خادم الاختبار"])
+  expect(only("서우")).toEqual(["서울"])
+})

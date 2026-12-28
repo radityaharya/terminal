@@ -26,7 +26,7 @@ export function Choice<T extends string | number>({ id, value, options, onChange
       </Select.Trigger>
       <Select.Portal>
         <Select.Positioner sideOffset={4} alignItemWithTrigger={false} className="z-50">
-          <Select.Popup className="max-h-(--available-height) min-w-(--anchor-width) animate-enter overflow-y-auto rounded-xl bg-card p-menu shadow-float outline-none">
+          <Select.Popup className="max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) animate-enter overflow-y-auto rounded-xl bg-card p-menu shadow-float outline-none">
             <Select.List>
               {options.map((option) => (
                 <Select.Item
@@ -34,7 +34,9 @@ export function Choice<T extends string | number>({ id, value, options, onChange
                   value={option.value}
                   className="flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-highlighted:bg-hover"
                 >
-                  <Select.ItemText>{option.label}</Select.ItemText>
+                  <Select.ItemText className="truncate" title={option.label}>
+                    {option.label}
+                  </Select.ItemText>
                   <Select.ItemIndicator>
                     <Check className="size-4" />
                   </Select.ItemIndicator>

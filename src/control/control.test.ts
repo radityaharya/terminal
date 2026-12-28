@@ -6,7 +6,7 @@ import { madeTheme } from "@/theme/made"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import type { Result } from "./result"
-import { createAppStore } from "./store"
+import { createAppStore, themeOf } from "./store"
 import { widthOf } from "./widths"
 
 const server: Profile = {
@@ -101,6 +101,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
       screen: () => `screen of ${id}`,
       scrollback: (lines) => `${lines} lines of ${id}`,
       find: () => ({ index: 0, count: 1 }),
+      findCount: () => ({ index: 0, count: 1 }),
       endFind: nothing,
       scroll: nothing,
       clear: nothing,
@@ -358,6 +359,33 @@ test("a closed tab comes back to its place", async () => {
   value(control.focusTab(control.listTabs()[2].id))
   value(await control.reopenTab())
   expect(control.listTabs().map(({ title, active }) => [title, active])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]])
+})
+
+test("closed panes and tabs come back in turn, each to its old spot", async () => {
+  const { control, fake, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane: second } = value(control.splitPane(first, "row"))
+  const { pane: third } = value(control.splitPane(second, "column"))
+  await control.sendText(second, "")
+  fake.panes.get(second)?.hooks.session({ type: "workingDirectory", path: "/srv/example" })
+  const [{ id: tab }] = control.listTabs()
+  const { root } = store.getState().tabs[0]
+  if (root.type !== "split") throw new Error("It isn’t split.")
+  value(control.setSplitRatio(tab, root.id, 0.3))
+  value(control.setSplitRatio(tab, root.second.id, 0.8))
+  const shape = () => JSON.stringify(store.getState().tabs[0].root).replace(/"(pane|split)-\d+"/g, "0")
+  const before = shape()
+  value(await control.closePane(second))
+  value(await control.closePane(third))
+  value(await control.closeTab(tab))
+  value(await control.reopenTab())
+  expect(control.listTabs()[0].panes).toHaveLength(1)
+  value(await control.reopenTab())
+  value(await control.reopenTab())
+  expect(shape()).toBe(before)
+  const [, back] = control.listTabs()[0].panes
+  expect(back).toMatchObject({ workingDirectory: "/srv/example", focused: true })
+  expect(code(await control.reopenTab())).toBe("notFound")
 })
 
 test("a new shell starts in the folder of the pane in use, but not in a server's", async () => {
@@ -652,4 +680,74 @@ test("only the user's own Enter fills in a saved sudo password", async () => {
   expect(fake.filled).toEqual([4, 5])
   hooks.session({ type: "exited", code: null, signal: 9 })
   expect(store.getState().panes[pane].sudo).toBeNull()
+})
+
+test("the search leads back to the settings page it was opened on, unless something is chosen", async () => {
+  const { control, store } = await open()
+  const view = () => store.getState().view
+  control.openSettings("shortcuts")
+  control.openSwitcher()
+  control.openCommands()
+  control.closeSearch()
+  expect(view()).toEqual({ type: "settings", section: "shortcuts" })
+  control.openSwitcher()
+  control.openSettings()
+  expect(view()).toEqual({ type: "settings", section: "shortcuts" })
+  control.openSwitcher()
+  control.showTerminal()
+  control.openSwitcher()
+  control.closeSearch()
+  expect(view()).toEqual({ type: "terminal" })
+  control.openSettings()
+  expect(view()).toEqual({ type: "settings", section: "appearance" })
+})
+
+test("a theme that is being edited is still open after a look at the search", async () => {
+  const { control, store } = await open()
+  value(control.editTheme("default"))
+  const shown = themeOf(store.getState())
+  control.openSwitcher()
+  expect(themeOf(store.getState())).toBe(shown)
+  expect(store.getState().draft).not.toBeNull()
+  control.closeSearch()
+  expect(store.getState().draft).not.toBeNull()
+  value(control.changeDraft({ name: "Mine" }))
+  control.openSwitcher()
+  expect(store.getState().notice).toBeNull()
+  control.showTerminal()
+  expect(store.getState().notice?.text).toContain("Mine")
+})
+
+test("the last used tab is one key away, back and forth, also after a tab closed", async () => {
+  const { control, store } = await open()
+  const active = () => store.getState().activeTab
+  const a = active()
+  expect(code(control.focusLastTab())).toBe("notFound")
+  expect(store.getState().notice?.text).toBe("No other tab was used yet.")
+  const { tab: b } = value(control.openTab())
+  const { tab: c } = value(control.openTab())
+  value(control.openTab({ focus: false }))
+  value(control.focusTab(a ?? ""))
+  value(control.focusLastTab())
+  expect(active()).toBe(c)
+  value(control.focusLastTab())
+  expect(active()).toBe(a)
+  value(await control.closeTab(c))
+  value(control.focusLastTab())
+  expect(active()).toBe(b)
+})
+
+test("moving past the last pane goes on at the other side, and says so when there is none", async () => {
+  const { control, store } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane: second } = value(control.splitPane(first, "row"))
+  const { pane: third } = value(control.splitPane(second, "row"))
+  value(control.focusNeighbour(third, "right"))
+  expect(control.focusedPane()).toBe(first)
+  value(control.focusNeighbour(first, "left"))
+  expect(control.focusedPane()).toBe(third)
+  expect(store.getState().notice).toBeNull()
+  expect(code(control.focusNeighbour(third, "up"))).toBe("notFound")
+  expect(control.focusedPane()).toBe(third)
+  expect(store.getState().notice?.text).toBe("There is no other pane in that direction.")
 })

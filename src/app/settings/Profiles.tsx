@@ -7,13 +7,12 @@ import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { isSame } from "@/control/merge"
-import { profileOf, routeOf } from "@/control/store"
+import { profileOf, routeOf, settingsPage } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { filterItems } from "../filter"
-import { freeName } from "@/theme/theme"
 import { useApp, useControl } from "../context"
-import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
+import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, parseServer, type TypedJump, withTypedJump } from "../profiles"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { GroupHeading, Toolbar } from "./SettingsView"
@@ -42,7 +41,7 @@ export function Profiles() {
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
-  const asked = useApp((state) => (state.view.type === "settings" ? state.view.editing : undefined))
+  const asked = useApp((state) => settingsPage(state)?.editing)
   useEffect(() => {
     const profile = asked && profileOf(control.store.getState().settings, asked.profile)
     if (profile) setEditing({ profile, before: profile })
@@ -79,28 +78,31 @@ export function Profiles() {
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
   const duplicate = (profile: Profile) =>
-    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: freeName(profile.name, profiles.map(({ name }) => name)) }, before: null })
+    setEditing({ profile: { ...profile, id: crypto.randomUUID(), name: copyName(profile.name, profiles.map(({ name }) => name)) }, before: null })
 
   return (
     <div ref={view}>
-      <Toolbar>
-        {profiles.length === 0 ? (
-          <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
-        ) : (
-          <Input
-            aria-label="Find a profile"
-            placeholder="Find a profile"
-            value={query}
-            data-unsaved={query ? "" : undefined}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
-            className="flex-1 basis-60"
-          />
-        )}
-        <Button ref={addButton} variant="outline" onClick={add}>
-          <Plus /> Add profile
-        </Button>
-      </Toolbar>
+      {/* Past the padding above it, where rows would show while they scroll. */}
+      <div data-pinned className={cn("sticky -top-3 z-10 bg-background", profiles.length > 0 && "border-b")}>
+        <Toolbar>
+          {profiles.length === 0 ? (
+            <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
+          ) : (
+            <Input
+              aria-label="Find a profile"
+              placeholder="Find a profile"
+              value={query}
+              data-unsaved={query ? "" : undefined}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+              className="flex-1 basis-60"
+            />
+          )}
+          <Button ref={addButton} variant="outline" onClick={add}>
+            <Plus /> Add profile
+          </Button>
+        </Toolbar>
+      </div>
       {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
@@ -272,28 +274,30 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
       {servers.length > 0 && (
         <Choice value="" className="w-full" options={[{ value: "", label: "Add a saved server" }, ...servers]} onChange={(server) => server && onChange([...jumps, { type: "profile", id: server }])} />
       )}
-      <div className="flex items-end gap-2">
-        <div className="grid flex-1 grid-cols-2 gap-2">
-          <Field label="Or an address">
-            {(id) => (
-              <Input
-                ref={addressField}
-                id={id}
-                aria-invalid={refused}
-                placeholder="user@host:port"
-                value={typed.address}
-                onChange={(event) => onType({ ...typed, address: event.target.value })}
-                onKeyDown={onEnter}
-              />
-            )}
-          </Field>
-          <Field label="Its key files">
-            {(id) => <Input id={id} placeholder="~/.ssh/id_ed25519" value={typed.keys} onChange={(event) => onType({ ...typed, keys: event.target.value })} onKeyDown={onEnter} />}
-          </Field>
-        </div>
-        <Button variant="outline" disabled={!typed.address.trim()} onClick={saveTyped}>
-          {typed.place === null ? "Add" : "Change"}
-        </Button>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Or an address">
+          {(id) => (
+            <Input
+              ref={addressField}
+              id={id}
+              aria-invalid={refused}
+              placeholder="user@host:port"
+              value={typed.address}
+              onChange={(event) => onType({ ...typed, address: event.target.value })}
+              onKeyDown={onEnter}
+            />
+          )}
+        </Field>
+        <Field label="Its key files">
+          {(id) => (
+            <div className="flex w-full gap-2">
+              <Input id={id} placeholder="~/.ssh/id_ed25519" value={typed.keys} onChange={(event) => onType({ ...typed, keys: event.target.value })} onKeyDown={onEnter} />
+              <Button variant="outline" disabled={!typed.address.trim()} onClick={saveTyped}>
+                {typed.place === null ? "Add" : "Change"}
+              </Button>
+            </div>
+          )}
+        </Field>
       </div>
       {refused && <p className="text-caption text-destructive-text">Write it as host, user@host or user@host:port.</p>}
     </fieldset>
@@ -315,6 +319,8 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
   const [draft, setDraft] = useState(profile)
   const savedPort = profile.target.type === "ssh" ? String(profile.target.port ?? "") : ""
   const [port, setPort] = useState(savedPort)
+  const savedKeys = profile.target.type === "ssh" ? profile.target.identityFiles.join(", ") : ""
+  const [keys, setKeys] = useState(savedKeys)
   const [tried, setTried] = useState(false)
   const [typedJump, setTypedJump] = useState(NOTHING_TYPED)
   const [jumpRefused, setJumpRefused] = useState(false)
@@ -342,12 +348,13 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
   const old = profile.target.type === "ssh" ? profile.target : null
   const badHost = target.type === "ssh" && target.host !== old?.host && !isAddress(target.host.trim())
   const badUser = target.type === "ssh" && target.user !== old?.user && !isAddress(target.user.trim())
-  /** A whole address may be typed or pasted as the host. Its parts go to their own fields. */
+  /** A whole address or ssh command may be typed or pasted as the host. Its parts go to their own fields. */
   const splitHost = () => {
-    const address = target.type === "ssh" && target.host !== old?.host && parseAddress(target.host)
-    if (!address || (!address.user && !address.port)) return
-    change({ target: { ...target, host: address.host, user: address.user || target.user } })
-    if (address.port) setPort(String(address.port))
+    const server = target.type === "ssh" && target.host !== old?.host && parseServer(target.host)
+    if (!server || server.host === target.host.trim()) return
+    change({ target: { ...target, host: server.host, user: server.user || target.user, jumps: [...target.jumps, ...server.jumps] } })
+    if (server.port) setPort(String(server.port))
+    if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
   }
   const submit = async () => {
     if (saving) return
@@ -365,7 +372,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
       ...draft,
       name,
       group: draft.group.trim(),
-      target: target.type === "ssh" ? { ...target, host: target.host.trim(), user: target.user.trim(), port: port ? Number(port) : null, jumps } : target,
+      target: target.type === "ssh" ? { ...target, host: target.host.trim(), user: target.user.trim(), port: port ? Number(port) : null, identityFiles: listed(keys), jumps } : target,
     })
     setSaving(false)
     setProblem(problem)
@@ -373,7 +380,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
 
   const cancel = async () => {
     const focused = document.activeElement
-    const changed = !isSame(draft, profile) || port !== savedPort || !isSame(typedJump, NOTHING_TYPED)
+    const changed = !isSame(draft, profile) || port !== savedPort || keys !== savedKeys || !isSame(typedJump, NOTHING_TYPED)
     const question = { title: "Discard your changes?", detail: "What you filled in here isn’t saved.", confirm: "Discard changes", safe: true }
     if (!changed || (await control.ask(question))) onCancel()
     else if (focused instanceof HTMLElement) focused.focus()
@@ -430,12 +437,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                 </Field>
                 <Field label="Key files">
                   {(id) => (
-                    <Input
-                      id={id}
-                      placeholder="~/.ssh/id_ed25519"
-                      defaultValue={target.identityFiles.join(", ")}
-                      onChange={(event) => change({ target: { ...target, identityFiles: listed(event.target.value) } })}
-                    />
+                    <Input id={id} placeholder="~/.ssh/id_ed25519" value={keys} onChange={(event) => setKeys(event.target.value)} />
                   )}
                 </Field>
                 <JumpHosts

@@ -63,6 +63,7 @@ Nobody can recover the passphrase. The format is in [docs/sync.md](docs/sync.md)
 | `Ctrl+Shift+S` / `Ctrl+Shift+D` | Split right / down |
 | `Ctrl+Shift+E` | Search tabs and servers |
 | `Ctrl+Shift+P` | All commands |
+| `Ctrl+Shift+L` | Last used tab |
 | `Ctrl+Shift+I` | AI |
 | `Ctrl+Shift+O` | Docker |
 | `Ctrl+Shift+M` | Monitor |

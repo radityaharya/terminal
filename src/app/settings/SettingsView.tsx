@@ -11,6 +11,7 @@ import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { contrastSteps } from "./look"
+import { readNumber, stepped, written } from "./number"
 import { Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
@@ -138,14 +139,15 @@ type NumberProps = { value: number; onChange(value: number): void; label: string
 
 export function NumberRow({ value, onChange: change, label, detail, min, max, step = 1 }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null)
-  const number = Number(draft)
-  const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
+  const whole = Number.isInteger(step)
+  const number = draft === null ? value : readNumber(draft, max >= 1000)
+  const valid = number !== null && number >= min && number <= max && (!whole || Number.isInteger(number))
   const [tried, setTried] = useState(false)
   const entered = useRef(false)
   /** A small number may only be the start of a longer one. */
-  const refused = !valid && (tried || number > max)
+  const refused = draft !== null && !valid && (tried || (number !== null && number > max))
   const commit = () => {
-    if (draft !== null && valid && number !== value) change(number)
+    if (valid && number !== value) change(number)
     setDraft(null)
   }
   const finish = () => {
@@ -154,15 +156,16 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
   }
   useLeaving(() => valid && commit())
   return (
-    <Setting label={label} detail={!refused ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
+    <Setting label={label} detail={!refused ? detail : `${whole ? "A whole number between" : "Between"} ${written(min)} and ${written(max)}`}>
       {(id) => (
         <Input
           id={id}
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={draft ?? value}
+          role="spinbutton"
+          inputMode={whole ? "numeric" : "decimal"}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={number ?? value}
+          value={draft ?? written(value)}
           aria-invalid={refused}
           data-unsaved={draft === null ? undefined : ""}
           onChange={(event) => {
@@ -179,6 +182,10 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
             // A number that can't be used stays there with the reason, to be corrected.
             if (event.key === "Enter") finish()
             if (event.key === "Escape") setDraft(null)
+            const way = { ArrowUp: 1, ArrowDown: -1 }[event.key]
+            if (!way) return
+            event.preventDefault()
+            setDraft(written(stepped(number ?? value, way * step, min, max)))
           }}
           // On release, so a held key saves once.
           onKeyUp={(event) => ["ArrowUp", "ArrowDown"].includes(event.key) && valid && commit()}
@@ -344,7 +351,7 @@ function TabbyImport() {
       {skipped.length > 0 && (
         <div className="py-3 text-ui">
           <p>Not carried over</p>
-          <ul className="mt-1 list-disc pl-4 text-caption text-muted-foreground select-text">
+          <ul className="mt-1 list-disc pl-4 text-caption wrap-anywhere text-muted-foreground select-text">
             {skipped.map((note) => (
               <li key={note}>{note}</li>
             ))}

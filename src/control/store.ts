@@ -47,6 +47,7 @@ export type Tab = {
 
 export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
 export type ToolId = "ai" | "docker" | "monitor"
+export type SettingsPage = Extract<View, { type: "settings" }>
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
 
 export type Question = {
@@ -79,6 +80,8 @@ export type AppState = {
   systemDark: boolean
   zoom: number
   view: View
+  /** The settings page that the search or the commands were opened on. It stays below them as it was. */
+  behind: SettingsPage | null
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
@@ -124,6 +127,7 @@ export const createAppStore = () =>
     systemDark: true,
     zoom: 0,
     view: { type: "terminal" },
+    behind: null,
     tool: null,
     toolExpanded: false,
     resizing: null,
@@ -140,11 +144,14 @@ export const createAppStore = () =>
 
 export type AppStore = ReturnType<typeof createAppStore>
 
-type LookState = Pick<AppState, "settings" | "systemDark" | "defaultTheme" | "draft" | "view">
+/** The page of the settings in sight, also below the search. */
+export const settingsPage = ({ view, behind }: Pick<AppState, "view" | "behind">): SettingsPage | null => (view.type === "settings" ? view : behind)
+
+type LookState = Pick<AppState, "settings" | "systemDark" | "defaultTheme" | "draft" | "view" | "behind">
 
 /** The draft, while its editor is on screen. Leaving the editor brings the chosen theme back. */
-export const shownDraft = ({ draft, view }: Pick<AppState, "draft" | "view">): Draft | null =>
-  view.type === "settings" && view.section === "themes" ? draft : null
+export const shownDraft = (state: Pick<AppState, "draft" | "view" | "behind">): Draft | null =>
+  settingsPage(state)?.section === "themes" ? state.draft : null
 
 export const isDark = (state: LookState) =>
   shownDraft(state)?.dark ?? (state.settings.appearance === "system" ? state.systemDark : state.settings.appearance === "dark")

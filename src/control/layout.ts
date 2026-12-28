@@ -51,6 +51,35 @@ export function removePane(node: LayoutNode, target: string): LayoutNode | null 
   return first === node.first && second === node.second ? node : { ...node, first, second }
 }
 
+/** Where a pane is in its split: `beside` is the pane or split that shares it. */
+export type Spot = { split: string; direction: Direction; ratio: number; first: boolean; beside: string }
+
+export function spotOf(node: LayoutNode, target: string): Spot | undefined {
+  if (node.type === "pane") return undefined
+  const { id: split, direction, ratio } = node
+  if (node.first.id === target) return { split, direction, ratio, first: true, beside: node.second.id }
+  if (node.second.id === target) return { split, direction, ratio, first: false, beside: node.first.id }
+  return spotOf(node.first, target) ?? spotOf(node.second, target)
+}
+
+/** Undoes `removePane`. When what it shared its split with is gone, it goes beside everything. */
+export function putBack(node: LayoutNode, spot: Spot, pane: string): LayoutNode {
+  const { split: id, direction, ratio } = spot
+  const visit = (current: LayoutNode): LayoutNode => {
+    if (current.id === spot.beside) {
+      const added: PaneNode = { type: "pane", id: pane }
+      const [first, second] = spot.first ? [added, current] : [current, added]
+      return { type: "split", id, direction, ratio, first, second }
+    }
+    if (current.type === "pane") return current
+    const first = visit(current.first)
+    const second = first === current.first ? visit(current.second) : current.second
+    return first === current.first && second === current.second ? current : { ...current, first, second }
+  }
+  const next = visit(node)
+  return next === node ? putBack(node, { ...spot, beside: node.id }, pane) : next
+}
+
 /** The pane beside this one that gets its space, or most of it, when it closes. */
 export function heirOf(node: LayoutNode, target: string): string | undefined {
   if (node.type === "pane") return undefined

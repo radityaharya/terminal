@@ -4,19 +4,19 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState, type Wh
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneIds } from "@/control/layout"
-import { type Tab, tabTitle } from "@/control/store"
+import { settingsPage, type Tab, tabTitle } from "@/control/store"
 import { chosenFor, leastTab, pageOf, TAB_GAP } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
-import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 export function TopBar() {
   const control = useControl()
   const layout = useApp((state) => state.settings.tabLayout)
-  const settingsOpen = useApp((state) => state.view.type === "settings")
+  const settingsOpen = useApp((state) => settingsPage(state) !== null)
   return (
     <header data-tauri-drag-region onMouseDown={keepFocus} className="flex h-bar shrink-0 items-center gap-1 px-2">
       {layout === "top" ? (
@@ -65,7 +65,7 @@ function BarButton({ action, title, pressed, onClick, children }: { action: Acti
 function HiddenPanes() {
   const control = useControl()
   const keys = useKeys("maximizePane")
-  const tab = useApp((state) => (state.view.type === "settings" ? undefined : state.tabs.find((other) => other.id === state.activeTab)))
+  const tab = useApp((state) => (settingsPage(state) ? undefined : state.tabs.find((other) => other.id === state.activeTab)))
   if (!tab?.maximized) return null
   const pane = tab.maximized
   const count = paneIds(tab.root).length - 1
@@ -79,13 +79,24 @@ function HiddenPanes() {
 }
 
 function CurrentTitle() {
+  const tab = useApp((state) => state.activeTab)
+  // The sidebar has the field for the name. It may be off, or hidden behind a tool in a small window.
+  const renaming = useApp(
+    ({ renaming, settings, tool }) => renaming !== null && renaming === tab && (!settings.sidebar || (tool !== null && matchMedia("(width < 1000px)").matches)),
+  )
   const title = useApp((state) => {
-    if (state.view.type === "settings") return "Settings"
+    if (settingsPage(state)) return "Settings"
     const tab = state.tabs.find((other) => other.id === state.activeTab)
     return tab ? tabTitle(tab, state) : ""
   })
+  if (renaming && tab)
+    return (
+      <div className="flex w-56 min-w-0">
+        <RenameField tab={tab} title={title} />
+      </div>
+    )
   return (
-    <span data-tauri-drag-region title={title} className="truncate px-1 text-label">
+    <span data-tauri-drag-region dir="auto" title={title} className="truncate px-1 text-label">
       {title}
     </span>
   )
@@ -127,11 +138,13 @@ function TabStrip() {
   }, [measure])
 
   const width = overflow?.width
+  const showActive = () => strip.current?.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
   useLayoutEffect(() => {
     if (!strip.current || width === undefined) return
     strip.current.scrollLeft = Math.round(strip.current.scrollLeft / (width + TAB_GAP)) * (width + TAB_GAP)
-    strip.current.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [width, activeTab, place])
+    showActive()
+  }, [width, activeTab])
+  useWhenMoved(place, showActive)
 
   const move = (by: number, smooth: boolean) => {
     if (!strip.current || width === undefined) return
@@ -203,7 +216,9 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
       ) : (
         <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
           {glyph}
-          <span className="truncate">{title}</span>
+          <span dir="auto" className="truncate">
+            {title}
+          </span>
         </button>
       )}
       <TabEnd tab={tab.id} title={title} index={index} panes={panes} />

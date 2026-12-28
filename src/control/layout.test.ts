@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, removePane, setRatio, splitPane } from "./layout"
+import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, setRatio, splitPane, spotOf } from "./layout"
 
 const pane = (id: string): LayoutNode => ({ type: "pane", id })
 
@@ -19,6 +19,16 @@ test("splits nest and keep reading order", () => {
 
 test("splitting an unknown pane changes nothing", () => {
   expect(splitPane(nested, "missing", "row", { split: "x", pane: "y" })).toBe(nested)
+})
+
+test("a removed pane goes back to its spot, with its size", () => {
+  const sized = setRatio(setRatio(nested, "s1", 0.3), "s2", 0.8)
+  for (const id of ["a", "b", "c"]) {
+    const [spot, left] = [spotOf(sized, id), removePane(sized, id)]
+    expect(spot && left && putBack(left, spot, id)).toEqual(sized)
+  }
+  const spot = spotOf(sized, "b")
+  expect(spot && paneIds(putBack(pane("d"), spot, "b"))).toEqual(["b", "d"])
 })
 
 test("closing a pane gives its space to its neighbour", () => {

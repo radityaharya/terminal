@@ -12,7 +12,7 @@ export const FieldRow = ({ id, label, detail, children }: { id: string; label: s
       {label}
     </label>
     <div className="flex items-center gap-2">{children}</div>
-    <p className="text-caption text-muted-foreground">{detail}</p>
+    <p className="text-caption wrap-anywhere text-muted-foreground">{detail}</p>
   </div>
 )
 
@@ -74,7 +74,7 @@ export function Ai() {
       <FieldRow
         id="ai-address"
         label="Server address"
-        detail={!refused ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
+        detail={!refused ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Write it like https://api.example.com/v1, without a name or a key in it."}
       >
         <Input
           ref={addressField}

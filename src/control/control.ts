@@ -4,13 +4,16 @@ import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, Doc
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { growPane, heirOf, type LayoutNode, neighbour, paneIds, removePane, type Side, setRatio, splitPane } from "./layout"
+import { growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
+import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
+
+/** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
+type Closed = { root: SavedPane } & ({ name: string | null; at: number; had: LayoutNode; tab: string } | { pane: string; spot: Spot; tab: string })
 
 export type PaneInfo = {
   id: string
@@ -33,7 +36,7 @@ export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?
 export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string; machine?: Machine }
 
 const MAX_SCROLLBACK_READ = 5000
-const MAX_CLOSED_TABS = 20
+const MAX_CLOSED = 20
 const SAVE_DELAY = 400
 const MIN_FONT = 6
 const MAX_FONT = 48
@@ -68,6 +71,14 @@ function inTime<T>(work: Promise<T>, time: number, late: string): Promise<T> {
     timer = setTimeout(() => reject(new Error(late)), time)
   })
   return Promise.race([work, limit]).finally(() => clearTimeout(timer))
+}
+
+const OPPOSITE: Record<Side, Side> = { left: "right", right: "left", up: "down", down: "up" }
+
+/** The last pane on the way to a side, where the focus goes on after the other edge. */
+function farthest(root: LayoutNode, pane: string, side: Side): string | undefined {
+  const next = neighbour(root, pane, side)
+  return next && (farthest(root, next, side) ?? next)
 }
 
 export const isFailure = (code: number | null): code is number => code !== null && code !== 0 && code !== INTERRUPTED
@@ -109,13 +120,14 @@ export class Control {
   private readonly commandStartedAt = new Map<string, number>()
   private readonly unfinished = new Set<string>()
   private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
-  /** With the place each had. */
-  private readonly closed: (SavedTab & { at: number })[] = []
+  private readonly closed: Closed[] = []
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private lastSaved = ""
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  /** Tabs by when they were last in view, the newest first. */
+  private recent: string[] = []
   /** The settings as Rust last had them. */
   private latest: Current | null = null
   private saves = 0
@@ -225,6 +237,7 @@ export class Control {
   focusTab(id: string): Result {
     const tab = this.tab(id)
     if (!tab) return failed("notFound", "There is no such tab.")
+    this.recent = [id, ...this.recent.filter((other) => other !== id)]
     this.store.setState((state) => ({
       activeTab: id,
       finding: state.activeTab === id ? state.finding : null,
@@ -242,6 +255,16 @@ export class Control {
     if (tabs.length === 0) return failed("notFound", "No tab is open.")
     const at = tabs.findIndex((tab) => tab.id === activeTab)
     return this.focusTab(tabs[(at + step + tabs.length) % tabs.length].id)
+  }
+
+  /** Back to the tab that was in view before this one, and with the next call here again. */
+  focusLastTab(): Result {
+    const { activeTab } = this.store.getState()
+    const last = this.recent.find((id) => id !== activeTab)
+    if (last) return this.focusTab(last)
+    const reason = "No other tab was used yet."
+    this.notify(reason, "plain", "top")
+    return failed("notFound", reason)
   }
 
   moveTab(id: string, index: number): Result {
@@ -271,16 +294,21 @@ export class Control {
     // It may have closed on its own while the question was open.
     const current = this.tab(id)
     if (!current) return done()
-    this.closed.push({ ...this.savedTab(current), at: this.store.getState().tabs.indexOf(current) })
-    if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
+    this.remember({ ...this.savedTab(current), at: this.store.getState().tabs.indexOf(current), had: current.root, tab: current.id })
     this.dropTab(current)
     return done()
+  }
+
+  private remember(closed: Closed) {
+    this.closed.push(closed)
+    if (this.closed.length > MAX_CLOSED) this.closed.shift()
   }
 
   private dropTab(tab: Tab) {
     const { tabs, activeTab } = this.store.getState()
     const at = tabs.findIndex((other) => other.id === tab.id)
     const next = tabs.filter((other) => other.id !== tab.id)
+    this.recent = this.recent.filter((id) => id !== tab.id)
     for (const pane of paneIds(tab.root)) this.releasePane(pane)
     this.store.setState((state) => ({
       tabs: next,
@@ -291,16 +319,49 @@ export class Control {
     this.scheduleSave()
   }
 
+  /** Brings back what was closed last, a tab or a pane. */
   async reopenTab(): Promise<Result> {
     const saved = this.closed.pop()
     if (!saved) {
-      const reason = "There is no closed tab to reopen."
+      const reason = "There is nothing closed to reopen."
       this.notify(reason, "plain", "top")
       return failed("notFound", reason)
     }
-    const tab = this.restoreTab(saved)
-    this.moveTab(tab, saved.at)
-    return this.focusTab(tab)
+    if ("spot" in saved) return this.reopenPane(saved)
+    const id = this.restoreTab(saved)
+    this.moveTab(id, saved.at)
+    const renewed = new Map([[saved.tab, id]])
+    const compare = (had: LayoutNode, now: LayoutNode) => {
+      renewed.set(had.id, now.id)
+      if (had.type === "pane" || now.type === "pane") return
+      compare(had.first, now.first)
+      compare(had.second, now.second)
+    }
+    const tab = this.tab(id)
+    if (tab) compare(saved.had, tab.root)
+    this.renew(renewed)
+    return this.focusTab(id)
+  }
+
+  private reopenPane({ root, pane, spot, tab: id }: Extract<Closed, { spot: Spot }>): Result {
+    const tab = this.tab(id)
+    if (!tab || root.type !== "pane") return failed("notFound", "Its tab isn’t open any more.")
+    const added = this.restorePane(root)
+    this.renew(new Map([[pane, added]]))
+    this.patchTab(id, { root: putBack(tab.root, spot, added), maximized: null })
+    this.events.emit({ type: "paneOpened", pane: added, tab: id })
+    this.scheduleSave()
+    return this.focusPane(added)
+  }
+
+  /** What comes back has new ids, by which panes that closed earlier find their place. */
+  private renew(ids: Map<string, string>) {
+    const now = (id: string) => ids.get(id) ?? id
+    for (const closed of this.closed) {
+      if (!("spot" in closed)) continue
+      closed.tab = now(closed.tab)
+      closed.spot = { ...closed.spot, beside: now(closed.spot.beside) }
+    }
   }
 
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
@@ -360,8 +421,11 @@ export class Control {
   focusNeighbour(pane: string, side: Side): Result {
     const tab = this.tabOf(pane)
     if (!tab) return failed("notFound", "There is no such pane.")
-    const next = neighbour(tab.root, pane, side)
-    return next ? this.focusPane(next) : failed("notFound", "There is no pane on that side.")
+    const next = neighbour(tab.root, pane, side) ?? farthest(tab.root, pane, OPPOSITE[side])
+    if (next) return this.focusPane(next)
+    const reason = "There is no other pane in that direction."
+    this.notify(reason, "plain", "top")
+    return failed("notFound", reason)
   }
 
   cyclePane(step: number): Result {
@@ -407,6 +471,8 @@ export class Control {
     if (!current) return done()
     const root = removePane(current.root, pane)
     if (!root) return this.closeTab(current.id, { force: true })
+    const spot = spotOf(current.root, pane)
+    if (spot) this.remember({ root: this.savedPane(pane), pane, spot, tab: current.id })
     this.releasePane(pane)
     const activePane = current.activePane === pane ? (heirOf(current.root, pane) ?? paneIds(root)[0]) : current.activePane
     this.patchTab(current.id, { root, activePane, maximized: null })
@@ -556,6 +622,11 @@ export class Control {
 
   find(pane: string, query: string, direction: "next" | "previous" = "next"): Result<FindResult> {
     return this.withEngine(pane, (engine) => engine.find(query, direction))
+  }
+
+  /** The matches by now, as output goes on. */
+  findCount(pane: string): Result<FindResult> {
+    return this.withEngine(pane, (engine) => engine.findCount())
   }
 
   openFind(pane: string): Result {
@@ -775,7 +846,7 @@ export class Control {
       if (node.type === "split") return { ...node, first: follow(node.first), second: follow(node.second) }
       return node.way !== null && node.way === wayOf(before, node.profile) ? { ...node, way: wayOf(after, node.profile) } : node
     }
-    for (const tab of this.closed) tab.root = follow(tab.root)
+    for (const closed of this.closed) closed.root = follow(closed.root)
     for (const { id, profile, way } of Object.values(this.store.getState().panes))
       if (way !== null && way === wayOf(before, profile)) this.patchPane(id, { way: wayOf(after, profile) })
     this.scheduleSave()
@@ -987,11 +1058,13 @@ export class Control {
 
   /** The editor's draft only shows inside its editor, so the look can change with the view. */
   private setView(view: View) {
-    const before = shownDraft(this.store.getState())
-    this.store.setState({ view })
-    const { draft } = this.store.getState()
+    const state = this.store.getState()
+    const { draft } = state
+    const before = shownDraft(state)
+    const behind = view.type === "terminal" || view.type === "settings" ? null : settingsPage(state)
+    this.store.setState({ view, behind })
     if (!draft) return
-    if (before && !shownDraft({ draft, view })) {
+    if (before && !shownDraft({ draft, view, behind })) {
       if (draft.changed) this.notify(`Your changes to “${draft.theme.name}” aren’t saved yet. They’re waiting in Settings, Themes.`)
       else this.store.setState({ draft: null })
     }
@@ -1033,8 +1106,16 @@ export class Control {
     this.setView({ type: "commands" })
   }
 
-  openSettings(section: SettingsSection = "appearance") {
-    this.setView({ type: "settings", section })
+  /** Leaves the search or the commands without a choice, for the settings page they were opened on or the terminal. */
+  closeSearch() {
+    const { behind } = this.store.getState()
+    if (behind) this.setView(behind)
+    else this.showTerminal()
+  }
+
+  openSettings(section?: SettingsSection) {
+    const { behind } = this.store.getState()
+    this.setView(section || !behind ? { type: "settings", section: section ?? "appearance" } : behind)
   }
 
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
@@ -1282,11 +1363,15 @@ export class Control {
     return this.attempt(() => this.backend.quit())
   }
 
-  private restoreTab(saved: SavedTab): string {
+  private restorePane({ profile, cwd, way }: Extract<SavedPane, { type: "pane" }>): string {
     const { settings } = this.store.getState()
+    return this.addPane(profileOf(settings, profile) ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
+  }
+
+  private restoreTab(saved: SavedTab): string {
     const restore = (node: SavedPane): LayoutNode =>
       node.type === "pane"
-        ? { type: "pane", id: this.addPane(profileOf(settings, node.profile) ? node.profile : null, node.cwd, null, HERE, node.way ?? wayOf(settings, node.profile)) }
+        ? { type: "pane", id: this.restorePane(node) }
         : {
             type: "split",
             id: this.nextId("split"),
@@ -1302,11 +1387,15 @@ export class Control {
     return tab
   }
 
+  private savedPane(id: string): SavedPane {
+    const { profile, cwd, way } = this.store.getState().panes[id]
+    return { type: "pane", profile, cwd, way }
+  }
+
   private savedTab(tab: Tab): SavedTab {
-    const { panes } = this.store.getState()
     const save = (node: LayoutNode): SavedPane =>
       node.type === "pane"
-        ? { type: "pane", profile: panes[node.id].profile, cwd: panes[node.id].cwd, way: panes[node.id].way }
+        ? this.savedPane(node.id)
         : { type: "split", direction: node.direction, ratio: node.ratio, first: save(node.first), second: save(node.second) }
     return { name: tab.name, root: save(tab.root) }
   }

@@ -73,7 +73,7 @@ function List({ edited }: { edited: RefObject<Draft | null> }) {
                   <Swatch key={index} color={color} />
                 ))}
               </span>
-              <span className="min-w-0 truncate text-ui" title={theme.name}>
+              <span dir="auto" className="min-w-0 truncate text-ui" title={theme.name}>
                 {theme.name}
               </span>
               <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{builtIn && "Built in"}</span>
@@ -144,6 +144,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         </Button>
         <Input
           aria-label="Theme name"
+          dir="auto"
           value={theme.name}
           maxLength={MAX_NAME}
           aria-invalid={!theme.name.trim()}

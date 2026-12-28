@@ -89,6 +89,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
   const finding = useApp((state) => state.finding === id)
+  const tab = useApp((state) => state.tabs.find((other) => other.activePane === id))
   const host = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<MenuPoint | null>(null)
 
@@ -141,6 +142,9 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           "divider",
           { label: "Split right", action: "splitRight", run: () => control.splitPane(id, "row") },
           { label: "Split down", action: "splitDown", run: () => control.splitPane(id, "column") },
+          ...(tab?.root.type === "split"
+            ? [{ label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const]
+            : []),
           "divider",
           { label: "Close", action: "closePane", run: () => void control.closePane(id) },
         ]}
@@ -168,10 +172,11 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const route = useMemo(() => routeOf(settings, pane.profile), [settings, pane.profile])
   const name = profile?.name ?? "the shell"
   const remote = profile?.target.type === "ssh"
+  const connecting = `Connecting to ${pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}`
   if (pane.state === "connecting")
     return (
-      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
-        Connecting to {pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}
+      <p role="status" title={connecting} className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
+        {connecting}
       </p>
     )
   if (pane.state !== "ended") return null
@@ -184,18 +189,20 @@ function PaneFooter({ pane }: { pane: Pane }) {
     >
       <span className="size-2 shrink-0 rounded-full bg-peach" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
-      <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
-        Close
-      </Button>
-      {remote && !pane.connected && profile && (
-        <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
-          Edit server
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
+          Close
         </Button>
-      )}
-      <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
-        {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
-        <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
-      </Button>
+        {remote && !pane.connected && profile && (
+          <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
+            Edit server
+          </Button>
+        )}
+        <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
+          {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
+          <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
+        </Button>
+      </div>
     </div>
   )
 }

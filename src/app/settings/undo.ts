@@ -1,3 +1,4 @@
+import { withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
 
 type Shortcuts = Settings["shortcuts"]
@@ -14,3 +15,7 @@ export function withoutChange(now: Shortcuts, before: Shortcuts, after: Shortcut
   }
   return next
 }
+
+/** How many shortcuts a first key would add. */
+export const countAdded = (first: string, settings: Settings) =>
+  Object.entries(withTwoStepKeys(first, settings)).filter(([id, keys]) => keys !== settings.shortcuts[id]).length

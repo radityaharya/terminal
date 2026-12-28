@@ -5,25 +5,51 @@ import type { FindResult } from "@/engine/types"
 import { useApp, useControl } from "./context"
 import { keepFocus } from "./tabs"
 
+/** The selection that find last started with. While it stays, it doesn't replace what was typed since. */
+let taken = ""
+
+/** How often the matches are counted again, as output goes on. */
+const COUNT_TIME = 500
+
 export function FindBar({ pane }: { pane: string }) {
   const control = useControl()
   const [query, setQuery] = useState(() => control.store.getState().findText)
   const [result, setResult] = useState<FindResult>({ index: -1, count: 0 })
   const input = useRef<HTMLInputElement>(null)
-
-  const asked = useApp((state) => state.findAsked)
-  useEffect(() => input.current?.select(), [asked])
+  /** What the field had when find was last asked for. */
+  const [offered, setOffered] = useState("")
 
   const find = (text: string, direction: "next" | "previous") => {
     const found = control.find(pane, text, direction)
     if (found.ok) setResult(found.value)
   }
+  const look = (text: string) => {
+    setQuery(text)
+    control.rememberFind(text)
+    find(text, "previous")
+  }
+  const asked = useApp((state) => state.findAsked)
   useEffect(() => {
-    if (query) find(query, "previous")
-    // Another tab or pane closes it too, and the marks would stay behind.
-    return () => void control.find(pane, "")
-  }, [])
-  const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
+    const selection = control.readSelection(pane)
+    const text = selection.ok ? selection.value.trim() : ""
+    const fresh = text !== taken && !text.includes("\n") ? text : ""
+    taken = text
+    const start = fresh || control.store.getState().findText
+    setOffered(start)
+    if (start && (fresh || result.count === 0)) look(start)
+  }, [asked])
+  useEffect(() => input.current?.select(), [asked, offered])
+  // Another tab or pane closes it too, and the marks would stay behind.
+  useEffect(() => () => void control.find(pane, ""), [])
+  useEffect(() => {
+    if (!query) return
+    const timer = setInterval(() => {
+      const now = control.findCount(pane)
+      if (now.ok) setResult((last) => (last.index === now.value.index && last.count === now.value.count ? last : now.value))
+    }, COUNT_TIME)
+    return () => clearInterval(timer)
+  }, [control, pane, query])
+  const status = !query ? "" : result.count === 0 ? "No matches" : result.index < 0 ? `${result.count} found` : `${result.index + 1} of ${result.count}`
 
   return (
     <search
@@ -37,11 +63,7 @@ export function FindBar({ pane }: { pane: string }) {
         aria-label="Find in terminal"
         placeholder="Find"
         spellCheck={false}
-        onChange={(event) => {
-          setQuery(event.target.value)
-          control.rememberFind(event.target.value)
-          find(event.target.value, "previous")
-        }}
+        onChange={(event) => look(event.target.value)}
         onKeyDown={(event) => {
           // The search starts at the newest output, so Enter looks upwards.
           if (event.key === "Enter" && !event.nativeEvent.isComposing) find(query, event.shiftKey ? "next" : "previous")
