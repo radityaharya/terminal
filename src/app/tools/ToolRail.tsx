@@ -1,4 +1,4 @@
-import { Activity, Container, Maximize2, MessageCircleQuestionMark, Minimize2, Sparkles, X } from "lucide-react"
+import { Activity, Container, Maximize2, Minimize2, Sparkles, X } from "lucide-react"
 import type { ComponentType, MouseEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
@@ -36,14 +36,14 @@ export function ToolRail() {
   )
 }
 
-/** Here and not in the pane, where it would cover text. It leaves with the next key press or command. */
+/** The AI's icon over the code that the tab shows too. Here and not in the pane, where it would cover text. It leaves with the next key press or command. */
 function AskWhy() {
   const control = useControl()
   const pane = useApp(paneToAskAbout)
   const code = useApp((state) => (pane ? state.panes[pane].lastCode : null))
   const keys = useKeys("askWhy")
   if (!pane) return null
-  const name = `Ask why the last command failed with code ${code}`
+  const name = `Ask the AI why the last command failed with code ${code}`
   return (
     <Button
       variant="outline"
@@ -52,9 +52,10 @@ function AskWhy() {
       aria-label={name}
       title={keys ? `${name} (${keys})` : name}
       onClick={() => control.askWhy(pane)}
-      className="relative"
+      className="relative h-auto flex-col gap-0.5 py-1.5"
     >
-      <MessageCircleQuestionMark />
+      <Sparkles />
+      <span className="font-mono text-key text-destructive-text">{code}</span>
       <KeyHint action="askWhy" />
     </Button>
   )

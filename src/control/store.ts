@@ -284,8 +284,9 @@ export const tabTitle = (tab: Tab, state: Pick<AppState, "panes" | "settings">):
   return tab.name ?? (pane ? paneTitle(pane, state.settings) : "Shell")
 }
 
-/** The focused pane, if its last command just failed and there is an assistant to ask about it. */
-export function paneToAskAbout({ tabs, activeTab, panes, settings }: Pick<AppState, "tabs" | "activeTab" | "panes" | "settings">): string | null {
+/** The focused pane, if it is in sight, its last command just failed and there is an assistant to ask about it. */
+export function paneToAskAbout({ tabs, activeTab, panes, settings, view, behind }: Pick<AppState, "tabs" | "activeTab" | "panes" | "settings" | "view" | "behind">): string | null {
+  if (settingsPage({ view, behind })) return null
   const pane = panes[tabs.find((tab) => tab.id === activeTab)?.activePane ?? ""]
   return pane?.justFailed && pane.state === "running" && settings.ai.baseUrl !== "" ? pane.id : null
 }
