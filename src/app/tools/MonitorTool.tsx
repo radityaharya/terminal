@@ -1,9 +1,9 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
-import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Process, Space, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
@@ -11,7 +11,7 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, waitAfter } from "./retry"
 
@@ -77,6 +77,25 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
+/** Below this height the list needs the room of the charts. */
+const LOW = 560
+
+/** What fits in the room below the header. */
+function useRoom() {
+  const at = useRef<HTMLDivElement>(null)
+  const [low, setLow] = useState(false)
+  useLayoutEffect(() => {
+    const box = at.current
+    if (!box) return
+    const look = () => setLow(box.clientHeight < LOW)
+    look()
+    const observer = new ResizeObserver(look)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+  return { at, low }
+}
+
 type List = "processes" | "containers"
 
 /** What a machine is doing. Another one starts with empty charts, but keeps the list and its order. */
@@ -91,6 +110,7 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
   const control = useControl()
   const [query, setQuery] = useState("")
   const { machine, lost } = site
+  const { at, low } = useRoom()
   const { seen, problem, trying, retry } = useSamples(site, list === "containers")
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -100,76 +120,86 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
       <MachineHeader title="Monitor" name={machine.name} usable={!lost} status={lost ? "Not connected" : problem ? "Retrying" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"} />
-      {lost && !seen ? (
-        <Lost text={lost} below={false} />
-      ) : problem && !seen ? (
-        <div role="alert" className="m-auto">
-          <EmptyState title={problem} detail="This tries again by itself.">
-            <Button onClick={retry}>Try again</Button>
-          </EmptyState>
-        </div>
-      ) : !seen ? (
-        <p role="status" className="m-auto flex items-center gap-2 text-caption text-muted-foreground">
-          <LoaderCircle className="size-3.5 animate-spin" />
-          Reading {machine.name}
-        </p>
-      ) : (
-        <>
-          <Figures {...seen} />
-          <nav aria-label="Monitor lists" className="flex shrink-0 gap-1 border-t px-2 pt-2">
-            {(["processes", "containers"] as const).map((id) => (
-              <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
-                {id === "processes" ? "Processes" : "Containers"}
-              </Button>
-            ))}
-          </nav>
-          <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} />
-          <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
-          {lost && <Lost text={lost} below />}
-          {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
-        </>
-      )}
+      <div ref={at} className="flex min-h-0 flex-1 flex-col">
+        {lost && !seen ? (
+          <Lost text={lost} below={false} />
+        ) : problem && !seen ? (
+          <div role="alert" className="m-auto">
+            <EmptyState title={problem} detail="This tries again by itself.">
+              <Button onClick={retry}>Try again</Button>
+            </EmptyState>
+          </div>
+        ) : !seen ? (
+          <p role="status" className="m-auto flex items-center gap-2 text-caption text-muted-foreground">
+            <LoaderCircle className="size-3.5 animate-spin" />
+            Reading {machine.name}
+          </p>
+        ) : (
+          <>
+            <Figures {...seen} low={low} />
+            <div className={cn("flex shrink-0 border-t border-b", low ? "items-center" : "flex-col")}>
+              <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !low && "pt-2")}>
+                {(["processes", "containers"] as const).map((id) => (
+                  <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
+                    {id === "processes" ? "Processes" : "Containers"}
+                  </Button>
+                ))}
+              </nav>
+              <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} className={cn("border-b-0", low && "min-w-0 flex-1")} />
+            </div>
+            <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+            {lost && <Lost text={lost} below />}
+            {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
+          </>
+        )}
+      </div>
     </div>
   )
 }
 
-/** In a low window only the numbers and warnings stay, so that the list below has room. The rest is in their tooltips. */
-function Figures({ sample, history }: Seen) {
+function Figures({ sample, history, low }: Seen & { low: boolean }) {
   const { memory, swap, disks } = sample
-  const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
-  const swapping = isSwapping(swap)
+  const all = disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")
   return (
-    <dl className="shrink-0 py-2 [@media(max-height:600px)]:py-1 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
-      <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
-      <Figure name="Memory" value={percent(share(memory))} detail={swapping ? `Swap ${percent(share(swap))} full, ${usedOf(memory)}` : `${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} warns={swapping} values={history.memory} top={100} />
-      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
-      <Figure
-        name="Disk"
-        value={rate(sample.diskRead + sample.diskWritten)}
-        detail={fullest && `${percent(share(fullest.space))} full on ${fullest.mount}`}
-        warns={fullest && isFull(fullest.space)}
-        title={disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")}
-        values={history.disk}
-        top={1_000_000}
-      />
+    <dl className={cn("shrink-0", low ? "grid grid-cols-2 py-1" : "py-2")}>
+      <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} low={low} />
+      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} low={low} />
+      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} low={low} />
+      <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} values={history.disk} top={1_000_000} low={low} />
+      {fullest(disks, true).map(({ mount, space }) => (
+        <Fill key={mount} name={mount} space={space} warns={isFull(space)} title={all} />
+      ))}
+      {isSwapping(swap) && <Fill name="Swap" space={swap} warns />}
     </dl>
   )
 }
 
-function Figure({ name, value, detail, title = detail, warns = false, values, top }: { name: string; value: string; detail?: string; title?: string; /** Its detail is a warning. */ warns?: boolean; values: number[]; top: number }) {
+/** How full something is. It has the whole width, so that its name can be read. */
+const Fill = ({ name, space, warns, title }: { name: string; space: Space; warns: boolean; title?: string }) => (
+  <div data-fill={name} title={title} className="col-span-full flex h-7 items-center gap-2 px-4">
+    <dt className="flex min-w-0 flex-1 items-center gap-2 text-label">
+      <span className="truncate">{name}</span>
+      {warns && <span className="size-2 shrink-0 rounded-full bg-peach" />}
+    </dt>
+    <dd className="shrink-0 text-caption text-muted-foreground">{usedOf(space)}</dd>
+    <dd className="shrink-0 font-mono text-meta">{percent(share(space))} full</dd>
+  </div>
+)
+
+/** In little room only the number stays, and the rest is in its tooltip. */
+function Figure({ name, value, detail, values, top, low }: { name: string; value: string; detail?: string; values: number[]; top: number; low: boolean }) {
   return (
-    <div data-figure={name} title={title} className={cn("flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:gap-2", !warns && "[@media(max-height:600px)]:h-8")}>
+    <div data-figure={name} title={detail} className={cn("flex items-center px-4", low ? "h-7 gap-2" : "h-10 gap-3")}>
       <dt className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-2 text-label">
-          {name}
-          {warns && <span className="size-2 rounded-full bg-peach" />}
-        </span>
-        {detail && <span className={cn("truncate text-caption", !warns && "text-muted-foreground [@media(max-height:600px)]:hidden")}>{detail}</span>}
+        <span className="text-label">{name}</span>
+        {detail && !low && <span className="truncate text-caption text-muted-foreground">{detail}</span>}
       </dt>
-      <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible [@media(max-height:600px)]:hidden">
-        <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
-      </svg>
-      <dd className="w-18 shrink-0 text-right font-mono text-meta [@media(max-height:600px)]:w-auto">{value}</dd>
+      {!low && (
+        <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible">
+          <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      )}
+      <dd className={cn("shrink-0 text-right font-mono text-meta", !low && "w-18")}>{value}</dd>
     </div>
   )
 }

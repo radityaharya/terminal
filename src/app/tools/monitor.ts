@@ -1,4 +1,4 @@
-import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Disk, Process, SystemSample } from "@/ipc/bindings"
 import { sizeOf } from "./docker"
 
 export type Sort = "cpu" | "memory"
@@ -25,6 +25,11 @@ export const share = ({ used, total }: { used: number; total: number }) => (tota
 /** Little room is left on a disk, or so much is swapped out that everything gets slow. */
 export const isFull = (space: { used: number; total: number }) => share(space) >= 90
 export const isSwapping = (swap: { used: number; total: number }) => share(swap) >= 75
+/** The fullest first. With `few`, only those that are nearly full, or else the fullest one. */
+export function fullest(disks: Disk[], few: boolean): Disk[] {
+  const sorted = [...disks].sort((a, b) => share(b.space) - share(a.space))
+  return few ? sorted.slice(0, Math.min(3, Math.max(1, sorted.filter(({ space }) => isFull(space)).length))) : sorted.slice(0, 4)
+}
 /** Both sizes, with the unit once when they share it. */
 export function usedOf({ used, total }: { used: number; total: number }): string {
   const [[amount, unit], all] = [sizeOf(used).split(" "), sizeOf(total)]

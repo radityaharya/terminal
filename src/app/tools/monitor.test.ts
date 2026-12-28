@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, isFull, isSwapping, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, isFull, isSwapping, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
 
@@ -12,6 +12,15 @@ test("a unit that both sizes share is written once", () => {
 test("a nearly full disk and a heavily used swap are warnings, a missing one is not", () => {
   expect([isFull({ used: 89, total: 100 }), isFull({ used: 90, total: 100 }), isFull({ used: 0, total: 0 })]).toEqual([false, true, false])
   expect([isSwapping({ used: 1, total: 8 }), isSwapping({ used: 6, total: 8 }), isSwapping({ used: 0, total: 0 })]).toEqual([false, true, false])
+})
+
+test("in little room only nearly full disks are named, or else the fullest", () => {
+  const disks = (...used: number[]) => used.map((used) => ({ mount: `/${used}`, space: { used, total: 100 } }))
+  const named = (few: boolean, ...used: number[]) => fullest(disks(...used), few).map(({ mount }) => mount).join(" ")
+  expect(named(true, 10, 60, 30)).toBe("/60")
+  expect(named(true, 91, 60, 95)).toBe("/95 /91")
+  expect(named(false, 10, 60, 30)).toBe("/60 /30 /10")
+  expect(named(true)).toBe("")
 })
 
 test("history keeps the newest samples only", () => {
