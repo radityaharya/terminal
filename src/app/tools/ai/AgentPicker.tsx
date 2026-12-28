@@ -74,7 +74,7 @@ export function ServerStart() {
         <label htmlFor="agent-folder" className="text-label">
           Folder on {name}
         </label>
-        <Input id="agent-folder" autoFocus spellCheck={false} placeholder="~/projects/…" value={path} onChange={(event) => setPath(event.target.value)} className="font-mono" />
+        <Input id="agent-folder" autoFocus spellCheck={false} placeholder="~/projects/…" value={path} onChange={(event) => setPath(event.target.value)} className="font-mono text-meta" />
         {choosing.problem && (
           <p role="alert" className="text-caption wrap-anywhere">
             {choosing.problem}
