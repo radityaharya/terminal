@@ -18,6 +18,7 @@ import { Sidebar } from "./Sidebar"
 import { keepFocus } from "./tabs"
 import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
+import { keepTyping } from "./typing"
 
 const Settings = loadable("Settings", () => import("./settings/SettingsView"))
 /** Views outside the launch are there before anyone opens them. */
@@ -38,6 +39,7 @@ function wrapFocus(event: KeyboardEvent<HTMLElement>) {
 }
 
 export function App() {
+  const control = useControl()
   const loaded = useApp((state) => state.loaded)
   const dark = useApp(isDark)
   const paper = useApp((state) => (state.loaded ? paletteOf(state).terminal.background : undefined))
@@ -52,6 +54,8 @@ export function App() {
   useLayoutEffect(() => {
     if (loaded) paint(theme, dark)
   }, [loaded, theme, dark])
+
+  useEffect(() => keepTyping(control), [control])
 
   useEffect(() => {
     if (!loaded) return
