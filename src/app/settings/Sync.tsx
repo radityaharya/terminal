@@ -292,8 +292,8 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
   }
   const startOver = async (passphrase: string) => {
     const question = {
-      title: "Start over with a new vault?",
-      detail: "The synced data is replaced by what is on this computer. Every other device has to join again, and keys that are only in the bucket are lost.",
+      title: "Start over with what is on this computer?",
+      detail: "It replaces the synced data. Every other device has to join again, and keys that are only in the bucket are lost.",
       confirm: "Start over",
       safe: true,
     }
@@ -341,13 +341,13 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
       <Item label="API token" detail="If the old one was deleted or has expired. This computer stays joined." button={open === "token" ? "Cancel" : "Replace"} onClick={() => toggle("token")}>
         {open === "token" && <Token onDone={close} />}
       </Item>
-      <Item label="Passphrase" detail="Someone who knew the old one can still read the data. Starting over ends that." button={open === "passphrase" ? "Cancel" : "Change"} onClick={() => toggle("passphrase")}>
+      <Item label="Passphrase" detail="Changing it doesn’t lock out someone who knew the old one. Starting over does." button={open === "passphrase" ? "Cancel" : "Change"} onClick={() => toggle("passphrase")}>
         {open === "passphrase" && <NewPassphrase confirm="Change passphrase" busy={busy} error={error} onCancel={close} onDone={(passphrase) => void changePassphrase(passphrase)} />}
       </Item>
 
       <GroupHeading>Stop</GroupHeading>
       <Item label="Turn off on this computer" detail="Forgets the bucket here. Nothing is deleted, here or there." button="Turn off" onClick={() => void turnOff()} />
-      <Item label="Start over" detail="Makes a new vault from what is on this computer and deletes the old one." button={open === "over" ? "Cancel" : "Start over"} onClick={() => toggle("over")}>
+      <Item label="Start over" detail="Replaces the synced data with what is on this computer. Other devices have to join again." button={open === "over" ? "Cancel" : "Start over"} onClick={() => toggle("over")}>
         {open === "over" && <NewPassphrase confirm="Start over" dangerous busy={busy} error={error} onCancel={close} onDone={(passphrase) => void startOver(passphrase)} />}
       </Item>
     </>
