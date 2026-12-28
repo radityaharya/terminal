@@ -1,5 +1,5 @@
 import { Plus, Search, Settings2 } from "lucide-react"
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
@@ -127,11 +127,22 @@ function ProfileRow({ profile }: { profile: Profile }) {
   )
 }
 
+/** Tabs are switched and opened by keys too, so the current one comes into view by itself. */
+function useInView<T extends HTMLElement>(current: boolean) {
+  const row = useRef<T>(null)
+  useLayoutEffect(() => {
+    if (current) row.current?.scrollIntoView({ block: "nearest" })
+  }, [current])
+  return row
+}
+
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
+  const inView = useInView<HTMLDivElement>(current)
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">
       <div
+        ref={inView}
         className={cn(
           "group flex h-8 items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
           current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
@@ -157,9 +168,11 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
   const pane = useApp((state) => state.panes[id])
   const title = useApp((state) => (state.panes[id] ? paneTitle(state.panes[id], state.settings) : ""))
   const profile = useApp((state) => profileOf(state.settings, state.panes[id]?.profile ?? null))
+  const inView = useInView<HTMLButtonElement>(current)
   if (!pane) return null
   return (
     <button
+      ref={inView}
       type="button"
       data-pane={id}
       onPointerEnter={titleWhenCut}
