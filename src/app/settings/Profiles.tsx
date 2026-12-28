@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { ArrowUp, Copy, Pencil, Plus, SquareTerminal, Trash2, X } from "lucide-react"
+import { ArrowUp, Ellipsis, Pencil, Plus, X } from "lucide-react"
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
@@ -12,7 +12,8 @@ import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { filterItems } from "../filter"
 import { useApp, useControl } from "../context"
-import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, parseServer, type TypedJump, withTypedJump } from "../profiles"
+import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, nameFromHost, parseServer, type TypedJump, withTypedJump } from "../profiles"
+import { type MenuPoint, PointMenu } from "../PointMenu"
 import { ProfileGlyph } from "../tabs"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { GroupHeading, Toolbar } from "./SettingsView"
@@ -56,6 +57,7 @@ export function Profiles() {
   const items = profiles.map((profile) => ({ profile, group: profile.group, label: profile.name, detail: addressOf(profile) }))
   const found = groupProfiles(filterItems(items, query).map(({ profile }) => profile))
 
+  const [menu, setMenu] = useState<(MenuPoint & { align: "start" | "end"; profile: Profile }) | null>(null)
   const view = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const editButton = (id: string) => view.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
@@ -68,12 +70,12 @@ export function Profiles() {
     close()
     return null
   }
-  const remove = async (profile: Profile, button: HTMLElement) => {
-    const buttons = () => [...(view.current?.querySelectorAll<HTMLElement>("[data-delete]") ?? [])]
-    const at = buttons().indexOf(button)
+  const remove = async (profile: Profile) => {
+    const buttons = () => [...(view.current?.querySelectorAll<HTMLElement>("[data-more]") ?? [])]
+    const at = buttons().findIndex((button) => button.dataset.more === profile.id)
     control.report(await control.deleteProfile(profile.id))
     const left = buttons()
-    ;(button.isConnected ? button : (left[at] ?? left[at - 1] ?? addButton.current))?.focus()
+    ;(left.find((button) => button.dataset.more === profile.id) ?? left[at] ?? left[at - 1] ?? addButton.current)?.focus()
   }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
@@ -87,33 +89,35 @@ export function Profiles() {
   return (
     <div ref={view}>
       {/* Past the padding above it, where rows would show while they scroll. */}
-      <div data-pinned className={cn("sticky -top-3 z-10 bg-background", profiles.length > 0 && "border-b")}>
-        <Toolbar>
-          {profiles.length === 0 ? (
-            <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
-          ) : (
-            <Input
-              aria-label="Find a profile"
-              placeholder="Find a profile"
-              dir="auto"
-              value={query}
-              data-unsaved={query ? "" : undefined}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return
-                if (event.key === "Escape") setQuery("")
-                const first = found[0]?.[1][0]
-                if (event.key !== "Enter" || !query.trim() || !first) return
-                event.preventDefault()
-                setEditing({ profile: first, before: first })
-              }}
-              className="flex-1 basis-60"
-            />
-          )}
-          <Button ref={addButton} variant="outline" onClick={add}>
-            <Plus /> Add profile
-          </Button>
-        </Toolbar>
+      <div data-pinned className="sticky -top-3 z-10 -mx-2 bg-background px-2">
+        <div className={cn(profiles.length > 0 && "border-b")}>
+          <Toolbar>
+            {profiles.length === 0 ? (
+              <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
+            ) : (
+              <Input
+                aria-label="Find a profile"
+                placeholder="Find a profile"
+                dir="auto"
+                value={query}
+                data-unsaved={query ? "" : undefined}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === "Escape") setQuery("")
+                  const first = found[0]?.[1][0]
+                  if (event.key !== "Enter" || !query.trim() || !first) return
+                  event.preventDefault()
+                  open(first)
+                }}
+                className="flex-1 basis-60"
+              />
+            )}
+            <Button ref={addButton} variant="outline" onClick={add}>
+              <Plus /> Add profile
+            </Button>
+          </Toolbar>
+        </div>
       </div>
       {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
@@ -123,41 +127,52 @@ export function Profiles() {
             </span>
           </GroupHeading>
           {members.map((profile) => (
-            <div key={profile.id} className="group flex h-10 items-center gap-2 border-b">
-              {/* The pencil does the same for the keyboard, and gets the focus back. */}
-              <div className="flex h-full min-w-0 flex-1 items-center gap-2" onClick={() => editButton(profile.id)?.click()}>
-                <ProfileGlyph icon={profile.icon} color={profile.color} />
-                <span dir="auto" className="w-[42%] shrink-0 truncate text-left text-ui" title={profile.name}>
-                  {profile.name}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
-                  {addressOf(profile)}
-                </span>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Duplicate ${profile.name}`}
-                title="Duplicate"
-                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={() => duplicate(profile)}
+            <div key={profile.id} className="border-b">
+              {/* Wider than the line, so the icon keeps some room when the row is highlighted. */}
+              <div
+                className="-mx-2 flex h-10 items-center gap-2 rounded-sm px-2 transition-colors hover:bg-hover"
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setMenu({ x: event.clientX, y: event.clientY, align: "start", profile })
+                }}
               >
-                <Copy />
-              </Button>
-              <Button variant="ghost" size="icon" aria-label={`Open ${profile.name}`} title="Open in a new tab" onClick={() => open(profile)}>
-                <SquareTerminal />
-              </Button>
-              <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
-                <Pencil />
-              </Button>
-              <Button variant="ghost" size="icon" data-delete aria-label={`Delete ${profile.name}`} title="Delete" onClick={(event) => void remove(profile, event.currentTarget)}>
-                <Trash2 />
-              </Button>
+                <button type="button" aria-label={`Open ${profile.name}`} title="Open in a new tab" className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-left" onClick={() => open(profile)}>
+                  <ProfileGlyph icon={profile.icon} color={profile.color} />
+                  <span dir="auto" className="w-[42%] shrink-0 truncate text-left text-ui" title={profile.name}>
+                    {profile.name}
+                  </span>
+                  <span className="min-w-0 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
+                    {addressOf(profile)}
+                  </span>
+                </button>
+                <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" onClick={() => setEditing({ profile, before: profile })}>
+                  <Pencil />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-more={profile.id}
+                  aria-label={`More for ${profile.name}`}
+                  title="More"
+                  onClick={(event) => {
+                    const { right, bottom } = event.currentTarget.getBoundingClientRect()
+                    setMenu({ x: right, y: bottom + 4, align: "end", profile })
+                  }}
+                >
+                  <Ellipsis />
+                </Button>
+              </div>
             </div>
           ))}
         </section>
       ))}
       {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “<bdi>{query}</bdi>”.</p>}
+      <PointMenu
+        point={menu}
+        align={menu?.align}
+        onClose={() => setMenu(null)}
+        items={menu ? [{ label: "Duplicate", run: () => duplicate(menu.profile) }, { label: "Delete", run: () => void remove(menu.profile) }] : []}
+      />
       {editing && (
         <ProfileDialog
           key={editing.profile.id}
@@ -242,7 +257,7 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
   }
 
   return (
-    <fieldset ref={view} className="col-span-2 flex min-w-0 flex-col gap-2">
+    <fieldset ref={view} className="flex min-w-0 flex-col gap-2">
       <legend className="mb-1 text-label">Jump hosts</legend>
       <p className="-mt-1 text-caption text-muted-foreground">The connection goes through them in this order.</p>
       {jumps.map((jump, index) => (
@@ -374,7 +389,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     if (server.port) setPort(String(server.port))
     if (server.identityFiles.length > 0) setKeys(server.identityFiles.join(", "))
   }
-  const nameWhenEmpty = target.type === "ssh" ? target.host.trim() : target.program || "Shell"
+  const nameWhenEmpty = target.type === "ssh" ? nameFromHost(target.host) : target.program || "Shell"
   const submit = async () => {
     if (saving) return
     // One that was typed but not added yet belongs to the profile as well.
@@ -385,7 +400,8 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
     })
     form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus()
     if (noHost || badHost || badUser || (target.type === "ssh" && badPort) || !jumps) return
-    const name = draft.name.trim() || nameWhenEmpty
+    // A host from before may stay, even one that gives no name.
+    const name = draft.name.trim() || nameWhenEmpty || (target.type === "ssh" ? target.host.trim() : "")
     setSaving(true)
     const problem = await onSave({
       ...draft,
@@ -443,7 +459,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" placeholder={nameWhenEmpty} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? hostProblem : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? hostProblem : "Or an alias, or a pasted ssh command"}>
                   {(id) => (
                     <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
@@ -459,18 +475,20 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                     <Input id={id} placeholder="~/.ssh/id_ed25519" value={keys} onChange={(event) => setKeys(event.target.value)} />
                   )}
                 </Field>
-                <JumpHosts
-                  own={profile.id}
-                  jumps={target.jumps}
-                  onChange={(jumps) => change({ target: { ...target, jumps } })}
-                  typed={typedJump}
-                  onType={(typed) => {
-                    setTypedJump(typed)
-                    setJumpRefused(false)
-                  }}
-                  refused={jumpRefused}
-                  onRefuse={() => setJumpRefused(true)}
-                />
+                <div className="col-span-2 border-y py-4">
+                  <JumpHosts
+                    own={profile.id}
+                    jumps={target.jumps}
+                    onChange={(jumps) => change({ target: { ...target, jumps } })}
+                    typed={typedJump}
+                    onType={(typed) => {
+                      setTypedJump(typed)
+                      setJumpRefused(false)
+                    }}
+                    refused={jumpRefused}
+                    onRefuse={() => setJumpRefused(true)}
+                  />
+                </div>
               </>
             ) : (
               <>
@@ -501,13 +519,16 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             </Field>
             <Field label="Colour">
               {(id) => (
-                <Choice
-                  id={id}
-                  className="w-full"
-                  value={draft.color}
-                  options={COLORS.some(({ value }) => value === draft.color) ? COLORS : [...COLORS, { value: draft.color, label: draft.color }]}
-                  onChange={(color) => change({ color })}
-                />
+                <div className="flex w-full items-center gap-2">
+                  <ProfileGlyph icon={draft.icon} color={draft.color} />
+                  <Choice
+                    id={id}
+                    className="w-full"
+                    value={draft.color}
+                    options={COLORS.some(({ value }) => value === draft.color) ? COLORS : [...COLORS, { value: draft.color, label: draft.color }]}
+                    onChange={(color) => change({ color })}
+                  />
+                </div>
               )}
             </Field>
             <div className="col-span-2 flex items-center justify-between gap-5">
