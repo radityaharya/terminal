@@ -360,6 +360,33 @@ test("a command is never added to what the user has half typed", async () => {
   expect(sent[pane]).toBe("one\r")
 })
 
+test("code goes to the prompt as a paste, and never where it could run", async () => {
+  const { control, assistant, sent, hooks, happened, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")])
+  const line = (line: "none" | "empty" | "text") => hooks[pane].session({ type: "line", line })
+  expect((await assistant.putAtPrompt("ls")).ok).toBe(false)
+  line("empty")
+  hooks[pane].session({ type: "commandStarted" })
+  expect(await assistant.putAtPrompt("ls")).toMatchObject({ error: { message: expect.stringContaining("program is running") } })
+  hooks[pane].session({ type: "commandFinished", code: 0 })
+  line("empty")
+  expect((await assistant.putAtPrompt("ls\x1b[201~\r")).ok).toBe(false)
+  expect((await assistant.putAtPrompt(" \n")).ok).toBe(false)
+  const putting = assistant.putAtPrompt("ls")
+  happened[pane]++
+  expect((await putting).ok).toBe(false)
+  expect(sent[pane]).toBe("")
+
+  expect((await assistant.putAtPrompt("cd /tmp\r\nls -la\n\n")).ok).toBe(true)
+  expect(sent[pane]).toBe("\x1b[200~cd /tmp\nls -la\x1b[201~")
+  // The assistant's own command would run it along.
+  line("text")
+  assistant.setMode("full")
+  await assistant.send("go")
+  expect(sent[pane]).not.toContain("\r")
+  await control.closePane(pane, { force: true })
+  expect((await assistant.putAtPrompt("ls")).ok).toBe(false)
+})
+
 test("a new conversation starts empty, also while a request waits", async () => {
   const { assistant, requests, sent, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("Hello.")])
   const sending = assistant.send("go")

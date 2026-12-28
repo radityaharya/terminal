@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, Undo2, X } from "lucide-react"
-import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, SquareTerminal, Undo2, X } from "lucide-react"
+import { isValidElement, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
@@ -257,8 +257,22 @@ const MARKDOWN: Components = {
 }
 const PLUGINS = [remarkGfm]
 
+/** Code in another language, or a recorded session, means nothing at a prompt. */
+function isForShell(code: ReactNode): boolean {
+  const language = isValidElement<{ className?: string }>(code) ? /language-(\S+)/.exec(code.props.className ?? "")?.[1] : undefined
+  return language === undefined || ["bash", "sh", "zsh", "shell"].includes(language)
+}
+
 function Code({ children }: { children?: ReactNode }) {
   const control = useControl()
+  const assistant = useAssistant()
+  // Half a command may still be on its way.
+  const running = useConversation((state) => state.running)
+  const put = async () => {
+    const result = await assistant.putAtPrompt(code.current?.textContent ?? "")
+    if (result.ok) control.showTerminal()
+    else control.notify(result.error.message, result.error.code === "failed" ? "error" : "plain")
+  }
   const code = useRef<HTMLPreElement>(null)
   const [copied, setCopied] = useState(false)
   const copy = async () => {
@@ -273,9 +287,27 @@ function Code({ children }: { children?: ReactNode }) {
       <pre ref={code} className="min-w-0 flex-1 py-3 pl-3 font-mono text-meta whitespace-pre-wrap">
         {children}
       </pre>
-      <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)} className="m-2.25">
-        {copied ? <Check /> : <Copy />}
-      </Button>
+      <div className="flex gap-1 p-2.25">
+        {isForShell(children) && (
+          <Button
+            variant="ghost"
+            size="mini"
+            aria-label="Put at the prompt"
+            title="Put at the prompt, without running it"
+            disabled={running}
+            // The second click of a double click would put it there twice.
+            onClick={({ detail }) => detail < 2 && void put()}
+            // On release, as the terminal gets the keyboard and a held Enter would run it there.
+            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+            onKeyUp={(event) => event.key === "Enter" && void put()}
+          >
+            <SquareTerminal />
+          </Button>
+        )}
+        <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)}>
+          {copied ? <Check /> : <Copy />}
+        </Button>
+      </div>
     </div>
   )
 }

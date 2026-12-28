@@ -155,6 +155,24 @@ export class Assistant {
     return { ok: true, value: undefined }
   }
 
+  /**
+   * Puts code at the prompt in front, for the user to run. Marked as a paste, its line breaks don't run
+   * anything, but only a shell that says it is at its prompt is sure to take it that way.
+   */
+  async putAtPrompt(code: string): Promise<Result> {
+    const text = code.replace(/\r\n?/g, "\n").trimEnd()
+    const pane = this.control.focusedPane()
+    if (!pane) return failed("notFound", "No terminal is open.")
+    if (!text || /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) return failed("invalid", "This has characters that can’t be put at a prompt.")
+    const stamp = await this.control.stampOf(pane)
+    if (!stamp.ok) return stamp
+    const now = this.control.store.getState().panes[pane]
+    if (now?.commandRunning) return failed("invalid", "A program is running in this terminal, so nothing was put there.")
+    if (!now || now.line === "none") return failed("invalid", "This terminal doesn’t say if it’s at a prompt, so nothing was put there. You can copy the code instead.")
+    const sent = await this.control.sendText(pane, `\x1b[200~${text}\x1b[201~`, stamp.value)
+    return !sent.ok && sent.error.code === "changed" ? failed("changed", "The terminal changed just now, so nothing was put there.") : sent
+  }
+
   /** Ends the reply, and refuses everything it had still planned. */
   stop() {
     this.stopping?.abort()
