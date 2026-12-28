@@ -30,6 +30,9 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   const [ended, setEnded] = useState<{ error: string | null } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState("")
+  const wanted = query.trim().toLowerCase()
+  const matches = useRef((_line: string): boolean => true)
+  matches.current = (line) => line.toLowerCase().includes(wanted)
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const paper = useRef<HTMLDivElement>(null)
@@ -56,18 +59,18 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
       if (first) book.current = book.current.again()
       if (first) setEnded(null)
       first = false
-      const gone = book.current.add(event.lines, event.skipped)
+      const { lines } = book.current
+      const gone = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
       // Someone reading further up or selecting keeps the same lines before their eyes.
       if (gone > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= gone * LINE
       setVersion((version) => version + 1)
     })
   }, [control, machine, id, attempt])
 
-  const wanted = query.trim().toLowerCase()
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version stands for the book's contents.
   const lines = useMemo(() => {
     const { lines } = book.current
-    return wanted ? lines.filter((line) => line.toLowerCase().includes(wanted)) : lines
+    return wanted ? lines.filter(matches.current) : lines
   }, [version, wanted])
   const longest = useMemo(() => lines.reduce((most, line) => Math.max(most, line.length), 0), [lines])
   const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, paddingStart: END, paddingEnd: END, overscan: 10 })
