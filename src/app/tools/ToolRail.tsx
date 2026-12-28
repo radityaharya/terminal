@@ -1,5 +1,5 @@
 import { Activity, Container, Fullscreen, Maximize2, Minimize2, Sparkles, PanelsRightBottom, X } from "lucide-react"
-import { type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
@@ -140,26 +140,33 @@ export function ToolSheet() {
       if (!was.current) wrote.current = !!sheet?.contains(document.activeElement)
       if (sheet && !sheet.contains(document.activeElement)) {
         const field = [...sheet.querySelectorAll<HTMLElement>("textarea, input")].find((item) => !item.matches(":disabled") && !item.closest("[inert]") && item.checkVisibility())
-        ;(field ?? sheet).focus({ preventScroll: true })
+        ;(field ?? sheet.querySelector<HTMLElement>("[data-rest]"))?.focus({ preventScroll: true })
       }
     } else if (was.current) control.afterFull(wrote.current && !!sheet?.contains(document.activeElement))
     was.current = full
   }, [control, full, tool])
+  // A list that makes way for something else takes what had the keyboard with it.
+  useEffect(() => {
+    const sheet = full && document.querySelector<HTMLElement>("aside[data-tool]")
+    if (!sheet) return
+    const keep = new MutationObserver(() => {
+      if (document.activeElement === document.body) sheet.querySelector<HTMLElement>("[data-rest]")?.focus({ preventScroll: true })
+    })
+    keep.observe(sheet, { childList: true, subtree: true })
+    return () => keep.disconnect()
+  }, [full, tool])
   if (!tool) return null
   const { name, View } = TOOLS[tool]
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (full && event.key === "Escape" && event.target === event.currentTarget) control.showTerminal()
-  }
   return (
     <Sized expanded={expanded} full={full}>
       <RoomSheet
         data-tool={tool}
         aria-label={name}
-        tabIndex={full ? -1 : undefined}
-        onKeyDown={onKeyDown}
         onMouseDown={keepFocusInTool}
-        className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background outline-none", full ? "absolute top-0 right-12 bottom-2 left-(--edge) z-20" : "flex-1")}
+        className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background", full ? "absolute top-0 right-12 bottom-2 left-(--edge) z-20" : "flex-1")}
       >
+        {/* Where the keyboard waits when nothing else takes it. Menus and questions give it back to an element with nothing inside, and to the first button of one with. */}
+        {full && <span data-rest tabIndex={-1} role="group" aria-label={name} className="sr-only" onKeyDown={(event) => event.key === "Escape" && control.showTerminal()} />}
         <View />
         {full && <Waiting />}
       </RoomSheet>
