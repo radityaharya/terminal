@@ -138,7 +138,7 @@ async function runCommand({ control, signal, stamp }: ToolContext, args: Argumen
     return failed("invalid", "A program is running in this pane. Type into it with type_text, or use another pane.")
   const seconds = Math.min(MAX_WAIT, Math.max(1, Number(args.wait_seconds) || DEFAULT_WAIT))
   // Code that was put at the prompt waits there for the user's own Enter.
-  if (control.hasUnfinishedInput(id) || ["text", "selected"].includes(control.store.getState().panes[id]?.line ?? ""))
+  if (control.hasUnfinishedInput(id))
     return failed("invalid", "The user has unfinished text at this prompt, which the command would be added to. Ask them to finish or clear it, or use another pane.")
   let started = false
   let wake = () => {}

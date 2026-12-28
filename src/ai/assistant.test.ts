@@ -348,6 +348,15 @@ test("a request is withdrawn when its pane closes or another program runs there"
   }
 })
 
+test("a key that types nothing doesn’t keep a command from an empty prompt", async () => {
+  const { assistant, sent, pane, hooks } = await open([...asking])
+  assistant.setMode("full")
+  hooks[pane].session({ type: "line", line: "empty" })
+  hooks[pane].typed("\x1b[D")
+  await assistant.send("go")
+  expect(sent[pane]).toBe("one\r")
+})
+
 test("a command is never added to what the user has half typed", async () => {
   const { assistant, requests, sent, pane, hooks } = await open([...asking, ...asking])
   assistant.setMode("full")
