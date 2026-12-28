@@ -200,7 +200,7 @@ function Waiting() {
           <>
             <span className={cn("size-2 shrink-0 rounded-full", ended.code === 0 ? "bg-success" : "bg-peach")} />
             <Button variant="ghost" size="row" className="min-w-0 shrink justify-start gap-1" title="Go to its terminal" onClick={() => control.focusPane(ended.pane)}>
-              {command ? <bdi className="truncate font-mono">{command}</bdi> : <span>A command</span>}
+              {command ? <bdi className="min-w-0 truncate font-mono">{command}</bdi> : <span>A command</span>}
               <span className="shrink-0">{result}</span>
             </Button>
             <Button variant="ghost" size="mini" aria-label="Dismiss" title="Dismiss" className="ml-auto" onClick={() => control.dismissEnded()}>
