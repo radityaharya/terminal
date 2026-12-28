@@ -254,7 +254,25 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   // The program colours of the terminal's theme: it was made to read well on this background.
   const [, red, green, yellow, blue, magenta, cyan] = colors
   const syntax = { "--syn-keyword": magenta, "--syn-string": green, "--syn-number": yellow, "--syn-function": blue, "--syn-type": cyan, "--syn-error": red, "--syn-comment": mix(background, foreground, 0.68) }
-  const colours = { background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
+  const tint = (part: number) => mix(background, foreground, part)
+  // Diagrams follow the theme through these, without being drawn again.
+  const diagram = {
+    "--pele-bg": background,
+    "--pele-fg": foreground,
+    "--pele-fg-on-light": dark ? background : foreground,
+    "--pele-fg-on-dark": dark ? foreground : background,
+    "--pele-muted": tint(0.68),
+    "--pele-line": tint(0.68),
+    "--pele-surface": tint(0.07),
+    "--pele-surface-alt": tint(0.03),
+    "--pele-border": tint(0.35),
+    "--pele-accent": blue,
+    "--pele-critical": red,
+    "--pele-font": "var(--font-sans)",
+    "--pele-font-mono": fontOf(family),
+    ...Object.fromEntries([blue, yellow, green, red, cyan, magenta, mix(blue, foreground, 0.5), mix(yellow, foreground, 0.5)].map((colour, at) => [`--pele-series-${at + 1}`, colour])),
+  }
+  const colours = { ...diagram, background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
   const folder = file ? (folderOf(file.path) ?? "") : ""
   const open = pane?.files?.open ?? []
 
@@ -359,7 +377,6 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
                     pane={id}
                     file={file}
                     text={text.doc}
-                    dark={dark}
                   />
                 </div>
               )}

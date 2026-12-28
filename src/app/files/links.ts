@@ -42,10 +42,10 @@ function join(folder: string, path: string): string {
 /** The name a link gives a heading, as the large code hosts make it. */
 export const headingId = (text: string) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-")
 
-/** What a diagram's error says, in a line. */
-export function mistakeIn(error: unknown): string {
-  const first = (error instanceof Error ? error.message : String(error)).split("\n")[0]
-  const [, line, what = first] = /^Error at line (\d+), column \d+: (.*)$/.exec(first) ?? []
+/** What a diagram's error says, in a line. The `line` is 0 where it has none. */
+export function mistakeIn(line: number, message: string): string {
+  const lines = message.split("\n")
+  const what = lines.findLast((each) => /^(Expecting|Lexical)/.test(each)) ?? (/^Parse error/.test(lines[0]) ? "" : lines[0])
   const short = what.length > 160 ? `${what.slice(0, 160)}…` : what
-  return `This diagram has a mistake${line ? ` in line ${line}` : ""}: ${short}`
+  return `This diagram has a mistake${line ? ` in line ${line}` : ""}${short ? `: ${short}` : "."}`
 }

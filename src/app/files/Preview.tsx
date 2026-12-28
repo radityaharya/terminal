@@ -21,7 +21,6 @@ const Diagram = loadable("Diagrams", () => import("./Diagram"))
 type About = {
   pane: string
   file: FileRef
-  dark: boolean
   /** Pictures beside the document that are here already, so that typing doesn't make them blink. */
   pictures: Map<string, string>
 }
@@ -127,11 +126,10 @@ function Link({ href, children, id }: { href?: string; children?: ReactNode; id?
 }
 
 function Code({ children }: { children?: ReactNode }) {
-  const { dark } = useContext(Context)
   const props = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : undefined
   const language = /language-(\S+)/.exec(props?.className ?? "")?.[1]
   const code = String(props?.children ?? "").replace(/\n$/, "")
-  if (language === "mermaid") return <Diagram.View source={code} dark={dark} />
+  if (language === "mermaid") return <Diagram.View source={code} />
   return <Coloured code={code} language={language} />
 }
 
@@ -240,10 +238,9 @@ type Props = {
   pane: string
   file: FileRef
   text: { toString(): string; length: number }
-  dark: boolean
 }
 
-export default function Preview({ ref, pane, file, text, dark }: Props) {
+export default function Preview({ ref, pane, file, text }: Props) {
   const settled = useDeferredValue(useSettled(text))
   const scroller = useRef<HTMLDivElement | null>(null)
   const [pictures] = useState(() => new Map<string, string>())
@@ -269,7 +266,7 @@ export default function Preview({ ref, pane, file, text, dark }: Props) {
       ) : settled.length > MOST_SHOWN ? (
         <p className="text-muted-foreground">This file is too long to preview.</p>
       ) : (
-        <Context.Provider value={{ pane, file, dark, pictures }}>
+        <Context.Provider value={{ pane, file, pictures }}>
           <article className="mx-auto flex max-w-[80ch] flex-col gap-3 wrap-anywhere">
             <Markdown remarkPlugins={PLUGINS} components={COMPONENTS}>
               {settled.toString()}

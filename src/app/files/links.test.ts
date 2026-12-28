@@ -21,8 +21,7 @@ test("headings are named as links expect", () => {
 })
 
 test("a mistake in a diagram is told in one line", () => {
-  expect(mistakeIn(new Error("Error at line 2, column 9: Expected a node id, got the end of the text.\n2 |   A --> \n  |         ^"))).toBe(
-    "This diagram has a mistake in line 2: Expected a node id, got the end of the text.",
-  )
-  expect(mistakeIn("No diagram type detected")).toBe("This diagram has a mistake: No diagram type detected")
+  expect(mistakeIn(2, "Parse error on line 2:\n  A --> \n-------^\nExpecting 'NODE_STRING', got 'EOF'")).toBe("This diagram has a mistake in line 2: Expecting 'NODE_STRING', got 'EOF'")
+  expect(mistakeIn(0, "No diagram type detected for the given text.")).toBe("This diagram has a mistake: No diagram type detected for the given text.")
+  expect(mistakeIn(3, "Parse error on line 3:\n  x")).toBe("This diagram has a mistake in line 3.")
 })
