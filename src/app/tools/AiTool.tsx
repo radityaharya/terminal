@@ -108,11 +108,16 @@ function AppTool() {
 
 const RAN: StepState[] = ["running", "done", "failed", "left", "perhapsLeft"]
 const ranOf = (entries: Entry[]) => entries.filter((entry): entry is Extract<Entry, { type: "step" }> => entry.type === "step" && entry.ran !== undefined && RAN.includes(entry.state))
+const NOTES: Partial<Record<StepState, string>> = { left: "Still running", perhapsLeft: "May still be running", failed: "Not run" }
 const useCommandCount = () => useConversation(({ entries }) => ranOf(entries).length)
 
 function OwnCommands() {
   const entries = useConversation((state) => state.entries)
-  const commands: Command[] = ranOf(entries).map(({ id, state, ran }) => ({ id, command: ran!.command, where: ran!.where, running: state === "running", code: ran!.code, output: ran!.output }))
+  const open = useApp((state) => Object.keys(state.panes).join(" ")).split(" ")
+  const commands: Command[] = ranOf(entries).map(({ id, state, ran }) => {
+    const note = ran!.code === null && !open.includes(ran!.pane) ? "Terminal closed" : NOTES[state]
+    return { id, command: ran!.command, where: ran!.where, running: state === "running", note, code: ran!.code, output: ran!.output }
+  })
   return <Commands commands={commands} />
 }
 
