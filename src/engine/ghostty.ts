@@ -6,6 +6,7 @@ import { singleClick } from "./click"
 import { fileLinks } from "./fileLinks"
 import { InputQueue } from "./input"
 import { isShiftEnter, NEW_LINE } from "./newline"
+import { type Screen, watchPrinted } from "./printed"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
 /** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
@@ -332,7 +333,8 @@ class GhosttyPane implements PaneEngine {
       this.hooks.session(message.event)
       return
     }
-    this.write(message.data)
+    if (this.watched) this.watched.write(message.data, this.watchedScreen)
+    else this.write(message.data)
     this.unacknowledged += message.data.length
     if (this.unacknowledged >= ACKNOWLEDGE_AT) {
       this.backend.acknowledgeSession(this.pane, this.unacknowledged).catch(() => {})
@@ -388,6 +390,34 @@ class GhosttyPane implements PaneEngine {
 
   selectAll() {
     this.terminal?.selectAll()
+  }
+
+  private watched: ReturnType<typeof watchPrinted> | null = null
+  private readonly watchedScreen: Screen = {
+    write: (data) => this.write(data),
+    column: () => this.terminal?.buffer.active.cursorX ?? 0,
+    lines: (last) => {
+      const buffer = this.terminal?.buffer.active
+      if (!buffer) return []
+      const end = buffer.baseY + buffer.cursorY + (last ? 1 : 0)
+      // Untrimmed, as empty lines at the end count too.
+      const lines: string[] = []
+      for (let y = Math.max(0, end - 200); y < end; y++) {
+        const line = buffer.getLine(y)
+        if (!line) break
+        const text = line.translateToString(!buffer.getLine(y + 1)?.isWrapped)
+        if (line.isWrapped && lines.length) lines[lines.length - 1] += text
+        else lines.push(text)
+      }
+      return lines
+    },
+  }
+
+  watchOutput() {
+    // One that is still on keeps being followed.
+    if (!this.watched?.busy()) this.watched = watchPrinted()
+    const followed = this.watched
+    return () => followed.read(this.watchedScreen)
   }
 
   screen() {

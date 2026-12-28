@@ -80,7 +80,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
         send(text)
         return true
       },
-      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), findCount: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
+      screen: () => `screen of ${id}`, watchOutput: () => () => (shell === "silent" ? null : "its output"), scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), findCount: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
       clear: nothing, takesMouse: () => false, takesOver: () => false, apply: nothing, focus: nothing, dispose: nothing,
     }
   }
@@ -596,7 +596,7 @@ test("a new conversation leaves a waiting request waiting, and it can't be allow
   expect(sent[pane]).toBe("")
   assistant.decide(true)
   await sending
-  expect(steps()).toMatchObject([{ state: "done", ran: { code: 3, output: "one\nits output" } }])
+  expect(steps()).toMatchObject([{ state: "done", ran: { code: 3, output: "its output" } }])
 })
 
 test("after the x, reading the terminal in use asks too", async () => {
@@ -616,6 +616,6 @@ test("a command that outlasts the wait gets its exit code when it ends, and the 
   const shared = steps()[0].shared
   expect(steps()).toMatchObject([{ state: "left", ran: { code: null } }])
   hooks[pane].session({ type: "commandFinished", code: 2 })
-  expect(steps()).toMatchObject([{ state: "done", shared, ran: { code: 2, output: "serve\nits output" } }])
+  expect(steps()).toMatchObject([{ state: "done", shared, ran: { code: 2, output: "its output" } }])
   expect(requests).toHaveLength(2)
 })

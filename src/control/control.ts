@@ -292,6 +292,12 @@ export class Control {
     return this.withEngine(pane, (engine) => engine.scrollback(lines))
   }
 
+  /** What the next command in a pane prints by itself, null for as long as that can't be told. */
+  watchOutput(pane: string): () => string | null {
+    const watched = this.withEngine(pane, (engine) => engine.watchOutput())
+    return watched.ok ? watched.value : () => null
+  }
+
   /* Tabs */
 
   /** Opens what `terminal` was started with. It always leaves a tab, even when the profile is gone. */
