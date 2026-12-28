@@ -1129,3 +1129,13 @@ test("the search finds a tab by any of its files, by name, folder and machine", 
   const terms = searchTerms([ref("/srv/forest/front.ts", null), ref("/etc/behind.conf", "Cedar")])
   for (const query of ["behind", "forest", "cedar", "etc"]) expect(filterItems([{ group: "Open", label: "front.ts", terms }], query)).toHaveLength(1)
 })
+
+test("a file behind the one in front can be shown", async () => {
+  const { control, store, terminal, pane, file } = await beside()
+  value(control.openFile("/tmp/other.txt", { from: terminal }))
+  value(control.focusPane(terminal))
+  value(control.showFile(pane, file))
+  expect(control.focusedPane()).toBe(pane)
+  expect(store.getState().panes[pane].files?.active).toBe(0)
+  expect(code(control.showFile(pane, "file-99"))).toBe("notFound")
+})

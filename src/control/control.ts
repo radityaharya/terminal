@@ -440,6 +440,15 @@ export class Control {
     return done({ pane, file: file.id })
   }
 
+  /** Brings one of a pane's files to the front, and the pane with it. */
+  showFile(pane: string, file: string): Result {
+    const files = this.store.getState().panes[pane]?.files
+    const active = files?.open.findIndex(({ id }) => id === file) ?? -1
+    if (!files || active < 0) return failed("notFound", "There is no such file.")
+    this.showFiles(pane, { ...files, active })
+    return this.focusPane(pane)
+  }
+
   markUnsaved(file: string, unsaved: boolean): Result {
     const pane = Object.values(this.store.getState().panes).find(({ files }) => files?.open.some(({ id }) => id === file))
     if (!pane?.files) return failed("notFound", "There is no such file.")
