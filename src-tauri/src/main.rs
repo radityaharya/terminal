@@ -595,6 +595,8 @@ fn main() {
             ai::start_ai_reply,
             ai::stop_ai_reply,
             docker::docker_state,
+            docker::swarm::docker_swarm,
+            docker::swarm::docker_tasks,
             docker::docker_act,
             docker::docker_logs,
             docker::docker_usage,

@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, SwarmTask, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
@@ -1272,7 +1272,10 @@ export class Control {
   /* Views */
 
   /** The editor's draft only shows inside its editor, so the look can change with the view. */
+  private lastSection: SettingsSection = "appearance"
+
   private setView(view: View) {
+    if (view.type === "settings") this.lastSection = view.section
     const state = this.store.getState()
     const { draft } = state
     const before = shownDraft(state)
@@ -1330,7 +1333,7 @@ export class Control {
 
   openSettings(section?: SettingsSection) {
     const { behind } = this.store.getState()
-    this.setView(section || !behind ? { type: "settings", section: section ?? "appearance" } : behind)
+    this.setView(section || !behind ? { type: "settings", section: section ?? this.lastSection } : behind)
   }
 
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
@@ -1495,6 +1498,14 @@ export class Control {
 
   dockerState(machine: Machine): Promise<Result<DockerState>> {
     return this.attempt(() => this.backend.dockerState(machine.id))
+  }
+
+  dockerSwarm(machine: Machine): Promise<Result<DockerSwarm>> {
+    return this.attempt(() => this.backend.dockerSwarm(machine.id))
+  }
+
+  dockerTasks(machine: Machine, service: string): Promise<Result<SwarmTask[]>> {
+    return this.attempt(() => this.backend.dockerTasks(machine.id, service))
   }
 
   dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {

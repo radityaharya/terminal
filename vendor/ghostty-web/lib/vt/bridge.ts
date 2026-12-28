@@ -53,6 +53,7 @@ import {
   type VTWriteResult,
   readStop,
 } from './stream';
+import { ModifyOtherKeys } from './modify-keys';
 import type {
   HeldFrameView,
   NativeHostEvent,
@@ -667,6 +668,7 @@ export class NativeTerminal {
   private readonly gestureEvents = new Map<NativeSelectionEvent['type'], number>();
   private cols = 0;
   private rows = 0;
+  private readonly modifyOtherKeys = new ModifyOtherKeys();
   get columns(): number {
     return this.cols;
   }
@@ -944,6 +946,7 @@ export class NativeTerminal {
       throw error;
     }
     if (boundaries) stop ??= { consumed: bytes.length, reached: [] };
+    this.modifyOtherKeys.read(stop ? bytes.subarray(0, stop.consumed) : bytes);
     this.instance.rethrowCallbackError(stop);
     return stop;
   }
@@ -1031,6 +1034,10 @@ export class NativeTerminal {
     view.setUint32(out + S.cell_width, this.cellPx.width, true);
     view.setUint32(out + S.cell_height, this.cellPx.height, true);
     return true;
+  }
+
+  getModifyOtherKeys(): number {
+    return this.modifyOtherKeys.level;
   }
 
   getKittyKeyboardFlags(): number {

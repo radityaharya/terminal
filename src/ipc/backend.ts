@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, SwarmTask, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -80,6 +80,8 @@ export interface Backend {
   followDocker(id: string, machine: string | null, container: string | null, tail: number, receive: (event: DockerEvent) => void): Promise<void>
   unfollowDocker(id: string): Promise<void>
   dockerUsage(machine: string | null): Promise<ContainerUsage[]>
+  dockerSwarm(machine: string | null): Promise<DockerSwarm>
+  dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   /** Null when Zellij isn't there. */
@@ -136,6 +138,8 @@ export const tauriBackend: Backend = {
   followDocker: (id, machine, container, tail, receive) => invoke("follow_docker", { id, machine, container, tail, channel: new Channel<DockerEvent>(receive) }),
   unfollowDocker: (id) => invoke("unfollow_docker", { id }),
   dockerUsage: (machine) => invoke("docker_usage", { machine }),
+  dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
+  dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   zellijState: (machine) => invoke("zellij_state", { machine }),

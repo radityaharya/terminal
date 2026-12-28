@@ -83,3 +83,16 @@ test("in a file's text the keys for panes work, unlike in other fields", () => {
   expect(press({ type: "terminal" }, "KeyS", "S", inside("[data-file]"))).toEqual(["splitPane"])
   expect(press({ type: "terminal" }, "KeyS", "S", inside(null))).toEqual([])
 })
+
+test("a number without that tab is not used up, and closes nothing", () => {
+  for (const view of [settings, { type: "terminal" }, { type: "switcher" }] as View[]) {
+    const calls: string[] = []
+    const store = createAppStore()
+    store.setState({ view, tabs: [] })
+    const stop = listenForShortcuts({ store, showTerminal: () => calls.push("showTerminal"), closeSearch: () => calls.push("closeSearch") } as unknown as Control)
+    const event = Object.assign(new Event("keydown", { cancelable: true }), { code: "Digit5", key: "5", ctrlKey: false, shiftKey: false, altKey: true, metaKey: false })
+    window.dispatchEvent(event)
+    stop()
+    expect([calls, event.defaultPrevented]).toEqual([[], false])
+  }
+})
