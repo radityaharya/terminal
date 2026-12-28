@@ -227,16 +227,19 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }
 
   // A text that is cut in its row stands in full below the list, where it moves no row.
-  const [cut, setCut] = useState(false)
+  const [labelCut, setLabelCut] = useState(false)
+  const [detailCut, setDetailCut] = useState(false)
   useLayoutEffect(() => {
     const texts = list.current?.querySelectorAll("[aria-selected=true] > .truncate") ?? []
-    setCut([...texts].some((text) => text.scrollWidth > text.clientWidth))
+    const [label = false, detail = false] = [...texts].map((text) => text.scrollWidth > text.clientWidth)
+    setLabelCut(label)
+    setDetailCut(detail)
   }, [shown, current])
 
   // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
-  }, [selected, cut])
+  }, [selected, labelCut, detailCut])
 
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
@@ -271,7 +274,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           finalFocus={false}
           // A press on the list or its scrollbar would leave the next letters without a field.
           onFocus={(event) => event.target !== input.current && input.current?.focus()}
-          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
+          className="fixed top-[12vh] left-1/2 z-40 flex max-h-[calc(88vh-8px)] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
           <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
             <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
@@ -298,8 +301,9 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
+          {/* It leaves room for the field and one line below, so more lines there grow the window and not into the rows. */}
           {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
+          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
@@ -335,15 +339,15 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
-          {shown[current] && (cut || shown[current].hint) && (
+          {shown[current] && (labelCut || detailCut || shown[current].hint) && (
             <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
-              {cut && (
-                <p dir="auto" className="text-left wrap-anywhere text-foreground">
+              {labelCut && (
+                <p dir="auto" className="line-clamp-6 text-left wrap-anywhere text-foreground">
                   {shown[current].label}
                 </p>
               )}
-              {cut && shown[current].detail && <p className="font-mono wrap-anywhere">{shown[current].detail}</p>}
-              {shown[current].hint && <p>{shown[current].hint}</p>}
+              {detailCut && <p className="line-clamp-3 font-mono wrap-anywhere">{shown[current].detail}</p>}
+              {!labelCut && !detailCut && <p>{shown[current].hint}</p>}
             </div>
           )}
         </Dialog.Popup>
