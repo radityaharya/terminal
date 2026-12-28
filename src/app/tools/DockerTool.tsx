@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { busyKey, HERE } from "@/control/store"
 import type { DockerAction, DockerContainer, DockerKind, DockerState, NodeChange, ServiceChange, SwarmNode, SwarmService } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { visible } from "@/ai/diff"
 import { useApp, useControl } from "../context"
 import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
@@ -284,7 +285,8 @@ function Docker(site: Site) {
     const service = manager?.services.find((service) => service.id === id)
     const node = manager?.nodes.find((node) => node.id === id)
     const stack = manager?.services.some((service) => service.stack === id) ? id : undefined
-    const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }
+    // A stack's name may be shown with its hidden marks spelled out, and is copied as it is.
+    const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(stack ?? name).then((result) => control.report(result)) }
     const list = event.currentTarget.closest("[data-rows]")
     const rootward = listColumn.current?.contains(event.currentTarget)
     const scale = () => {
@@ -368,7 +370,7 @@ function Docker(site: Site) {
     const inner = { ...listProps(path.length), focus: !typingInTerminal() }
     if (top.type === "stack") {
       const rows = stackServices(swarm, top.id, now)
-      return rows.length === 0 ? <EmptyState title="This stack was removed." /> : <SwarmList key={`stack ${top.id}`} label={`Services of ${top.id}`} rows={rows} {...inner} />
+      return rows.length === 0 ? <EmptyState title="This stack was removed." /> : <SwarmList key={`stack ${top.id}`} label={`Services of ${visible(top.id)}`} rows={rows} {...inner} />
     }
     const there = top.type === "service" ? swarm.services.some(({ id }) => id === top.id) : swarm.nodes.some(({ id }) => id === top.id)
     if (!there) return <EmptyState title={`This ${top.type} was removed.`} />
@@ -416,7 +418,7 @@ function Docker(site: Site) {
       : node
         ? [swarmRows(manager, "nodes", "", now).find(({ key }) => key === node.id)?.detail, node.address]
         : []
-    const name = found?.name ?? node?.name ?? (top.type === "stack" ? top.id : "Service")
+    const name = found?.name ?? node?.name ?? (top.type === "stack" ? visible(top.id) : "Service")
     return (
       <>
         <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
