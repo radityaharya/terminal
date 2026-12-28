@@ -119,6 +119,10 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
   const reason = theme.name.trim() ? blocking && `${blocking.text} Change it to save the theme.` : "The theme needs a name."
   const change = (part: Partial<Palette>) => control.changeDraft({ [mode]: { ...palette, ...part } })
   const { terminal } = palette
+  const save = () =>
+    void control.saveDraft().then((result) => {
+      if (!result.ok) control.notify(result.error.message, "error")
+    })
 
   useEffect(() => {
     top.current?.parentElement?.parentElement?.scrollTo(0, 0)
@@ -139,6 +143,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
           maxLength={MAX_NAME}
           aria-invalid={!theme.name.trim()}
           onChange={(event) => control.changeDraft({ name: plainName(event.target.value) })}
+          onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && !reason && save()}
           className="flex-1 basis-40"
         />
         <div role="group" aria-label="Colours to edit" className="flex gap-1">
@@ -154,11 +159,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         </Button>
         <Button
           disabled={reason !== undefined}
-          onClick={() =>
-            void control.saveDraft().then((result) => {
-              if (!result.ok) control.notify(result.error.message, "error")
-            })
-          }
+          onClick={save}
         >
           Save
         </Button>
