@@ -1,4 +1,4 @@
-import type { DockerSwarm, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
+import type { DockerSwarm, ServiceChange, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
 
 export type Manager = Extract<DockerSwarm, { type: "manager" }>
 export type SwarmKind = "services" | "stacks" | "nodes"
@@ -166,6 +166,31 @@ export function swarmRows(swarm: Manager, kind: SwarmKind, query: string, now: n
 export function stackServices(swarm: Manager, stack: string, now: number): SwarmRow[] {
   return serviceRows(swarm, swarm.services.filter((service) => service.stack === stack), now)
 }
+
+const replicas = (service: SwarmService) => (service.mode === "replicated" ? count(service.wanted, "replica") : "tasks")
+
+/** What is asked before a change that stops something, naming the service and the machine. */
+export function questionFor(change: ServiceChange, service: SwarmService, machine: string): { title: string; detail: string; confirm: string } | undefined {
+  const { name, wanted, parallel, previous, image } = service
+  if (change.type === "scale") {
+    if (change.replicas > 0 || wanted === 0) return undefined
+    return { title: `Stop all of ${name} on ${machine}?`, detail: `${wanted === 1 ? "Its replica is" : `Its ${wanted} replicas are`} stopped. The service stays, and can be scaled up again.`, confirm: "Scale to zero" }
+  }
+  if (change.type === "update") {
+    const one = service.mode === "replicated" && wanted === 1
+    const pace = one ? "" : parallel === 0 ? ", all at once" : `, ${parallel} at a time`
+    return { title: `Force an update of ${name} on ${machine}?`, detail: `${one ? "Its replica is" : `Its ${replicas(service)} are`} replaced${pace}, with the same settings.`, confirm: "Force update" }
+  }
+  const changes = [
+    previous && previous.image !== image ? `Image ${image} becomes ${previous.image}` : null,
+    previous && previous.wanted !== null && previous.wanted !== wanted ? `${count(wanted, "replica")} ${wanted === 1 ? "becomes" : "become"} ${previous.wanted}` : null,
+  ].filter(Boolean)
+  const detail = changes.length > 0 ? `${changes.join(", and ")}. Its other settings go back too.` : "Its settings go back to what they were before the last change, and tasks are replaced as they need to be."
+  return { title: `Roll back ${name} on ${machine}?`, detail, confirm: "Roll back" }
+}
+
+/** How many lines of each task to ask for at first, so that all together are about a thousand. */
+export const tailFor = (tasks: number) => Math.max(50, Math.ceil(1000 / Math.max(1, tasks)))
 
 export const workerNote = (machine: string, managers: string[]) =>
   `${machine === "this computer" ? "This computer" : machine} is a worker, so it can’t show its swarm.${managers.length > 0 ? ` A manager can: ${managers.join(", ")}.` : ""}`
