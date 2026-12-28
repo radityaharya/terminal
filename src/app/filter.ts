@@ -59,3 +59,15 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   const order = [...best.keys()].sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0))
   return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
 }
+
+type Inside = { title: string; server: string | null; cwd: string | null }
+
+/** What tells tabs with the same name apart: the panes in it, or else its server or folder. */
+export function describeTab(label: string, panes: Inside[], home: string): string | undefined {
+  if (panes.length > 1) return `${panes.length} panes: ${panes.map(({ title }) => title).join(", ")}`
+  const [pane] = panes
+  if (!pane) return undefined
+  const folder = pane.cwd !== null && (pane.cwd === home || pane.cwd.startsWith(`${home}/`)) ? `~${pane.cwd.slice(home.length)}` : pane.cwd
+  if (pane.server !== null) return label.includes(pane.server) ? undefined : pane.server
+  return folder && !label.endsWith(folder) ? folder : undefined
+}

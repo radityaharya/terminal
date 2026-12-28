@@ -4,10 +4,10 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
-import { profileOf, tabTitle } from "@/control/store"
+import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { type Findable, filterItems } from "./filter"
+import { describeTab, type Findable, filterItems } from "./filter"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
 
@@ -29,6 +29,7 @@ export function Switcher() {
   const tabs = useApp((state) => state.tabs)
   const panes = useApp((state) => state.panes)
   const settings = useApp((state) => state.settings)
+  const home = useApp((state) => state.home)
   const tabbyFound = useApp((state) => state.tabbyFound)
 
   const items = useMemo(() => {
@@ -54,12 +55,13 @@ export function Switcher() {
       })
     for (const [index, tab] of tabs.entries()) {
       const profile = profileOf(settings, panes[tab.activePane]?.profile ?? null)
-      const count = paneIds(tab.root).length
+      const label = tabTitle(tab, { panes, settings })
+      const inside = paneIds(tab.root).flatMap((id) => panes[id] ?? [])
       list.push({
         id: tab.id,
         group: "Open",
-        label: tabTitle(tab, { panes, settings }),
-        detail: count > 1 ? `${count} panes` : undefined,
+        label,
+        detail: describeTab(label, inside.map((pane) => ({ title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })), home),
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
@@ -81,7 +83,7 @@ export function Switcher() {
           run: open(profile.id),
         })
     return list
-  }, [control, tabs, panes, settings, tabbyFound])
+  }, [control, tabs, panes, settings, home, tabbyFound])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
