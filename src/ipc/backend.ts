@@ -47,7 +47,8 @@ export interface Backend {
   acknowledgeSession(pane: string, bytes: number): Promise<void>
   resizeSession(pane: string, size: PaneSize): Promise<void>
   closeSession(pane: string): Promise<void>
-  busySessions(panes: string[]): Promise<string[]>
+  /** Each busy pane with the name of its program, which may be empty. */
+  busySessions(panes: string[]): Promise<[pane: string, program: string][]>
   sessionDirectory(pane: string): Promise<string | null>
   /** Changes only what differs between the two, because something else may have changed meanwhile. */
   saveSettings(before: Settings, after: Settings): Promise<Current>

@@ -279,8 +279,14 @@ impl Session {
     }
 
     /// Whether something other than the shell itself is in the foreground.
-    pub fn is_busy(&self) -> bool {
-        tcgetpgrp(&*self.master).is_ok_and(|group| group != self.pid)
+    /// The name of the program in front of the shell. Empty when it can't be read.
+    pub fn program_in_front(&self) -> Option<String> {
+        let name = std::fs::read_to_string(format!("/proc/{}/comm", self.in_front()?));
+        Some(name.unwrap_or_default().trim().to_string())
+    }
+
+    fn in_front(&self) -> Option<Pid> {
+        tcgetpgrp(&*self.master).ok().filter(|group| *group != self.pid)
     }
 
     fn notify(&self) {
@@ -598,7 +604,7 @@ mod tests {
         let stamp = session.stamp();
         lock(&session.shared).input.extend(b"go\n");
         session.notify();
-        wait_until("sleep is in front", || session.is_busy());
+        wait_until("sleep is in front", || session.program_in_front().as_deref() == Some("sleep"));
         assert!(!session.write_if_same(b"second\n", Some(&stamp)));
     }
 

@@ -52,7 +52,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
   }
   const backend: Partial<Backend> = {
     startup: async () => startup,
-    busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)),
+    busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)).map((id) => [id, "vim"]),
     saveSettings: async (_, next) => {
       saved.settings.push(next)
       return { revision: saved.settings.length + 1, settings: next }
@@ -219,6 +219,7 @@ test("closing a busy tab asks, and only a yes closes it", async () => {
   fake.busy = [tab.panes[0].id]
   const refused = control.closeTab(tab.id)
   await settled()
+  expect(store.getState().question?.detail).toBe("vim is still running. Closing stops it.")
   store.getState().question?.answer(false)
   expect(code(await refused)).toBe("refused")
   expect(control.listTabs()).toHaveLength(1)

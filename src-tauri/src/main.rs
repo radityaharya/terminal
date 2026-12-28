@@ -386,12 +386,12 @@ fn close_session(state: State<App>, pane: &str) {
     state.sessions().remove(pane);
 }
 
-/// Of these panes, the ones running something in front of their shell.
+/// Of these panes, the ones running something in front of their shell, each with the program's name.
 #[tauri::command]
-fn busy_sessions(state: State<App>, panes: Vec<String>) -> Vec<String> {
+fn busy_sessions(state: State<App>, panes: Vec<String>) -> Vec<(String, String)> {
     let sessions = state.sessions();
-    let busy = |pane: &String| sessions.get(pane).is_some_and(Session::is_busy);
-    panes.into_iter().filter(busy).collect()
+    let busy = |pane: String| sessions.get(&pane)?.program_in_front().map(|program| (pane, program));
+    panes.into_iter().filter_map(busy).collect()
 }
 
 /// The directory the shell is in now, even without shell integration.

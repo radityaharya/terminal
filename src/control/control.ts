@@ -292,12 +292,12 @@ export class Control {
     const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running")
     const busy = await this.backend.busySessions(running).catch(() => [])
     if (busy.length === 0) return true
-    const detail =
-      busy.length === 1 ? "A program is still running. Closing stops it." : `${busy.length} programs are still running. Closing stops them.`
+    const program = busy[0][1] || "A program"
+    const detail = busy.length === 1 ? `${program} is still running. Closing stops it.` : `${busy.length} programs are still running. Closing stops them.`
     const answer = this.ask({ title: `Close this ${what}?`, detail, confirm: `Close ${what}` })
     const { question } = this.store.getState()
     // Nothing is left to ask about once the programs have ended on their own.
-    const left = new Set(busy)
+    const left = new Set(busy.map(([pane]) => pane))
     const stop = this.subscribe((event) => {
       if (event.type !== "exited" || !left.delete(event.pane) || left.size > 0) return
       question?.answer(true)
