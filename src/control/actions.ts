@@ -207,12 +207,13 @@ export function isUseful(id: ActionId, state: AppState): boolean {
 const RESIZES: Partial<Record<ActionId, Direction>> = { widenPane: "row", narrowPane: "row", heightenPane: "column", shortenPane: "column" }
 
 /** Why an action that a list offers would do nothing now. */
-export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom }: AppState): string | undefined {
+export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom, settings }: AppState): string | undefined {
   const at = tabs.findIndex((tab) => tab.id === activeTab)
   const tab = tabs[at]
   if (id === "moveTabLeft" && at === 0) return "This is already the first tab."
   if (id === "moveTabRight" && at === tabs.length - 1) return "This is already the last tab."
   if (id === "resetZoom" && zoom === 0) return "The text is at its normal size."
+  if (id === "restoreTheme" && settings.theme === DEFAULT_THEME) return "The built-in theme is already in use."
   const direction = RESIZES[id]
   // A divider moves the pane only when the pane is on one side of it.
   if (direction && tab && !isDivided(tab.root, tab.activePane, direction))
