@@ -3,11 +3,32 @@ import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Plugin } from "vite"
+import { PDF_DATA } from "./pdfjs"
 
 /** What gets in without being bundled as code: imported by the style sheet, or copied into the repository. */
-const ALSO = ["node_modules/tailwindcss", "vendor/ghostty-web"]
+const ALSO = ["node_modules/tailwindcss", "vendor/ghostty-web", ...PDF_DATA]
 const FONTS = "public/fonts"
 const NOTICE = /^(licen[cs]e|copying|copyright|notice|unlicense|third[-_ ]?party)/i
+
+const CORE_JS = `Copyright (c) 2013-2025 Denis Pushkarev (zloirock.ru), 2025-2026 CoreJS Company (core-js.io)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`
 
 /** The folder of the package that a bundled module came from. */
 const packageOf = (module: string) => /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(module)?.[1]
@@ -88,7 +109,9 @@ export function notices(to: string): Plugin {
       const fonts = readdirSync(join(root, FONTS))
         .filter((file) => file.startsWith("OFL-"))
         .map((file) => ({ name: `${file.slice(4, -4)} (font)`, text: readFileSync(join(root, FONTS, file), "utf8").trim() }))
-      const all = joined([...packages, ...fonts, ...crates(join(root, "src-tauri"))])
+      // PDF.js carries these inside its own files, without their text.
+      const inside = { name: "core-js (inside PDF.js)", text: CORE_JS }
+      const all = joined([...packages, inside, ...fonts, ...crates(join(root, "src-tauri"))])
       const target = join(root, to)
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, `Terminal is under the MIT licence. It contains the following, under their own terms.\n\n${all}\n`)

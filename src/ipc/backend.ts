@@ -108,6 +108,7 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  readPdf(path: string): Promise<ArrayBuffer>
   /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
   writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** A picture from the web. */
@@ -206,6 +207,7 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  readPdf: (path) => invoke("read_pdf", { path }),
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   fetchPicture: (url) => invoke("fetch_picture", { url }),
   findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),

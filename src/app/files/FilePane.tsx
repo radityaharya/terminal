@@ -1,4 +1,4 @@
-import { Columns2, Eye, Files, Pencil, Save, Search } from "lucide-react"
+import { Columns2, Eye, Files, Minus, Pencil, Plus, Save, Search } from "lucide-react"
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Control } from "@/control/control"
@@ -20,6 +20,7 @@ import { sizeText } from "./text"
 import { Picture } from "./Picture"
 import { previewKind } from "./links"
 import type { Cursor, EditorHandle } from "./Editor"
+import type { PdfHandle, PdfPlace } from "./Pdf"
 import { endingOf } from "./ending"
 
 /** What the menu of any pane can do with its place. */
@@ -57,6 +58,7 @@ function useRead(file: FileRef | undefined) {
 /** The editor stays out of the launch. */
 const Editor = loadable("The editor", () => import("./Editor"))
 const Preview = loadable("The preview", () => import("./Preview"))
+const Pdf = loadable("The PDF viewer", () => import("./Pdf"))
 
 const PICTURES = /\.(png|jpe?g|gif|webp)$/i
 
@@ -71,9 +73,11 @@ function whyNot(read: Result<FileRead>, ref: FileRef | undefined): string | null
   switch (file.type) {
     case "text":
     case "picture":
+    case "pdf":
       return null
     case "binary":
       if (ref && ref.server !== null && PICTURES.test(ref.path)) return "Pictures on a server can’t be shown yet."
+      if (ref && ref.server !== null && /\.pdf$/i.test(ref.path)) return "PDFs on a server can’t be shown yet."
       return `This isn’t text, so it can’t be shown here. ${sizeText(file.size)}.`
     case "large":
       return `This file is ${sizeText(file.size)}. Files over 10 MB open read-only, and only their first 1 MB.`
@@ -125,6 +129,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const shown = read?.ok && read.value.type === "text" ? read.value : null
   const image = read?.ok && read.value.type === "picture" ? read.value : null
   const kind = file && shown ? previewKind(file.path) : null
+  const paged = read?.ok && read.value.type === "pdf" ? read.value : null
+  const pdf = useRef<PdfHandle | null>(null)
+  const [place, setPlace] = useState<PdfPlace & { id: string }>()
+  const at = paged && place?.id === file?.id ? place : undefined
   // A new, empty file is for writing, and a line was asked for in the text.
   const single = !kind ? "edit" : (file?.view ?? ((file?.line ?? 1) > 1 || !shown?.text ? "edit" : "preview"))
   const mode = kind && file?.both && width >= WIDE ? "both" : single
@@ -143,6 +151,10 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const readAgain = useRef(again)
   readAgain.current = again
   const giveKeyboard = () => {
+    if (pdf.current) {
+      wanted.current = false
+      return pdf.current.focus()
+    }
     if (modeNow.current === "preview") {
       wanted.current = false
       return (preview.current ?? body.current)?.focus({ preventScroll: true })
@@ -162,9 +174,13 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           if (editor.current && modeNow.current !== "preview") return outside || editor.current.selection()
           return outside || (selection && body.current?.contains(selection.anchorNode) ? selection.toString() : "")
         },
-        find: (query, direction) => editor.current?.find(query, direction) ?? { index: -1, count: 0 },
-        findCount: () => editor.current?.findCount() ?? { index: -1, count: 0 },
-        endFind: () => editor.current?.endFind(),
+        find: (query, direction) => (pdf.current ?? editor.current)?.find(query, direction) ?? { index: -1, count: 0 },
+        findCount: () => (pdf.current ?? editor.current)?.findCount() ?? { index: -1, count: 0 },
+        endFind: () => (pdf.current ?? editor.current)?.endFind(),
+        zoom: (step) => {
+          pdf.current?.zoom(step)
+          return pdf.current !== null
+        },
         replace: (query, insert, all) => editor.current?.replace(query, insert, all) ?? { index: -1, count: 0 },
       }),
     [control, id],
@@ -190,6 +206,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
     const at = document.activeElement
     if (control.focusedPane() === id && (at === document.body || body.current?.contains(at)) && !control.store.getState().finding) giveKeyboard()
   }, [mode])
+  /** To a page of a PDF, and to a line of anything else. */
   const goToLine = () => {
     if (mode === "preview") show("edit")
     setGoing(true)
@@ -227,7 +244,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
     else if (letter === "h" && editable) {
       setReplacing(true)
       control.openFind(id)
-    } else if (letter === "g" && shown) goToLine()
+    } else if (letter === "g" && (shown || paged)) goToLine()
     else if (key === "F3" && !ctrlKey) {
       if (finding) control.find(id, control.store.getState().findText, shiftKey ? "previous" : "next")
       else control.openFind(id)
@@ -236,7 +253,9 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   }
 
   const ending = shown ? endingOf(shown.text) : "\n"
-  const notes = image
+  const notes = paged
+    ? ["PDF", sizeText(paged.size)]
+    : image
     ? [image.mime.replace("image/", "").toUpperCase(), picture, sizeText(image.size)].filter(Boolean)
     : shown
     ? [
@@ -323,7 +342,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
               ))}
             </div>
           )}
-          {shown && (
+          {(shown || paged) && (
             <Button variant="ghost" size="icon" aria-label="Find" title={findKeys ? `Find (${findKeys})` : "Find"} onClick={() => control.openFind(id)}>
               <Search />
             </Button>
@@ -381,6 +400,19 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
                 </div>
               )}
             </div>
+          ) : paged && file ? (
+            <Pdf.View
+              key={file.id}
+              ref={(handle) => {
+                pdf.current = handle
+                // It loads after the pane was given the keyboard.
+                if (handle && document.activeElement === body.current) handle.focus()
+              }}
+              pane={id}
+              file={file}
+              version={paged.version}
+              onPlace={(place) => setPlace({ ...place, id: file.id })}
+            />
           ) : image && file ? (
             <Picture key={file.id} mime={image.mime} data={image.data} name={fileName(file.path)} onSize={setPicture} />
           ) : (
@@ -397,15 +429,18 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
         {going && (
           <input
             autoFocus
-            aria-label="Go to line"
-            placeholder="Go to line"
+            aria-label={paged ? "Go to page" : "Go to line"}
+            placeholder={paged ? "Go to page" : "Go to line"}
             inputMode="numeric"
             onBlur={() => setGoing(false)}
             onKeyDown={(event) => {
               if (event.key !== "Enter") return
               event.preventDefault()
               setGoing(false)
-              editor.current?.goTo(Number.parseInt(event.currentTarget.value, 10) || 1)
+              const number = Number.parseInt(event.currentTarget.value, 10) || 1
+              if (!pdf.current) return editor.current?.goTo(number)
+              pdf.current.goTo(number)
+              pdf.current.focus()
             }}
             className="absolute top-2 right-4 z-20 h-10 w-40 max-w-[calc(100%-32px)] animate-enter rounded-lg bg-card px-3 text-ui shadow-float outline-none select-text"
           />
@@ -420,6 +455,24 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
             <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={goToLine}>
               Line {cursor.line}, column {cursor.column}
             </button>
+          )}
+          {at && (
+            <>
+              <button type="button" title="Go to page (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground" onClick={goToLine}>
+                Page {at.page} of {at.pages}
+              </button>
+              <div className="flex shrink-0 items-center @max-xs:hidden">
+                <Button variant="ghost" size="icon" className="size-mini" aria-label="Zoom out" title="Zoom out" onClick={() => pdf.current?.zoom(-1)}>
+                  <Minus />
+                </Button>
+                <button type="button" title="Fit the width" className="h-6 w-11 rounded-sm tabular-nums hover:text-foreground" onClick={() => pdf.current?.zoom("reset")}>
+                  {at.percent}%
+                </button>
+                <Button variant="ghost" size="icon" className="size-mini" aria-label="Zoom in" title="Zoom in" onClick={() => pdf.current?.zoom(1)}>
+                  <Plus />
+                </Button>
+              </div>
+            </>
           )}
           {file?.offline && (
             <Button variant="ghost" size="row" onClick={reconnect}>
@@ -471,8 +524,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           },
           ...(editable && mode !== "preview" ? [{ label: "Paste", run: paste }] : []),
           { label: "Select all", disabled: !shown, run: () => editor.current?.selectAll() },
-          { label: "Find", action: "find", disabled: !shown, run: () => control.openFind(id) },
-          { label: "Go to line", disabled: !shown, run: goToLine },
+          { label: "Find", action: "find", disabled: !shown && !paged, run: () => control.openFind(id) },
+          { label: paged ? "Go to page" : "Go to line", disabled: !shown && !paged, run: goToLine },
           ...(file && open.length > 1 ? [{ label: "Close this file", run: () => void control.closeFile(id, file.id) }] : []),
           ...(editable ? [{ label: "Save", disabled: !file?.unsaved, run: save }] : []),
           "divider",

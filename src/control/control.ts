@@ -580,6 +580,14 @@ export class Control {
     this.patchFile(file, view)
   }
 
+  /** The bytes of an open PDF, which are too many to keep with what else was read. */
+  async readPdf(file: string): Promise<Result<ArrayBuffer>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    if (ref.server !== null) return failed("failed", "PDFs on a server can’t be shown yet.")
+    return this.attempt(() => this.backend.readPdf(ref.path))
+  }
+
   /** A file that an open one refers to, such as a picture in Markdown. */
   async readBeside(file: string, path: string): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
@@ -1477,7 +1485,9 @@ export class Control {
   }
 
   zoom(step: number | "reset"): Result {
-    const { zoom } = this.store.getState()
+    const { zoom, view } = this.store.getState()
+    // A PDF has a zoom of its own, and the text around it stays as it is.
+    if (view.type === "terminal" && this.views.get(this.focusedPane() ?? "")?.zoom?.(step)) return done()
     const { fontSize } = settingsInUse(this.store.getState())
     const wanted = step === "reset" ? 0 : zoom + step
     this.store.setState({ zoom: Math.min(MAX_FONT - fontSize, Math.max(MIN_FONT - fontSize, wanted)) })

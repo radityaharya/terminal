@@ -1211,6 +1211,19 @@ test("a click on a path looks on the machine that the screen is of", async () =>
   expect(asked.length).toBe(1)
 })
 
+test("a PDF is read only from this computer, and takes the zoom keys", async () => {
+  const { control, backend } = await open()
+  const asked: string[] = []
+  backend.readPdf = async (path: string) => (asked.push(path), new ArrayBuffer(4))
+  const { pane, file } = value(control.openFile("/tmp/a.pdf"))
+  expect(value(await control.readPdf(file)).byteLength).toBe(4)
+  expect(asked).toEqual(["/tmp/a.pdf"])
+  const steps: (number | "reset")[] = []
+  control.attachView(pane, { focus() {}, reload() {}, selection: () => "", find: () => ({ index: -1, count: 0 }), findCount: () => ({ index: -1, count: 0 }), endFind() {}, zoom: (step: number | "reset") => (steps.push(step), true) })
+  control.zoom(1)
+  expect([steps, control.store.getState().zoom]).toEqual([[1], 0])
+})
+
 test("an open file is read once shown, keeps the same answer while unchanged, and is forgotten when closed", async () => {
   const { control, backend, pane, file } = await beside()
   let text = "one"
