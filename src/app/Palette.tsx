@@ -174,7 +174,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
     // These keys choose among the suggestions of an input method first.
-    if (event.nativeEvent.isComposing) return
+    // The press that ends a word arrives after it, and only its code 229 still tells.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const { key, ctrlKey, shiftKey } = event
     // With something typed, Home and End move in the text as in any field.
     const toEnds = !shiftKey && (ctrlKey || query === "")
