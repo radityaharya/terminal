@@ -133,7 +133,7 @@ test("one that can't save at once isn't asked to", async () => {
   zellij.follow()
   await settled()
   await zellij.end(HERE_KEY, "forest")
-  expect(asked[0].detail).toContain("once a minute")
+  expect(asked[0].detail).toContain("may not be able to bring it back")
   expect(acted[0][2]).toEqual({ type: "end", save: false })
 })
 
@@ -149,29 +149,16 @@ test("a connection that breaks during an action is not said to have failed or wo
   expect(await asked).toEqual({ ok: false, error: { code: "failed", message: "The connection broke off. “old” may or may not have been deleted." } })
 })
 
-test("after a client leaves, a look says whether it was detached or the session ended", async () => {
-  const { app, zellij, fake } = open({ [HERE_KEY]: state(true, session("forest")) })
-  zellij.follow()
-  await settled()
-  const attached = { id: "p", server: null, profile: null, way: null, machine: null, state: "ended", zellij: { program: "/opt/zellij", name: "forest", create: false } } as unknown as Pane
-  app.setState({ panes: { p: attached } })
-  const after = () => app.getState().panes.p.zellij?.after
-  for (const [sessions, expected] of [[[session("forest")], "running"], [[session("forest", true)], "ended"], [[], "gone"]] as const) {
-    fake.machines[HERE_KEY] = state(true, ...sessions)
-    await zellij.left("p")
-    expect(after()).toBe(expected)
-  }
-})
-
-test("what is said below a pane fits why its client left", () => {
-  const left = (code: number, server: string | null = "cedar", after?: "running" | "ended" | "gone") =>
-    leftText({ zellij: { program: "z", name: "forest", create: false, after }, server, exit: { code, signal: null }, error: null })
+test("what is said below a pane fits how its session was left", () => {
+  const left = (code: number, server: string | null = "cedar", renamed = false) =>
+    leftText({ zellij: { program: "z", name: "forest", create: false, renamed }, server, exit: { code, signal: null }, error: null })
   expect(left(255)).toEqual({ text: "The connection to cedar was lost. “forest” may still be running there.", button: "Reconnect" })
-  expect(left(0, "cedar", "running")).toEqual({ text: "Detached from “forest” on cedar. It is still running.", button: "Attach" })
-  expect(left(0, null, "ended")).toEqual({ text: "“forest” on this computer has ended.", button: "Bring back" })
-  expect(left(0, "cedar", "gone").button).toBeNull()
+  expect(left(0)).toEqual({ text: "Detached from “forest” on cedar. It is still running.", button: "Attach" })
+  expect(left(6, null)).toEqual({ text: "“forest” on this computer has ended.", button: "Bring back" })
+  expect(left(7)).toEqual({ text: "“forest” on cedar has ended.", button: null })
+  expect(left(7, "cedar", true)).toEqual({ text: "Left “forest” on cedar.", button: "Attach" })
   expect(left(3)).toEqual({ text: "“forest” isn’t on cedar any more.", button: null })
-  expect(left(0).text).toBe("Left “forest” on cedar.")
+  expect(left(1).text).toBe("Zellij ended with code 1.")
 })
 
 test("a pane is known by the server and session it is on", () => {

@@ -256,7 +256,7 @@ export class Zellij {
     const where = onMachine(group)
     const kept = saves
       ? "Zellij keeps its tabs, panes, folders and commands, so you can bring it back."
-      : "Zellij saves a session once a minute, so you can bring it back as it was then."
+      : "This Zellij can’t be asked to save it first, so you may not be able to bring it back."
     const title = `End “${shownName(name)}” ${where}?`
     if (!(await this.host.ask({ title, detail: `This stops every program in it. ${kept} What is on screen is lost.`, confirm: "End session" })))
       return failed("refused", "Nothing was ended.")

@@ -25,8 +25,9 @@ const MARK: &str = "@rh ";
 const OLDEST: (u32, u32) = (0, 39);
 const SAVES: (u32, u32) = (0, 44);
 
-/// An attach that doesn't happen ends with 3 when the session isn't there, 4 when a new one's name is
-/// taken, and 5 when Zellij isn't there.
+/// An attach ends with 0 when the session still runs, 6 when it ended and can be brought back and 7
+/// when it is gone. One that doesn't happen ends with 3 when the session isn't there, 4 when a new one's
+/// name is taken, and 5 when Zellij isn't there.
 ///
 /// Its words are the program, what to do, the session and one more. They come written by `plain`.
 /// The login shell that gets it may be fish or csh, so it is one line without single quotes, double
@@ -43,6 +44,8 @@ const SCRIPT: &str = concat!(
     r#"if [ "$b" = "$1" ]; then case "$e" in *EXITED*) s=ended;; *) s=running;; esac; fi; done; echo $s; }; }; "#,
     // A change shows in the list a moment after the command that made it.
     r#"until_is() { for i in 1 2 3 4 5 6 7 8 9 10; do s=$(state "$1"); case " $2 " in *" $s "*) return 0;; esac; sleep 0.2 2>/dev/null || sleep 1; done; return 1; }; "#,
+    // Says by its code how the session was left, as a server may be out of reach right after.
+    r#"open() { "$z" attach -c "$n" options --on-force-close detach; c=$?; [ $c = 0 ] || exit $c; sleep 0.3 2>/dev/null || sleep 1; case "$(state "$n")" in ended) exit 6;; none) exit 7;; esac; exit 0; }; "#,
     r#"command -v "$z" >/dev/null 2>&1 || { case "$2" in attach|create) exit 5;; esac; say missing; }; "#,
     r#"case "$2" in "#,
     r#"list) v=$("$z" --version 2>/dev/null </dev/null); t=; command -v timeout >/dev/null 2>&1 && t="timeout 5"; "#,
@@ -50,8 +53,8 @@ const SCRIPT: &str = concat!(
     r#"tell "version $v"; [ -z "$o" ] || printf "%s\n" "$o" | while IFS= read -r l; do c=-; b=${l%" [Created "*}; e=${l##*" [Created "}; "#,
     r#"case "$e" in *EXITED*) ;; *) c=$($t "$z" "--session=$b" action list-clients 2>/dev/null </dev/null) && c=$(printf "%s\n" "$c" | grep -c "^[0-9]") || [ "$c" = 0 ] || c=-;; esac; "#,
     r#"tell "session $c $l"; done; say end;; "#,
-    r#"attach) [ "$(state "$n")" = none ] && exit 3; exec "$z" attach -c "$n" options --on-force-close detach;; "#,
-    r#"create) [ "$(state "$n")" = none ] || exit 4; exec "$z" attach -c "$n" options --on-force-close detach;; "#,
+    r#"attach) [ "$(state "$n")" = none ] && exit 3; open;; "#,
+    r#"create) [ "$(state "$n")" = none ] || exit 4; open;; "#,
     r#"end) [ "$(state "$n")" = running ] || say gone; "#,
     r#"if [ "$m" = save ]; then o=$("$z" "--session=$n" action save-session 2>&1 </dev/null) || say "unsaved $(printf "%s" "$o" | tr "\n" " ")"; fi; "#,
     r#"o=$("$z" kill-session -- "$n" 2>&1 </dev/null) || failed "$o"; until_is "$n" "ended none" || failed "$o"; say "done $s";; "#,
@@ -295,6 +298,7 @@ cd "$(dirname "$0")" || exit 9
 [ -z "$ZELLIJ$ZELLIJ_SESSION_NAME" ] || { echo "nested" >&2; exit 101; }
 for word; do printf '<%s>' "$word"; done >> asked; echo >> asked
 case "$1" in
+attach) if [ -s after ]; then cp after sessions; fi; exit 0;;
 --version) cat version; exit;;
 list-sessions) [ -s broken ] && { cat broken >&2; exit 1; }; [ -s sessions ] || { echo "No active zellij sessions found." >&2; exit 1; }; cat sessions; exit;;
 --session=*) name=${1#--session=}; grep -qF -- "$name [" sessions || exit 1
@@ -463,6 +467,19 @@ exit 2
         };
         assert!(!attach("test-c", false) && attach("test-cc", false) && attach("test-dd", false));
         assert!(attach("test-c", true) && !attach("test-cc", true) && !attach("test-dd", true));
+    }
+
+    #[test]
+    fn an_attach_says_how_the_session_was_left() {
+        let fake = Fake::new("test-one [Created 2s ago] \n");
+        for (after, code) in [("", 0), ("test-one [Created 2s ago] (EXITED - attach to resurrect)\n", 6), ("other [Created 2s ago] \n", 7)] {
+            fake.set("sessions", "test-one [Created 2s ago] \n");
+            fake.set("after", after);
+            let words = ZellijAttach { program: fake.program(), name: "test-one".into(), create: false }.words().unwrap();
+            let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
+            let status = Command::new("/bin/sh").args(["-c", &line.join(" ")]).current_dir(fake.folder.path()).status().unwrap();
+            assert_eq!(status.code(), Some(code), "{after}");
+        }
     }
 
     #[test]

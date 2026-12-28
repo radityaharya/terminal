@@ -531,6 +531,7 @@ export class Control {
     if (split && source && tab) this.putBeside(tab, source, "row", pane)
     else this.events.emit({ type: "paneOpened", pane, tab: this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane }) })
     this.focusPane(pane)
+    if (session.create) this.zellij.made(group.key)
     return done({ pane })
   }
 
@@ -735,6 +736,9 @@ export class Control {
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
+      // What was renamed during the last attach says nothing about this one.
+      const zellij = this.store.getState().panes[id].zellij
+      if (zellij?.renamed) this.patchPane(id, { zellij: { ...zellij, renamed: false } })
       const program = this.store.getState().panes[id]
       // A server has made it only once it lets us in.
       if (!remote) this.made(id)
@@ -1014,7 +1018,6 @@ export class Control {
     this.setState(id, "ended")
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
-    if (pane.zellij && code === 0) void this.zellij.left(id)
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
