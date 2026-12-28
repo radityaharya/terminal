@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test"
 import { OPENCODE } from "./agents"
-import { type AgentEvents, AgentSession, fieldsOf, type Keeper, type Processes, type StartAgent } from "./session"
+import { type AgentEvents, AgentSession, fieldsOf, type Keeper, type Panes, type Processes, type StartAgent } from "./session"
 
 type Message = { id?: number | string; method?: string; params?: any; result?: any }
 
 /** An agent that answers the start by itself; a prompt waits for the test. */
-function fake({ version = "2.6.7", fails, keeper, server = null, processes = null }: { version?: string; fails?: object; keeper?: Keeper; server?: string | null; processes?: Processes | null } = {}) {
+function fake({ version = "2.6.7", fails, keeper, server = null, processes = null, panes = null }: { panes?: Panes | null; version?: string; fails?: object; keeper?: Keeper; server?: string | null; processes?: Processes | null } = {}) {
   const got: Message[] = []
   let events: AgentEvents
   let closed = 0
@@ -24,7 +24,7 @@ function fake({ version = "2.6.7", fails, keeper, server = null, processes = nul
     }
     return { send, close: () => void closed++, program: "/bin/agent" }
   }
-  const session = new AgentSession(OPENCODE, "/project", start, "1", keeper, server, processes)
+  const session = new AgentSession(OPENCODE, "/project", start, "1", keeper, server, processes, panes)
   const prompted = () => got.findLast((message) => message.method === "session/prompt")!.id
   return { session, got, say, update, prompted, exit: (said: string, lost = false) => events.exit(said, lost), closed: () => closed, state: () => session.store.getState() }
 }
@@ -192,6 +192,31 @@ test("after a stop, what broke away is offered to be ended", async () => {
   expect(state().left).toEqual([{ pid: 7, command: "sleep 9" }])
   await session.endLeft()
   expect([ended, state().left]).toEqual([[[7]], []])
+})
+
+test("open files are shown anew after a turn and an undo, and undo all says what it left", async () => {
+  let taken = 0
+  const reloaded: string[][] = []
+  const keeper = {
+    start: async () => {},
+    take: async () => `tree${++taken}`,
+    changes: async () => ["a.ts", "b.ts"].map((path) => ({ path, kind: "changed" as const, before: "1", after: "2", undo: true })),
+    undo: async (_before: string, _after: string, path: string) => {
+      if (path === "b.ts") throw "b.ts was changed after this turn, so it wasn’t undone."
+    },
+    end: () => {},
+  }
+  const panes = { reload: (folder: string, others: string[]) => void reloaded.push([folder, ...others]), unsaved: (path: string) => path === "/project/a.ts" }
+  const { session, say, prompted, state } = fake({ keeper, panes })
+  await session.open()
+  const sent = session.send("do it")
+  await settled()
+  say({ id: prompted(), result: { stopReason: "end_turn" } })
+  await sent
+  expect(reloaded).toEqual([["/project"]])
+  await session.undoAll(state().items.at(-1)!.id)
+  expect(reloaded).toEqual([["/project"], ["/project", "/project/a.ts"]])
+  expect(state().items.at(-1)).toMatchObject({ kept: ["b.ts"], files: [{ undone: true, problem: "It has unsaved text in a pane, which was left as it is." }, { problem: "b.ts was changed after this turn, so it wasn’t undone." }] })
 })
 
 test("a program that ends is told, and starting again takes the conversation up", async () => {

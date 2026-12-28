@@ -1,9 +1,11 @@
 import { create } from "zustand"
 import type { Control } from "@/control/control"
+import { type FilesOn, HERE_FILES, isOn } from "@/control/files"
 import type { Login } from "@/control/store"
 import type { Backend } from "@/ipc/backend"
 import { OPENCODE } from "./agents"
-import { AgentSession, type Keeper, type Processes, type StartAgent } from "./session"
+import { AgentSession, type Keeper, type Panes, type Processes, type StartAgent, type Turn } from "./session"
+import { inside } from "./shown"
 
 /** A saved server, and the connection to it that was in use when it was chosen. */
 export type Server = Login & { name: string; machine: string }
@@ -91,10 +93,36 @@ export class AgentChats {
     const before = this.store.getState().agent
     before?.close()
     const key = `${Date.now().toString(36)}-${++this.started}`
-    const agent: AgentSession = new AgentSession(OPENCODE, folder, this.starting(server, key), "1", this.keeper(server, key), server?.name ?? null, this.processes(server, key))
+    const agent: AgentSession = new AgentSession(OPENCODE, folder, this.starting(server, key), "1", this.keeper(server, key), server?.name ?? null, this.processes(server, key), this.panes(server))
     agent.setDraft(before?.store.getState().draft ?? "")
     this.store.setState({ agent, server, choosing: null, home })
     void agent.open()
+  }
+
+  /** The machine of the conversation, as its files name it. */
+  filesOn(server = this.store.getState().server): FilesOn {
+    return server ? { server: server.name, machine: this.live(server) ?? server.machine, profile: server.profile, way: server.way } : HERE_FILES
+  }
+
+  /** Opens a file of the conversation's machine in a pane, whichever pane is in use. */
+  openFile(path: string, line: number) {
+    const { toolExpanded } = this.control.store.getState()
+    const opened = this.control.openFile(path, { line, on: this.filesOn() })
+    this.control.report(opened)
+    if (!opened.ok) return
+    // Over the whole window the pane would be hidden.
+    if (toolExpanded) this.control.toggleToolSize()
+    this.control.showTerminal()
+  }
+
+  async undoAll(turn: number) {
+    const { agent } = this.store.getState()
+    const item = agent?.store.getState().items.find((item): item is Turn => item.id === turn && item.type === "changes")
+    const count = item?.files.filter((file) => file.undo && !file.undone).length ?? 0
+    if (!agent || !count) return
+    const files = count === 1 ? "1 file" : `${count} files`
+    const detail = "They go back to how they were before this turn. A file changed since then is left as it is."
+    if (await this.control.ask({ title: `Undo ${files} on ${agent.server ?? "this computer"}?`, detail, confirm: `Undo ${files}` })) await agent.undoAll(turn)
   }
 
   cancelChoosing() {
@@ -160,6 +188,20 @@ export class AgentChats {
       changes: (before, after) => on((machine) => backend.pictureChanges(id, machine, before, after)),
       undo: (before, after, path) => on((machine) => backend.undoFile(id, machine, before, after, path)),
       end: () => void backend.endUndo(id, server && this.live(server)),
+    }
+  }
+
+  private panes(server: Server | null): Panes {
+    const open = () => Object.values(this.control.store.getState().panes).flatMap((pane) => pane.files?.open ?? [])
+    return {
+      reload: (folder, others) => {
+        const on = this.filesOn(server)
+        this.control.reloadFiles((file) => isOn(file, on) && (inside(file.path, folder) || others.includes(file.path)))
+      },
+      unsaved: (path) => {
+        const on = this.filesOn(server)
+        return open().some((file) => file.unsaved && file.path === path && isOn(file, on))
+      },
     }
   }
 

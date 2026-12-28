@@ -56,6 +56,13 @@ export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) |
 export const sameFile = (a: FileRef, b: FileRef) =>
   a.path === b.path && a.server === b.server && (a.server === null || (a.profile === b.profile && a.way === b.way && (a.profile !== null || a.machine === b.machine)))
 
+/** A machine as files name it: all null on this computer. */
+export type FilesOn = Pick<FileRef, "server" | "machine" | "profile" | "way">
+
+export const HERE_FILES: FilesOn = { server: null, machine: null, profile: null, way: null }
+
+export const isOn = (file: FileRef, on: FilesOn) => sameFile(file, { ...file, ...on })
+
 /** What the search finds a tab by, also for the files behind the one in front. */
 export const searchTerms = (files: FileRef[]) => files.map(({ path, server }) => `${path} ${server ?? ""}`).join(" ")
 

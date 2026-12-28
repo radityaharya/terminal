@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { diffLines, visible } from "./diff"
+import { diffLines, firstChange, visible } from "./diff"
 
 const shown = (before: string, after: string) => diffLines(before, after).lines.map((line) => (line.type === "gap" ? "…" : `${{ same: " ", removed: "-", added: "+" }[line.type]}${line.text}`))
 const numbers = (count: number) => Array.from({ length: count }, (_, at) => `${at + 1}`)
@@ -18,4 +18,10 @@ test("a new and an emptied file", () => {
 
 test("marks that change how text reads are shown", () => {
   expect(visible("a\u202eb\u200b\tc\r")).toBe("a⟨U+202E⟩b⟨U+200B⟩\tc⟨U+000D⟩")
+})
+
+test("a changed file opens at its first changed line", () => {
+  expect(firstChange("a\nb\nc", "a\nB\nc")).toBe(2)
+  expect(firstChange("", "new")).toBe(1)
+  expect(firstChange("a\nb", "a")).toBe(1)
 })
