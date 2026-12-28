@@ -103,6 +103,8 @@ export function DockerLogs({ machine, container, gone, looked, quiet }: { machin
     const observer = new ResizeObserver(() => {
       height.current = at.clientHeight
       if (following.current && !isSelected(at)) at.scrollTop = at.scrollHeight
+      // More room may bring the end into view.
+      if (!isAway(at)) following.current = true
       look(at)
     })
     observer.observe(at)
