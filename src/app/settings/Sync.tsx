@@ -257,7 +257,7 @@ function timeOf(milliseconds: number): string {
 type Open = "token" | "passphrase" | "code" | "over"
 
 /** Trouble that a new sync alone can’t end. */
-const REMEDIES: Partial<Record<Code, "join" | Open>> = { refused: "token", vault_changed: "join", vault_gone: "join", damaged: "over" }
+const REMEDIES: Partial<Record<Code, "join" | Open>> = { refused: "token", vault_changed: "join", vault_gone: "join" }
 
 function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): void }) {
   const control = useControl()
@@ -309,7 +309,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
             {trouble?.code === "vault_gone" ? "Set up again" : "Enter passphrase"}
           </Button>
         ) : remedy ? (
-          <Button onClick={() => setOpen(remedy)}>{remedy === "token" ? "Replace token" : "Start over"}</Button>
+          <Button onClick={() => setOpen(remedy)}>Replace token</Button>
         ) : (
           <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
             Sync now
