@@ -283,7 +283,7 @@ pub fn start_agent(agents: State<Agents>, shares: State<Shares>, id: String, age
         return Err(format!("The folder {folder} isn’t there."));
     }
     let program = match &server {
-        Some(server) => server.find(&known.program).map_err(|error| if error == CLOSED { "disconnected".into() } else { error })?,
+        Some(server) => server.find_again(&known.program).map_err(|error| if error == CLOSED { "disconnected".into() } else { error })?,
         None => find_here(&known.program),
     };
     let program = program.ok_or("missing")?;
