@@ -81,18 +81,21 @@ export function Profiles() {
             </span>
           </GroupHeading>
           {members.map((profile) => (
-            <div key={profile.id} className="flex h-10 items-center gap-2 border-b">
-              <ProfileGlyph icon={profile.icon} color={profile.color} />
-              <span className="w-[38%] shrink-0 truncate text-ui" title={profile.name}>
-                {profile.name}
-              </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
-                {addressOf(profile)}
-              </span>
-              <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
+            <div key={profile.id} className="group flex h-10 items-center gap-2 border-b">
+              {/* The pencil does the same for the keyboard, and gets the focus back. */}
+              <div className="flex h-full min-w-0 flex-1 items-center gap-2" onClick={() => editButton(profile.id)?.click()}>
+                <ProfileGlyph icon={profile.icon} color={profile.color} />
+                <span className="w-[42%] shrink-0 truncate text-ui" title={profile.name}>
+                  {profile.name}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
+                  {addressOf(profile)}
+                </span>
+              </div>
+              <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} title="Edit" className="group-hover:text-foreground" onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
-              <Button variant="ghost" size="icon" data-delete aria-label={`Delete ${profile.name}`} onClick={(event) => void remove(profile, event.currentTarget)}>
+              <Button variant="ghost" size="icon" data-delete aria-label={`Delete ${profile.name}`} title="Delete" onClick={(event) => void remove(profile, event.currentTarget)}>
                 <Trash2 />
               </Button>
             </div>
