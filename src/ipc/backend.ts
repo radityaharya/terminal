@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, ProcessDetail, ProcessRef, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, AgentEvent, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -76,6 +76,12 @@ export interface Backend {
   /** An empty key removes the saved one. */
   saveAiKey(baseUrl: string, key: string): Promise<void>
   listAiModels(baseUrl: string): Promise<Model[]>
+  /** The whole path of the program it started. It rejects with `missing` when there is none. */
+  startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
+  writeAgent(id: string, line: string): Promise<void>
+  closeAgent(id: string): Promise<void>
+  /** The folder the user picks, or null when they change their mind. */
+  chooseFolder(start: string): Promise<string | null>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
   stopAiReply(id: string): Promise<void>
   /** `machine` is a server's connection, and null for this computer. */
@@ -93,6 +99,9 @@ export interface Backend {
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
+  /** Null when Zellij isn't there. */
+  zellijState(machine: string | null): Promise<ZellijState | null>
+  zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
   quit(): Promise<void>
   sync: SyncBackend
 }
@@ -139,6 +148,10 @@ export const tauriBackend: Backend = {
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
+  startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
+  writeAgent: (id, line) => invoke("write_agent", { id, line }),
+  closeAgent: (id) => invoke("close_agent", { id }),
+  chooseFolder: (start) => invoke("choose_folder", { start }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
   dockerState: (machine) => invoke("docker_state", { machine }),
@@ -158,6 +171,8 @@ export const tauriBackend: Backend = {
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
+  zellijState: (machine) => invoke("zellij_state", { machine }),
+  zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   quit: () => invoke("quit"),
   sync: {
     status: () => invoke("sync_status"),

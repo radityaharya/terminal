@@ -3,8 +3,9 @@ import { listen } from "@tauri-apps/api/event"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { Assistant } from "@/ai/assistant"
+import { AgentChats } from "@/ai/chats"
 import { App } from "@/app/App"
-import { AssistantProvider, ControlProvider } from "@/app/context"
+import { AgentChatsProvider, AssistantProvider, ControlProvider } from "@/app/context"
 import { listenForShortcuts } from "@/app/keyboard"
 import { Control } from "@/control/control"
 import { createAppStore } from "@/control/store"
@@ -33,12 +34,16 @@ window.addEventListener("contextmenu", (event) => {
   if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) event.preventDefault()
 })
 
+const agents = new AgentChats(control, tauriBackend)
+
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <QueryClientProvider client={queries}>
       <ControlProvider value={control}>
         <AssistantProvider value={assistant}>
-          <App />
+          <AgentChatsProvider value={agents}>
+            <App />
+          </AgentChatsProvider>
         </AssistantProvider>
       </ControlProvider>
     </QueryClientProvider>

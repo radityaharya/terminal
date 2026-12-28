@@ -4,11 +4,14 @@ import type { PaneState } from "./events"
 import { fileName, type Files, frontFile } from "./files"
 import type { LayoutNode } from "./layout"
 import type { Resizing } from "./widths"
+import type { Attached } from "./zellij"
 
 export type Pane = {
   id: string
   /** A file pane never has a program: it is "running" from the start, and its other fields are those of the file in front. */
   kind: "terminal" | "file"
+  /** The Zellij session it is attached to. */
+  zellij: Attached | null
   files: Files | null
   profile: string | null
   /** The command it was opened with. Never saved, so a restart can't run it again. */
@@ -60,7 +63,7 @@ export type Pin = Login & {
 }
 
 export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
-export type ToolId = "ai" | "docker" | "monitor"
+export type ToolId = "ai" | "docker" | "monitor" | "zellij"
 export type SettingsPage = Extract<View, { type: "settings" }>
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
 
@@ -97,6 +100,8 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  /** Zellij was seen somewhere since the app started. Until then nothing of it is shown. */
+  zellijFound: boolean
   pin: Pin | null
   /** Which login each server's connection came from. */
   logins: Record<string, Login>
@@ -145,6 +150,7 @@ export const createAppStore = () =>
     behind: null,
     tool: null,
     toolExpanded: false,
+    zellijFound: false,
     pin: null,
     logins: {},
     resizing: null,
@@ -280,6 +286,8 @@ export function paneTitle(pane: Pane, settings: Settings): string {
     const file = frontFile(pane.files)
     return file ? fileName(file.path) : "File"
   }
+  // A session is known by its own name, whatever Zellij calls the window.
+  if (pane.zellij) return pane.server === null ? pane.zellij.name : `${pane.zellij.name} on ${pane.server}`
   const profile = profileOf(settings, pane.profile)
   if (profile?.fixedTitle) return profile.name
   // A restored pane that hasn't started yet is known by its folder.

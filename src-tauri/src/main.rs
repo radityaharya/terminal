@@ -1,3 +1,4 @@
+mod agent;
 mod ai;
 mod config;
 mod desktop;
@@ -14,6 +15,7 @@ mod sudo;
 mod sync;
 mod tabby;
 mod theme;
+mod zellij;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -67,6 +69,8 @@ struct SessionRequest {
     command: Option<Vec<String>>,
     /// Where the command runs, by its connection. This computer when missing.
     machine: Option<String>,
+    /// Attaches to this session, in place of a command. With a profile, it logs in for that.
+    zellij: Option<zellij::ZellijAttach>,
     cwd: Option<String>,
     size: PaneSize,
 }
@@ -195,9 +199,12 @@ fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Star
 fn open_session(
     state: State<App>,
     shares: State<Shares>,
-    request: SessionRequest,
+    mut request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
+    if let Some(session) = &request.zellij {
+        request.command = Some(session.words()?);
+    }
     let (local, place, mut launch) = {
         let profiles = &state.saved.settings().profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
@@ -225,7 +232,11 @@ fn open_session(
             }
             _ => Some(Place::here()),
         };
-        (local && request.machine.is_none(), place, launch::launch(target, profiles, cwd, &state.zsh)?)
+        let mut launch = launch::launch(target, profiles, cwd, &state.zsh)?;
+        if let (Some(words), Some(Target::Ssh { .. })) = (&request.command, target) {
+            launch::and_run(&mut launch, words);
+        }
+        (local && request.machine.is_none(), place, launch)
     };
     // Held by the session, so a connection ends with the last pane that uses it, unless it is kept.
     let mut connection = None;
@@ -466,9 +477,10 @@ fn import_tabby(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) ->
 
 /// Closes for real, after the interface has asked about running programs.
 #[tauri::command]
-fn quit(app: AppHandle, state: State<App>, shares: State<Shares>) {
+fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>) {
     remember_window(&app, &state.saved.store);
     state.sessions().clear();
+    agents.end();
     shares.end();
     app.exit(0);
 }
@@ -497,6 +509,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let store = Store::new(directory)?;
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
+    app.manage(agent::Agents::default());
     app.manage(ai::Replies::default());
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
@@ -608,6 +621,8 @@ fn main() {
             monitor::system_sample,
             monitor::end_process,
             monitor::details::process_details,
+            zellij::zellij_state,
+            zellij::zellij_act,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,
@@ -616,6 +631,10 @@ fn main() {
             desktop::read_clipboard,
             desktop::write_clipboard,
             desktop::open_link,
+            desktop::choose_folder,
+            agent::start_agent,
+            agent::write_agent,
+            agent::close_agent,
             desktop::double_click_time,
             find_files,
             read_file,

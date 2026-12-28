@@ -11,6 +11,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
+import { type Attached, attachedIn, type Group, keyOfPane, Zellij } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -142,6 +143,7 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  private sessions: Zellij | undefined
   private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
@@ -150,6 +152,8 @@ export class Control {
   private saves = 0
   /** Ends with the last save, because each one builds on the one before. */
   private saving: Promise<unknown> = Promise.resolve()
+  /** The coding agent's conversation, once there is something that holds one. */
+  agent: { running(): boolean; stop(): void } | null = null
 
   constructor(
     readonly store: AppStore,
@@ -159,6 +163,10 @@ export class Control {
     this.subscribe((event) => {
       if (event.type === "focused" && !this.isFile(event.pane)) this.lastTerminal.set(event.tab, event.pane)
     })
+  }
+
+  get zellij(): Zellij {
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question) }))
   }
 
   /* Reading */
@@ -392,7 +400,8 @@ export class Control {
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
     if (!(await this.mayLose(panes, what))) return false
     // A login that is still being tried has nothing to lose.
-    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id))
+    // Closing leaves a Zellij session running, so there is nothing to ask about.
+    const running = panes.filter((id) => this.store.getState().panes[id]?.state === "running" && !this.isFile(id) && !this.store.getState().panes[id].zellij)
     const busy = await this.backend.busySessions(running).catch(() => [])
     if (busy.length === 0) return true
     const program = busy[0][1] || "A program"
@@ -562,6 +571,36 @@ export class Control {
     return done({ pane: added })
   }
 
+  /** Attaches to a Zellij session in a tab or a split. One that is attached already is gone to instead of opening another tab. */
+  openZellij(session: Attached, group: Pick<Group, "key" | "name" | "machine" | "profile">, split = false): Result<{ pane: string }> {
+    const there = !split && attachedIn(this.store.getState().panes, group.key, session.name)
+    // Without its profile the attach would run on this computer instead.
+    if (group.machine !== null && !profileOf(this.store.getState().settings, group.profile)) return failed("failed", "That server isn’t saved here any more.")
+    this.showTerminal()
+    if (there) {
+      this.focusPane(there)
+      return done({ pane: there })
+    }
+    // A pane this session was left in takes it up again.
+    const left = !split && !session.create && Object.values(this.store.getState().panes).find((pane) => pane.zellij?.name === session.name && pane.state === "ended" && keyOfPane(pane) === group.key)?.id
+    if (left) {
+      this.focusPane(left)
+      void this.restartPane(left)
+      return done({ pane: left })
+    }
+    const source = this.focusedPane()
+    const tab = source ? this.tabOf(source) : undefined
+    const remote = group.machine !== null
+    const way = remote ? wayOf(this.store.getState().settings, group.profile) : null
+    const pane = this.addPane(remote ? group.profile : null, null, null, HERE, way)
+    this.patchPane(pane, { zellij: session, server: remote ? group.name : null, machine: group.machine })
+    if (split && source && tab) this.putBeside(tab, source, "row", pane)
+    else this.events.emit({ type: "paneOpened", pane, tab: this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane }) })
+    this.focusPane(pane)
+    if (session.create) this.zellij.changed(group.key)
+    return done({ pane })
+  }
+
   private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
     const root = splitPane(tab.root, pane, direction, { split: this.nextId("split"), pane: added })
     this.patchTab(tab.id, { root, maximized: null })
@@ -673,6 +712,7 @@ export class Control {
     const pane: Pane = {
       id,
       kind: "terminal",
+      zellij: null,
       files: null,
       profile,
       command,
@@ -754,14 +794,22 @@ export class Control {
       this.scheduleSave()
     }
     // A new login is a new connection. A command stays with the one it was opened for.
-    if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: null })
+    // A session is attached to through a connection that is open, or else by a login of the pane's own.
+    const open = pane.zellij && remote ? this.zellij.connectionTo(keyOfPane({ server: profile.name, profile: pane.profile, way })) : null
+    if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: open })
     this.startedAt.set(id, Date.now())
     this.ways.set(id, way)
     this.commandStartedAt.delete(id)
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
-      await this.engine(id).start(pane)
+      // What was renamed during the last attach says nothing about this one.
+      const zellij = this.store.getState().panes[id].zellij
+      if (zellij?.renamed || zellij?.closed) this.patchPane(id, { zellij: { ...zellij, renamed: false, closed: undefined } })
+      const program = this.store.getState().panes[id]
+      // A server has made it only once it lets us in.
+      if (!remote) this.made(id)
+      await this.engine(id).start(program)
       return done()
     } catch (error) {
       const message = messageOf(error)
@@ -996,6 +1044,7 @@ export class Control {
         this.patchPane(pane, { connected: true, machine: event.machine })
         this.setState(pane, "running")
         this.noteLogin(pane)
+        this.made(pane)
         break
       case "hopConnected":
         this.patchPane(pane, { hops: event.index + 1 })
@@ -1031,6 +1080,12 @@ export class Control {
     }
   }
 
+  /** Starting the pane again only attaches, so that a session is made once. */
+  private made(id: string) {
+    const zellij = this.store.getState().panes[id]?.zellij
+    if (zellij?.create) this.patchPane(id, { zellij: { ...zellij, create: false } })
+  }
+
   private sessionExited(id: string, code: number | null, signal: number | null) {
     const pane = this.store.getState().panes[id]
     if (!pane) return
@@ -1038,11 +1093,14 @@ export class Control {
     this.setState(id, "ended")
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
+    // Its client has left, so the list is out of date.
+    if (pane.zellij) this.zellij.changed(keyOfPane(pane))
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
     const login = pane.server !== null && pane.command === null
-    const finished = lost ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
+    // What became of its session is said below it.
+    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
     if (finished) void this.closePane(id, { force: true })
     else this.markUnseen(id)
   }
@@ -1668,7 +1726,16 @@ export class Control {
     if (startup.openedWith) this.openFromOutside(startup.openedWith)
   }
 
+  /** Stops what the coding agent is doing, from wherever the keyboard is. */
+  stopAgent(): Result {
+    if (!this.agent?.running()) return failed("invalid", "No agent is working.")
+    this.agent.stop()
+    return done()
+  }
+
   async quit(): Promise<Result> {
+    if (this.agent?.running() && !(await this.ask({ title: "Close this window?", detail: "The agent is still working. Closing stops it.", confirm: "Close window" })))
+      return failed("refused", "The window was kept open.")
     if (!(await this.mayDiscard())) return failed("refused", "The window was kept open.")
     const { panes } = this.store.getState()
     if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")
