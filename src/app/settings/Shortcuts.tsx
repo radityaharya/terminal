@@ -1,4 +1,4 @@
-import { Plus, RotateCcw, Undo2, X } from "lucide-react"
+import { Plus, RotateCcw, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -64,8 +64,8 @@ export function Shortcuts() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [])
   const undoButton = (
-    <Button variant="ghost" size="mini" aria-label="Undo the last shortcut change" title="Undo (Ctrl Z)" onClick={undo}>
-      <Undo2 />
+    <Button variant="outline" size="row" aria-label="Undo the last shortcut change" title="Undo (Ctrl Z)" className="h-6 px-2" onClick={undo}>
+      Undo
     </Button>
   )
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -110,7 +110,7 @@ export function Shortcuts() {
         ) : (
           <div className="flex items-center gap-2">
             {/* Kept free, so the text beside it never wraps anew. */}
-            <span className="size-mini">{undone && last.place === "first" && undoButton}</span>
+            <span className="flex w-16 justify-end">{undone && last.place === "first" && undoButton}</span>
             <Button data-add variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
               Pick a first key
             </Button>
@@ -150,7 +150,8 @@ export function Shortcuts() {
               </span>
             ))}
             </span>
-            {/* Undo takes the place of the reset button, so the keys keep their room. */}
+            {/* As wide with either button and with none, so the keys keep their room. */}
+            <span className="flex w-16 shrink-0 justify-end">
             {undone && last.place === id ? (
               undoButton
             ) : settings.shortcuts[id] && (
@@ -168,6 +169,7 @@ export function Shortcuts() {
                 <RotateCcw />
               </Button>
             )}
+            </span>
             {recording === id ? (
               <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
             ) : (

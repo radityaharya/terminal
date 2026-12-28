@@ -6,11 +6,12 @@ import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Result } from "@/control/result"
-import { type Draft, isDark, settingsInUse } from "@/control/store"
+import { type Draft, isDark } from "@/control/store"
 import type { Palette, Theme, ThemeFont } from "@/ipc/bindings"
 import { ANSI_COLORS, DEFAULT_THEME, INTERFACE_GROUPS, isPlainFont, MAX_NAME, plainName, problemsOf, TERMINAL_COLORS } from "@/theme/theme"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
+import { Sample } from "./Sample"
 import { GroupHeading, NumberRow, Setting, Toolbar, useFontFamilies, WEIGHTS } from "./SettingsView"
 
 export function Themes() {
@@ -137,7 +138,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
   return (
     <>
       {/* Past the padding above it, where rows would show while they scroll. */}
-      <div ref={top} tabIndex={-1} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2 outline-none">
+      <div ref={top} data-pinned tabIndex={-1} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2 outline-none">
         <Button variant="ghost" size="icon" aria-label="Back to all themes" title="Back, without saving" className="-ml-2" onClick={() => void control.discardDraft()}>
           <ArrowLeft />
         </Button>
@@ -167,11 +168,11 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         >
           Save
         </Button>
-        {/* In the bar, so it is in view wherever the page is scrolled to. As tall without a text, so that the colours stay where they are. */}
+        {/* In the bar, so it is in view wherever the page is scrolled to. It lies over the space above the first colours, so it needs no room of its own and moves nothing. */}
         <p
           role="status"
           title={problems.map(({ text }) => text).join("\n") || undefined}
-          className={cn("min-h-4 min-w-0 basis-full truncate text-caption", reason ? "text-destructive-text" : "text-muted-foreground")}
+          className={cn("absolute inset-x-0 top-full mt-px truncate bg-background pt-1 text-caption empty:hidden", reason ? "text-destructive-text" : "text-muted-foreground")}
         >
           {reason ?? (others.length > 0 && `${others.length > 1 ? `1 of ${others.length}: ` : ""}${others[0].text}`)}
         </p>
@@ -214,35 +215,6 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         <Font font={theme.font} />
       </section>
     </>
-  )
-}
-
-/** A few lines as programs print them, in the draft's colours and font. */
-function Sample({ palette: { terminal } }: { palette: Palette }) {
-  const family = useApp((state) => settingsInUse(state).fontFamily)
-  const size = useApp((state) => settingsInUse(state).fontSize)
-  const weight = useApp((state) => settingsInUse(state).fontWeight)
-  const [, red, green, yellow, blue, magenta, cyan] = terminal.colors
-  return (
-    <div
-      data-sample
-      aria-hidden
-      style={{ background: terminal.background, color: terminal.foreground, fontFamily: `"${family}", "JetBrains Mono", monospace`, fontSize: size, lineHeight: `${size + 5}px`, fontWeight: weight }}
-      className="mb-2 overflow-hidden rounded-lg border p-3 whitespace-pre"
-    >
-      <p>
-        <span style={{ color: blue }}>~/projects</span> % git status
-      </p>
-      <p>
-        On branch <span style={{ color: cyan }}>main</span>, <span style={{ background: terminal.selection }}>selected text</span>
-      </p>
-      <p>
-        <span style={{ color: green }}>+ added</span> <span style={{ color: red }}>- removed</span> <span style={{ color: yellow }}>warning</span> <span style={{ color: magenta }}>const</span>
-      </p>
-      <p>
-        <span style={{ color: blue }}>~/projects</span> % <span style={{ background: terminal.cursor, color: terminal.cursorText }}>l</span>s
-      </p>
-    </div>
   )
 }
 

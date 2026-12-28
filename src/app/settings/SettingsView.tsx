@@ -10,6 +10,8 @@ import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
+import { contrastSteps } from "./look"
+import { Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
 import { Themes } from "./Themes"
@@ -65,7 +67,8 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
           </Button>
         </div>
       </header>
-      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
+      {/* What has the focus scrolls to below the part that stays at the top. */}
+      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>
@@ -138,6 +141,7 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
   const [tried, setTried] = useState(false)
+  const entered = useRef(false)
   /** A small number may only be the start of a longer one. */
   const refused = !valid && (tried || number > max)
   const commit = () => {
@@ -166,6 +170,11 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
             setTried(false)
           }}
           onBlur={finish}
+          // As with Tab, a click into the field selects the number, so typing replaces it. Another click places the cursor.
+          onPointerDown={(event) => {
+            entered.current = document.activeElement !== event.currentTarget
+          }}
+          onClick={(event) => entered.current && event.currentTarget.select()}
           onKeyDown={(event) => {
             // A number that can't be used stays there with the reason, to be corrected.
             if (event.key === "Enter") finish()
@@ -226,6 +235,7 @@ function Appearance() {
   const themes = useApp((state) => state.settings.themes)
   const defaultTheme = useApp((state) => state.defaultTheme)
   const theme = useApp(themeOf)
+  const contrast = useApp((state) => state.settings.minimumContrast)
   const font = useApp((state) => state.settings.fontFamily)
   const families = useFontFamilies(font)
   const installed = useInstalledFonts()
@@ -250,6 +260,7 @@ function Appearance() {
         ]}
       />
       <ChoiceSetting setting="theme" label="Theme" options={[defaultTheme, ...themes].map(({ id, name }) => ({ value: id, label: name }))} />
+      <Preview />
       {theme.font ? (
         <Setting label="Font" detail={`${theme.font.family}, size ${theme.font.size}. It belongs to the theme “${theme.name}”.`}>
           {(id) => (
@@ -268,7 +279,7 @@ function Appearance() {
       )}
       <NumberField setting="linePadding" label="Line spacing" detail="Extra pixels in each row" min={0} max={24} />
       <Toggle setting="ligatures" label="Ligatures" detail="Joins symbols such as => when the font can" />
-      <NumberField setting="minimumContrast" label="Minimum contrast" detail="Adjusts text that is hard to read. 1 turns it off." min={1} max={21} step={0.5} />
+      <ChoiceSetting setting="minimumContrast" label="Contrast of faint text" detail="Makes text stand out when its colour is too close to the background" options={contrastSteps(contrast)} />
     </>
   )
 }
