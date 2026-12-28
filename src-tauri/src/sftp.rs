@@ -203,6 +203,8 @@ struct Session {
     seen: Arc<Mutex<HashMap<String, Seen>>>,
     /// Set when what is being read is no longer wanted.
     stop: Arc<AtomicBool>,
+    /// The connection, for what SFTP has no word for.
+    commands: Option<Arc<Connection>>,
 }
 
 enum Raw {
@@ -251,7 +253,7 @@ impl Session {
                 }
             }
         });
-        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false, seen: Arc::default(), stop: Arc::default() };
+        let mut session = Self { child, send, answers, next: 0, extensions: Vec::new(), patience, deadline: Instant::now() + patience, broken: false, seen: Arc::default(), stop: Arc::default(), commands: None };
         session.put(INIT, &Body::default().number(3).0)?;
         let (kind, data) = session.answer()?;
         if kind != VERSION {
@@ -762,6 +764,13 @@ impl Session {
                 self.done(FSETSTAT, Body::default().string(handle).number(4).number(mode & 0o7777))?;
             }
         }
+        // After the permissions, which a list has its own say in.
+        if old.is_some()
+            && let Some(server) = &self.commands
+            && let Some(reason) = keep_access_list(server, target, beside)
+        {
+            return Ok(FileSave::InPlace { reason: reason.into() });
+        }
         self.flush(handle)?;
         self.close(handle)?;
         // Once more, as writing took a moment.
@@ -799,6 +808,23 @@ fn packet(from: &mut impl Read) -> Result<(u8, Vec<u8>)> {
     let mut data = vec![0; length - 1];
     from.read_exact(&mut data).map_err(|_| Error::Broken(CLOSED))?;
     Ok((head[4], data))
+}
+
+/// Run with the old file and the new one. SFTP carries no access lists (ACLs), so the server's own
+/// tools copy them, and where they can't, its `ls` says whether there is one to lose.
+const ACCESS_LIST: &str = r#"exec 2>/dev/null
+list=$(getfacl -cp -- "$1") && printf '%s\n' "$list" | setfacl --set-file=- -- "$2" && echo '@rh kept' && exit
+case $(ls -ld -- "$1") in ??????????+*) echo '@rh list' ;; -*) echo '@rh none' ;; esac"#;
+
+/// Why the new file can't take the old one's place without losing its access list, if it can't.
+fn keep_access_list(server: &Connection, old: &str, new: &str) -> Option<&'static str> {
+    let words = ["sh", "-c", ACCESS_LIST, "sh", old, new].map(String::from);
+    let said = server.run_words(&words, ANSWER).map(|output| String::from_utf8_lossy(&output.out).into_owned()).unwrap_or_default();
+    match said.lines().rev().find_map(|line| line.strip_prefix("@rh ")) {
+        Some("kept" | "none") => None,
+        Some(_) => Some("it has an access list, which this server can’t copy"),
+        None => Some("this server won’t say whether it has an access list, which could be lost"),
+    }
 }
 
 fn folder_of(path: &str) -> &str {
@@ -918,6 +944,7 @@ impl Kept {
             })?);
             if let Some(session) = held {
                 session.seen = self.seen.clone();
+                session.commands = Some(self.connection.clone());
             }
         }
         Ok(())
@@ -1076,6 +1103,37 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn a_save_keeps_the_access_list_or_says_that_it_cannot() {
+        let Some(mut session) = served() else { return };
+        let (folder, server) = crate::share::tests::far();
+        session.commands = Some(server);
+        let path = folder.path().join("shared.txt");
+        let file = path.display().to_string();
+        fs::write(&path, "old").unwrap();
+        let list = |path: &Path| String::from_utf8(Command::new("getfacl").args(["-cp", "--"]).arg(path).output().unwrap().stdout).unwrap();
+        if !Command::new("setfacl").args(["-m", "u:nobody:r--", "--", &file]).status().is_ok_and(|status| status.success()) {
+            return;
+        }
+        let before = list(&path);
+        let inode = fs::metadata(&path).unwrap().ino();
+        assert!(matches!(session.write(&file, b"new", None, false), Ok(FileSave::Saved { .. })));
+        assert_eq!((list(&path), fs::read_to_string(&path).unwrap()), (before.clone(), "new".into()));
+        assert_ne!(fs::metadata(&path).unwrap().ino(), inode);
+
+        // A server with `ls` and no tools for the lists.
+        let bin = folder.path().join("bare");
+        fs::create_dir(&bin).unwrap();
+        symlink("/usr/bin/ls", bin.join("ls")).unwrap();
+        let said = |path: &str| {
+            let output = Command::new("/bin/sh").args(["-c", ACCESS_LIST, "sh", path, path]).env("PATH", &bin).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        assert_eq!(said(&file), "@rh list\n");
+        assert_eq!(said(&folder.path().join("ssh").display().to_string()), "@rh none\n");
+        assert_eq!(said("/no/such/file"), "");
+    }
 
     /// The system's own SFTP server as a plain child, without any network or login.
     fn served() -> Option<Session> {
