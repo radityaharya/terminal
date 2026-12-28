@@ -35,7 +35,7 @@ async function open(themes: Theme[] = [dusk]) {
   const nothing = () => {}
   const engine: EngineFactory = () => ({
     attach: nothing, detach: nothing, start: async () => void fake.starts++, send: nothing, sendIfSame: async () => false, paste: async () => {}, selection: () => "",
-    clearSelection: nothing, selectAll: nothing, screen: () => "", scrollback: () => "", find: () => ({ index: 0, count: 0 }), endFind: nothing, scroll: nothing, clear: nothing,
+    clearSelection: nothing, selectAll: nothing, screen: () => "", scrollback: () => "", find: () => ({ index: 0, count: 0 }), findCount: () => ({ index: 0, count: 0 }), endFind: nothing, scroll: nothing, clear: nothing,
     takesMouse: () => false, takesOver: () => false, apply: (look) => void fake.looks.push(look), focus: nothing, dispose: () => void fake.disposed++,
   })
   const store = createAppStore()

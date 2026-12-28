@@ -101,6 +101,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
       screen: () => `screen of ${id}`,
       scrollback: (lines) => `${lines} lines of ${id}`,
       find: () => ({ index: 0, count: 1 }),
+      findCount: () => ({ index: 0, count: 1 }),
       endFind: nothing,
       scroll: nothing,
       clear: nothing,

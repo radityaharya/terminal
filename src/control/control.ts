@@ -599,6 +599,11 @@ export class Control {
     return this.withEngine(pane, (engine) => engine.find(query, direction))
   }
 
+  /** The matches by now, as output goes on. */
+  findCount(pane: string): Result<FindResult> {
+    return this.withEngine(pane, (engine) => engine.findCount())
+  }
+
   openFind(pane: string): Result {
     if (!this.tabOf(pane)) return failed("notFound", "There is no such pane.")
     this.store.setState(({ findAsked }) => ({ finding: pane, findAsked: findAsked + 1 }))

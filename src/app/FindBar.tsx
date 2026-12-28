@@ -8,6 +8,9 @@ import { keepFocus } from "./tabs"
 /** The selection that find last started with. While it stays, it doesn't replace what was typed since. */
 let taken = ""
 
+/** How often the matches are counted again, as output goes on. */
+const COUNT_TIME = 500
+
 export function FindBar({ pane }: { pane: string }) {
   const control = useControl()
   const [query, setQuery] = useState(() => control.store.getState().findText)
@@ -38,7 +41,15 @@ export function FindBar({ pane }: { pane: string }) {
   useEffect(() => input.current?.select(), [asked, offered])
   // Another tab or pane closes it too, and the marks would stay behind.
   useEffect(() => () => void control.find(pane, ""), [])
-  const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
+  useEffect(() => {
+    if (!query) return
+    const timer = setInterval(() => {
+      const now = control.findCount(pane)
+      if (now.ok) setResult((last) => (last.index === now.value.index && last.count === now.value.count ? last : now.value))
+    }, COUNT_TIME)
+    return () => clearInterval(timer)
+  }, [control, pane, query])
+  const status = !query ? "" : result.count === 0 ? "No matches" : result.index < 0 ? `${result.count} found` : `${result.index + 1} of ${result.count}`
 
   return (
     <search

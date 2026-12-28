@@ -370,6 +370,11 @@ export class Surface {
         this.syncSelectionViewport(top);
         return result;
       },
+      count: () => {
+        const result = search.count();
+        this.host.queueRender();
+        return result;
+      },
       dispose: () => {
         search.dispose();
         if (!this.closed && !this.host.disposed()) this.host.queueRender();
