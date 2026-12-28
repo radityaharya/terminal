@@ -6,7 +6,7 @@ import { useApp, useControl } from "./context"
 
 export function FindBar({ pane }: { pane: string }) {
   const control = useControl()
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(() => control.store.getState().findText)
   const [result, setResult] = useState<FindResult>({ index: -1, count: 0 })
   const input = useRef<HTMLInputElement>(null)
 
@@ -17,6 +17,9 @@ export function FindBar({ pane }: { pane: string }) {
     const found = control.find(pane, text, direction)
     if (found.ok) setResult(found.value)
   }
+  useEffect(() => {
+    if (query) find(query, "previous")
+  }, [])
   const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
 
   return (
@@ -29,6 +32,7 @@ export function FindBar({ pane }: { pane: string }) {
         spellCheck={false}
         onChange={(event) => {
           setQuery(event.target.value)
+          control.rememberFind(event.target.value)
           find(event.target.value, "previous")
         }}
         onKeyDown={(event) => {

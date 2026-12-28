@@ -560,6 +560,10 @@ export class Control {
     return done()
   }
 
+  rememberFind(text: string) {
+    this.store.setState({ findText: text })
+  }
+
   closeFind(): Result {
     const { finding } = this.store.getState()
     if (finding) this.engines.get(finding)?.endFind()

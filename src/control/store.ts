@@ -89,6 +89,8 @@ export type AppState = {
   finding: string | null
   /** Counts how often find was asked for, so that asking again takes the keyboard back to it. */
   findAsked: number
+  /** What was last looked for, which find starts with again. */
+  findText: string
   renaming: string | null
   question: Question | null
   notice: Notice | null
@@ -128,6 +130,7 @@ export const createAppStore = () =>
     dockerBusy: [],
     finding: null,
     findAsked: 0,
+    findText: "",
     renaming: null,
     question: null,
     notice: null,
