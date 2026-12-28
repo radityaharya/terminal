@@ -10,7 +10,7 @@ import { type Arguments, type Tool, type ToolContext, TOOL_LIST, toolNamed } fro
 
 /** `ask` waits for a yes before every action; `full` doesn't. */
 export type Mode = "ask" | "full"
-export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | "stopped" | "withdrawn"
+export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | "stopped" | "withdrawn" | "left" | "perhapsLeft"
 
 export type Entry =
   | { id: number; type: "user"; text: string }
@@ -29,6 +29,8 @@ export type Conversation = {
   pane: string | null
   /** Text waiting in the composer, for when it can't be sent yet. */
   draft: string
+  /** What "New conversation" put away, until the next message. Only ever in memory. */
+  previous: Entry[] | null
 }
 
 type Answer = "yes" | "no" | "withdrawn"
@@ -76,8 +78,9 @@ export function explained(error: ChatError, model: string, effort: string | null
 
 /** One conversation. It reaches the app only through the control layer. */
 export class Assistant {
-  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "" }))
+  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "", previous: null }))
   private messages: Message[] = []
+  private previousMessages: Message[] = []
   private counter = 0
   private stopping: AbortController | null = null
   private answer: ((answer: Answer) => void) | null = null
@@ -118,7 +121,7 @@ export class Assistant {
       if (text.trim() && !draft) this.setDraft(text)
       return failed("invalid", running ? "A reply is still running." : !baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message.")
     }
-    this.store.setState({ running: true, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
+    this.store.setState({ running: true, previous: null, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
     this.add({ type: "user", text: text.trim() })
     this.messages.push({ role: "user", content: text.trim() })
     return this.answerWith(baseUrl, model, efforts)
@@ -152,6 +155,24 @@ export class Assistant {
     return { ok: true, value: undefined }
   }
 
+  /**
+   * Puts code at the prompt in front, for the user to run. Marked as a paste, its line breaks don't run
+   * anything, but only a shell that says it is at its prompt is sure to take it that way.
+   */
+  async putAtPrompt(code: string): Promise<Result> {
+    const text = code.replace(/\r\n?/g, "\n").trimEnd()
+    const pane = this.control.focusedPane()
+    if (!pane) return failed("notFound", "No terminal is open.")
+    if (!text || /[\x00-\x08\x0b-\x1f\x7f-\x9f]/.test(text)) return failed("invalid", "This has characters that can’t be put at a prompt.")
+    const stamp = await this.control.stampOf(pane)
+    if (!stamp.ok) return stamp
+    const now = this.control.store.getState().panes[pane]
+    if (now?.commandRunning) return failed("invalid", "A program is running in this terminal, so nothing was put there.")
+    if (!now || now.line === "none") return failed("invalid", "This terminal doesn’t say if it’s at a prompt, so nothing was put there. You can copy the code instead.")
+    const sent = await this.control.sendText(pane, `\x1b[200~${text}\x1b[201~`, stamp.value)
+    return !sent.ok && sent.error.code === "changed" ? failed("changed", "The terminal changed just now, so nothing was put there.") : sent
+  }
+
   /** Ends the reply, and refuses everything it had still planned. */
   stop() {
     this.stopping?.abort()
@@ -166,8 +187,17 @@ export class Assistant {
   /** What is being written stays for the next conversation. */
   clear() {
     this.stop()
+    this.previousMessages = this.messages
     this.messages = []
-    this.store.setState({ entries: [] })
+    this.store.setState(({ entries }) => ({ entries: [], previous: entries }))
+  }
+
+  /** Takes back a new conversation that nothing was said in yet. */
+  bringBack() {
+    const { entries, previous } = this.store.getState()
+    if (!previous || entries.length > 0) return
+    this.messages = this.previousMessages
+    this.store.setState({ entries: previous, previous: null })
   }
 
   private async converse(baseUrl: string, model: string, effort: string | null, signal: AbortSignal) {
@@ -181,6 +211,10 @@ export class Assistant {
         // What was said so far stays part of the conversation; its half-made calls don't.
         if (text) said.push({ role: "assistant", content: text })
         if (said === this.messages) this.add({ type: "stopped" })
+        else if (said === this.previousMessages) {
+          const id = ++this.counter
+          this.store.setState(({ previous }) => ({ previous: previous && [...previous, { type: "stopped", id }] }))
+        }
         return
       }
       if (error) {
@@ -283,8 +317,18 @@ export class Assistant {
     const result = await this.run(tool, args, { control: this.control, signal, stamp: stamped?.value, machine })
     if (!result.ok && result.error.code === "changed") return withdrawn()
     const told = answer(result)
-    this.patch(step, { state: signal.aborted ? "stopped" : result.ok ? "done" : "failed", shared: readable(result) })
+    const left = leftBehind(result, signal.aborted)
+    this.patch(step, { state: left ?? (result.ok ? "done" : "failed"), shared: readable(result) })
+    if (left) this.untilOver(String(args.pane), () => this.patch(step, { state: "done" }))
     return told
+  }
+
+  private untilOver(pane: string, then: () => void) {
+    const stop = this.control.subscribe((event) => {
+      if (!("pane" in event) || event.pane !== pane || !["commandFinished", "exited", "paneClosed"].includes(event.type)) return
+      stop()
+      then()
+    })
   }
 
   private async run(tool: Tool, args: Arguments, context: ToolContext): Promise<Result<unknown>> {
@@ -339,11 +383,18 @@ export class Assistant {
   }
 
   private patch(id: number, change: Partial<Extract<Entry, { type: "step" }>> | { text: string }) {
-    this.store.setState(({ entries }) => ({ entries: entries.map((entry) => (entry.id === id ? ({ ...entry, ...change } as Entry) : entry)) }))
+    const patched = (entries: Entry[]) => entries.map((entry) => (entry.id === id ? ({ ...entry, ...change } as Entry) : entry))
+    this.store.setState(({ entries, previous }) => ({ entries: patched(entries), previous: previous && patched(previous) }))
   }
 }
 
 type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never
+
+/** What goes on in the terminal: Stop and the end of the wait end the assistant's work, not the command. */
+function leftBehind(result: Result<unknown>, stopped: boolean): StepState | null {
+  const state = result.ok ? (result.value as { state?: string } | undefined)?.state : undefined
+  return state === "still running" ? "left" : stopped && state?.startsWith("unknown") ? "perhapsLeft" : null
+}
 
 /** What went to the model, laid out for a person. */
 function readable(result: Result<unknown>): string {

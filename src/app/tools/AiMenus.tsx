@@ -166,19 +166,20 @@ export function EffortMenu() {
   )
 }
 
-export function ModelMenu() {
+type ModelMenuProps = { open: boolean; /** A message waits for a model. */ needed: boolean; onOpenChange(open: boolean): void }
+
+export function ModelMenu({ open, needed, onOpenChange }: ModelMenuProps) {
   const [ai] = useAi()
-  const [open, setOpen] = useState(false)
   const [panel, button] = usePanel()
   const search = useRef<HTMLInputElement>(null)
   const { popup, noteOpening, finalFocus } = useWayBack()
-  const change = (next: boolean) => {
-    if (next) noteOpening()
-    setOpen(next)
-  }
+  // The message field opens it as well.
+  useLayoutEffect(() => {
+    if (open) noteOpening()
+  }, [open])
   const name = ai.model ? `Model: ${ai.model}` : "Choose a model"
   return (
-    <Popover.Root open={open} onOpenChange={change}>
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Hint text={name} off={open}>
         <Popover.Trigger ref={button} aria-label={name} className={cn(triggerClass, "px-1")}>
           {/* Without the provider in front, which would leave no room for the name itself. */}
@@ -189,7 +190,8 @@ export function ModelMenu() {
       <Popover.Portal>
         <Popover.Positioner {...placement} collisionBoundary={panel} className="z-50">
           <Popover.Popup ref={popup} aria-label="Models" initialFocus={search} finalFocus={finalFocus} className={cn(popupClass, "w-80")}>
-            <Models search={search} onDone={() => setOpen(false)} />
+            {needed && <p className="px-2 pt-1 text-caption text-muted-foreground">Choose a model, then send your message.</p>}
+            <Models search={search} onDone={() => onOpenChange(false)} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -201,7 +203,9 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   const [ai, change] = useAi()
   const { data, error, isFetching, refetch } = useModels(true)
   const [query, setQuery] = useState("")
-  const [selected, setSelected] = useState<number>()
+  /** Kept by its name, as a favourite moves to the top. */
+  const [selected, setSelected] = useState<string>()
+  const pointer = useRef<{ x: number; y: number } | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const id = useId()
 
@@ -216,25 +220,40 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   }, [ai, data, query])
   const typed = query.trim()
   const isTyped = (name: string) => name === typed && !ai.favourites.includes(name) && ai.model !== name && !data?.some((model) => model.id === name)
+  const known = selected === undefined ? -1 : rows.indexOf(selected)
   // Starts at the model in use, so Enter alone changes nothing.
-  const current = Math.min(selected ?? Math.max(0, rows.indexOf(ai.model)), rows.length - 1)
+  const start = typed ? 0 : Math.max(0, rows.indexOf(ai.model))
+  const current = Math.min(known < 0 ? start : known, rows.length - 1)
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => list.current, estimateSize: () => ROW, overscan: 4 })
-  useLayoutEffect(() => virtual.scrollToIndex(current), [])
+  useLayoutEffect(() => virtual.scrollToIndex(current), [query])
 
   const choose = (model: string) => {
     change({ model })
     onDone()
   }
-  const move = (step: number) => {
-    const next = (current + step + rows.length) % Math.max(1, rows.length)
-    setSelected(next)
+  const move = (to: number) => {
+    if (rows.length === 0) return
+    const next = Math.max(0, Math.min(rows.length - 1, to))
+    setSelected(rows[next])
     virtual.scrollToIndex(next)
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ArrowDown") move(1)
-    else if (event.key === "ArrowUp") move(-1)
-    else if (event.key === "Enter" && !event.nativeEvent.isComposing && rows[current]) choose(rows[current])
-    else return
+    // These keys choose among the suggestions of an input method first.
+    if (event.nativeEvent.isComposing) return
+    const { key, ctrlKey, shiftKey } = event
+    // With something typed, Home and End move in the text as in any field.
+    const toEnds = !shiftKey && (ctrlKey || query === "")
+    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / ROW) - 1)
+    if (key === "ArrowDown") move((current + 1) % Math.max(1, rows.length))
+    else if (key === "ArrowUp") move(current > 0 ? current - 1 : rows.length - 1)
+    else if (key === "PageDown") move(current + page)
+    else if (key === "PageUp") move(current - page)
+    else if (key === "Home" && toEnds) move(0)
+    else if (key === "End" && toEnds) move(rows.length - 1)
+    else if (key === "Enter" && rows[current]) {
+      // One still held since it opened this list must not choose.
+      if (!event.repeat) choose(rows[current])
+    } else return
     event.preventDefault()
   }
   return (
@@ -253,14 +272,14 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
-            setSelected(0)
+            setSelected(undefined)
           }}
           onKeyDown={onKeyDown}
           className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
         />
       </div>
       <div className="-mx-1.5 my-1 h-px bg-border" />
-      <div ref={list} id={`${id}-list`} role="listbox" aria-label="Models" className="max-h-60 overflow-y-auto">
+      <div ref={list} id={`${id}-list`} role="listbox" aria-label="Models" onMouseDown={(event) => event.preventDefault()} className="max-h-60 overflow-y-auto">
         <div style={{ height: virtual.getTotalSize() }} className="relative">
           {virtual.getVirtualItems().map(({ index, start }) => {
             const name = rows[index]
@@ -272,7 +291,12 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
                   role="option"
                   tabIndex={-1}
                   aria-selected={index === current}
-                  onPointerMove={() => index !== current && setSelected(index)}
+                  // The web view also reports a move when the list scrolls under a pointer at rest.
+                  onPointerMove={({ clientX, clientY }) => {
+                    const last = pointer.current
+                    pointer.current = { x: clientX, y: clientY }
+                    if (last && (last.x !== clientX || last.y !== clientY) && index !== current) setSelected(name)
+                  }}
                   onClick={() => choose(name)}
                   onKeyDown={onKeyDown}
                   className={cn("flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md pr-9 pl-2 text-ui", index === current && "bg-hover")}

@@ -23,7 +23,7 @@ const call = (...calls: [string, object | string][]): ChatEvent[] => [
 ]
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
+async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "ends" | "runs" | "silent" = "ends") {
   const requests: ChatRequest[] = []
   const stopped: string[] = []
   const docker: string[] = []
@@ -67,9 +67,9 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
     const send = (text: string) => {
       sent[id] += text
       happened[id]++
-      if (!text.endsWith("\r")) return
+      if (!text.endsWith("\r") || shell === "silent") return
       paneHooks.session({ type: "commandStarted" })
-      setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
+      if (shell === "ends") setTimeout(() => paneHooks.session({ type: "commandFinished", code: 3 }), 1)
     }
     return {
       attach: nothing, detach: nothing, start: async () => {}, paste: async () => {}, selection: () => "", clearSelection: nothing, selectAll: nothing,
@@ -177,6 +177,24 @@ test("stop ends the reply at once, and keeps later actions from running", async 
   // The next message is still a valid conversation: every call has an answer.
   await two.assistant.send("hello")
   expect(toolAnswers(two.requests[1])).toHaveLength(2)
+})
+
+test("stop says when the command goes on in the terminal, until it ends", async () => {
+  for (const [shell, state] of [["runs", "left"], ["silent", "perhapsLeft"]] as const) {
+    const { assistant, hooks, pane, steps } = await open([call(["run_command", { pane: "pane-1", command: "sleep 60" }])], {}, shell)
+    assistant.setMode("full")
+    const sending = assistant.send("go")
+    await settled()
+    assistant.stop()
+    await sending
+    expect(steps()).toMatchObject([{ state }])
+    hooks[pane].session({ type: "commandFinished", code: 0 })
+    expect(steps()).toMatchObject([{ state: "done" }])
+  }
+  const waited = await open([call(["run_command", { pane: "pane-1", command: "serve", wait_seconds: 1 }]), say("It runs.")], {}, "runs")
+  waited.assistant.setMode("full")
+  await waited.assistant.send("go")
+  expect(waited.steps()).toMatchObject([{ state: "left" }])
 })
 
 test("effort goes out only when chosen, and applies from the next message", async () => {
@@ -342,6 +360,33 @@ test("a command is never added to what the user has half typed", async () => {
   expect(sent[pane]).toBe("one\r")
 })
 
+test("code goes to the prompt as a paste, and never where it could run", async () => {
+  const { control, assistant, sent, hooks, happened, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")])
+  const line = (line: "none" | "empty" | "text") => hooks[pane].session({ type: "line", line })
+  expect((await assistant.putAtPrompt("ls")).ok).toBe(false)
+  line("empty")
+  hooks[pane].session({ type: "commandStarted" })
+  expect(await assistant.putAtPrompt("ls")).toMatchObject({ error: { message: expect.stringContaining("program is running") } })
+  hooks[pane].session({ type: "commandFinished", code: 0 })
+  line("empty")
+  expect((await assistant.putAtPrompt("ls\x1b[201~\r")).ok).toBe(false)
+  expect((await assistant.putAtPrompt(" \n")).ok).toBe(false)
+  const putting = assistant.putAtPrompt("ls")
+  happened[pane]++
+  expect((await putting).ok).toBe(false)
+  expect(sent[pane]).toBe("")
+
+  expect((await assistant.putAtPrompt("cd /tmp\r\nls -la\n\n")).ok).toBe(true)
+  expect(sent[pane]).toBe("\x1b[200~cd /tmp\nls -la\x1b[201~")
+  // The assistant's own command would run it along.
+  line("text")
+  assistant.setMode("full")
+  await assistant.send("go")
+  expect(sent[pane]).not.toContain("\r")
+  await control.closePane(pane, { force: true })
+  expect((await assistant.putAtPrompt("ls")).ok).toBe(false)
+})
+
 test("a new conversation starts empty, also while a request waits", async () => {
   const { assistant, requests, sent, pane } = await open([call(["run_command", { pane: "pane-1", command: "one" }]), say("Hello.")])
   const sending = assistant.send("go")
@@ -352,6 +397,33 @@ test("a new conversation starts empty, also while a request waits", async () => 
   expect(sent[pane]).toBe("")
   expect((requests[1].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user"])
   expect(assistant.store.getState().entries).toHaveLength(2)
+})
+
+test("a new conversation can be taken back until something is said in it", async () => {
+  const { assistant, requests, steps } = await open([say("Hello."), call(["run_command", { pane: "pane-1", command: "one" }]), say("Again.")])
+  await assistant.send("first")
+  const sending = assistant.send("go")
+  await settled()
+  assistant.clear()
+  await sending
+  expect(assistant.store.getState().entries).toEqual([])
+  assistant.bringBack()
+  expect(assistant.store.getState().previous).toBeNull()
+  expect(steps()).toMatchObject([{ state: "stopped" }])
+  await assistant.send("more")
+  expect((requests[2].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user", "assistant", "user", "assistant", "tool", "user"])
+  assistant.clear()
+  await assistant.send("new")
+  assistant.bringBack()
+  expect(assistant.store.getState().entries).toHaveLength(2)
+
+  const cut = await open(["hang"])
+  const talking = cut.assistant.send("talk")
+  await settled()
+  cut.assistant.clear()
+  await talking
+  cut.assistant.bringBack()
+  expect(cut.assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
 })
 
 test("a request says which pane it means when several have the same title", async () => {

@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
-import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, SquareTerminal, Undo2, X } from "lucide-react"
+import { isValidElement, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
@@ -62,16 +62,26 @@ function Connect() {
 /** Lines stay short enough to read when the panel is expanded. */
 const COLUMN = "mx-auto w-full max-w-2xl"
 
-const Welcome = () => (
-  <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
-    <div className={COLUMN}>
-      <p className="text-ui">Ask about your terminal, or say what to do.</p>
-      <p className="mt-1 text-caption text-muted-foreground">
-        It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
-      </p>
+function Welcome() {
+  const assistant = useAssistant()
+  const previous = useConversation((state) => state.previous !== null)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
+      <div className={COLUMN}>
+        {previous && (
+          <Button variant="outline" size="row" onClick={(event) => (handOver(event), assistant.bringBack())} className="mb-4">
+            <Undo2 />
+            Bring back the last conversation
+          </Button>
+        )}
+        <p className="text-ui">Ask about your terminal, or say what to do.</p>
+        <p className="mt-1 text-caption text-muted-foreground">
+          It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
+        </p>
+      </div>
     </div>
-  </div>
-)
+  )
+}
 
 /** Text being selected must not move away under the pointer. */
 const isSelecting = (list: Element) => {
@@ -80,6 +90,14 @@ const isSelecting = (list: Element) => {
 }
 
 const isAtEnd = (list: Element) => list.scrollHeight - list.scrollTop - list.clientHeight < 4
+
+/** What to say while a reply runs. A step in view says it by itself, and arriving text shows that something happens. */
+function doingNow(last: Entry | undefined, away: boolean): { word: string; turns: boolean } | null {
+  if (last?.type === "reply") return { word: "Writing", turns: false }
+  if (last?.type !== "step" || (last.state !== "waiting" && last.state !== "running")) return { word: "Working", turns: true }
+  if (!away) return null
+  return last.state === "waiting" ? { word: "Waiting for you", turns: false } : { word: "Working", turns: true }
+}
 
 function Entries() {
   const entries = useConversation((state) => state.entries)
@@ -112,9 +130,9 @@ function Entries() {
   }
   useLayoutEffect(goToEnd, [asked])
   const last = entries.at(-1)
-  const thinking = running && !(last?.type === "step" && (last.state === "waiting" || last.state === "running"))
+  const doing = running ? doingNow(last, away) : null
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div
         ref={list}
         role="log"
@@ -132,40 +150,29 @@ function Entries() {
         }}
         className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
       >
-        <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
-        {entries.map((entry) => (
-          // Entries out of view are neither laid out nor painted.
-          <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
-            <EntryView entry={entry} />
-          </div>
-        ))}
-        {thinking && (
-          <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-            {/* Arriving text shows by itself that something happens. */}
-            {last?.type === "reply" ? (
-              "Writing"
-            ) : (
-              <>
-                <LoaderCircle className="size-3.5 animate-spin" />
-                Working
-              </>
-            )}
-          </p>
-        )}
+        <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 pt-4 pb-2")}>
+          {entries.map((entry) => (
+            // Entries out of view are neither laid out nor painted.
+            <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+              <EntryView entry={entry} />
+            </div>
+          ))}
         </div>
       </div>
-      {away && (
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label="Go to the end"
-          title="Go to the end"
-          onClick={(event) => (handOver(event), goToEnd())}
-          className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-card shadow-float hover:bg-muted"
-        >
-          <ArrowDown />
-        </Button>
-      )}
+      {/* Always there, so nothing moves when something shows in it. */}
+      <div className="shrink-0 px-4">
+        <div className={cn(COLUMN, "flex h-8 items-center justify-between")}>
+          <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+            {doing?.turns && <LoaderCircle className="size-3.5 animate-spin" />}
+            {doing?.word}
+          </p>
+          {away && (
+            <Button variant="ghost" size="mini" aria-label="Go to the end" title="Go to the end" onClick={(event) => (handOver(event), goToEnd())}>
+              <ArrowDown />
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -247,8 +254,22 @@ const MARKDOWN: Components = {
 }
 const PLUGINS = [remarkGfm]
 
+/** Code in another language, or a recorded session, means nothing at a prompt. */
+function isForShell(code: ReactNode): boolean {
+  const language = isValidElement<{ className?: string }>(code) ? /language-(\S+)/.exec(code.props.className ?? "")?.[1] : undefined
+  return language === undefined || ["bash", "sh", "zsh", "shell"].includes(language)
+}
+
 function Code({ children }: { children?: ReactNode }) {
   const control = useControl()
+  const assistant = useAssistant()
+  // Half a command may still be on its way.
+  const running = useConversation((state) => state.running)
+  const put = async () => {
+    const result = await assistant.putAtPrompt(code.current?.textContent ?? "")
+    if (result.ok) control.showTerminal()
+    else control.notify(result.error.message, result.error.code === "failed" ? "error" : "plain")
+  }
   const code = useRef<HTMLPreElement>(null)
   const [copied, setCopied] = useState(false)
   const copy = async () => {
@@ -263,9 +284,27 @@ function Code({ children }: { children?: ReactNode }) {
       <pre ref={code} className="min-w-0 flex-1 py-3 pl-3 font-mono text-meta whitespace-pre-wrap">
         {children}
       </pre>
-      <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)} className="m-2.25">
-        {copied ? <Check /> : <Copy />}
-      </Button>
+      <div className="flex gap-1 p-2.25">
+        {isForShell(children) && (
+          <Button
+            variant="ghost"
+            size="mini"
+            aria-label="Put at the prompt"
+            title="Put at the prompt, without running it"
+            disabled={running}
+            // The second click of a double click would put it there twice.
+            onClick={({ detail }) => detail < 2 && void put()}
+            // On release, as the terminal gets the keyboard and a held Enter would run it there.
+            onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+            onKeyUp={(event) => event.key === "Enter" && void put()}
+          >
+            <SquareTerminal />
+          </Button>
+        )}
+        <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)}>
+          {copied ? <Check /> : <Copy />}
+        </Button>
+      </div>
     </div>
   )
 }
@@ -302,6 +341,8 @@ const STATE: Record<StepState, { word: string; icon: ReactNode }> = {
   failed: { word: "Failed", icon: <X className="text-destructive-text" /> },
   refused: { word: "You said no", icon: <CircleSlash /> },
   stopped: { word: "Stopped", icon: <Square className="fill-current" /> },
+  left: { word: "Still running in the terminal", icon: <Square className="fill-current" /> },
+  perhapsLeft: { word: "May still be running in the terminal", icon: <Square className="fill-current" /> },
   withdrawn: { word: "Not run, because the terminal changed", icon: <CircleSlash /> },
 }
 
@@ -374,7 +415,11 @@ function Composer() {
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus(), [])
 
-  const send = () => void assistant.send(draft)
+  const [choosing, setChoosing] = useState(false)
+  const send = () => {
+    if (draft.trim() && !model) setChoosing(true)
+    else void assistant.send(draft)
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter" && !event.shiftKey) {
@@ -410,7 +455,7 @@ function Composer() {
         />
         {/* Always one row: the model's name gives way. */}
         <div className="flex items-center gap-1 px-[3px] pt-1 pb-[3px]">
-          <ModelMenu />
+          <ModelMenu open={choosing} needed={!model && draft.trim() !== ""} onOpenChange={setChoosing} />
           <EffortMenu />
           <div className="flex shrink-0 grow items-center justify-between gap-1">
             <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
@@ -419,7 +464,7 @@ function Composer() {
                 <Square className="fill-current" />
               </Button>
             ) : (
-              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={(event) => (handOver(event), send())}>
+              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim()} onClick={(event) => (handOver(event), send())}>
                 <ArrowUp />
               </Button>
             )}
