@@ -8,6 +8,7 @@ import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
 import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { isComposing } from "./composing"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
@@ -68,7 +69,7 @@ const PAST_END_TIME = 250
 export function TabList({ axis, className, children }: { axis: "x" | "y"; className?: string; children: ReactNode }) {
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ tab: string; from: number; moving: boolean } | null>(null)
+  const drag = useRef<{ tab: string; from: number; place: number; moving: boolean } | null>(null)
   const [menu, setMenu] = useState<(MenuPoint & { tab: string; pane?: string }) | null>(null)
   const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab && (!menu.pane || paneIds(tab.root).includes(menu.pane))))
 
@@ -102,6 +103,20 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
   }
   useEffect(() => () => clearInterval(pastEnd.current?.timer), [])
 
+  // Escape puts the dragged tab back, and doesn't reach the program.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const { current } = drag
+      if (event.key !== "Escape" || !current?.moving) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      control.moveTab(current.tab, current.place)
+      stop()
+    }
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => window.removeEventListener("keydown", onKeyDown, true)
+  }, [control])
+
   const onPointerMove = (event: PointerEvent) => {
     const { current } = drag
     if (!current || !list.current) return
@@ -132,7 +147,7 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         onPointerDown={(event) => {
           const tab = tabAt(event)
           const onControl = (event.target as HTMLElement).closest("input, [data-close]")
-          if (event.button === 0 && tab && !onControl) drag.current = { tab, from: at(event), moving: false }
+          if (event.button === 0 && tab && !onControl) drag.current = { tab, from: at(event), place: control.store.getState().tabs.findIndex((other) => other.id === tab), moving: false }
         }}
         onPointerMove={onPointerMove}
         onPointerUp={stop}
@@ -293,11 +308,13 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
   const finished = useRef(false)
   // The title may change while the field is open.
   const [shown] = useState(title)
-  const finish = (name?: string) => {
+  const finish = (name?: string, next?: EventTarget | null) => {
     if (finished.current) return
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
-    control.startRenaming(null)
+    // Another field that was clicked keeps the keyboard. Otherwise the terminal takes it.
+    if (next instanceof Element && next.matches("input, textarea")) control.store.setState({ renaming: null })
+    else control.startRenaming(null)
   }
   /** A title that was only looked at goes on following the program. */
   const changed = (name: string) => (name === shown ? undefined : name)
@@ -306,13 +323,14 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
+      data-unsaved
       dir="auto"
       defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}
-      onBlur={(event) => finish(changed(event.target.value))}
+      onBlur={(event) => finish(changed(event.target.value), event.relatedTarget)}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return
+        if (isComposing(event.nativeEvent)) return
         if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}

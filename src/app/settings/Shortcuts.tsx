@@ -6,6 +6,7 @@ import { Kbd, readable } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf } from "@/control/actions"
 import { conflictsWith, isSequence, shortcutOf, withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
+import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { filterItems } from "../filter"
 import { cn } from "@/lib/utils"
@@ -30,6 +31,12 @@ export function Shortcuts() {
   const record = (id: ActionId | "first") => {
     setRecorded(id)
     setRecording(id)
+  }
+
+  /** Whoever starts to type elsewhere keeps the keyboard there. */
+  const leave = () => {
+    setRecorded(null)
+    setRecording(null)
   }
 
   const [last, setLast] = useState<Change | null>(null)
@@ -88,6 +95,7 @@ export function Shortcuts() {
     <div ref={view}>
       <Toolbar>
         <Input
+          data-find
           value={query}
           aria-label="Find an action"
           placeholder="Find an action"
@@ -97,7 +105,7 @@ export function Shortcuts() {
             setRecorded(null)
             setQuery(event.target.value)
           }}
-          onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+          onKeyDown={(event) => event.key === "Escape" && !isComposing(event.nativeEvent) && setQuery("")}
         />
       </Toolbar>
       <div data-two-step data-place="first" className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
@@ -106,7 +114,7 @@ export function Shortcuts() {
           <p className="text-caption text-muted-foreground">Pick a first key, and common actions get a second one. You can change each below.</p>
         </div>
         {recording === "first" ? (
-          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
+          <Recorder presses={1} onCancel={() => setRecording(null)} onLeave={leave} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
         ) : (
           <div className="flex items-center gap-2">
             {/* Kept free, so the text beside it never wraps anew. */}
@@ -169,7 +177,7 @@ export function Shortcuts() {
             )}
             </span>
             {recording === id ? (
-              <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
+              <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onLeave={leave} onSave={(keys) => add(id, keys)} />
             ) : (
               <Button data-add variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
                 <Plus />
@@ -183,10 +191,10 @@ export function Shortcuts() {
   )
 }
 
-type RecorderProps = { action?: ActionId; presses: number; onSave(keys: string): void; onCancel(): void }
+type RecorderProps = { action?: ActionId; presses: number; onSave(keys: string): void; onCancel(): void; /** Something else that is typed in took the focus. */ onLeave(): void }
 
 /** Listens for the keys of a new shortcut. */
-function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
+function Recorder({ action, presses: limit, onSave, onCancel, onLeave }: RecorderProps) {
   const { store } = useControl()
   const settings = useApp((state) => state.settings)
   const [presses, setPresses] = useState<string[]>([])
@@ -199,6 +207,12 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
     store.setState({ recording: true })
     return () => store.setState({ recording: false })
   }, [store])
+
+  useEffect(() => {
+    const onFocus = ({ target }: FocusEvent) => target instanceof Element && target.matches("input, textarea") && onLeave()
+    window.addEventListener("focusin", onFocus)
+    return () => window.removeEventListener("focusin", onFocus)
+  }, [onLeave])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

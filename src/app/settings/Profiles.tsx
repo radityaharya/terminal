@@ -10,6 +10,7 @@ import { isSame } from "@/control/merge"
 import { profileOf, routeOf, settingsPage } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { isComposing } from "../composing"
 import { filterItems } from "../filter"
 import { useApp, useControl } from "../context"
 import { copyName, describeTarget, formatAddress, groupProfiles, isAddress, listed, nameFromHost, parseServer, type TypedJump, withTypedJump } from "../profiles"
@@ -96,6 +97,7 @@ export function Profiles() {
               <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
             ) : (
               <Input
+                data-find
                 aria-label="Find a profile"
                 placeholder="Find a profile"
                 dir="auto"
@@ -103,7 +105,7 @@ export function Profiles() {
                 data-unsaved={query ? "" : undefined}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return
+                  if (isComposing(event.nativeEvent)) return
                   if (event.key === "Escape") setQuery("")
                   const first = found[0]?.[1][0]
                   if (event.key !== "Enter" || !query.trim() || !first) return

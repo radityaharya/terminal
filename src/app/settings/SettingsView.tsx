@@ -5,7 +5,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { keysOf } from "@/control/actions"
+import { shortcutOf } from "@/control/shortcuts"
 import { type SettingsSection, themeOf } from "@/control/store"
+import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
@@ -45,7 +48,15 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
       const { recording, draft } = control.store.getState()
-      if (event.key !== "Escape" || event.defaultPrevented || open || inTool || typing || recording) return
+      if (event.defaultPrevented || isComposing(event) || open || inTool || recording) return
+      const field = view.current?.querySelector<HTMLInputElement>("[data-find]")
+      const keys = shortcutOf(event)
+      if (field && keys && ["Ctrl+F", ...keysOf("find", control.store.getState().settings)].includes(keys)) {
+        event.preventDefault()
+        field.focus()
+        field.select()
+      }
+      if (event.key !== "Escape" || typing) return
       // From a theme being edited it leads back to the list.
       if (section !== "themes" || !draft) return control.showTerminal()
       // The question about unsaved changes opens at once, and the same press would close it.

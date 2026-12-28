@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { type ChangeEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -133,6 +133,12 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
   if (step === "make") return <NewPassphrase confirm="Continue" busy={busy} error={error} onCancel={cancel} onDone={(passphrase) => void unlock(passphrase)} />
   if (step === "join") return <KnownPassphrase busy={busy} error={error} onCancel={cancel} onDone={(passphrase) => void unlock(passphrase)} />
 
+  /** The first Escape only takes back what was typed. */
+  const secretProps = {
+    "data-unsaved": secret === "" ? undefined : "",
+    onChange: (event: ChangeEvent<HTMLInputElement>) => setSecret(event.target.value),
+    onKeyDown: (event: KeyboardEvent) => event.key === "Escape" && setSecret(""),
+  }
   const ready = secret.trim() !== "" && (withCode || address.trim() !== "")
   return (
     <form
@@ -146,7 +152,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
       </p>
       {withCode ? (
         <FieldRow id="sync-code" label="Setup code" detail="On a computer that syncs already, open Settings, Sync, and show its setup code.">
-          <Input id="sync-code" type="password" placeholder="terminal-sync:1:…" value={secret} autoFocus onChange={(event) => setSecret(event.target.value)} />
+          <Input id="sync-code" type="password" placeholder="terminal-sync:1:…" value={secret} autoFocus {...secretProps} />
         </FieldRow>
       ) : (
         <>
@@ -154,7 +160,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
             <Input id="sync-address" placeholder="https://<account>.r2.cloudflarestorage.com/<bucket>" value={address} onChange={(event) => typeAddress(event.target.value)} className="font-mono text-meta" />
           </FieldRow>
           <FieldRow id="sync-token" label="API token" detail="Needs Object Read & Write for this bucket only. Your sign-in is saved in the system keyring.">
-            <Input id="sync-token" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} />
+            <Input id="sync-token" type="password" value={secret} {...secretProps} />
           </FieldRow>
         </>
       )}

@@ -67,7 +67,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
         </div>
       </div>
       <div className="-mx-2 border-t px-2 pt-2">
-        <button type="button" aria-current={settingsOpen || undefined} onClick={() => control.openSettings()} className={row}>
+        <button type="button" aria-current={settingsOpen || undefined} onClick={() => (settingsOpen ? control.showTerminal() : control.openSettings())} className={row}>
           <span className="grid size-5 place-items-center">
             <Settings2 className="size-4" />
           </span>
