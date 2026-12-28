@@ -149,6 +149,9 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
         if (chosen.current || field?.isConnected || view.type !== "terminal" || question || activeTab !== tab) return
+        // What opened in the meantime, such as find, keeps it.
+        const now = document.activeElement
+        if (now && now !== document.body && !now.closest(".terminal-host")) return
         if (focus instanceof HTMLElement && focus !== document.body && !focus.closest(".terminal-host")) focus.focus()
       })
   }, [control, before])
