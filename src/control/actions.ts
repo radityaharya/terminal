@@ -57,7 +57,7 @@ const type = (text: string) => pane((control, id) => control.sendText(id, text))
 export const ACTIONS = {
   newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openShell() },
   closeTab: { label: "Close tab", group: "Tabs", keys: ["Ctrl+Shift+W"], run: tab((control, id) => control.closeTab(id)) },
-  reopenTab: { label: "Reopen closed tab", group: "Tabs", keys: ["Ctrl+Shift+Z"], run: (control) => control.reopenTab() },
+  reopenTab: { label: "Reopen closed tab or pane", group: "Tabs", keys: ["Ctrl+Shift+Z"], run: (control) => control.reopenTab() },
   renameTab: { label: "Rename tab", group: "Tabs", keys: ["Ctrl+Shift+R"], run: tab((control, id) => control.startRenaming(id)) },
   nextTab: { label: "Next tab", group: "Tabs", keys: ["Ctrl+Tab", "Ctrl+Shift+Right"], run: (control) => control.cycleTab(1) },
   previousTab: { label: "Previous tab", group: "Tabs", keys: ["Ctrl+Shift+Tab", "Ctrl+Shift+Left"], run: (control) => control.cycleTab(-1) },
