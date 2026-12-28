@@ -43,7 +43,7 @@ function useRead(file: FileRef | undefined) {
     return () => {
       wanted = false
     }
-  }, [control, file?.id, asked])
+  }, [control, file?.id, file?.machine, asked])
   return {
     read: file && (loaded?.id === file.id ? loaded.read : control.textOf(file.id)),
     again: () => setAsked((asked) => ({ ...asked, times: asked.times + 1 })),
@@ -148,6 +148,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const shown = read?.ok && read.value.type === "text" ? read.value : null
   const editable = shown !== null && shown.locked === null
   const save = () => file && void control.saveFile(file.id).then((result) => control.report(result))
+  const reconnect = () => file && control.report(control.reconnectFile(file.id))
   const paste = () =>
     void control.clipboardText().then((result) => {
       control.report(result)
@@ -182,7 +183,8 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const ending = shown ? endingOf(shown.text) : "\n"
   const notes = shown
     ? [
-        !editable ? "Read-only" : file?.saving ? "Saving…" : file?.stale === "gone" ? "Deleted on disk" : file?.stale ? "Changed on disk" : file?.unsaved ? "Not saved" : "Saved",
+        file?.offline && `${file.server} isn’t connected${file.unsaved ? ", your changes are kept here" : ""}`,
+        !editable ? "Read-only" : file?.saving ? "Saving…" : file?.stale === "gone" ? "Deleted on disk" : file?.stale ? "Changed on disk" : file?.unsaved ? "Not saved" : file?.server != null ? `Saved on ${file.server}` : "Saved",
         shown.locked,
         shown.encoding === "windows1252" && "Windows-1252",
         shown.encoding.startsWith("utf16") && "UTF-16",
@@ -265,6 +267,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
             (read || !file) && (
               <div className="m-auto flex max-h-full max-w-full flex-col items-center gap-2 overflow-y-auto p-4 text-center font-sans text-ui @max-[12rem]:p-2">
                 <p className="max-w-full wrap-anywhere select-text">{read ? whyNot(read) : "The files this pane had open couldn’t be read from the last session."}</p>
+                {file?.offline && <Button onClick={reconnect}>Reconnect</Button>}
                 {read?.ok && read.value.type === "large" && <Button onClick={showStart}>Show it</Button>}
               </div>
             )
@@ -290,13 +293,18 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
       </div>
       {notes.length > 0 && (
         <footer onMouseDown={keepFocus} className="flex min-h-8 shrink-0 items-center gap-2 border-t pr-2 pl-4 text-caption text-muted-foreground @max-[12rem]:pl-2">
-          <p role="status" title={notes.join(". ")} className="min-w-0 flex-1 truncate">
+          <p role="status" title={[...notes, file && file.server !== null && editable && "Saving keeps permissions, but not access lists (ACLs)"].filter(Boolean).join(". ")} className="min-w-0 flex-1 truncate">
             {notes.join(" · ")}
           </p>
           <button type="button" title="Go to line (Ctrl+G)" className="h-6 shrink-0 rounded-sm px-1 tabular-nums hover:text-foreground @max-xs:hidden" onClick={() => setGoing(true)}>
             Line {cursor.line}, column {cursor.column}
           </button>
-          {editable && (file?.unsaved || file?.stale) && (
+          {file?.offline && (
+            <Button variant="ghost" size="row" onClick={reconnect}>
+              Reconnect
+            </Button>
+          )}
+          {editable && !file?.offline && (file?.unsaved || file?.stale) && (
             <Button variant="ghost" size="row" title="Save (Ctrl+S)" disabled={file.saving} onClick={save}>
               <Save />
               Save

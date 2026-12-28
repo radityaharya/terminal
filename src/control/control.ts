@@ -11,6 +11,7 @@ import type {
   DockerSwarm,
   Encoding,
   FileRead,
+  FileSave,
   ImportSummary,
   Model,
   Process,
@@ -32,7 +33,7 @@ import type {
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
-import { countFrom1, type FileRef, type Files, type FileView, type Draft, fileName, folderOf, frontFile, sameFile, savedFiles } from "./files"
+import { countFrom1, type FileRef, type Files, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
 import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
@@ -195,6 +196,17 @@ export class Control {
   ) {
     this.subscribe((event) => {
       if (event.type === "focused" && !this.isFile(event.pane)) this.lastTerminal.set(event.tab, event.pane)
+    })
+    let held = "[[],[]]"
+    store.subscribe(({ panes }) => {
+      const all = Object.values(panes)
+      const files = all.flatMap((pane) => pane.files?.open.flatMap(({ server, machine }) => (server !== null && machine ? [machine] : [])) ?? [])
+      const terminals = all.flatMap(({ kind, state, machine }) => (kind === "terminal" && state === "running" && machine ? [machine] : []))
+      const wanted = [files, terminals].map((machines) => [...new Set(machines)].sort())
+      const key = JSON.stringify(wanted)
+      if (key === held) return
+      held = key
+      void this.attempt(() => this.backend.keepServerFiles(wanted[0], wanted[1]))
     })
   }
 
@@ -540,12 +552,13 @@ export class Control {
   async readFile(file: string, head = false): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
     if (!ref) return failed("notFound", "There is no such file.")
-    if (ref.server !== null) return failed("invalid", "Files on a server can’t be shown yet.")
     const before = this.texts.get(file)
     // A file that was shown in part goes on being shown that way.
     const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
     const writes = this.drafts.get(file)?.writes
-    const read = await this.attempt(() => this.backend.readFile(ref.path, part))
+    const read = await this.readFrom(ref, part)
+    // What was read before stays on screen while its server can't be reached.
+    if (!read.ok && before?.ok && this.fileRef(file)?.offline) return before
     const held = this.drafts.get(file)
     // An answer from before a save says nothing about the file as it is now.
     if (held && (this.fileSaves.has(file) || held.writes !== writes)) return this.texts.get(file) ?? read
@@ -596,7 +609,7 @@ export class Control {
     const ref = this.fileRef(file)
     const held = this.drafts.get(file)
     if (!ref || !held) return failed("notFound", "There is no such file.")
-    const read = await this.attempt(() => this.backend.readFile(ref.path, false))
+    const read = await this.readFrom(ref, false)
     if (!read.ok) return read
     if (read.value.type !== "text" || read.value.cut) return this.couldNot(`Couldn’t load ${fileName(ref.path)}. It can’t be edited as it is now.`)
     this.texts.set(file, read)
@@ -620,13 +633,16 @@ export class Control {
     return save
   }
 
-  private async write({ id, path }: FileRef, held: Held): Promise<Result> {
+  private async write(ref: FileRef, held: Held): Promise<Result> {
+    const { id, path } = ref
+    const where = ref.server === null ? "this computer" : `\u2068${ref.server}\u2069`
     const name = `\u2068${fileName(path)}\u2069`
     let expected: string | null = held.version
     let inPlace = false
     for (;;) {
       const text = held.draft.text()
-      const written = await this.attempt(() => this.backend.writeFile(path, text, held.encoding, expected, inPlace))
+      const written = await this.writeTo(this.fileRef(id) ?? ref, text, held.encoding, expected, inPlace)
+      if (this.fileRef(id)?.offline) return this.couldNot(`Couldn’t save ${name}. ${where} isn’t connected, and your changes are kept here.`)
       if (!written.ok) return this.couldNot(`Couldn’t save ${name}: ${written.error.message}`)
       const answer = written.value
       switch (answer.type) {
@@ -642,7 +658,7 @@ export class Control {
           return this.couldNot(`Couldn’t save ${name}: ${answer.reason}${inPlace ? "" : " The file is unchanged."}`)
         case "changed": {
           const choice = await this.choose({
-            title: `${name} changed on this computer since you opened it.`,
+            title: `${name} changed on ${where} since you opened it.`,
             detail: "Keeping yours writes over what is there now. Loading that one gives up your changes.",
             confirm: "Keep mine",
             other: "Load that one",
@@ -653,7 +669,7 @@ export class Control {
           break
         }
         case "gone":
-          if (!(await this.ask({ title: `${name} is no longer on this computer.`, detail: "Saving writes it again.", confirm: "Save", plain: true }))) return failed("refused", "Nothing was saved.")
+          if (!(await this.ask({ title: `${name} is no longer on ${where}.`, detail: "Saving writes it again.", confirm: "Save", plain: true }))) return failed("refused", "Nothing was saved.")
           expected = null
           break
         case "inPlace":
@@ -663,6 +679,65 @@ export class Control {
           break
       }
     }
+  }
+
+  /** The connection to go over for a server's file: its own while a terminal is logged in on it, or else one that leads the same way. */
+  private machineOf(ref: FileRef): string | null {
+    const { panes, logins } = this.store.getState()
+    const open = Object.values(panes).flatMap(({ kind, machine, connected, state }) => (kind === "terminal" && state === "running" && connected && machine ? [machine] : []))
+    if (ref.machine && open.includes(ref.machine)) return ref.machine
+    const same = open.find((machine) => ref.profile !== null && logins[machine]?.profile === ref.profile && logins[machine].way === ref.way)
+    return same ?? ref.machine
+  }
+
+  private async readFrom(ref: FileRef, head: boolean): Promise<Result<FileRead>> {
+    if (ref.server === null) return this.attempt(() => this.backend.readFile(ref.path, head))
+    const machine = this.machineOf(ref)
+    if (!machine) return this.unreached(ref)
+    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head))
+    if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
+    if (read.ok) this.reach((other) => other.id === ref.id, machine)
+    return read
+  }
+
+  private async writeTo(ref: FileRef, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<Result<FileSave>> {
+    if (ref.server === null) return this.attempt(() => this.backend.writeFile(ref.path, text, encoding, expected, inPlace))
+    const machine = this.machineOf(ref)
+    if (!machine) return this.unreached(ref)
+    const written = await this.attempt(() => this.backend.writeServerFile(machine, ref.path, text, encoding, expected, inPlace))
+    if (written.ok && written.value.type === "failed" && isClosed(written.value.reason)) return this.unreached(ref)
+    if (written.ok) this.reach((other) => other.id === ref.id, machine)
+    return written
+  }
+
+  private unreached(ref: FileRef): Result<never> {
+    this.patchFile(ref.id, { offline: true })
+    return failed("failed", `\u2068${ref.server}\u2069 isn’t connected.`)
+  }
+
+  /** These files of servers are now reached over this connection. */
+  private reach(which: (file: FileRef) => boolean, machine: string) {
+    for (const pane of Object.values(this.store.getState().panes)) {
+      const files = pane.files
+      if (!files?.open.some((file) => file.server !== null && which(file) && (file.machine !== machine || file.offline))) continue
+      const open = files.open.map((file) => (file.server !== null && which(file) ? { ...file, machine, offline: false } : file))
+      this.patchPane(pane.id, this.fromFront({ ...files, open }))
+    }
+  }
+
+  /** Logs in again to the server of a file, in the terminal that lost it if it is still there. */
+  reconnectFile(file: string): Result {
+    const ref = this.fileRef(file)
+    const panes = Object.values(this.store.getState().panes)
+    const holder = panes.find(({ files }) => files?.open.some(({ id }) => id === file))
+    if (!ref || !holder) return failed("notFound", "There is no such file.")
+    const ended = panes.find(({ kind, profile, state }) => kind === "terminal" && profile !== null && profile === ref.profile && state === "ended")
+    if (ended) {
+      void this.restartPane(ended.id)
+      return this.focusPane(ended.id)
+    }
+    const added = this.splitPane(holder.id, "row")
+    return added.ok ? done() : added
   }
 
   private couldNot(reason: string): Result<never> {
@@ -1216,11 +1291,16 @@ export class Control {
     }
   }
 
-  /** A server's screen names files over there, so none of them is looked for here. */
-  private findFiles(pane: string, names: string[]): Promise<(string | null)[]> {
+  /** A server's screen names files over there, so they are looked for there and never here. */
+  private async findFiles(pane: string, names: string[]): Promise<(string | null)[]> {
+    const none = names.map(() => null)
     const source = this.store.getState().panes[pane]
-    if (!source || source.server !== null) return Promise.resolve(names.map(() => null))
-    return this.backend.findFiles(pane, source.cwd, names)
+    if (!source) return none
+    if (source.server === null) return this.backend.findFiles(pane, source.cwd, names)
+    const { machine, connected, state } = source
+    if (!machine || !connected || state !== "running") return none
+    const found = await this.attempt(() => this.backend.findServerFiles(machine, names))
+    return found.ok ? found.value : none
   }
 
   private noteTyping(pane: string, text: string) {
@@ -1245,6 +1325,7 @@ export class Control {
         this.patchPane(pane, { connected: true, machine: event.machine })
         this.setState(pane, "running")
         this.noteLogin(pane)
+        this.reachFiles(event.machine)
         this.made(pane)
         break
       case "hopConnected":
@@ -1300,6 +1381,7 @@ export class Control {
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
     const login = pane.server !== null && pane.command === null
+    if (lost && pane.machine) for (const file of this.filesOn(pane.machine)) this.patchFile(file, { offline: true })
     // What became of its session is said below it.
     const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
     if (finished) void this.closePane(id, { force: true })
@@ -1668,6 +1750,17 @@ export class Control {
     const login = { profile, way: this.ways.get(id) ?? null }
     this.store.setState(({ logins }) => ({ logins: { ...logins, [machine]: login } }))
     this.renewPin()
+  }
+
+  /** Files that lost their server, or were restored without it, go on over a new login that leads the same way. */
+  private reachFiles(machine: string | null) {
+    const login = machine ? this.store.getState().logins[machine] : undefined
+    if (!machine || !login) return
+    this.reach((file) => (!!file.offline || !file.machine) && file.profile === login.profile && file.way === login.way, machine)
+  }
+
+  private filesOn(machine: string): string[] {
+    return Object.values(this.store.getState().panes).flatMap(({ files }) => files?.open.flatMap((file) => (file.server !== null && file.machine === machine ? [file.id] : [])) ?? [])
   }
 
   /** A pin whose connection closed goes on with another one to the same server. */

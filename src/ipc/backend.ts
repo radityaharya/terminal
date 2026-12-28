@@ -107,6 +107,12 @@ export interface Backend {
   readFile(path: string, head: boolean): Promise<FileRead>
   /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
   writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
+  /** Which of these names are files on the server, from the folder its shell is in if that is certain. */
+  findServerFiles(machine: string, paths: string[]): Promise<(string | null)[]>
+  readServerFile(machine: string, path: string, head: boolean): Promise<FileRead>
+  writeServerFile(machine: string, path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
+  /** Holds these servers' connections for their open files. Only `terminals` keep anything besides. */
+  keepServerFiles(machines: string[], terminals: string[]): Promise<void>
   /** Within this many milliseconds, a second click makes a double click. */
   doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
@@ -191,6 +197,10 @@ export const tauriBackend: Backend = {
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
   writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
+  findServerFiles: (machine, paths) => invoke("find_server_files", { machine, paths }),
+  readServerFile: (machine, path, head) => invoke("read_server_file", { machine, path, head }),
+  writeServerFile: (machine, path, text, encoding, expected, inPlace) => invoke("write_server_file", { machine, path, text, encoding, expected, inPlace }),
+  keepServerFiles: (machines, terminals) => invoke("keep_server_files", { machines, terminals }),
   doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),

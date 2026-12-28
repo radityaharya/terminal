@@ -1186,7 +1186,7 @@ test("find and copy in a file pane go to what shows the file", async () => {
   expect(fake.clipboard).toBe("chosen words")
 })
 
-test("a click on a path looks on this computer from the pane's folder, and never for a server's screen", async () => {
+test("a click on a path looks on the machine that the screen is of", async () => {
   const { control, store, fake, backend } = await open()
   const asked: unknown[] = []
   backend.findFiles = async (pane, cwd, names) => (asked.push([pane, cwd, names]), names.map((name) => `/srv/${name}`))
@@ -1205,6 +1205,9 @@ test("a click on a path looks on this computer from the pane's folder, and never
   const { pane: login } = value(control.openTab({ profile: "server" }))
   value(await control.sendText(login, ""))
   expect(await fake.panes.get(login)!.hooks.files(["a.txt"])).toEqual([null])
+  backend.findServerFiles = async (machine, names) => names.map((name) => `${machine}:${name}`)
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  expect(await fake.panes.get(login)!.hooks.files(["a.txt"])).toEqual(["server-1:a.txt"])
   expect(asked.length).toBe(1)
 })
 
@@ -1228,16 +1231,45 @@ test("an open file is read once shown, keeps the same answer while unchanged, an
   expect(code(await control.readFile(file))).toBe("notFound")
 })
 
-test("a server's file is never read from this computer", async () => {
-  const { control, fake, backend } = await open()
-  backend.readFile = async () => {
-    throw new Error("read this computer's file")
+test("a server's file goes over its connection, is held by it, and goes on over a new login", async () => {
+  const { control, store, fake, backend } = await open()
+  backend.readFile = backend.writeFile = async () => {
+    throw new Error("touched this computer's file")
+  }
+  const calls: unknown[] = []
+  let lost = false
+  backend.keepServerFiles = async (machines) => {
+    const said = JSON.stringify(["keep", ...machines])
+    if (said !== JSON.stringify(calls.findLast((call) => (call as string[])[0] === "keep") ?? ["keep"])) calls.push(JSON.parse(said))
+  }
+  backend.readServerFile = async (machine) => {
+    calls.push(["read", machine])
+    if (lost) throw "The connection to this server has closed. Reconnect its tab, then try again."
+    return { type: "text", text: "one", encoding: "utf8", version: "v1", cut: false, locked: null }
   }
   const { pane: login } = value(control.openTab({ profile: "server" }))
   value(await control.sendText(login, ""))
   fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
-  const { file } = value(control.openFile("/etc/passwd", { from: login }))
-  expect(await control.readFile(file)).toMatchObject({ ok: false, error: { message: "Files on a server can’t be shown yet." } })
+  const { file, pane } = value(control.openFile("/etc/hosts", { from: login }))
+  const first = await control.readFile(file)
+  expect(first.ok).toBe(true)
+  expect(calls).toEqual([["keep", "server-1"], ["read", "server-1"]])
+  const ref = () => store.getState().panes[pane].files!.open[0]
+
+  lost = true
+  fake.panes.get(login)!.hooks.session({ type: "exited", code: 255, signal: null })
+  expect(ref().offline).toBe(true)
+  // The text stays.
+  expect(await control.readFile(file)).toBe(first)
+  lost = false
+  value(control.reconnectFile(file))
+  await settled()
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-2" })
+  expect(ref()).toMatchObject({ machine: "server-2", offline: false })
+  expect(store.getState().panes[pane].machine).toBe("server-2")
+  expect(calls.at(-1)).toEqual(["keep", "server-2"])
+  value(await control.closePane(pane))
+  expect(calls.at(-1)).toEqual(["keep"])
 })
 
 test("Settings open on the page that was shown last", async () => {
