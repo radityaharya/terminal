@@ -40,7 +40,21 @@ export type Change = FileChange & {
   /** Why it couldn't be undone. */
   problem?: string
 }
-export type Turn = { id: number; type: "changes"; before: string; after: string; files: Change[] }
+export type Turn = {
+  id: number
+  type: "changes"
+  before: string
+  after: string
+  files: Change[]
+  /** What “Undo all” left as it was. */
+  kept?: string[]
+}
+/** The files open in panes on the machine the agent works on. */
+export type Panes = {
+  /** Shows anew what is open of the folder and of these other files. */
+  reload(folder: string, others: string[]): void
+  unsaved(path: string): boolean
+}
 /** Pictures of the folder, to show what a turn changed and to undo it. */
 export type Keeper = {
   start(folder: string): Promise<void>
@@ -105,6 +119,8 @@ export type Agent = {
 
 const MAX_OUTPUT = 16_000
 const BATCH = 100
+/** As Rust says it. */
+const NO_ANSWER = "The server took too long to answer."
 const NONE: Agent = { phase: "starting", running: false, items: [], requests: [], options: [], title: "", earlier: [], problem: null, retrying: null, draft: "", program: null, noUndo: null, left: [] }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -188,6 +204,7 @@ export class AgentSession {
     /** The server it works on, by name. Null on this computer. */
     readonly server: string | null = null,
     private readonly processes: Processes | null = null,
+    private readonly panes: Panes | null = null,
   ) {}
 
   /** A turn the connection cut off, whose changes are still to be looked at. */
@@ -236,7 +253,7 @@ export class AgentSession {
         this.add({ type: "error", text: `What changed can’t be shown: ${error instanceof Error ? error.message : String(error)}` })
       }
     }
-    const whole = (path: string) => `${this.folder.replace(/\/$/, "")}/${path}`
+    const whole = (path: string) => this.whole(path)
     const known = new Set(recorded.map((file) => whole(file.path)))
     const named = new Set<string>()
     const others = new Map<string, Change>()
@@ -254,9 +271,24 @@ export class AgentSession {
     }
     const unsaid = [...others.values()].filter((file) => file.before === null || file.before !== file.after)
     const files = [...unsaid, ...recorded.map((file) => ({ ...file, unnamed: !named.has(whole(file.path)) }))].sort((a, b) => Number(b.outside ?? false) - Number(a.outside ?? false))
+    this.panes?.reload(this.folder, files.filter((file) => file.outside).map((file) => file.path))
     if (files.length === 0) return
     if (note) this.add({ type: "note", text: note })
     this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+  }
+
+  /** Where a file of a turn is. Those outside the folder have their whole path. */
+  whole(path: string): string {
+    return path.startsWith("/") ? path : `${this.folder.replace(/\/$/, "")}/${path}`
+  }
+
+  /** Undoes every file of a turn that can be, and says which ones were left. */
+  async undoAll(turn: number) {
+    const found = () => this.store.getState().items.find((item): item is Turn => item.id === turn && item.type === "changes")
+    const wanted = found()?.files.filter((file) => file.undo && !file.undone) ?? []
+    for (const file of wanted) await this.undo(turn, file.path)
+    const kept = found()?.files.filter((file) => !file.undone && wanted.some((other) => other.path === file.path)).map((file) => file.path) ?? []
+    this.store.setState(({ items }) => ({ items: items.map((item) => (item.id === turn && item.type === "changes" ? { ...item, kept } : item)) }))
   }
 
   /** Puts a file back as it was before that turn, unless something newer is in it. */
@@ -269,7 +301,9 @@ export class AgentSession {
       }))
     try {
       await this.keeper.undo(item.before, item.after, path)
-      mark({ undone: true, problem: undefined })
+      const at = this.whole(path)
+      mark({ undone: true, problem: this.panes?.unsaved(at) ? "It has unsaved text in a pane, which was left as it is." : undefined })
+      this.panes?.reload(this.folder, [at])
     } catch (error) {
       mark({ problem: error instanceof Error ? error.message : String(error) })
     }
@@ -283,6 +317,8 @@ export class AgentSession {
       await this.processes!.end(left.map((process) => process.pid))
       this.add({ type: "note", text: `Ended what was still running from before: ${left.map((process) => process.command).join(", ")}` })
     } catch (error) {
+      // A server that can't be asked is told of by the start that follows.
+      if (error === NO_ANSWER || error === "disconnected") return
       this.add({ type: "error", text: `What was still running couldn’t be ended: ${error instanceof Error ? error.message : String(error)}` })
     }
   }
@@ -373,6 +409,7 @@ export class AgentSession {
   private explained(error: unknown): Problem {
     const message = error instanceof Error ? error.message : String(error)
     const on = this.server ?? "this computer"
+    if (this.server !== null && message === NO_ANSWER) return { text: `${on} isn’t answering. Reconnect its tab, then try again.`, detail: null, fix: "reconnect" }
     if (message === "disconnected") return { text: `${on} isn’t connected.`, detail: null, fix: "reconnect" }
     if (message === "missing") return { text: `${this.agent.name} isn’t installed on ${on}.`, detail: null, fix: "install" }
     if (error instanceof AcpError && error.code === -32000) return { text: `${this.agent.name} needs a login on ${on}.`, detail: null, fix: "login" }

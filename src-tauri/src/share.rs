@@ -38,6 +38,7 @@ const PERSIST: &str = "ControlPersist=10";
 const SOON: Duration = Duration::from_secs(3);
 pub const ANSWER: Duration = Duration::from_secs(20);
 pub const SMALL: u64 = 64 * 1024;
+pub const TOO_LONG: &str = "The server took too long to answer.";
 
 pub const DOCKER: Program = Program { name: "docker", folders: &[], env: &[] };
 
@@ -102,7 +103,7 @@ fn fed(mut command: Command, input: Option<&[u8]>, most: u64, time: Duration) ->
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("The server took too long to answer.".into());
+                return Err(TOO_LONG.into());
             }
         }
     };
