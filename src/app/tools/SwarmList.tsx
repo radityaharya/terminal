@@ -132,6 +132,14 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
   })
   /** Up, Down, Home, End and the page keys go from row to row. */
   const step = (event: KeyboardEvent) => {
+    // The web view makes no right click of the Menu key by itself.
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault()
+      const row = event.target as HTMLElement
+      const { left, bottom } = row.getBoundingClientRect()
+      row.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: left + 24, clientY: bottom - 8 }))
+      return
+    }
     const at = rows.findIndex(({ key }) => key === (event.target as HTMLElement).dataset.row)
     const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / 53) - 1)
     const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1, PageUp: at - page, PageDown: at + page }[event.key]
