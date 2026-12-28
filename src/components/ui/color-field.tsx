@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover"
 import { Circle } from "lucide-react"
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useState } from "react"
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject, useState } from "react"
 import { hexOf, type Hsv, hsvOf } from "@/lib/color"
 import { cn } from "@/lib/utils"
 import { isColor } from "@/theme/theme"
@@ -8,15 +8,27 @@ import { Input } from "./input"
 
 export const Swatch = ({ color, className }: { color: string; className?: string }) => <Circle aria-hidden fill={color} className={cn("size-4 shrink-0 text-input", className)} />
 
+/** The picker's height with the space around it. */
+const PICKER_ROOM = 246
+
+type FieldProps = { label: string; value: string; onChange(color: string): void; /** What shows the colour in use, above this field. The picker stays below it. */ preview?: RefObject<HTMLElement | null> }
+
 /** A colour with its name, and a picker behind it. */
-export function ColorField({ label, value, onChange }: { label: string; value: string; onChange(color: string): void }) {
+export function ColorField({ label, value, onChange, preview }: FieldProps) {
   const [open, setOpen] = useState(false)
+  const [top, setTop] = useState(0)
   return (
     <div className="flex h-10 min-w-0 items-center justify-between gap-2 border-b">
       <span className="min-w-0 truncate text-ui" title={label}>
         {label}
       </span>
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setTop(Math.min(preview?.current?.getBoundingClientRect().bottom ?? 0, window.innerHeight - PICKER_ROOM))
+          setOpen(next)
+        }}
+      >
         <Popover.Trigger
           aria-label={`${label}: ${value}`}
           className="flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 font-mono text-meta text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:-outline-offset-2 data-popup-open:bg-muted data-popup-open:text-foreground"
@@ -25,7 +37,14 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
           {value}
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+          <Popover.Positioner
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            collisionBoundary={{ x: 0, y: top, width: window.innerWidth, height: window.innerHeight - top }}
+            className="z-50"
+          >
             <Popover.Popup aria-label={label} className="flex w-60 animate-enter flex-col gap-3 rounded-xl bg-card p-3 shadow-float outline-none">
               <Picker value={value} onChange={onChange} onDone={() => setOpen(false)} />
             </Popover.Popup>

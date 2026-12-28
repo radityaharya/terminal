@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import { paletteOf, settingsInUse, themeOf } from "@/control/store"
 import type { Palette } from "@/ipc/bindings"
 import { mix } from "@/theme/theme"
@@ -32,12 +32,13 @@ function linesOf({ colors, cursor, cursorText, selection }: Palette["terminal"],
 }
 
 /** In the draft's colours and font. */
-export function Sample({ palette: { terminal } }: { palette: Palette }) {
+export function Sample({ palette: { terminal }, ref }: { palette: Palette; ref?: Ref<HTMLDivElement> }) {
   const family = useApp((state) => settingsInUse(state).fontFamily)
   const size = useApp((state) => settingsInUse(state).fontSize)
   const weight = useApp((state) => settingsInUse(state).fontWeight)
   return (
     <div
+      ref={ref}
       data-sample
       aria-hidden
       style={{ background: terminal.background, color: terminal.foreground, fontFamily: fontOf(family), fontSize: size, lineHeight: `${size + 5}px`, fontWeight: weight }}

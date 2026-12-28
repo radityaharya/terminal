@@ -135,6 +135,8 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
   const mode = dark ? "dark" : "light"
   const palette = theme[mode]
   const top = useRef<HTMLDivElement>(null)
+  const terminalSample = useRef<HTMLDivElement>(null)
+  const paletteSample = useRef<HTMLDivElement>(null)
   const problems = useMemo(() => problemsOf(theme), [theme])
   const blocking = problems.find(({ blocks }) => blocks)
   const others = problems.filter((problem) => problem !== blocking)
@@ -207,21 +209,22 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
       ))}
       <section aria-label="Terminal">
         <GroupHeading>Terminal</GroupHeading>
-        <Sample palette={palette} />
+        <Sample ref={terminalSample} palette={palette} />
         <div className={gridClass}>
           {TERMINAL_COLORS.map(([key, label]) => (
-            <ColorField key={key} label={label} value={terminal[key]} onChange={(color) => change({ terminal: { ...terminal, [key]: color } })} />
+            <ColorField key={key} label={label} preview={terminalSample} value={terminal[key]} onChange={(color) => change({ terminal: { ...terminal, [key]: color } })} />
           ))}
         </div>
       </section>
       <section aria-label="Terminal palette">
         <GroupHeading>The 16 colours programs use</GroupHeading>
-        <Sample palette={palette} />
+        <Sample ref={paletteSample} palette={palette} />
         <div className={gridClass}>
           {ANSI_COLORS.map((label, index) => (
             <ColorField
               key={label}
               label={label}
+              preview={paletteSample}
               value={terminal.colors[index]}
               onChange={(color) => change({ terminal: { ...terminal, colors: terminal.colors.with(index, color) } })}
             />
