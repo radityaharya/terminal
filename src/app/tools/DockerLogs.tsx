@@ -1,9 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { ArrowDown } from "lucide-react"
-import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ArrowDown, WrapText } from "lucide-react"
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { Machine } from "@/control/store"
 import type { DockerContainer } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { isUp, LogBook } from "./docker"
 import { SearchField } from "./DockerTool"
@@ -13,6 +14,9 @@ const LINE = 18
 export const END = 12
 const KEPT = 10_000
 const TAIL = 1000
+
+/** Whether long lines are wrapped, in every log until the app closes. */
+let wraps = false
 
 /** Whether some of its text is selected, which has to stay in reach of the mouse. */
 function isSelected(at: HTMLElement): boolean {
@@ -37,8 +41,14 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
   matches.current = (line) => line.toLowerCase().includes(wanted)
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
-  /** The height it was last laid out for. */
-  const height = useRef(0)
+  /** Where it was last scrolled to. */
+  const top = useRef(0)
+  /** The line at the top of the view, and where it began. */
+  const place = useRef<{ number: number; start: number; offset: number } | null>(null)
+  const [wrap, setWrap] = useState(wraps)
+  /** How many letters fit beside each other. */
+  const [columns, setColumns] = useState(80)
+  const ruler = useRef<HTMLDivElement>(null)
   const paper = useRef<HTMLDivElement>(null)
   /** Lines go on past the right edge. */
   const [cut, setCut] = useState(false)
@@ -68,39 +78,74 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
         setEnded(null)
         first = false
       }
-      const { lines } = book.current
-      const left = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
-      // Someone reading further up or selecting keeps the same lines before their eyes.
-      if (left > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= left * LINE
+      book.current.add(event.lines, event.skipped)
       setVersion((version) => version + 1)
     })
   }, [control, machine, id, attempt, lost])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version stands for the book's contents.
-  const lines = useMemo(() => {
-    const { lines } = book.current
-    return wanted ? lines.filter(matches.current) : lines
+  const { lines, numbers } = useMemo(() => {
+    const { lines, first } = book.current
+    const numbers = lines.map((_, index) => first + index)
+    if (!wanted) return { lines: [...lines], numbers }
+    const found = lines.map(matches.current)
+    return { lines: lines.filter((_, index) => found[index]), numbers: numbers.filter((_, index) => found[index]) }
   }, [version, wanted])
   const longest = useMemo(() => lines.reduce((most, line) => Math.max(most, line.length), 0), [lines])
-  const virtual = useVirtualizer({ count: lines.length, getScrollElement: () => list.current, estimateSize: () => LINE, paddingStart: END, paddingEnd: END, overscan: 10 })
+  const virtual = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => list.current,
+    estimateSize: (index) => (wrap ? Math.max(1, Math.ceil(lines[index].length / columns)) * LINE : LINE),
+    // A line may have another height in another width, so it counts as another one there.
+    getItemKey: useCallback((index: number) => (wrap ? `${columns} ${numbers[index]}` : numbers[index]), [numbers, wrap, columns]),
+    paddingStart: END,
+    paddingEnd: END,
+    overscan: 10,
+  })
+  // The place is kept below, whatever moves a line.
+  virtual.shouldAdjustScrollPositionOnItemSizeChange = () => false
   const shown = virtual.getVirtualItems()
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: every new line and every search may move the end.
-  useLayoutEffect(() => {
-    if (following.current && list.current && !isSelected(list.current)) list.current.scrollTop = list.current.scrollHeight
-  }, [version, wanted, lines.length])
 
   const isAway = (at: HTMLElement) => at.scrollHeight - at.scrollTop - at.clientHeight >= LINE
   const look = (at: HTMLElement) => {
     setCut(at.scrollWidth - at.scrollLeft - at.clientWidth > 1)
     setAway(isAway(at))
   }
+  const scrollTo = (at: HTMLElement, offset: number) => {
+    at.scrollTop = offset
+    top.current = at.scrollTop
+  }
+  const notePlace = (at: HTMLElement) => {
+    const line = virtual.getVirtualItemForOffset(at.scrollTop)
+    place.current = line ? { number: numbers[line.index], start: line.start, offset: at.scrollTop - line.start } : null
+  }
+
+  // Someone reading further up or selecting keeps the same lines before their eyes, whatever changes above them.
+  useLayoutEffect(() => {
+    const at = list.current
+    if (!at) return
+    const was = place.current
+    if (was && (!following.current || isSelected(at))) {
+      const line = virtual.measurementsCache[numbers.indexOf(was.number)]
+      if (line) {
+        const start = line.start + (was.offset < line.size ? was.offset : line.size - LINE)
+        if (start !== was.start + was.offset) scrollTo(at, at.scrollTop + start - was.start - was.offset)
+      } else if (!wanted && was.number < (numbers[0] ?? 0)) scrollTo(at, 0)
+    }
+    notePlace(at)
+  })
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every new line, every search and another width may move the end.
+  useLayoutEffect(() => {
+    if (following.current && list.current && !isSelected(list.current)) scrollTo(list.current, list.current.scrollHeight)
+  }, [lines, wrap, columns])
+
   const toNewest = ({ currentTarget }: MouseEvent) => {
     const at = list.current
     if (!at) return
     if (isSelected(at)) getSelection()?.removeAllRanges()
     following.current = true
-    at.scrollTop = at.scrollHeight
+    scrollTo(at, at.scrollHeight)
     // The button leaves now, so the keyboard goes on in the log.
     if (document.activeElement === currentTarget) at.focus()
   }
@@ -108,8 +153,9 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
     const at = list.current
     if (!at || !paper.current) return
     const observer = new ResizeObserver(() => {
-      height.current = at.clientHeight
-      if (following.current && !isSelected(at)) at.scrollTop = at.scrollHeight
+      const letter = ruler.current?.firstElementChild?.getBoundingClientRect().width
+      if (ruler.current && letter) setColumns(Math.max(1, Math.floor(ruler.current.clientWidth / letter)))
+      if (following.current && !isSelected(at)) scrollTo(at, at.scrollHeight)
       // More room may bring the end into view.
       if (!isAway(at)) following.current = true
       look(at)
@@ -123,9 +169,24 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
   const over = gone ? "This container was removed." : ended && (ended.error ?? (up ? null : "The container isn’t running."))
   return (
     <>
-      <SearchField label="Search the log" value={query} onChange={setQuery}>
-        {wanted && <span className="shrink-0 font-mono text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
-      </SearchField>
+      <div className="flex shrink-0 items-center border-b pr-2">
+        <SearchField label="Search the log" value={query} onChange={setQuery} className="min-w-0 flex-1 border-b-0">
+          {wanted && <span className="shrink-0 font-mono text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
+        </SearchField>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Wrap long lines"
+          aria-pressed={wrap}
+          title={wrap ? "Keep each line on one row" : "Wrap long lines"}
+          onClick={() => {
+            wraps = !wrap
+            setWrap(wraps)
+          }}
+        >
+          <WrapText />
+        </Button>
+      </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={list}
@@ -133,18 +194,24 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
           aria-label={`Log of ${container.name}`}
           tabIndex={0}
           onScroll={({ currentTarget: at }) => {
-            // While the size changes, the end moves away without anyone scrolling.
-            if (at.clientHeight !== height.current) return
-            following.current = !isAway(at)
+            // The end also moves away when lines or the size change, but only a person goes up.
+            if (!isAway(at)) following.current = true
+            else if (at.scrollTop < top.current) following.current = false
+            top.current = at.scrollTop
+            notePlace(at)
             look(at)
           }}
           className="corner-scrollbar min-h-0 flex-1 overflow-x-auto overflow-y-scroll px-4 font-mono text-meta font-normal outline-none select-text focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          <div ref={paper} style={{ height: virtual.getTotalSize(), width: `max(100%, ${longest}ch)` }} className="relative">
+          {/* One letter, in the width that text has. */}
+          <div ref={ruler} aria-hidden="true" className="invisible h-0 select-none">
+            <span>0</span>
+          </div>
+          <div ref={paper} style={{ height: virtual.getTotalSize(), width: wrap ? undefined : `max(100%, ${longest}ch)` }} className="relative">
             {/* Moved as one, so that lines follow each other as text and are copied as lines. */}
-            <div style={{ transform: `translateY(${shown[0]?.start ?? 0}px)` }} className="absolute top-0 left-0">
-              {shown.map(({ index }) => (
-                <div key={wanted ? index : book.current.first + index} data-line className="whitespace-pre">
+            <div style={{ transform: `translateY(${shown[0]?.start ?? 0}px)` }} className={cn("absolute top-0 left-0", wrap && "right-0")}>
+              {shown.map(({ index, key }) => (
+                <div key={key} ref={wrap ? virtual.measureElement : undefined} data-index={index} data-line className={wrap ? "break-all whitespace-break-spaces" : "whitespace-pre"}>
                   <Line text={lines[index]} wanted={wanted} />
                 </div>
               ))}
