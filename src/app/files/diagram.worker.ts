@@ -3,8 +3,8 @@
 import { detectType, load, render, type RenderOptions } from "pele/lazy"
 
 export type Asked = { source: string; options: RenderOptions }
-/** What a try came to. A mistake in the diagram is for the page to find and name. */
-export type Tried = "drawing" | "done" | "unloaded"
+/** What a try came to, with the length of the drawing. A mistake in the diagram is for the page to find and name. */
+export type Tried = "drawing" | "unloaded" | { size: number }
 
 const say = (tried: Tried) => self.postMessage(tried)
 
@@ -16,10 +16,11 @@ self.onmessage = async ({ data: { source, options } }: MessageEvent<Asked>) => {
   }
   // The time counts from here, after what has to be loaded.
   say("drawing")
+  let size = 0
   try {
-    render(source, options)
+    size = render(source, options).svg.length
   } catch {
-    // It ended, which is all that was asked.
+    // It ended without a drawing, which is for the page to say.
   }
-  say("done")
+  say({ size })
 }
