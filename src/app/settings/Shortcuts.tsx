@@ -31,6 +31,8 @@ export function Shortcuts() {
     setRecording(null)
     void control.changeSettings({ shortcuts }).then((result) => control.report(result))
   }
+  /** The button that was pressed goes away, so the one that stays in its row gets the focus. */
+  const focusAdd = (pressed: HTMLElement) => pressed.closest("[data-action]")?.querySelector<HTMLElement>("[data-add]")?.focus()
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = ACTION_IDS.filter((id) => {
     const text = `${ACTIONS[id].label} ${keysOf(id, settings).join(" ")}`.toLowerCase()
@@ -68,7 +70,7 @@ export function Shortcuts() {
           {ACTIONS[id].group !== (shown[index - 1] && ACTIONS[shown[index - 1]].group) && (
             <GroupHeading>{(ACTIONS[id] as Action).group}</GroupHeading>
           )}
-          <div className="group flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
+          <div data-action={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center">
             {keysOf(id, settings).map((keys, index, all) => (
@@ -85,7 +87,10 @@ export function Shortcuts() {
                     aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
                     title={`Remove ${keys.replaceAll("+", " ")}`}
                     className="col-start-1 row-start-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
-                    onClick={() => save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })}
+                    onClick={(event) => {
+                      focusAdd(event.currentTarget)
+                      save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })
+                    }}
                   >
                     <X />
                   </Button>
@@ -99,7 +104,8 @@ export function Shortcuts() {
                 size="mini"
                 aria-label={`Reset ${ACTIONS[id].label}`}
                 title="Back to the default"
-                onClick={() => {
+                onClick={(event) => {
+                  focusAdd(event.currentTarget)
                   const { [id]: _, ...shortcuts } = settings.shortcuts
                   save(shortcuts)
                 }}
@@ -110,7 +116,7 @@ export function Shortcuts() {
             {recording === id ? (
               <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
             ) : (
-              <Button variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
+              <Button data-add variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
                 <Plus />
               </Button>
             )}
