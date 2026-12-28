@@ -13,6 +13,17 @@ function hasInOrder(text: string, letters: string): boolean {
   return text[0] === letters[0] && at === letters.length
 }
 
+/** Lower is better: the whole name, its start, the start of a word in it, inside a word, and not in the name at all. */
+function rankOf(label: string, phrase: string, words: string[]): number {
+  if (label === phrase) return 0
+  if (label.startsWith(phrase)) return 1
+  const places = words.map((word) => {
+    if (!label.includes(word)) return 4
+    return label.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word)) || label.startsWith(word) ? 2 : 3
+  })
+  return Math.max(...places)
+}
+
 /** The items that match every word, the best first. Without any, those whose names only miss some letters. */
 export function filterItems<Item extends Findable>(items: Item[], query: string): Item[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -23,13 +34,11 @@ export function filterItems<Item extends Findable>(items: Item[], query: string)
   })
   const letters = words.join("")
   const matching = exact.length > 0 || letters.length < 3 ? exact : items.filter(({ label }) => hasInOrder(label.toLowerCase(), letters))
-  const rank = (item: Item) => {
-    const label = item.label.toLowerCase()
-    return label.startsWith(words[0]) ? 0 : label.includes(words[0]) ? 1 : 2
-  }
+  const phrase = words.join(" ")
+  const rank = ({ label }: Item) => rankOf(label.toLowerCase(), phrase, words)
   // Groups stay together, led by the one with the best match.
   const best = new Map<string, number>()
-  for (const item of matching) best.set(item.group, Math.min(best.get(item.group) ?? 2, rank(item)))
+  for (const item of matching) best.set(item.group, Math.min(best.get(item.group) ?? Number.POSITIVE_INFINITY, rank(item)))
   const order = [...best.keys()].sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0))
   return order.flatMap((group) => matching.filter((item) => item.group === group).sort((a, b) => rank(a) - rank(b)))
 }

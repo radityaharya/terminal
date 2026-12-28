@@ -16,3 +16,15 @@ test("a missing letter still finds a name, but only when nothing matches as type
   expect(found("med")).toEqual(["media"])
   expect(found("zzz")).toEqual([])
 })
+
+test("the whole name comes first, then the start of a word, then the rest", () => {
+  const names = (query: string, ...labels: string[]) => filterItems(labels.map((label) => item(label)), query).map(({ label }) => label)
+  expect(names("web", "web-1", "cobweb", "old web", "web")).toEqual(["web", "web-1", "old web", "cobweb"])
+  expect(names("db", "feedbin", "prod-db")).toEqual(["prod-db", "feedbin"])
+  expect(names("split d", "Split and drag", "Split down")).toEqual(["Split down", "Split and drag"])
+})
+
+test("the group with the best match leads", () => {
+  const found = filterItems([item("web-1", "Open"), item("web", "Servers")], "web")
+  expect(found.map(({ group }) => group)).toEqual(["Servers", "Open"])
+})
