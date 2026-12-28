@@ -126,7 +126,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   }
 
   const shown = read?.ok && read.value.type === "text" ? read.value : null
-  const notes = shown ? ["Read-only", shown.encoding, shown.cut && "Only the first 1 MB is shown", clipped && "Very long lines are cut short"].filter(Boolean) : []
+  const notes = shown ? ["Read-only", shown.encoding === "windows1252" && "Windows-1252", shown.cut && "Only the first 1 MB is shown", clipped && "Very long lines are cut short"].filter(Boolean) : []
   const [currentFill, currentText] = currentMatch(palette, dark)
   const { background, foreground } = palette.terminal
   const colours = { background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText } as CSSProperties

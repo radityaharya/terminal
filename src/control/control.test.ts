@@ -1187,7 +1187,7 @@ test("an open file is read once shown, keeps the same answer while unchanged, an
   const { control, backend, pane, file } = await beside()
   let text = "one"
   const heads: boolean[] = []
-  backend.readFile = async (_, head) => (heads.push(head), { type: "text", text, encoding: null, cut: head })
+  backend.readFile = async (_, head) => (heads.push(head), { type: "text", text, encoding: "utf8", version: text, cut: head, locked: null })
   const first = await control.readFile(file)
   expect(await control.readFile(file)).toBe(first)
   expect(control.textOf(file)).toBe(first)
