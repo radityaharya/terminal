@@ -11,6 +11,7 @@ use crate::marks::{CONNECTED, HOP};
 use crate::session::Launch;
 
 const ZSHENV: &str = include_str!("../shell/zshenv");
+const BASHRC: &str = include_str!("../shell/bashrc");
 
 /// More than anyone needs, and few enough to keep the command line short.
 pub const MOST_HOPS: usize = 8;
@@ -19,7 +20,7 @@ pub fn launch(
     target: Option<&Target>,
     profiles: &[Profile],
     cwd: Option<PathBuf>,
-    zsh_dir: &Path,
+    shells: &Path,
 ) -> Result<Launch, String> {
     let mut launch = match target {
         Some(Target::Ssh { host, user, port, identity_files, jumps }) => {
@@ -28,9 +29,9 @@ pub fn launch(
         }
         Some(Target::Local { program, args, cwd: own }) => {
             let own = (!own.is_empty()).then(|| expand_home(own));
-            local(program, args, cwd.or(own), zsh_dir)
+            local(program, args, cwd.or(own), shells)
         }
-        None => local("", &[], cwd, zsh_dir),
+        None => local("", &[], cwd, shells),
     };
     let set = |key: &str, value: &str| (OsString::from(key), OsString::from(value));
     launch.env.extend([
@@ -108,18 +109,26 @@ fn login_shell() -> OsString {
         .unwrap_or_else(|| "/bin/sh".into())
 }
 
-fn local(program: &str, args: &[String], cwd: Option<PathBuf>, zsh_dir: &Path) -> Launch {
+fn local(program: &str, args: &[String], cwd: Option<PathBuf>, shells: &Path) -> Launch {
     let program = if program.is_empty() { login_shell() } else { expand_home(program).into() };
     let mut environment = Vec::new();
-    if Path::new(&program).file_name() == Some(OsStr::new("zsh")) {
+    let mut args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    let name = Path::new(&program).file_name();
+    if name == Some(OsStr::new("zsh")) {
         if let Some(own) = env::var_os("ZDOTDIR") {
             environment.push(("TERMINAL_ZDOTDIR".into(), own));
         }
-        environment.push(("ZDOTDIR".into(), zsh_dir.into()));
+        environment.push(("ZDOTDIR".into(), shells.join("zsh").into()));
+    }
+    // Only a bash started without options reads a file that can be named; with others, such as
+    // `-l`, it stays as it is. A file that isn't there would leave out the user's own.
+    let bashrc = shells.join("bashrc");
+    if name == Some(OsStr::new("bash")) && args.is_empty() && bashrc.is_file() {
+        args = vec!["--rcfile".into(), bashrc.into()];
     }
     Launch {
         program,
-        args: args.iter().map(OsString::from).collect(),
+        args,
         env: environment,
         cwd: Some(cwd.filter(|path| path.is_dir()).unwrap_or_else(home)),
     }
@@ -189,12 +198,13 @@ pub fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r#"'"'"'"#))
 }
 
-/// zsh reads this before the user's own files, which it then loads unchanged.
+/// What zsh and bash read to report their commands. Both then load the user's own files unchanged.
 pub fn install_shell_integration(directory: &Path) -> io::Result<PathBuf> {
     let zsh = directory.join("zsh");
     fs::create_dir_all(&zsh)?;
     fs::write(zsh.join(".zshenv"), ZSHENV)?;
-    Ok(zsh)
+    fs::write(directory.join("bashrc"), BASHRC)?;
+    Ok(directory.to_path_buf())
 }
 
 #[cfg(test)]
@@ -238,6 +248,20 @@ mod tests {
     fn a_missing_directory_falls_back_to_home() {
         let launch = launch(None, &[], Some("/no/such/place".into()), Path::new("/zsh")).unwrap();
         assert_eq!(launch.cwd, Some(home()));
+    }
+
+    #[test]
+    fn a_plain_bash_reads_the_file_with_marks_if_it_is_there() {
+        let data = tempfile::tempdir().unwrap();
+        let shells = install_shell_integration(data.path()).unwrap();
+        let args = |program: &str, args: &[&str], shells: &Path| {
+            let target = Target::Local { program: program.into(), args: args.iter().map(ToString::to_string).collect(), cwd: String::new() };
+            launch(Some(&target), &[], None, shells).unwrap().args
+        };
+        assert_eq!(args("/bin/bash", &[], &shells), ["--rcfile".into(), shells.join("bashrc").into_os_string()]);
+        assert_eq!(args("/bin/bash", &["-l"], &shells), ["-l"]);
+        assert!(args("/bin/bash", &[], Path::new("/nowhere")).is_empty());
+        assert!(args("/bin/sh", &[], &shells).is_empty());
     }
 
     #[test]
