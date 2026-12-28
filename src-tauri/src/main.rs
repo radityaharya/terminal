@@ -51,7 +51,12 @@ enum SessionEvent {
     Connected { machine: Option<String> },
     /// A jump host accepted the login; the first is 0.
     HopConnected { index: usize },
-    CommandStarted,
+    CommandStarted {
+        /// Only for the screen, as it may hold secrets.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        command: Option<String>,
+    },
     CommandFinished { code: Option<i32> },
     WorkingDirectory { path: String },
     /// Only from a local zsh.
@@ -287,7 +292,7 @@ fn open_session(
             let prompt = listening.as_ref().map(|asking| (asking, watcher.read(&data)));
             for mark in &marks {
                 match mark {
-                    Mark::CommandStarted => reported.command(true),
+                    Mark::CommandStarted(_) => reported.command(true),
                     Mark::CommandFinished(_) => reported.command(false),
                     _ => {}
                 }
@@ -309,7 +314,7 @@ fn open_session(
                         send_event(SessionEvent::Connected { machine: machine.clone() })
                     }
                     Mark::Hop(index) => send_event(SessionEvent::HopConnected { index }),
-                    Mark::CommandStarted => send_event(SessionEvent::CommandStarted),
+                    Mark::CommandStarted(command) => send_event(SessionEvent::CommandStarted { command }),
                     Mark::Line(line) => !local || send_event(SessionEvent::Line { line }),
                     Mark::CommandFinished(code) => {
                         send_event(SessionEvent::CommandFinished { code })

@@ -35,7 +35,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
   const happened: Record<string, number> = {}
   const settings = {
     appearance: "dark", theme: "default", themes: [madeTheme("dusk", "Dusk")], fontSize: 13,
-    tabLayout: "top", sidebar: true, shortcuts: {}, profiles: [], restoreTabs: true, copyOnSelect: true,
+    tabLayout: "top", sidebar: true, shortcuts: {}, toolSizes: {}, profiles: [], restoreTabs: true, copyOnSelect: true,
     ai: { baseUrl: "http://model.test/v1", model: "maple", efforts: {}, favourites: [], ...ai },
   } as unknown as Settings
   const backend: Partial<Backend> = {

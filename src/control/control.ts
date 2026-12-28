@@ -52,7 +52,7 @@ import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
 import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, TAKE_IT_BACK, Zellij, type ZellijPlace } from "./zellij"
-import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
+import { type AppStore, busyKey, type Ended, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
 /** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
@@ -181,6 +181,12 @@ type Held = {
   agreed?: string
 }
 
+/** A command that ran this long may have been left to itself. */
+const LONG_COMMAND = 10_000
+
+/** A pane that asks for something or says that it failed, and so is not to be covered. */
+const needsSeeing = (pane: Pane | undefined) => !!pane && (pane.sudo !== null || pane.error !== null || pane.state === "ended" || (pane.server !== null && pane.kind === "terminal" && !pane.connected))
+
 export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
@@ -202,7 +208,7 @@ export class Control {
   private readonly startedAt = new Map<string, number>()
   /** Where each pane's login leads, as it was when it began. */
   private readonly ways = new Map<string, string | null>()
-  private readonly commandStartedAt = new Map<string, number>()
+  private readonly commandsStarted = new Map<string, { at: number; command: string | null }>()
   private readonly unfinished = new Set<string>()
   private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
   private readonly closed: Closed[] = []
@@ -233,6 +239,10 @@ export class Control {
   ) {
     this.subscribe((event) => {
       if (event.type === "focused" && !this.isFile(event.pane)) this.lastTerminal.set(event.tab, event.pane)
+    })
+    // Seen for itself once the tool stops covering it, and gone with its terminal.
+    store.subscribe(({ ended, toolFull, panes }) => {
+      if (ended && (!toolFull || !panes[ended.pane])) store.setState({ ended: null })
     })
     let held = "[[],[]]"
     store.subscribe(({ panes }) => {
@@ -1321,7 +1331,7 @@ export class Control {
     this.unfinished.delete(id)
     this.startedAt.delete(id)
     this.ways.delete(id)
-    this.commandStartedAt.delete(id)
+    this.commandsStarted.delete(id)
     this.store.setState((state) => {
       const { [id]: _, ...panes } = state.panes
       return { panes, finding: state.finding === id ? null : state.finding }
@@ -1375,7 +1385,7 @@ export class Control {
     if (pane.command === null) this.patchPane(id, { server: remote ? profile.name : pane.server, machine: open })
     this.startedAt.set(id, Date.now())
     this.ways.set(id, way)
-    this.commandStartedAt.delete(id)
+    this.commandsStarted.delete(id)
     this.patchPane(id, { connected: false, hops: 0, exit: null, error: null, commandRunning: false, line: "none", sudo: null })
     this.setState(id, remote ? "connecting" : "running")
     try {
@@ -1646,16 +1656,18 @@ export class Control {
         this.patchPane(pane, { hops: event.index + 1 })
         break
       case "commandStarted":
-        this.commandStartedAt.set(pane, Date.now())
+        this.commandsStarted.set(pane, { at: Date.now(), command: event.command ?? null })
         this.unfinished.delete(pane)
         this.patchPane(pane, { commandRunning: true, line: "none", justFailed: false })
         this.events.emit({ type: "commandStarted", pane })
         break
       case "commandFinished": {
-        const milliseconds = Date.now() - (this.commandStartedAt.get(pane) ?? Date.now())
-        this.commandStartedAt.delete(pane)
+        const started = this.commandsStarted.get(pane)
+        const milliseconds = Date.now() - (started?.at ?? Date.now())
+        this.commandsStarted.delete(pane)
         this.unfinished.delete(pane)
         this.patchPane(pane, { commandRunning: false, lastCode: event.code, justFailed: isFailure(event.code) })
+        this.noteEnded({ pane, command: started?.command ?? null, code: event.code }, milliseconds)
         this.events.emit({ type: "commandFinished", pane, code: event.code, milliseconds })
         break
       }
@@ -2073,8 +2085,24 @@ export class Control {
     this.focusEngine(this.focusedPane())
   }
 
+  /** It opens as wide as it was last left. */
   openTool(tool: ToolId) {
-    this.store.setState({ tool })
+    const { tool: open, settings, tabs, activeTab, panes } = this.store.getState()
+    if (open === tool) return
+    const size = settings.toolSizes[tool] ?? "narrow"
+    const tab = tabs.find((other) => other.id === activeTab)
+    // What waits for an answer or went wrong is not covered unasked.
+    const covers = !tab || !paneIds(tab.root).some((id) => needsSeeing(panes[id]))
+    this.store.setState({ tool, toolExpanded: size !== "narrow", toolFull: size === "full" && covers })
+  }
+
+  /** Only what the user chose is kept, not what made room for something. */
+  private keepSize() {
+    const { tool, toolExpanded, toolFull, settings } = this.store.getState()
+    if (!tool) return
+    const size = toolFull ? "full" : toolExpanded ? "wide" : "narrow"
+    if ((settings.toolSizes[tool] ?? "narrow") === size) return
+    void this.changeSettings({ toolSizes: { ...settings.toolSizes, [tool]: size } }).then((result) => this.report(result))
   }
 
   closeTool() {
@@ -2090,6 +2118,17 @@ export class Control {
   /** Shrinking a tool that fills the window brings it back to the size it had. */
   toggleToolSize() {
     this.store.setState(({ toolExpanded, toolFull }) => (toolFull ? { toolFull: false } : { toolExpanded: !toolExpanded }))
+    this.keepSize()
+  }
+
+  private noteEnded(ended: Ended, milliseconds: number) {
+    const { toolFull, tabs, activeTab } = this.store.getState()
+    const tab = tabs.find((other) => other.id === activeTab)
+    if (toolFull && milliseconds >= LONG_COMMAND && tab && paneIds(tab.root).includes(ended.pane)) this.store.setState({ ended })
+  }
+
+  dismissEnded() {
+    this.store.setState({ ended: null })
   }
 
   /** Before going to something a wide tool would hide, it takes its narrow width again. */
@@ -2101,6 +2140,7 @@ export class Control {
   toggleToolFull() {
     this.wentBehind = false
     this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
+    this.keepSize()
   }
 
   /** Set when something was gone to, so that the keyboard follows there. */
@@ -2114,11 +2154,11 @@ export class Control {
 
   /** What takes the place of something closed isn't gone to, so a tool that fills the window stays. */
   private behindTool(change: () => void) {
-    const { toolFull } = this.store.getState()
+    const { toolFull, ended } = this.store.getState()
     const went = this.wentBehind
     change()
     this.wentBehind = went
-    this.store.setState({ toolFull })
+    this.store.setState({ toolFull, ended })
   }
 
   /**
@@ -2198,6 +2238,8 @@ export class Control {
     if (!isFailure(state.lastCode)) return failed("invalid", "The last command didn’t fail.")
     this.patchPane(pane, { justFailed: false })
     this.openTool("ai")
+    // The failure that is asked about stays in sight.
+    this.leaveFull()
     this.events.emit({ type: "helpAsked", pane, text: `Why did the last command fail? It ended with code ${state.lastCode}.` })
     return done()
   }

@@ -361,7 +361,11 @@ export type ServiceState = "failed" | "starting" | "running" | "finished" | "sto
 
 export type ServiceVerb = "start" | "restart" | "stop";
 
-export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
+export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted", 
+/**
+ * Only for the screen, as it may hold secrets.
+ */
+command?: string, } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
 export type SessionRequest = { pane: string, 
 /**
@@ -402,6 +406,10 @@ sidebar: boolean,
  * In pixels, as the user dragged them. A smaller window shows less, but keeps these.
  */
 tabWidth: number, sidebarWidth: number, toolWidth: number, 
+/**
+ * Whether each side tool was last left narrow, wide or filling the window. Of this computer alone.
+ */
+toolSizes: { [key in string]: ToolSize }, 
 /**
  * Only the actions the user changed; the rest keep the app's defaults.
  * Keys pressed one after the other are separated by spaces.
@@ -643,6 +651,8 @@ export type Theme = { id: string, name: string, dark: Palette, light: Palette,
 font: ThemeFont | null, };
 
 export type ThemeFont = { family: string, size: number, weight: number, weightBold: number, };
+
+export type ToolSize = "narrow" | "wide" | "full";
 
 /**
  * Why something didn't work, for the interface to put into words.
