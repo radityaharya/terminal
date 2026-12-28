@@ -230,7 +230,7 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
             setSelected(0)
           }}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+          className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
         />
       </div>
       <div className="-mx-1.5 my-1 h-px bg-border" />

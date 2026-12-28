@@ -176,7 +176,7 @@ export function SearchField({ label, value, onChange, children }: { label: strin
             event.preventDefault()
             onChange("")
           }}
-          className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+          className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
         />
         {children}
       </div>

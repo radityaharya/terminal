@@ -40,7 +40,7 @@ export function FindBar({ pane }: { pane: string }) {
           // The search starts at the newest output, so Enter looks upwards.
           if (event.key === "Enter") find(query, event.shiftKey ? "next" : "previous")
         }}
-        className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+        className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
       />
       <span role="status" className="px-1 font-mono text-key whitespace-nowrap text-muted-foreground">
         {status}
