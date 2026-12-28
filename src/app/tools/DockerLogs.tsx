@@ -35,6 +35,8 @@ export function DockerLogs({ machine, container, gone, looked, quiet }: { machin
   matches.current = (line) => line.toLowerCase().includes(wanted)
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  /** The height it was last laid out for. */
+  const height = useRef(0)
   const paper = useRef<HTMLDivElement>(null)
   /** Lines go on past the right edge. */
   const [cut, setCut] = useState(false)
@@ -98,7 +100,11 @@ export function DockerLogs({ machine, container, gone, looked, quiet }: { machin
   useLayoutEffect(() => {
     const at = list.current
     if (!at || !paper.current) return
-    const observer = new ResizeObserver(() => look(at))
+    const observer = new ResizeObserver(() => {
+      height.current = at.clientHeight
+      if (following.current && !isSelected(at)) at.scrollTop = at.scrollHeight
+      look(at)
+    })
     observer.observe(at)
     observer.observe(paper.current)
     return () => observer.disconnect()
@@ -118,6 +124,8 @@ export function DockerLogs({ machine, container, gone, looked, quiet }: { machin
           aria-label={`Log of ${container.name}`}
           tabIndex={0}
           onScroll={({ currentTarget: at }) => {
+            // While the size changes, the end moves away without anyone scrolling.
+            if (at.clientHeight !== height.current) return
             following.current = !isAway(at)
             look(at)
           }}
