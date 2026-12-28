@@ -252,6 +252,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
                 file={file}
                 read={shown}
                 onCursor={setCursor}
+                font={`${family} ${weight} ${size}`}
               />
             </div>
           ) : (

@@ -145,9 +145,11 @@ type Props = {
   file: FileRef
   read: Extract<FileRead, { type: "text" }>
   onCursor(cursor: Cursor): void
+  /** Changes with the font, which the editor has to measure again. */
+  font: string
 }
 
-export default function Editor({ ref, file, read, onCursor }: Props) {
+export default function Editor({ ref, file, read, onCursor, font }: Props) {
   const control = useControl()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
@@ -203,6 +205,16 @@ export default function Editor({ ref, file, read, onCursor }: Props) {
   useLayoutEffect(() => {
     view.current?.dispatch({ effects: lock.reconfigure(EditorState.readOnly.of(read.locked !== null)) })
   }, [read.locked])
+
+  // It only measures by itself when its own size changes, which a zoom doesn't do.
+  useLayoutEffect(() => {
+    view.current?.requestMeasure()
+    let wanted = true
+    void window.document.fonts.ready.then(() => wanted && view.current?.requestMeasure())
+    return () => {
+      wanted = false
+    }
+  }, [font])
 
   useImperativeHandle(ref, () => {
     const count = (): FindResult => {
