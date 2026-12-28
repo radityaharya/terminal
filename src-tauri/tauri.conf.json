@@ -32,7 +32,8 @@
         "files": {
           "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",
           "/usr/share/icons/hicolor/scalable/apps/app.terminal.svg": "icons/icon.svg",
-          "/usr/share/doc/terminal/LICENSE": "../LICENSE"
+          "/usr/share/doc/terminal/LICENSE": "../LICENSE",
+          "/usr/share/doc/terminal/THIRD_PARTY_NOTICES": "gen/THIRD_PARTY_NOTICES"
         }
       },
       "rpm": {
@@ -41,7 +42,8 @@
         "files": {
           "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",
           "/usr/share/icons/hicolor/scalable/apps/app.terminal.svg": "icons/icon.svg",
-          "/usr/share/doc/terminal/LICENSE": "../LICENSE"
+          "/usr/share/doc/terminal/LICENSE": "../LICENSE",
+          "/usr/share/doc/terminal/THIRD_PARTY_NOTICES": "gen/THIRD_PARTY_NOTICES"
         }
       }
     }

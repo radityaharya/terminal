@@ -496,7 +496,9 @@ export class Control {
     for (const pane of Object.values(this.store.getState().panes)) {
       const at = pane.files?.open.findIndex((other) => sameFile(other, file)) ?? -1
       if (!pane.files || at < 0) continue
-      const open = pane.files.open.map((other, index) => (index === at ? { ...other, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
+      // A line was asked for, which only the text has.
+      const asked = file.line > 1 || file.column > 1 ? { view: "edit" as const } : {}
+      const open = pane.files.open.map((other, index) => (index === at ? { ...other, ...asked, machine: machine ?? other.machine, line: file.line, column: file.column } : other))
       this.showFiles(pane.id, { open, active: at })
       if (focus) this.focusPane(pane.id)
       // A click on a name without a line leaves the place as it was.
@@ -584,6 +586,23 @@ export class Control {
     // It may have been closed while it was read.
     if (this.fileRef(file)) this.texts.set(file, read)
     return read
+  }
+
+  setFileView(file: string, view: Pick<FileRef, "view" | "both">) {
+    this.patchFile(file, view)
+  }
+
+  /** A file that an open one refers to, such as a picture in Markdown. */
+  async readBeside(file: string, path: string): Promise<Result<FileRead>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    // Its paths are the server's, and never name a file of this computer.
+    if (ref.server !== null) return failed("invalid", "Pictures on a server can’t be shown yet.")
+    return this.attempt(() => this.backend.readFile(path, false))
+  }
+
+  fetchPicture(url: string): Promise<Result<FileRead>> {
+    return this.attempt(() => this.backend.fetchPicture(url))
   }
 
   draftOf(file: string): Draft | undefined {
@@ -1259,7 +1278,7 @@ export class Control {
   }
 
   /** On a server, its own address means that server and not this computer. */
-  private async openLinkFrom(pane: string, url: string): Promise<Result> {
+  async openLinkFrom(pane: string, url: string): Promise<Result> {
     const port = ownPort(url)
     if (port === null || !this.onServer(pane)) return this.openLink(url)
     const { machine: { id, name }, problem } = this.placeOf(pane)
