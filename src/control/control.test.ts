@@ -1603,6 +1603,22 @@ test("closing says it still saves, takes a second try for nothing, and asks when
   expect([writes, store.getState().panes[pane].files!.open.length, store.getState().question]).toEqual([1, 2, null])
 })
 
+test("writing in place is agreed to once for a file, and asked again for another reason", async () => {
+  const { control, store, file, disk, type, asked } = await editing()
+  const save = async (text: string, reason: string) => {
+    type(text)
+    disk.answers.push({ type: "inPlace", reason })
+    const saving = control.saveFile(file)
+    const title = await asked(true)
+    await saving
+    return [title !== undefined, disk.wrote.at(-1)]
+  }
+  expect(await save("two", "a list")).toMatchObject([true, ["two", "v1", true]])
+  expect(await save("three", "a list")).toMatchObject([false, ["three", expect.anything(), true]])
+  expect(await save("four", "another name")).toMatchObject([true, ["four", expect.anything(), true]])
+  expect(store.getState().question).toBeNull()
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {

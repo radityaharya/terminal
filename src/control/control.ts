@@ -172,7 +172,14 @@ const SAVING_TIME = 1000
  * The one way to operate the app. The interface, the shortcuts and the command
  * menu all call it, and it answers every request with a value or a clear error.
  */
-type Held = { draft: Draft; version: string; encoding: Encoding; writes: number }
+type Held = {
+  draft: Draft
+  version: string
+  encoding: Encoding
+  writes: number
+  /** Why it was agreed to write this file over in place, so that the same isn't asked at every save. */
+  agreed?: string
+}
 
 export class Control {
   private readonly events = new Events()
@@ -932,8 +939,9 @@ export class Control {
           expected = null
           break
         case "inPlace":
-          if (!(await this.ask({ title: `Save ${name} in place?`, detail: `It can only be written over where it is, because ${answer.reason}. If something goes wrong meanwhile, the file can be damaged.`, confirm: "Save anyway" })))
+          if (answer.reason !== held.agreed && !(await this.ask({ title: `Save ${name} in place?`, detail: `It can only be written over where it is, because ${answer.reason}. If something goes wrong meanwhile, the file can be damaged.`, confirm: "Save anyway" })))
             return failed("refused", "Nothing was saved.")
+          held.agreed = answer.reason
           inPlace = true
           break
       }
