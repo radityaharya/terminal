@@ -188,7 +188,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
   const { background, foreground, colors } = palette.terminal
   // The program colours of the terminal's theme: it was made to read well on this background.
   const [, red, green, yellow, blue, magenta, cyan] = colors
-  const syntax = { "--syn-keyword": magenta, "--syn-string": green, "--syn-number": yellow, "--syn-function": blue, "--syn-type": cyan, "--syn-error": red, "--syn-comment": mix(background, foreground, 0.6) }
+  const syntax = { "--syn-keyword": magenta, "--syn-string": green, "--syn-number": yellow, "--syn-function": blue, "--syn-type": cyan, "--syn-error": red, "--syn-comment": mix(background, foreground, 0.68) }
   const colours = { background, color: foreground, "--file-paper": background, "--match": matchColor(theme, dark), "--current-match": currentFill, "--current-text": currentText, "--caret": palette.terminal.cursor, "--selection": palette.terminal.selection, ...syntax } as CSSProperties
   const folder = file ? (folderOf(file.path) ?? "") : ""
   const open = pane?.files?.open ?? []
