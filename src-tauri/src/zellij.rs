@@ -2,6 +2,7 @@
 //! plain `sh`, so it works the same in both places, and a session's name is never a part of a command.
 
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -9,8 +10,13 @@ use tauri::State;
 use ts_rs::TS;
 
 use crate::launch::quote;
-use crate::share::{Output, Shares, blocking, finish};
+use crate::share::{Connection, Output, Program, Shares, blocking, find_here, finish};
 
+const ZELLIJ: Program = Program {
+    name: "zellij",
+    folders: &["~/.cargo/bin", "/home/linuxbrew/.linuxbrew/bin", "~/.linuxbrew/bin", "~/.nix-profile/bin", "/run/current-system/sw/bin"],
+    env: &[],
+};
 /// The most a list may hold. Whoever has more sessions has other troubles.
 const MOST: u64 = 256 * 1024;
 const ANSWER: Duration = Duration::from_secs(20);
@@ -19,6 +25,9 @@ const MARK: &str = "@rh ";
 const OLDEST: (u32, u32) = (0, 39);
 const SAVES: (u32, u32) = (0, 44);
 
+/// An attach that doesn't happen ends with 3 when the session isn't there, 4 when a new one's name is
+/// taken, and 5 when Zellij isn't there.
+///
 /// Its words are the program, what to do, the session and one more. They come written by `plain`.
 /// The login shell that gets it may be fish or csh, so it is one line without single quotes, double
 /// backslashes or exclamation marks.
@@ -34,7 +43,7 @@ const SCRIPT: &str = concat!(
     r#"if [ "$b" = "$1" ]; then case "$e" in *EXITED*) s=ended;; *) s=running;; esac; fi; done; echo $s; }; }; "#,
     // A change shows in the list a moment after the command that made it.
     r#"until_is() { for i in 1 2 3 4 5 6 7 8 9 10; do s=$(state "$1"); case " $2 " in *" $s "*) return 0;; esac; sleep 0.2 2>/dev/null || sleep 1; done; return 1; }; "#,
-    r#"command -v "$z" >/dev/null 2>&1 || say missing; "#,
+    r#"command -v "$z" >/dev/null 2>&1 || { case "$2" in attach|create) exit 5;; esac; say missing; }; "#,
     r#"case "$2" in "#,
     r#"list) v=$("$z" --version 2>/dev/null </dev/null); t=; command -v timeout >/dev/null 2>&1 && t="timeout 5"; "#,
     r#"if o=$(list); then :; else o=; e=$("$z" list-sessions -n 2>&1 >/dev/null </dev/null); case "$e" in ""|*"No active"*) ;; *) tell "version $v"; failed "$e";; esac; fi; "#,
@@ -213,26 +222,35 @@ fn read_outcome(out: &[u8]) -> Result<ZellijOutcome, String> {
     }
 }
 
-async fn run(shares: &Shares, machine: Option<&str>, words: Vec<String>) -> Result<Output, String> {
-    let server = machine.map(|machine| shares.find(machine)).transpose()?;
-    blocking(move || {
-        if let Some(server) = server {
-            let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
-            return server.run(&line.join(" "), MOST, ANSWER);
-        }
-        let mut command = Command::new(&words[0]);
-        command.args(&words[1..]);
-        finish(command, MOST, ANSWER).map_err(|_| "Zellij took too long to answer.".into())
-    })
-    .await
+/// The connection of a server, or nothing for this computer.
+fn server(shares: &Shares, machine: Option<&str>) -> Result<Option<Arc<Connection>>, String> {
+    machine.map(|machine| shares.find(machine)).transpose()
+}
+
+fn run(server: Option<&Connection>, words: &[String]) -> Result<Output, String> {
+    if let Some(server) = server {
+        let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
+        return server.run(&line.join(" "), MOST, ANSWER);
+    }
+    let mut command = Command::new(&words[0]);
+    command.args(&words[1..]);
+    finish(command, MOST, ANSWER).map_err(|_| "Zellij took too long to answer.".into())
 }
 
 /// Null when Zellij isn't there.
 #[tauri::command]
 pub async fn zellij_state(shares: State<'_, Shares>, machine: Option<String>) -> Result<Option<ZellijState>, String> {
-    let program = "zellij";
-    let done = run(&shares, machine.as_deref(), words(program, "list", "", "")).await?;
-    read_list(program, &done.out)
+    let server = server(&shares, machine.as_deref())?;
+    blocking(move || {
+        let program = match &server {
+            Some(server) => server.find(&ZELLIJ)?,
+            None => find_here(&ZELLIJ),
+        };
+        let Some(program) = program else { return Ok(None) };
+        let done = run(server.as_deref(), &words(&program, "list", "", ""))?;
+        read_list(&program, &done.out)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -244,7 +262,8 @@ pub async fn zellij_act(
     action: ZellijAction,
 ) -> Result<ZellijOutcome, String> {
     let words = act(&program, &name, &action)?;
-    read_outcome(&run(&shares, machine.as_deref(), words).await?.out)
+    let server = server(&shares, machine.as_deref())?;
+    blocking(move || read_outcome(&run(server.as_deref(), &words)?.out)).await
 }
 
 fn act(program: &str, name: &str, action: &ZellijAction) -> Result<Vec<String>, String> {
@@ -444,6 +463,14 @@ exit 2
         };
         assert!(!attach("test-c", false) && attach("test-cc", false) && attach("test-dd", false));
         assert!(attach("test-c", true) && !attach("test-cc", true) && !attach("test-dd", true));
+    }
+
+    #[test]
+    fn an_attach_without_zellij_says_so_by_its_code_alone() {
+        let fake = Fake::new("");
+        fs::remove_file(fake.path("zellij")).unwrap();
+        let done = fake.run(&ZellijAttach { program: fake.program(), name: "test-one".into(), create: true }.words().unwrap());
+        assert!(!done.ok && done.out.is_empty());
     }
 
     #[test]
