@@ -1,7 +1,5 @@
 import type { Result } from "@/control/result"
 
-export type AiDraft = { address: string | null; key: string }
-
 type Save = {
   address(url: string): Promise<Result>
   key(key: string): Promise<Result>
