@@ -1,13 +1,14 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
+import type { Control } from "@/control/control"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTab, type Findable, filterItems } from "./filter"
+import { describeTab, type Findable, filterItems, paneSought, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -18,7 +19,7 @@ type Item = Findable & {
   keys?: string
   /** What the keys do with it, shown while it is the current one. */
   hint?: string
-  run(split: boolean): void
+  run(split: boolean, query: string): void
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
@@ -66,9 +67,11 @@ export function Switcher() {
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
-        run: () => {
+        run: (_, query) => {
+          const pane = paneSought(label, inside.map((pane) => ({ id: pane.id, title: paneTitle(pane, settings) })), tab.activePane, query)
           control.showTerminal()
-          control.focusTab(tab.id)
+          if (pane) control.focusPane(pane)
+          else control.focusTab(tab.id)
         },
       })
     }
@@ -89,6 +92,13 @@ export function Switcher() {
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
 
+/** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
+function leaveFor(control: Control, id: ActionId) {
+  if (id === "openSettings" || id === "openSwitcher") return
+  if ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id)) control.closeSearch()
+  else control.showTerminal()
+}
+
 /** What other apps call these. */
 const ALSO: Partial<Record<ActionId, string>> = {
   splitRight: "vertical side by side",
@@ -107,6 +117,10 @@ const ALSO: Partial<Record<ActionId, string>> = {
   resetZoom: "normal font size",
 }
 
+/** The commands last chosen here, the newest first. They last until the app closes. */
+let lastUsed: string[] = []
+const LAST_USED = 3
+
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
@@ -122,7 +136,7 @@ export function Commands() {
           terms: ALSO[id],
           keys: keysOf(id, settings)[0],
           run: () => {
-            control.showTerminal()
+            leaveFor(control, id)
             runAction(control, id)
           },
         }
@@ -134,18 +148,40 @@ export function Commands() {
         detail: inUse ? "In use" : undefined,
         terms: "use switch theme colors colours",
         run: () => {
-          control.showTerminal()
+          control.closeSearch()
           void control.chooseTheme(id).then((result) => control.report(result))
         },
       })),
     ],
     [control, settings, defaultTheme],
   )
-  return <Palette label="Commands" placeholder="Search commands" items={items} />
+  const [first] = useState(lastUsed)
+  const list = useMemo(
+    () =>
+      withLastUsed(items, first).map((item): Item => ({
+        ...item,
+        run: (split, query) => {
+          lastUsed = [item.id, ...lastUsed.filter((id) => id !== item.id)].slice(0, LAST_USED)
+          item.run(split, query)
+        },
+      })),
+    [items, first],
+  )
+  return <Palette label="Commands" placeholder="Search commands" items={list} />
 }
 
 type Selected = { id?: string; index: number; byPointer: boolean }
 const FIRST: Selected = { index: 0, byPointer: false }
+
+type Origin = { focus: Element | null; tab: string | null }
+let origin: Origin = { focus: null, tab: null }
+
+/** What had the keyboard before, and in which tab. Between the search and the commands it stays the same. */
+function findOrigin(tab: string | null): Origin {
+  const focus = document.activeElement
+  if (!focus?.closest("[data-palette]")) origin = { focus, tab }
+  return origin
+}
 
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
@@ -156,8 +192,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const list = useRef<HTMLDivElement>(null)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  /** What had the keyboard before, and in which tab. */
-  const [before] = useState(() => ({ focus: document.activeElement, tab: control.store.getState().activeTab }))
+  const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
   const shown = useMemo(() => filterItems(items, query), [items, query])
   const known = shown.findIndex((item) => item.id === selected.id)
@@ -170,7 +205,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       queueMicrotask(() => {
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
-        if (chosen.current || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
+        if ((chosen.current && view.type !== "settings") || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
         // What opened in the meantime, such as find, keeps it.
         const now = document.activeElement
         if (now && now !== document.body && !now.closest(".terminal-host")) return
@@ -181,13 +216,20 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const run = (item: Item | undefined, split: boolean) => {
     if (!item) return
     chosen.current = true
-    item.run(split)
+    item.run(split, query)
   }
+
+  // A text that is cut in its row stands in full below the list, where it moves no row.
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const texts = list.current?.querySelectorAll("[aria-selected=true] > .truncate") ?? []
+    setCut([...texts].some((text) => text.scrollWidth > text.clientWidth))
+  }, [shown, current])
 
   // Only after a key: a title that changes or a pointer over the list must not scroll it.
   useEffect(() => {
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
-  }, [selected])
+  }, [selected, cut])
 
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
@@ -216,6 +258,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Popup
+          data-palette
           aria-label={label}
           initialFocus={input}
           finalFocus={false}
@@ -271,19 +314,31 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span dir="auto" className={cn("truncate text-left", item.detail ? "max-w-[65%] min-w-[38%] shrink-0" : "min-w-0 flex-1")} title={item.label}>
+                  <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
                     {item.label}
                   </span>
-                  {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
+                  {item.detail && (
+                    <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
                       {item.detail}
-                    </span>}
+                    </span>
+                  )}
                   {item.keys && <Kbd keys={item.keys} />}
                 </div>
               </div>
             ))}
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
-          {shown[current]?.hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{shown[current].hint}</p>}
+          {shown[current] && (cut || shown[current].hint) && (
+            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
+              {cut && (
+                <p dir="auto" className="text-left wrap-anywhere text-foreground">
+                  {shown[current].label}
+                </p>
+              )}
+              {cut && shown[current].detail && <p className="font-mono wrap-anywhere">{shown[current].detail}</p>}
+              {shown[current].hint && <p>{shown[current].hint}</p>}
+            </div>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
