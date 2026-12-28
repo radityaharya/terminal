@@ -285,6 +285,12 @@ impl Session {
         Some(name.unwrap_or_default().trim().to_string())
     }
 
+    /// The name of whatever reads the keys, which may be the program the pane was opened with.
+    pub fn name_in_front(&self) -> Option<String> {
+        let group = tcgetpgrp(&*self.master).ok()?;
+        Some(std::fs::read_to_string(format!("/proc/{group}/comm")).ok()?.trim().to_string())
+    }
+
     fn in_front(&self) -> Option<Pid> {
         tcgetpgrp(&*self.master).ok().filter(|group| *group != self.pid)
     }

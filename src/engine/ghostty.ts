@@ -1,7 +1,9 @@
 import { FitAddon, Ghostty, type ITheme, SearchAddon, Terminal } from "ghostty-web"
 import type { PaneSize, Stamp, Theme } from "@/ipc/bindings"
 import type { Backend, SessionMessage } from "@/ipc/backend"
-import { currentMatch, DEFAULT_THEME, mix } from "@/theme/theme"
+import { currentMatch, matchColor } from "@/theme/theme"
+import { singleClick } from "./click"
+import { fileLinks } from "./fileLinks"
 import { InputQueue } from "./input"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
@@ -29,13 +31,6 @@ function ghosttyModule() {
     .then((response) => response.arrayBuffer())
     .then((bytes) => WebAssembly.compile(bytes))
   return compiled
-}
-
-/** A match that isn't the current one: the system's first heat step, or the same idea in a theme's own colours. */
-function matchColor(theme: Theme, dark: boolean) {
-  if (theme.id === DEFAULT_THEME) return dark ? "#555e37" : "#b5bda0"
-  const { interface: colors, terminal } = dark ? theme.dark : theme.light
-  return mix(terminal.background, colors.brandText, 0.37)
 }
 
 export function terminalColors(theme: Theme, dark: boolean): ITheme {
@@ -122,6 +117,8 @@ class GhosttyPane implements PaneEngine {
   /** How often the program copied something. */
   private copies = 0
   private toldOfShift = false
+  private cancelOpen?: () => void
+  private clickTime?: Promise<number>
 
   constructor(
     private readonly pane: string,
@@ -162,6 +159,7 @@ class GhosttyPane implements PaneEngine {
     terminal.loadAddon(this.fit)
     terminal.loadAddon(this.search)
     terminal.open(this.host)
+    terminal.registerLinkProvider(fileLinks(terminal, this.hooks.files, this.openFile))
     this.write(HIDE_CURSOR)
     terminal.onData((data) => this.receiveInput(data))
     terminal.onBinary((data) => this.input.add(Uint8Array.from(data, (char) => char.charCodeAt(0))))
@@ -204,6 +202,21 @@ class GhosttyPane implements PaneEngine {
     event.target?.dispatchEvent(
       new MouseEvent(event.type, { bubbles: true, cancelable: true, composed: true, view: window, button, buttons, clientX, clientY, ctrlKey, altKey, metaKey }),
     )
+  }
+
+  private readonly openFile = (path: string, line: number, column: number, event: MouseEvent) => {
+    const open = () => !this.disposed && this.hooks.openFile(path, line, column)
+    if (event.ctrlKey || event.metaKey) return open()
+    // Shift and Alt are for selecting.
+    if (event.shiftKey || event.altKey) return
+    this.cancelOpen?.()
+    if (event.detail > 1) return
+    this.cancelOpen = singleClick(window, this.doubleClickTime(), open)
+  }
+
+  private doubleClickTime() {
+    this.clickTime ??= this.backend.doubleClickTime().catch(() => 400)
+    return this.clickTime
   }
 
   private watchDrag(start: MouseEvent) {
@@ -441,6 +454,7 @@ class GhosttyPane implements PaneEngine {
 
   dispose() {
     this.disposed = true
+    this.cancelOpen?.()
     this.detach()
     if (this.running) this.backend.closeSession(this.pane).catch(() => {})
     this.terminal?.dispose()

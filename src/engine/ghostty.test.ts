@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test"
 import type { Backend, SessionMessage } from "@/ipc/backend"
 import { madeTheme } from "@/theme/made"
 import { Ghostty } from "../../vendor/ghostty-web/lib/ghostty"
+import { builtInLink } from "../../vendor/ghostty-web/lib/providers/link-activation"
+import { logicalLines } from "../../vendor/ghostty-web/lib/providers/line-map"
 import type { Look, PaneHooks } from "./types"
 
 const { document: realDocument, fetch: realFetch, ResizeObserver: realObserver } = globalThis
@@ -33,8 +35,9 @@ beforeAll(async () => {
     onBell = nothing
     onClipboardWrite = nothing
     onSelectionCommit = nothing
+    registerLinkProvider = nothing
   }
-  mock.module("ghostty-web", () => ({ Ghostty, Terminal, FitAddon: class {}, SearchAddon: class { onDidChangeResults = nothing } }))
+  mock.module("ghostty-web", () => ({ builtInLink, logicalLines, Ghostty, Terminal, FitAddon: class {}, SearchAddon: class { onDidChangeResults = nothing } }))
 })
 afterAll(() => {
   mock.restore()

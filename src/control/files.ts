@@ -1,3 +1,4 @@
+import type { FindResult } from "@/engine/types"
 import type { SavedFile, SavedFiles } from "@/ipc/bindings"
 
 /** A file that is open in a pane. */
@@ -13,7 +14,12 @@ export type Files = { open: FileRef[]; active: number }
 /** What a file pane has on screen. */
 export type FileView = {
   focus(): void
-  find?(): void
+  /** Reads the file again, as it was opened again. */
+  reload(): void
+  selection(): string
+  find(query: string, direction: "next" | "previous"): FindResult
+  findCount(): FindResult
+  endFind(): void
 }
 
 export const frontFile = (files: Files | null): FileRef | undefined => files?.open[files.active]
