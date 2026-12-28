@@ -1,12 +1,16 @@
 //! What a Docker swarm has, as its managers tell it. A service's settings often hold passwords, so
 //! only the fields that are shown ever leave this file.
 
-use serde::Serialize;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 use ts_rs::TS;
 
-use super::{Place, checked, items, list, place, text, together};
+use super::{ACT_TIMEOUT, BATCH_TIME, Batch, DockerEvent, Log, Place, checked, items, list, place, send_with, text, together};
 use crate::share::Shares;
 
 const STACK: &str = "com.docker.stack.namespace";
@@ -45,6 +49,30 @@ pub struct SwarmService {
     ports: Vec<String>,
     /// How the last update or rollback stands, such as updating or rollback_completed.
     update: Option<String>,
+    /// How many tasks an update replaces at a time. None stands for all of them.
+    #[ts(type = "number")]
+    parallel: u64,
+    /// What it would go back to, if Docker kept it.
+    previous: Option<Previous>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct Previous {
+    image: String,
+    #[ts(type = "number | null")]
+    wanted: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ServiceChange {
+    Scale { replicas: u32 },
+    /// Its tasks are replaced, with the same settings.
+    Update,
+    Rollback,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -159,12 +187,15 @@ fn service(item: &Value, tasks: &[SwarmTask]) -> SwarmService {
         .collect();
     ports.sort();
     ports.dedup();
-    let image = text(&spec["TaskTemplate"]["ContainerSpec"]["Image"]);
+    // The digest that Docker pins it to says nothing to a person.
+    let image = |spec: &Value| text(&spec["TaskTemplate"]["ContainerSpec"]["Image"]).split('@').next().unwrap_or_default().to_owned();
+    let previous = &item["PreviousSpec"];
     SwarmService {
         name: text(&spec["Name"]),
         stack: filled(&spec["Labels"][STACK]),
-        // The digest that Docker pins it to says nothing to a person.
-        image: image.split('@').next().unwrap_or_default().to_owned(),
+        image: image(spec),
+        parallel: spec["UpdateConfig"]["Parallelism"].as_u64().unwrap_or(1),
+        previous: previous.is_object().then(|| Previous { image: image(previous), wanted: previous["Mode"]["Replicated"]["Replicas"].as_u64() }),
         mode: mode.into(),
         wanted,
         running,
@@ -204,6 +235,133 @@ pub async fn docker_tasks(shares: State<'_, Shares>, machine: Option<String>, se
     let path = format!("/tasks?filters=%7B%22service%22%3A%5B%22{}%22%5D%7D", checked(&service)?);
     let tasks = list(&place(&shares, machine.as_deref()).await?, &path).await?;
     Ok(items(&tasks).map(task).collect())
+}
+
+/// The settings to send back for a change. All but what changes goes back as it came.
+fn changed(mut spec: Value, change: ServiceChange) -> Result<Value, String> {
+    match change {
+        ServiceChange::Scale { replicas } => {
+            let replicated = spec["Mode"]["Replicated"].as_object_mut().ok_or("This service has no number of replicas to change.")?;
+            replicated.insert("Replicas".into(), replicas.into());
+        }
+        ServiceChange::Update => {
+            let template = spec["TaskTemplate"].as_object_mut().ok_or("Docker sent something the app can’t read.")?;
+            let force = template.get("ForceUpdate").and_then(Value::as_u64).unwrap_or(0);
+            template.insert("ForceUpdate".into(), (force + 1).into());
+        }
+        // Docker takes the earlier settings itself.
+        ServiceChange::Rollback => {}
+    }
+    Ok(spec)
+}
+
+#[tauri::command]
+pub async fn docker_service(shares: State<'_, Shares>, machine: Option<String>, service: String, change: ServiceChange) -> Result<(), String> {
+    let place = place(&shares, machine.as_deref()).await?;
+    let id = checked(&service)?;
+    let mut found = list(&place, &format!("/services/{id}")).await?;
+    let version = found["Version"]["Index"].as_u64().ok_or("Docker sent something the app can’t read.")?;
+    let name = text(&found["Spec"]["Name"]);
+    let spec = changed(found["Spec"].take(), change)?;
+    let back = if matches!(change, ServiceChange::Rollback) { "&rollback=previous" } else { "" };
+    let path = format!("/services/{id}/update?version={version}{back}");
+    send_with(&place, Method::POST, &path, Some(&spec), Some(ACT_TIMEOUT)).await.map(drop).map_err(|error| {
+        if error.contains("out of sequence") { format!("{name} was just changed elsewhere, so nothing was done. Look, then try again.") } else { error }
+    })
+}
+
+/// How long the first lines of a service's log are gathered, to put them in order of time.
+const QUIET: Duration = Duration::from_millis(300);
+const GATHER: Duration = Duration::from_secs(3);
+
+/// The time, the task and the text of a line, which Docker sends as `time name=value,… text`.
+fn parts(line: &[u8]) -> Option<(&[u8], &str, &[u8])> {
+    let mut parts = line.splitn(3, |&byte| byte == b' ');
+    let (time, about) = (parts.next()?, std::str::from_utf8(parts.next()?).ok()?);
+    let task = about.split(',').find_map(|one| one.strip_prefix("com.docker.swarm.task.id="))?;
+    Some((time, task, parts.next().unwrap_or_default()))
+}
+
+/// What stands before a task's lines, such as `api.3`, or the node where it runs on every one.
+async fn label(place: &Place, service: &str, task: &Value) -> String {
+    if let Some(slot) = task["Slot"].as_u64().filter(|slot| *slot > 0) {
+        return format!("{service}.{slot}");
+    }
+    let node = match checked(task["NodeID"].as_str().unwrap_or_default()) {
+        Ok(id) => list(place, &format!("/nodes/{id}")).await.ok().and_then(|node| filled(&node["Description"]["Hostname"])),
+        Err(_) => None,
+    };
+    format!("{service}.{}", node.unwrap_or_else(|| text(&task["ID"])))
+}
+
+/// The line with its task's name before it.
+async fn named(place: &Place, service: &str, labels: &mut HashMap<String, String>, line: Vec<u8>) -> Vec<u8> {
+    let Some((_, task, said)) = parts(&line) else { return line };
+    if !labels.contains_key(task) {
+        let found = match checked(task) {
+            Ok(id) => list(place, &format!("/tasks/{id}")).await.unwrap_or_default(),
+            Err(_) => Value::Null,
+        };
+        labels.insert(task.to_owned(), label(place, service, &found).await);
+    }
+    [labels[task].as_bytes(), b"  ", said].concat()
+}
+
+/// All tasks' lines from one stream, which takes in those that start later.
+pub(super) async fn follow_logs(place: &Place, service: &str, tail: u32, send: &impl Fn(DockerEvent) -> bool) -> Result<(), String> {
+    let id = checked(service)?;
+    let found = list(place, &format!("/services/{id}")).await?;
+    let name = text(&found["Spec"]["Name"]);
+    let framed = found["Spec"]["TaskTemplate"]["ContainerSpec"]["TTY"] != true;
+    let path = format!("/services/{id}/logs?follow=1&stdout=1&stderr=1&timestamps=1&details=1&tail={tail}");
+    let mut log = Log::request(place, &path, framed).await?;
+    let mut labels = HashMap::new();
+
+    let started = Instant::now();
+    let mut first: Vec<Vec<u8>> = Vec::new();
+    let mut over = false;
+    while !over && started.elapsed() < GATHER {
+        let wait = if first.is_empty() { GATHER } else { QUIET };
+        match tokio::time::timeout(wait, log.next()).await {
+            Ok(next) => match next? {
+                Some(lines) => first.extend(lines),
+                None => over = true,
+            },
+            Err(_) => break,
+        }
+    }
+    // Docker sends each task's earlier lines in a block of its own.
+    first.sort_by(|a, b| parts(a).map(|part| part.0).cmp(&parts(b).map(|part| part.0)));
+
+    let mut batch = Batch::default();
+    let mut waiting = first;
+    let mut due = Instant::now();
+    loop {
+        if batch.lines.is_empty() && !waiting.is_empty() {
+            due = Instant::now() + BATCH_TIME;
+        }
+        let mut lines = Vec::with_capacity(waiting.len());
+        for line in waiting.drain(..) {
+            lines.push(named(place, &name, &mut labels, line).await);
+        }
+        batch.add(lines);
+        if !batch.lines.is_empty() && (over || Instant::now() >= due) && !send(batch.take()) {
+            return Ok(());
+        }
+        if over {
+            return Ok(());
+        }
+        let next = if batch.lines.is_empty() {
+            log.next().await?
+        } else {
+            match tokio::time::timeout_at(due.into(), log.next()).await {
+                Ok(next) => next?,
+                Err(_) => Some(Vec::new()),
+            }
+        };
+        over = next.is_none();
+        waiting = next.unwrap_or_default();
+    }
 }
 
 #[cfg(test)]
@@ -258,6 +416,26 @@ mod tests {
         let found = service(&global, &[]);
         assert_eq!((found.mode.as_str(), found.wanted, found.running), ("global", 4, 3));
         assert_eq!(service(&json!({ "Spec": { "Mode": { "ReplicatedJob": {} } } }), &[]).mode, "job");
+    }
+
+    #[test]
+    fn reads_whose_line_it_is() {
+        let line = b"2026-01-02T12:00:00.000000000Z com.docker.swarm.node.id=n1,com.docker.swarm.service.id=s1,com.docker.swarm.task.id=t1 GET /a  b";
+        assert_eq!(parts(line), Some((&b"2026-01-02T12:00:00.000000000Z"[..], "t1", &b"GET /a  b"[..])));
+        assert_eq!(parts(b"something else"), None);
+    }
+
+    #[test]
+    fn changes_one_thing_and_sends_the_rest_back() {
+        let spec = json!({ "Name": "api", "Mode": { "Replicated": { "Replicas": 3 } }, "TaskTemplate": { "ContainerSpec": { "Env": ["PASSWORD=x"] }, "ForceUpdate": 4 } });
+        let mut scaled = spec.clone();
+        scaled["Mode"]["Replicated"]["Replicas"] = 1.into();
+        assert_eq!(changed(spec.clone(), ServiceChange::Scale { replicas: 1 }), Ok(scaled));
+        let mut forced = spec.clone();
+        forced["TaskTemplate"]["ForceUpdate"] = 5.into();
+        assert_eq!(changed(spec.clone(), ServiceChange::Update), Ok(forced));
+        assert_eq!(changed(spec.clone(), ServiceChange::Rollback), Ok(spec));
+        assert!(changed(json!({ "Mode": { "Global": {} } }), ServiceChange::Scale { replicas: 1 }).is_err());
     }
 
     #[test]

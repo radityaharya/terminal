@@ -587,6 +587,8 @@ fn main() {
             docker::docker_state,
             docker::swarm::docker_swarm,
             docker::swarm::docker_tasks,
+            docker::swarm::docker_service,
+            docker::follow_service,
             docker::docker_act,
             docker::docker_logs,
             docker::docker_usage,

@@ -1,6 +1,6 @@
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
-import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, SwarmTask, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
+import type { ContainerUsage, Current, Direction, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, ImportSummary, Model, Process, Profile, SavedPane, SavedTab, SavedTabs, SessionEvent, Settings, Stamp, SyncStatus, SystemSample, Theme } from "@/ipc/bindings"
 import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/theme/theme"
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
@@ -1461,27 +1461,42 @@ export class Control {
     return this.attempt(() => this.backend.dockerTasks(machine.id, service))
   }
 
+  /** Changes a service of a swarm. Where something stops, `question` is asked first. */
+  async dockerService(machine: Machine, service: string, change: ServiceChange, question?: Omit<Question, "answer">): Promise<Result> {
+    if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
+    const key = busyKey(machine.id, service)
+    if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: [...dockerBusy, key] }))
+    const result = await this.attempt(() => this.backend.dockerService(machine.id, service, change))
+    this.store.setState(({ dockerBusy }) => ({ dockerBusy: dockerBusy.filter((other) => other !== key) }))
+    return result
+  }
+
+  followService(machine: Machine, service: string, tail: number, receive: (event: DockerEvent) => void): () => void {
+    return this.follow((id, pass) => this.backend.followService(id, machine.id, service, tail, pass), receive)
+  }
+
   dockerLogs(machine: Machine, container: string, lines: number): Promise<Result<string[]>> {
     return this.attempt(() => this.backend.dockerLogs(machine.id, container, lines))
   }
 
   /** Calls back whenever something changed, until the returned function is called. */
   followDocker(machine: Machine, receive: (event: DockerEvent) => void): () => void {
-    return this.follow(machine, null, 0, receive)
+    return this.follow((id, pass) => this.backend.followDocker(id, machine.id, null, 0, pass), receive)
   }
 
   /** The last lines of a container's log, then each new one, until the returned function is called. */
   followContainer(machine: Machine, container: string, tail: number, receive: (event: DockerEvent) => void): () => void {
-    return this.follow(machine, container, tail, receive)
+    return this.follow((id, pass) => this.backend.followDocker(id, machine.id, container, tail, pass), receive)
   }
 
-  private follow(machine: Machine, container: string | null, tail: number, receive: (event: DockerEvent) => void): () => void {
+  private follow(start: (id: string, pass: (event: DockerEvent) => void) => Promise<void>, receive: (event: DockerEvent) => void): () => void {
     const id = this.nextId("docker")
     let on = true
     const pass = (event: DockerEvent) => {
       if (on) receive(event)
     }
-    this.backend.followDocker(id, machine.id, container, tail, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
+    start(id, pass).catch((error) => pass({ type: "ended", error: messageOf(error) }))
     return () => {
       on = false
       this.backend.unfollowDocker(id).catch(() => {})
