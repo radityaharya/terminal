@@ -333,6 +333,20 @@ test("events tell when commands run and how they ended", async () => {
   ])
 })
 
+test("a shell that was typed in closes with its tab, however soon", async () => {
+  const { control, fake } = await open()
+  const ended = async (typed: boolean) => {
+    const { pane } = value(control.openTab())
+    await control.sendText(pane, "")
+    if (typed) fake.panes.get(pane)?.hooks.typed("exit\r")
+    fake.panes.get(pane)?.hooks.session({ type: "exited", code: 1, signal: null })
+    await settled()
+    return !control.listTabs().some((tab) => tab.panes[0].id === pane)
+  }
+  expect(await ended(true)).toBe(true)
+  expect(await ended(false)).toBe(false)
+})
+
 test("a finished login closes, a lost one stays with its reason", async () => {
   const { control, fake } = await open()
   const login = async () => {
@@ -597,6 +611,6 @@ test("only the user's own Enter fills in a saved sudo password", async () => {
   value(await control.saveSudoPassword(pane, 6, ""))
   expect(store.getState().panes[pane].sudo?.saved).toBe(false)
   expect(fake.filled).toEqual([4, 5])
-  hooks.session({ type: "exited", code: 1, signal: null })
+  hooks.session({ type: "exited", code: null, signal: 9 })
   expect(store.getState().panes[pane].sudo).toBeNull()
 })

@@ -38,7 +38,7 @@ const SAVE_DELAY = 400
 const MIN_FONT = 6
 const MAX_FONT = 48
 const RESIZE_STEP = 0.05
-/** A local program that fails sooner than this never really started. */
+/** A local program that fails sooner than this, before anything was typed, never really started. */
 const QUICK_EXIT = 1000
 /** Enter, Ctrl+C, Ctrl+D and Ctrl+U leave an empty line behind. */
 const ENDS_LINE = /[\r\x03\x04\x15]$/
@@ -659,6 +659,7 @@ export class Control {
   }
 
   private noteTyping(pane: string, text: string) {
+    this.startedAt.delete(pane)
     this.dismissFailure(pane)
     if (this.store.getState().panes[pane]?.sudo) this.patchPane(pane, { sudo: null })
     if (ENDS_LINE.test(text)) this.unfinished.delete(pane)
