@@ -29,8 +29,10 @@ type Props = {
   onPlace: (place: PdfPlace) => void
 }
 
-/** Where each file was left. */
-const places = new Map<string, { scale: string; top: number; left: number }>()
+/** Where each file was left: how far down which page, which holds at any width. */
+const places = new Map<string, { scale: string; page: number; down: number; left: number }>()
+
+const pageOf = (pages: HTMLElement, page: number) => pages.children[page - 1] as HTMLElement | undefined
 
 const NOTHING: FindResult = { index: -1, count: 0 }
 
@@ -124,7 +126,8 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     events.on("pagesinit", () => {
       const place = places.get(file.id)
       viewer.currentScaleValue = place?.scale ?? "page-width"
-      if (place) box.scrollTo(place.left, place.top)
+      const page = place && pageOf(pages.current!, place.page)
+      if (page) box.scrollTo(place.left, page.offsetTop + place.down * page.offsetHeight)
       setState("shown")
       tell()
     })
@@ -179,7 +182,8 @@ export default function Pdf({ ref, pane, file, version, onPlace }: Props) {
     )
 
     return () => {
-      if (open.current) places.set(file.id, { scale: viewer.currentScaleValue, top: box.scrollTop, left: box.scrollLeft })
+      const page = pageOf(pages.current!, viewer.currentPageNumber)
+      if (open.current && page) places.set(file.id, { scale: viewer.currentScaleValue, page: viewer.currentPageNumber, down: (box.scrollTop - page.offsetTop) / page.offsetHeight, left: box.scrollLeft })
       open.current = null
       found.current = NOTHING
       query.current = ""
