@@ -489,6 +489,9 @@ export class Control {
 
   /** Whether no file has unsaved changes, or the user saves them or lets them go. */
   private async mayLose(panes: string[], which: (file: string) => boolean = () => true): Promise<boolean> {
+    // Until a save has landed, what will be on disk isn't what the file counts as unsaved against.
+    const running = () => panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.flatMap((file) => (which(file.id) ? (this.fileSaves.get(file.id) ?? []) : [])) ?? [])
+    for (let saves = running(); saves.length > 0; saves = running()) await Promise.all(saves)
     const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && which(file.id)) ?? [])
     if (unsaved.length === 0) return true
     const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
@@ -502,8 +505,8 @@ export class Control {
     })
     if (answer !== true) return answer === "other"
     for (const { id } of unsaved) if (!(await this.saveFile(id)).ok) return false
-    // More may have been typed while it was written.
-    return unsaved.every(({ id }) => !this.fileRef(id)?.unsaved)
+    // More may have been typed while it was written, in these files or in others: that is asked about too.
+    return this.mayLose(panes, which)
   }
 
   /* Files */
@@ -760,7 +763,8 @@ export class Control {
   private compare(file: string, held: Held, read: FileRead) {
     if (read.type === "text" && read.version === held.version) return this.patchFile(file, { stale: undefined })
     if (held.draft.changed()) return this.patchFile(file, { stale: read.type === "missing" ? "gone" : "changed" })
-    if (read.type !== "text") return void this.drafts.delete(file)
+    // Kept, as an editor may be showing it: it takes the text once there is one again.
+    if (read.type !== "text") return this.patchFile(file, { stale: undefined })
     this.take(file, held, read)
   }
 
@@ -802,8 +806,10 @@ export class Control {
     const ref = this.fileRef(file)
     const held = this.drafts.get(file)
     if (!ref || !held) return failed("notFound", "There is no such file.")
+    const given = held.draft.text()
     const read = await this.readFrom(ref, false)
     if (!read.ok) return read
+    if (held.draft.text() !== given) return this.couldNot(`Nothing was loaded, as you typed in ${fileName(ref.path)} while it was read.`)
     if (read.value.type !== "text" || read.value.cut) return this.couldNot(`Couldn’t load ${fileName(ref.path)}. It can’t be edited as it is now.`)
     if (seen !== undefined && read.value.version !== seen) return failed("refused", "It changed again.")
     this.texts.set(file, read)
