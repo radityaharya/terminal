@@ -36,13 +36,14 @@ export function KeyHint({ action }: { action: ActionId }) {
 const tabNumber = (action: ActionId) => Number(/^tab(\d+)$/.exec(action)?.[1] ?? 0)
 
 /** Actions whose hint already shows on a button. */
-function hasButton(action: ActionId, { settings, tabs, asks }: Pick<AppState, "settings" | "tabs"> & { asks: boolean }): boolean {
+function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppState, "settings" | "tabs" | "tool"> & { asks: boolean }): boolean {
   const number = tabNumber(action)
   if (action === "toggleAi" || action === "toggleDocker" || action === "toggleMonitor") return true
   if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true
-  if (left && !settings.sidebar) return false
+  // In a small window the sidebar gives way to an open tool.
+  if (left && (!settings.sidebar || (tool && matchMedia("(width < 1000px)").matches))) return false
   if (number > 0) return number <= tabs.length
   return action === "newTab" || action === "openSwitcher" || action === "openSettings"
 }
@@ -57,7 +58,7 @@ export function KeyHintBar() {
   const next = useNextKeys()
   if (!pressed || !next) return null
   const useful = (action: ActionId) => (action !== "toggleSidebar" || settings.tabLayout === "left") && (action !== "toggleToolSize" || tool !== null)
-  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs, asks }))
+  const rest = [...next].filter(([action]) => useful(action) && tabNumber(action) <= tabs.length && !hasButton(action, { settings, tabs, tool, asks }))
   return (
     <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">
       <div data-hint-bar className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">
