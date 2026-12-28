@@ -136,6 +136,12 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_marks_that_fish_sends_by_itself() {
+        let marks = Scanner::default().scan(b"\x1b]133;C;cmdline_url=cat%20a\x1b\\out\x1b]133;D;1\x1b\\");
+        assert_eq!(marks, [Mark::CommandStarted, Mark::CommandFinished(Some(1))]);
+    }
+
+    #[test]
     fn reads_what_the_line_at_the_prompt_holds() {
         let marks = Scanner::default().scan(b"\x1b]7777;line;selected\x07x\x1b]7777;line;none\x07\x1b]7777;line;odd\x07");
         assert_eq!(marks, [Mark::Line(Line::Selected), Mark::Line(Line::None)]);
