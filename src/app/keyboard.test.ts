@@ -29,7 +29,7 @@ function press(view: View, code: string, key: string, target?: object, repeat = 
       calls.push("showTerminal")
       store.setState({ view: { type: "terminal" } })
     },
-    closeSearch: note("closeSearch"), openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
+    closeSearch: note("closeSearch"), focusLastTab: note("focusLastTab"), openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
   } as unknown as Control
   const stop = listenForShortcuts(control)
   const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false, repeat })
@@ -73,6 +73,7 @@ test("held keys open and close things once, but go on moving", () => {
   expect(held("KeyT", "T")).toEqual([])
   expect(held("KeyW", "W")).toEqual([])
   expect(held("KeyE", "E")).toEqual([])
+  expect(held("KeyL", "L")).toEqual([])
   expect(held("ArrowRight", "ArrowRight")).toEqual(["cycleTab"])
   expect(held("Equal", "=")).toEqual(["zoom"])
 })
