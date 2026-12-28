@@ -152,6 +152,7 @@ class GhosttyPane implements PaneEngine {
       copyOnSelect: false,
       linkActivation: "click",
       onLinkActivate: (url) => this.hooks.link(url),
+      localAddresses: () => this.hooks.onServer(),
     })
     this.terminal = terminal
     terminal.loadAddon(this.fit)

@@ -653,3 +653,52 @@ test("only the user's own Enter fills in a saved sudo password", async () => {
   hooks.session({ type: "exited", code: null, signal: 9 })
   expect(store.getState().panes[pane].sudo).toBeNull()
 })
+
+test("a server's own address opens that server's port, and every other link stays as it is", async () => {
+  const { control, store, fake, backend } = await open()
+  const opened: string[] = []
+  const asked: string[] = []
+  let local = 5173
+  let refusal = ""
+  backend.openLink = async (url) => void opened.push(url)
+  backend.openPort = async (machine, port) => {
+    asked.push(`${machine} ${port}`)
+    if (refusal) throw refusal
+    return local
+  }
+  const click = async (pane: string, url: string) => {
+    store.setState({ notice: null })
+    fake.panes.get(pane)!.hooks.link(url)
+    await settled()
+    return opened.splice(0)
+  }
+  const here = control.focusedPane() ?? ""
+  value(await control.sendText(here, ""))
+  const { pane } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(pane, ""))
+  const { hooks } = fake.panes.get(pane)!
+  const link = "http://localhost:5173/a?b#c"
+  expect(await click(pane, link)).toEqual([link])
+  expect(hooks.onServer()).toBe(false)
+
+  hooks.session({ type: "connected", machine: "server-1" })
+  expect(hooks.onServer()).toBe(true)
+  expect(fake.panes.get(here)!.hooks.onServer()).toBe(false)
+  expect(await click(here, link)).toEqual([link])
+  expect(await click(pane, "https://example.com/")).toEqual(["https://example.com/"])
+  expect(asked).toEqual([])
+
+  expect(await click(pane, link)).toEqual([link])
+  expect(asked).toEqual(["server-1 5173"])
+  expect(store.getState().notice).toBeNull()
+  local = 40123
+  expect(await click(pane, link)).toEqual(["http://localhost:40123/a?b#c"])
+  expect(store.getState().notice?.text).toBe("Port 5173 isn’t available on this computer, so Example’s page opened on port 40123.")
+
+  refusal = "Nothing answers."
+  expect(await click(pane, link)).toEqual([])
+  expect(store.getState().notice).toMatchObject({ text: refusal, tone: "plain" })
+  hooks.session({ type: "connected", machine: null })
+  expect(await click(pane, link)).toEqual([])
+  expect(store.getState().notice?.text).toContain("can’t be shared")
+})

@@ -12,6 +12,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 - Docker panel: containers, images, volumes, logs and shells
 - System monitor: CPU, memory, disk, network and processes
 - Docker and the monitor also work on the server you're connected to
+- Click a `localhost` link on a server to open its page in your own browser
 - AI sidebar for any OpenAI-compatible API
 - Custom themes and shortcuts
 - Encrypted sync between your computers
@@ -71,7 +72,7 @@ You can change them in Settings.
 
 ## Status
 
-Early. It has only been tested on Ubuntu with COSMIC on Wayland, and not yet with a real AI provider. Docker and the monitor only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
+Early. It has only been tested on Ubuntu with COSMIC on Wayland, and not yet with a real AI provider. Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server. Failed-command marks work in zsh, and in shells that send OSC 133.
 
 In full control mode, the AI can run commands without asking.
 
