@@ -50,7 +50,7 @@ const tabNumber = (index: number): Action => ({
 
 /** The keys that open a view close it again. */
 const toggleView = (type: View["type"], open: (control: Control) => void) => (control: Control) =>
-  control.store.getState().view.type === type ? control.showTerminal() : open(control)
+  control.store.getState().view.type !== type ? open(control) : type === "settings" ? control.showTerminal() : control.closeSearch()
 
 const type = (text: string) => pane((control, id) => control.sendText(id, text))
 
@@ -61,6 +61,7 @@ export const ACTIONS = {
   renameTab: { label: "Rename tab", group: "Tabs", keys: ["Ctrl+Shift+R"], run: tab((control, id) => control.startRenaming(id)) },
   nextTab: { label: "Next tab", group: "Tabs", keys: ["Ctrl+Tab", "Ctrl+Shift+Right"], run: (control) => control.cycleTab(1) },
   previousTab: { label: "Previous tab", group: "Tabs", keys: ["Ctrl+Shift+Tab", "Ctrl+Shift+Left"], run: (control) => control.cycleTab(-1) },
+  lastTab: { label: "Go to the last used tab", group: "Tabs", keys: ["Ctrl+Shift+L"], run: (control) => control.focusLastTab() },
   moveTabLeft: { label: "Move tab left", group: "Tabs", keys: ["Ctrl+Shift+PageUp"], run: moveTab(-1) },
   moveTabRight: { label: "Move tab right", group: "Tabs", keys: ["Ctrl+Shift+PageDown"], run: moveTab(1) },
   tab1: tabNumber(0),
@@ -151,6 +152,7 @@ export const TWO_STEP_KEYS: Partial<Record<ActionId, string>> = {
   renameTab: ",",
   nextTab: "N",
   previousTab: "P",
+  lastTab: "L",
   tab1: "1",
   tab2: "2",
   tab3: "3",
@@ -184,17 +186,19 @@ export const KEY_ONLY: ActionId[] = ["copyOrInterrupt", "pasteOrGiveKey"]
 export function isUseful(id: ActionId, { tabs, activeTab, panes, tool, settings }: AppState): boolean {
   if (KEY_ONLY.includes(id) || /^tab\d+$/.test(id)) return false
   const tab = tabs.find((other) => other.id === activeTab)
-  if (["nextTab", "previousTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
+  if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
   if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
   if (id === "toggleToolSize") return tool !== null
   return id !== "toggleSidebar" || settings.tabLayout === "left"
 }
 
+/** Newer than many settings files, so they leave a key alone that is in use there. */
+const NEWER: ActionId[] = ["pasteOrGiveKey", "lastTab"]
+
 export function keysOf(id: ActionId, settings: Settings): string[] {
   const own = settings.shortcuts[id]
-  if (own || id !== "pasteOrGiveKey") return own ?? ACTIONS[id].keys
-  // Newer than many settings files, so it leaves a key alone that is in use there.
+  if (own || !NEWER.includes(id)) return own ?? ACTIONS[id].keys
   const used = Object.values(settings.shortcuts).flat()
   return ACTIONS[id].keys.filter((keys) => !used.some((other) => other === keys || other.startsWith(`${keys} `)))
 }

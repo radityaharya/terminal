@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
-import { ACTION_IDS, ACTIONS, type Action, isUseful, keysOf, runAction } from "@/control/actions"
+import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -89,6 +89,24 @@ export function Switcher() {
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
 
+/** What other apps call these. */
+const ALSO: Partial<Record<ActionId, string>> = {
+  splitRight: "vertical side by side",
+  splitDown: "horizontal below",
+  maximizePane: "zoom",
+  find: "search",
+  clear: "scrollback reset",
+  restartPane: "retry respawn",
+  toggleAi: "assistant chat",
+  toggleMonitor: "processes cpu memory",
+  toggleDocker: "containers",
+  openSettings: "preferences options configuration",
+  editTheme: "colors colours",
+  zoomIn: "bigger larger font size",
+  zoomOut: "smaller font size",
+  resetZoom: "normal font size",
+}
+
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
@@ -101,6 +119,7 @@ export function Commands() {
           id,
           group: action.group,
           label: action.label,
+          terms: ALSO[id],
           keys: keysOf(id, settings)[0],
           run: () => {
             control.showTerminal()
@@ -113,7 +132,7 @@ export function Commands() {
         group: "Themes",
         label: name,
         detail: inUse ? "In use" : undefined,
-        terms: "use switch theme colours",
+        terms: "use switch theme colors colours",
         run: () => {
           control.showTerminal()
           void control.chooseTheme(id).then((result) => control.report(result))
@@ -151,7 +170,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       queueMicrotask(() => {
         const { view, activeTab, question } = control.store.getState()
         const { focus, tab } = before
-        if (chosen.current || field?.isConnected || view.type !== "terminal" || question || activeTab !== tab) return
+        if (chosen.current || field?.isConnected || view.type === "switcher" || view.type === "commands" || question || activeTab !== tab) return
         // What opened in the meantime, such as find, keeps it.
         const now = document.activeElement
         if (now && now !== document.body && !now.closest(".terminal-host")) return
@@ -174,7 +193,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
     // These keys choose among the suggestions of an input method first.
-    if (event.nativeEvent.isComposing) return
+    // The press that ends a word arrives after it, and only its code 229 still tells.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const { key, ctrlKey, shiftKey } = event
     // With something typed, Home and End move in the text as in any field.
     const toEnds = !shiftKey && (ctrlKey || query === "")
@@ -192,7 +212,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   }
 
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && control.showTerminal()}>
+    <Dialog.Root open onOpenChange={(open) => !open && control.closeSearch()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim" />
         <Dialog.Popup
@@ -217,6 +237,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               aria-activedescendant={shown[current] && `${id}-${current}`}
               aria-label={label}
               placeholder={placeholder}
+              dir="auto"
               spellCheck={false}
               value={query}
               onChange={(event) => {
@@ -232,7 +253,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
-                  <div title={item.group} className="truncate px-3 pt-3 pb-1 text-caption text-muted-foreground">
+                  <div dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
                     {item.group}
                   </div>
                 )}
@@ -250,7 +271,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span className={cn("truncate", item.detail ? "max-w-[65%] min-w-[38%] shrink-0" : "min-w-0 flex-1")} title={item.label}>
+                  <span dir="auto" className={cn("truncate text-left", item.detail ? "max-w-[65%] min-w-[38%] shrink-0" : "min-w-0 flex-1")} title={item.label}>
                     {item.label}
                   </span>
                   {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
@@ -260,7 +281,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 </div>
               </div>
             ))}
-            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “{query}”.</p>}
+            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
           {shown[current]?.hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{shown[current].hint}</p>}
         </Dialog.Popup>

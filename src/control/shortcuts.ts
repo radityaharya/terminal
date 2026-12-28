@@ -62,6 +62,7 @@ export type Step =
 /**
  * Follows key presses through shortcuts of any length. A key that is both a
  * shortcut and the start of a longer one waits, and runs when nothing follows.
+ * Any other start waits for as long as it takes to read what may follow.
  */
 export class Sequencer {
   private actions = new Map<string, ActionId>()
@@ -124,10 +125,11 @@ export class Sequencer {
     clearTimeout(this.timer)
     this.pressed = keys
     this.events.waiting(keys)
+    const held = this.actions.get(keys.join(" "))
+    if (!held) return
     this.timer = setTimeout(() => {
-      const held = this.actions.get(keys.join(" "))
       this.cancel()
-      if (held) this.events.timedOut(held)
+      this.events.timedOut(held)
     }, this.timeout)
   }
 }
