@@ -241,7 +241,12 @@ export class Zellij {
 
   /** What a terminal did to a session shows in the list a moment later. */
   changed(key: string) {
-    ;(this.host.later ?? later)(() => void this.look(key), SHOWS)
+    // With the view closed nothing waits for it, as opening the view or search looks anyway.
+    if (this.watchers === 0) return
+    // Kept with the other timers, so that closing the view calls it off.
+    const timer = `changed ${key}`
+    this.stop(timer)
+    this.timers.set(timer, (this.host.later ?? later)(() => void this.look(key), SHOWS))
   }
 
   private session(key: string, name: string): { group: Group; session: ZellijSession } | undefined {
