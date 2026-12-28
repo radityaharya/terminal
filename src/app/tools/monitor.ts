@@ -34,6 +34,20 @@ export function usedOf({ used, total }: { used: number; total: number }): string
 export const percent = (value: number) => `${value > 0 && value < 9.95 ? value.toFixed(1) : Math.round(value)}%`
 export const rate = (bytes: number) => `${sizeOf(bytes)}/s`
 
+/** What the memory holds. What is neither in use nor free is kept from files. */
+export function memoryParts({ memory: { used, total }, memoryFree }: Pick<SystemSample, "memory" | "memoryFree">): { used: number; cache: number; free: number } | null {
+  if (total <= 0) return null
+  const free = Math.min(memoryFree, total - used)
+  return { used, cache: total - used - free, free }
+}
+
+/** In the largest unit that is full. */
+export function upFor(seconds: number): string {
+  const [count, unit] = seconds >= 86_400 ? [seconds / 86_400, "day"] : seconds >= 3600 ? [seconds / 3600, "hour"] : [seconds / 60, "minute"]
+  const whole = Math.floor(count)
+  return `${whole} ${unit}${whole === 1 ? "" : "s"}`
+}
+
 /** The top of a chart's scale: a round number that everything fits below. */
 export function topOf(values: number[], least: number): number {
   const most = Math.max(least, ...values)

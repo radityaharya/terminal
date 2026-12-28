@@ -21,6 +21,11 @@ export type BucketKey = { fingerprint: string, name: string,
  */
 kind: string, encrypted: boolean, };
 
+/**
+ * Bytes per second.
+ */
+export type CardActivity = { name: string, received: number, sent: number, };
+
 export type ChatError = { 
 /**
  * The HTTP status, when the server answered at all.
@@ -125,6 +130,11 @@ builtIn: boolean, project: string | null, usedBy: Array<string>, };
 export type DockerState = { containers: Array<DockerContainer>, images: Array<DockerImage>, volumes: Array<DockerVolume>, networks: Array<DockerNetwork>, };
 
 export type DockerVolume = { name: string, driver: string, project: string | null, usedBy: Array<string>, };
+
+/**
+ * Bytes per second, and the percent of the time it had something to do.
+ */
+export type DriveActivity = { name: string, read: number, written: number, busy: number, };
 
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
@@ -360,11 +370,27 @@ export type SystemSample = {
 /**
  * Percent of all cores together, as everywhere in here.
  */
-cpu: number, cores: number, memory: Space, swap: Space, disks: Array<Disk>, 
+cpu: number, cores: number, 
+/**
+ * Percent of each core by itself, in the machine's own order.
+ */
+coreShares: Array<number>, 
+/**
+ * Programs running or waiting, on average over 1, 5 and 15 minutes.
+ */
+load: [number, number, number] | null, 
+/**
+ * Seconds since the machine started.
+ */
+uptime: number | null, memory: Space, 
+/**
+ * Memory that holds nothing. What is neither used nor free is cache.
+ */
+memoryFree: number, swap: Space, disks: Array<Disk>, 
 /**
  * Bytes per second, over all disks and all network cards.
  */
-diskRead: number, diskWritten: number, received: number, sent: number, processes: Array<Process>, };
+diskRead: number, diskWritten: number, received: number, sent: number, drives: Array<DriveActivity>, cards: Array<CardActivity>, processes: Array<Process>, };
 
 export type TabLayout = "top" | "left";
 

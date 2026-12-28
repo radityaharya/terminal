@@ -27,6 +27,8 @@ const SHORTEST: Duration = Duration::from_millis(400);
 const LONGEST: Duration = Duration::from_secs(10);
 /// Always this size in /proc/diskstats, whatever the disk's own sectors are.
 const SECTOR: u64 = 512;
+/// More than any screen can show apart.
+const MOST_CORES: usize = 1024;
 
 /// For all that one sample or one signal asks of a server.
 const ANSWER: Duration = Duration::from_secs(20);
@@ -54,7 +56,16 @@ pub struct SystemSample {
     /// Percent of all cores together, as everywhere in here.
     cpu: f64,
     cores: usize,
+    /// Percent of each core by itself, in the machine's own order.
+    core_shares: Vec<f64>,
+    /// Programs running or waiting, on average over 1, 5 and 15 minutes.
+    load: Option<[f64; 3]>,
+    /// Seconds since the machine started.
+    uptime: Option<f64>,
     memory: Space,
+    /// Memory that holds nothing. What is neither used nor free is cache.
+    #[ts(type = "number")]
+    memory_free: u64,
     swap: Space,
     disks: Vec<Disk>,
     /// Bytes per second, over all disks and all network cards.
@@ -62,7 +73,30 @@ pub struct SystemSample {
     disk_written: f64,
     received: f64,
     sent: f64,
+    drives: Vec<DriveActivity>,
+    cards: Vec<CardActivity>,
     processes: Vec<Process>,
+}
+
+/// Bytes per second, and the percent of the time it had something to do.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct DriveActivity {
+    name: String,
+    read: f64,
+    written: f64,
+    busy: f64,
+}
+
+/// Bytes per second.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct CardActivity {
+    name: String,
+    received: f64,
+    sent: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, TS)]
@@ -104,10 +138,29 @@ struct Counters {
     /// Busy and all ticks of every core.
     busy: u64,
     ticks: u64,
-    disk: (u64, u64),
-    network: (u64, u64),
+    /// The same of each core, by its number.
+    cores: Vec<(u32, u64, u64)>,
+    drives: Vec<Drive>,
+    cards: Vec<Card>,
     /// Ticks by pid and start.
     processes: HashMap<(i32, u64), u64>,
+}
+
+/// Bytes read and written, and the milliseconds it had something to do.
+#[derive(Debug, PartialEq)]
+struct Drive {
+    name: String,
+    read: u64,
+    written: u64,
+    busy: u64,
+}
+
+/// Bytes received and sent.
+#[derive(Debug, PartialEq)]
+struct Card {
+    name: String,
+    received: u64,
+    sent: u64,
 }
 
 struct Seen {
@@ -136,41 +189,88 @@ fn cpu_ticks(stat: &str) -> (u64, u64) {
     (all.saturating_sub(idle), all)
 }
 
-/// Used is what isn't available to a new program, as `free` counts it.
-fn memory(meminfo: &str) -> (Space, Space) {
+fn core_ticks(stat: &str) -> Vec<(u32, u64, u64)> {
+    let cores = stat.lines().filter_map(|line| {
+        let number = line.strip_prefix("cpu")?.split(' ').next()?.parse().ok()?;
+        let (busy, all) = cpu_ticks(line.split_once(' ')?.1);
+        Some((number, busy, all))
+    });
+    cores.take(MOST_CORES).collect()
+}
+
+/// Used is what isn't available to a new program, as `free` counts it. Then what is free, and the swap.
+fn memory(meminfo: &str) -> (Space, u64, Space) {
     let field = |name: &str| {
         let line = meminfo.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(':'));
         line.and_then(|rest| numbers(rest).first().copied()).unwrap_or_default().saturating_mul(1024)
     };
     let space = |total: u64, free: u64| Space { used: total.saturating_sub(free), total };
-    (space(field("MemTotal"), field("MemAvailable")), space(field("SwapTotal"), field("SwapFree")))
+    let (total, available) = (field("MemTotal"), field("MemAvailable"));
+    // The kernel keeps some of the free memory to itself, so less than that may be available.
+    (space(total, available), field("MemFree").min(available), space(field("SwapTotal"), field("SwapFree")))
 }
 
-/// Bytes read and written. Partitions and layers on top would count the same bytes again.
-fn disk_bytes(diskstats: &str, real: impl Fn(&str) -> bool) -> (u64, u64) {
-    let mut sum = (0u64, 0u64);
-    let bytes = |word: &str| word.parse::<u64>().unwrap_or(0).saturating_mul(SECTOR);
-    for line in diskstats.lines() {
+/// Partitions and layers on top would count the same bytes again.
+fn drives(diskstats: &str, real: impl Fn(&str) -> bool) -> Vec<Drive> {
+    let number = |word: &str| word.parse::<u64>().unwrap_or(0);
+    let drive = |line: &str| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        if words.len() > 9 && real(words[2]) {
-            sum.0 = sum.0.saturating_add(bytes(words[5]));
-            sum.1 = sum.1.saturating_add(bytes(words[9]));
-        }
-    }
-    sum
+        let bytes = |index: usize| number(words[index]).saturating_mul(SECTOR);
+        (words.len() > 12 && real(words[2])).then(|| Drive { name: words[2].to_owned(), read: bytes(5), written: bytes(9), busy: number(words[12]) })
+    };
+    diskstats.lines().filter_map(drive).collect()
 }
 
-/// Bytes received and sent. Bridges and tunnels carry what a real card carries too.
-fn network_bytes(dev: &str, real: impl Fn(&str) -> bool) -> (u64, u64) {
-    let mut sum = (0u64, 0u64);
-    for (name, rest) in dev.lines().filter_map(|line| line.split_once(':')) {
-        let fields = numbers(rest);
-        if fields.len() > 8 && real(name.trim()) {
-            sum.0 = sum.0.saturating_add(fields[0]);
-            sum.1 = sum.1.saturating_add(fields[8]);
-        }
+/// Bridges and tunnels carry what a real card carries too.
+fn cards(dev: &str, real: impl Fn(&str) -> bool) -> Vec<Card> {
+    let card = |line: &str| {
+        let (name, rest) = line.split_once(':')?;
+        let (name, fields) = (name.trim(), numbers(rest));
+        (fields.len() > 8 && real(name)).then(|| Card { name: name.to_owned(), received: fields[0], sent: fields[8] })
+    };
+    dev.lines().filter_map(card).collect()
+}
+
+/// What happened between two looks. What is only in one of them has nothing to compare it with.
+struct Between {
+    cpu: f64,
+    core_shares: Vec<f64>,
+    drives: Vec<DriveActivity>,
+    cards: Vec<CardActivity>,
+}
+
+fn between(old: &Counters, new: &Counters, seconds: f64) -> Between {
+    let rate = |now: u64, before: u64| now.saturating_sub(before) as f64 / seconds;
+    let share = |busy: u64, ticks: u64| (busy as f64 / ticks.max(1) as f64 * 100.0).min(100.0);
+    let core = |&(number, busy, ticks): &(u32, u64, u64)| {
+        let before = old.cores.iter().find(|core| core.0 == number)?;
+        Some(share(busy.saturating_sub(before.1), ticks.saturating_sub(before.2)))
+    };
+    let drive = |now: &Drive| {
+        let before = old.drives.iter().find(|drive| drive.name == now.name)?;
+        let busy = (rate(now.busy, before.busy) / 10.0).min(100.0);
+        Some(DriveActivity { name: now.name.clone(), read: rate(now.read, before.read), written: rate(now.written, before.written), busy })
+    };
+    let card = |now: &Card| {
+        let before = old.cards.iter().find(|card| card.name == now.name)?;
+        Some(CardActivity { name: now.name.clone(), received: rate(now.received, before.received), sent: rate(now.sent, before.sent) })
+    };
+    Between {
+        cpu: share(new.busy.saturating_sub(old.busy), new.ticks.saturating_sub(old.ticks)),
+        core_shares: new.cores.iter().filter_map(core).collect(),
+        drives: new.drives.iter().filter_map(drive).collect(),
+        cards: new.cards.iter().filter_map(card).collect(),
     }
-    sum
+}
+
+/// The first number of /proc/uptime.
+fn uptime(text: &str) -> Option<f64> {
+    text.split(' ').next()?.parse().ok().filter(|time: &f64| time.is_finite() && *time >= 0.0)
+}
+
+fn load(loadavg: &str) -> Option<[f64; 3]> {
+    let mut words = loadavg.split(' ').map(|word| word.parse().ok().filter(|load: &f64| load.is_finite() && *load >= 0.0));
+    Some([words.next()??, words.next()??, words.next()??])
 }
 
 /// Mount points of real disks, each disk once. Spaces are written as `\040`.
@@ -240,14 +340,16 @@ fn is_app(pid: i32, parent: i32, name: &str) -> bool {
 
 fn count(page: u64) -> (Counters, Vec<Seen>) {
     let has_device = |kind: &'static str| move |name: &str| Path::new(&format!("/sys/{kind}/{name}/device")).exists();
-    let (busy, ticks) = cpu_ticks(&read("/proc/stat"));
+    let stat = read("/proc/stat");
+    let (busy, ticks) = cpu_ticks(&stat);
     let seen = processes(page);
     let counters = Counters {
         at: Instant::now(),
         busy,
         ticks,
-        disk: disk_bytes(&read("/proc/diskstats"), has_device("block")),
-        network: network_bytes(&read("/proc/net/dev"), has_device("class/net")),
+        cores: core_ticks(&stat),
+        drives: drives(&read("/proc/diskstats"), has_device("block")),
+        cards: cards(&read("/proc/net/dev"), has_device("class/net")),
         processes: seen.iter().map(|process| ((process.pid, process.started), process.ticks)).collect(),
     };
     (counters, seen)
@@ -263,8 +365,8 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
     let (now, seen) = count(page);
     let ticks = now.ticks.saturating_sub(before.ticks).max(1) as f64;
     let seconds = (now.at - before.at).as_secs_f64();
-    let rate = |now: u64, before: u64| now.saturating_sub(before) as f64 / seconds;
-    let (memory, swap) = memory(&read("/proc/meminfo"));
+    let Between { cpu, core_shares, drives, cards } = between(&before, &now, seconds);
+    let (memory, memory_free, swap) = memory(&read("/proc/meminfo"));
     let me = Uid::current().as_raw();
     let processes = seen
         .into_iter()
@@ -277,18 +379,24 @@ fn sample(last: &mut Option<Counters>) -> SystemSample {
         })
         .collect();
     let result = SystemSample {
-        cpu: now.busy.saturating_sub(before.busy) as f64 / ticks * 100.0,
+        cpu,
+        core_shares,
+        load: load(&read("/proc/loadavg")),
+        uptime: uptime(&read("/proc/uptime")),
         cores: std::thread::available_parallelism().map_or(1, usize::from),
         memory,
+        memory_free,
         swap,
         disks: mounts(&read("/proc/self/mounts"))
             .into_iter()
             .filter_map(|mount| Some(Disk { space: space_on(&mount)?, mount }))
             .collect(),
-        disk_read: rate(now.disk.0, before.disk.0),
-        disk_written: rate(now.disk.1, before.disk.1),
-        received: rate(now.network.0, before.network.0),
-        sent: rate(now.network.1, before.network.1),
+        disk_read: drives.iter().map(|drive| drive.read).sum(),
+        disk_written: drives.iter().map(|drive| drive.written).sum(),
+        received: cards.iter().map(|card| card.received).sum(),
+        sent: cards.iter().map(|card| card.sent).sum(),
+        drives,
+        cards,
         processes,
     };
     *last = Some(now);
@@ -368,16 +476,47 @@ mod tests {
 
     #[test]
     fn memory_in_use_is_what_is_not_available() {
-        let (memory, swap) = memory("MemTotal: 100 kB\nMemFree: 5 kB\nMemAvailable: 60 kB\nSwapTotal: 8 kB\nSwapFree: 8 kB\n");
+        let (memory, free, swap) = memory("MemTotal: 100 kB\nMemFree: 5 kB\nMemAvailable: 60 kB\nSwapTotal: 8 kB\nSwapFree: 8 kB\n");
         assert_eq!((memory.used, memory.total, swap.used, swap.total), (40 * 1024, 100 * 1024, 0, 8 * 1024));
+        assert_eq!(free, 5 * 1024);
     }
 
     #[test]
     fn counts_only_real_disks_and_cards() {
-        let disks = "259 0 nvme0n1 1 0 10 0 1 0 20 0 0 0 0\n259 1 nvme0n1p1 1 0 10 0 1 0 20 0 0 0 0\n";
-        assert_eq!(disk_bytes(disks, |name| name == "nvme0n1"), (10 * SECTOR, 20 * SECTOR));
-        let cards = "Inter-| Receive\n face |bytes\n    lo: 7 0 0 0 0 0 0 0 7 0\n wlan0: 3 0 0 0 0 0 0 0 4 0\n";
-        assert_eq!(network_bytes(cards, |name| name == "wlan0"), (3, 4));
+        let disks = "259 0 nvme0n1 1 0 10 0 1 0 20 0 0 7 0\n259 1 nvme0n1p1 1 0 10 0 1 0 20 0 0 7 0\n";
+        assert_eq!(drives(disks, |name| name == "nvme0n1"), [Drive { name: "nvme0n1".into(), read: 10 * SECTOR, written: 20 * SECTOR, busy: 7 }]);
+        let text = "Inter-| Receive\n face |bytes\n    lo: 7 0 0 0 0 0 0 0 7 0\n wlan0: 3 0 0 0 0 0 0 0 4 0\n";
+        assert_eq!(cards(text, |name| name == "wlan0"), [Card { name: "wlan0".into(), received: 3, sent: 4 }]);
+    }
+
+    #[test]
+    fn compares_each_core_and_device_with_itself() {
+        let counters = |stat: &str, disks: &str, dev: &str| Counters {
+            at: Instant::now(),
+            busy: cpu_ticks(stat).0,
+            ticks: cpu_ticks(stat).1,
+            cores: core_ticks(stat),
+            drives: drives(disks, |_| true),
+            cards: cards(dev, |_| true),
+            processes: HashMap::new(),
+        };
+        let old = counters("cpu  20 0 0 180 0\ncpu0 10 0 0 90 0\ncpu2 10 0 0 90 0\nintr 5", "8 0 sda 1 0 2 0 1 0 4 0 0 100 0", "eth0: 100 0 0 0 0 0 0 0 200");
+        // A core was switched on, and a disk and a card were added, which have counted for long.
+        let new = counters(
+            "cpu  70 0 0 230 0\ncpu0 10 0 0 140 0\ncpu1 900 0 0 0 0\ncpu2 60 0 0 90 0\nintr 5",
+            "8 0 sda 1 0 6 0 1 0 4 0 0 600 0\n8 16 sdb 1 0 9000 0 1 0 9000 0 0 9000 0",
+            "eth0: 300 0 0 0 0 0 0 0 200\neth1: 9000 0 0 0 0 0 0 0 9000",
+        );
+        let Between { cpu, core_shares, drives, cards } = between(&old, &new, 2.0);
+        assert_eq!((cpu, core_shares), (50.0, vec![0.0, 100.0]));
+        assert_eq!(drives, [DriveActivity { name: "sda".into(), read: 1024.0, written: 0.0, busy: 25.0 }]);
+        assert_eq!(cards, [CardActivity { name: "eth0".into(), received: 100.0, sent: 0.0 }]);
+    }
+
+    #[test]
+    fn leaves_out_a_load_or_uptime_that_makes_no_sense() {
+        assert_eq!((load("0.52 1.10 2.00 1/900 77\n"), uptime("93.5 11.0\n")), (Some([0.52, 1.1, 2.0]), Some(93.5)));
+        assert_eq!((load(""), load("1 NaN 2"), load("1 2"), uptime(""), uptime("inf 1")), (None, None, None, None, None));
     }
 
     #[test]
@@ -424,7 +563,9 @@ mod tests {
     fn a_sample_is_within_its_bounds() {
         let mut last = None;
         let sample = sample(&mut last);
-        assert!((0.0..=100.0).contains(&sample.cpu) && sample.memory.used < sample.memory.total);
+        assert!((0.0..=100.0).contains(&sample.cpu) && sample.memory.used + sample.memory_free <= sample.memory.total);
+        assert!(!sample.core_shares.is_empty() && sample.core_shares.iter().all(|share| (0.0..=100.0).contains(share)));
+        assert!(sample.load.is_some() && sample.uptime.is_some());
         assert!(sample.processes.iter().any(|process| process.pid == std::process::id() as i32 && !process.can_end));
         assert!(last.is_some());
     }
