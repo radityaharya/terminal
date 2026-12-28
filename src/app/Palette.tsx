@@ -1,6 +1,7 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
@@ -100,8 +101,8 @@ export function Switcher() {
 /** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
 function leaveFor(control: Control, id: ActionId) {
   if (id === "openSettings" || id === "openSwitcher") return
-  if ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id)) control.closeSearch()
-  else control.showTerminal()
+  // At once, as in `runInView`.
+  flushSync(() => ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id) ? control.closeSearch() : control.showTerminal()))
 }
 
 /** What other apps call these. */
