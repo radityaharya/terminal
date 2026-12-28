@@ -698,6 +698,8 @@ impl Session {
         // Whatever comes of it, the next look reads the file.
         guard(&self.seen).remove(path);
         let target = self.target(path)?;
+        // By the path alone: two logins don't say whether they reach the same server.
+        let Some(_turn) = files::turn(&target) else { return Ok(FileSave::Failed { reason: files::BUSY.into() }) };
         let old = match self.attributes(STAT, target.as_bytes()) {
             Ok(found) if !found.is_file() => return Ok(FileSave::Failed { reason: "It isn’t a file any more.".into() }),
             Ok(found) => Some(found),
@@ -1103,6 +1105,23 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn of_two_saves_at_once_over_two_sessions_one_is_told() {
+        let (Some(mut first), Some(mut second)) = (served(), served()) else { return };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("both.txt").display().to_string();
+        for _ in 0..50 {
+            fs::write(&file, "one").unwrap();
+            let read = files::version_of(b"one");
+            let (a, b) = thread::scope(|scope| {
+                let a = scope.spawn(|| first.write(&file, b"from a", Some(&read), false).unwrap());
+                let b = scope.spawn(|| second.write(&file, b"from b", Some(&read), false).unwrap());
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            assert!(matches!((&a, &b), (FileSave::Saved { .. }, FileSave::Changed) | (FileSave::Changed, FileSave::Saved { .. })), "{a:?} {b:?}");
+        }
+    }
 
     #[test]
     fn a_save_keeps_the_access_list_or_says_that_it_cannot() {
