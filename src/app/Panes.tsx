@@ -185,18 +185,20 @@ function PaneFooter({ pane }: { pane: Pane }) {
     >
       <span className="size-2 shrink-0 rounded-full bg-peach" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
-      <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
-        Close
-      </Button>
-      {remote && !pane.connected && profile && (
-        <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
-          Edit server
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
+        <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
+          Close
         </Button>
-      )}
-      <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
-        {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
-        <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
-      </Button>
+        {remote && !pane.connected && profile && (
+          <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
+            Edit server
+          </Button>
+        )}
+        <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
+          {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
+          <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
+        </Button>
+      </div>
     </div>
   )
 }
