@@ -226,7 +226,7 @@ export class AgentSession {
   }
 
   /** Adds what differs since the picture `before`, and what the agent changed where no picture reaches. */
-  private async look(before: string | null, since: number) {
+  private async look(before: string | null, since: number, note?: string) {
     const after = before === null ? null : await this.picture()
     let recorded: Change[] = []
     if (before !== null && after !== null && before !== after) {
@@ -254,7 +254,9 @@ export class AgentSession {
     }
     const unsaid = [...others.values()].filter((file) => file.before === null || file.before !== file.after)
     const files = [...unsaid, ...recorded.map((file) => ({ ...file, unnamed: !named.has(whole(file.path)) }))].sort((a, b) => Number(b.outside ?? false) - Number(a.outside ?? false))
-    if (files.length > 0) this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
+    if (files.length === 0) return
+    if (note) this.add({ type: "note", text: note })
+    this.add({ type: "changes", before: before ?? "", after: after ?? "", files })
   }
 
   /** Puts a file back as it was before that turn, unless something newer is in it. */
@@ -359,8 +361,7 @@ export class AgentSession {
       this.cut = null
       if (cut) {
         this.store.setState({ running: true })
-        if (cut.before !== null) this.add({ type: "note", text: "The connection broke off that turn. What differs since it began may include other changes." })
-        await this.look(cut.before, cut.asked)
+        await this.look(cut.before, cut.asked, "The connection broke off that turn. What differs since it began may include other changes.")
         this.store.setState({ running: false })
       }
     } catch (error) {

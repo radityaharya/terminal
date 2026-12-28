@@ -245,6 +245,12 @@ impl Connection {
         find(&self.found, program, &|words| self.run_words(words, ANSWER))
     }
 
+    /// `find`, but looking anew, as a program may have been moved or removed since.
+    pub fn find_again(&self, program: &Program) -> Result<Option<String>, String> {
+        guard(&self.found).forget(program);
+        self.find(program)
+    }
+
     /// The server's Docker command with these arguments, sent to the Docker that the app reads.
     pub fn docker_words(&self, args: &[String]) -> Result<Vec<String>, String> {
         let docker = self.find(&DOCKER)?.unwrap_or_else(|| DOCKER.name.into());
