@@ -25,7 +25,7 @@ export function keepTyping(control: Control): () => void {
 
   const isAway = () => {
     const at = document.activeElement
-    return !at || at === document.body || (text !== null && at instanceof HTMLElement && at.tabIndex === -1 && !at.matches(FIELD) && !at.closest(".terminal-host") && at.contains(text))
+    return !at || at === document.body || (text !== null && at instanceof HTMLElement && at.tabIndex === -1 && !at.matches(FIELD) && !at.closest(".terminal-host, [data-file]") && at.contains(text))
   }
   place = () => {
     const popup = document.querySelector(POPUP)
@@ -39,13 +39,13 @@ export function keepTyping(control: Control): () => void {
   }
 
   const onFocus = ({ target }: FocusEvent) => {
-    if (target instanceof HTMLElement && (target.matches(FIELD) || target.closest(".terminal-host"))) last = target
+    if (target instanceof HTMLElement && (target.matches(FIELD) || target.closest(".terminal-host, [data-file]"))) last = target
   }
   const onMouseDown = ({ target, defaultPrevented }: MouseEvent) => {
     if (defaultPrevented) return
     text = target instanceof Element && !target.closest("button, a") ? target.closest(".select-text") : null
     // In a conversation, what is typed next is the next message. Beside a terminal, it is for that one.
-    last = text?.closest("[data-tool]")?.querySelector("textarea") ?? text?.closest("section[aria-label=Terminal]")?.querySelector<HTMLElement>(".terminal-host") ?? last
+    last = text?.closest("[data-tool]")?.querySelector("textarea") ?? text?.closest("section[aria-label=Terminal]")?.querySelector<HTMLElement>(".terminal-host") ?? text?.closest<HTMLElement>("[data-file]") ?? last
   }
   const onClick = () => {
     if (isAway() && (getSelection()?.isCollapsed ?? true)) goBack()

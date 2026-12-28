@@ -23,6 +23,10 @@ const pane =
     return focused ? run(control, focused, giveKey) : undefined
   }
 
+/** For a terminal only. In a file pane the key belongs to what shows the file. */
+const terminal = (run: (control: Control, pane: string, giveKey?: () => void) => Outcome) =>
+  pane((control, id, giveKey) => (control.store.getState().panes[id]?.kind === "file" ? false : run(control, id, giveKey)))
+
 const activeTab = (control: Control) => control.store.getState().activeTab
 
 const tab =
@@ -52,7 +56,7 @@ const tabNumber = (index: number): Action => ({
 const toggleView = (type: View["type"], open: (control: Control) => void) => (control: Control) =>
   control.store.getState().view.type !== type ? open(control) : type === "settings" ? control.showTerminal() : control.closeSearch()
 
-const type = (text: string) => pane((control, id) => control.sendText(id, text))
+const type = (text: string) => terminal((control, id) => control.sendText(id, text))
 
 export const ACTIONS = {
   newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openShell() },
@@ -88,33 +92,33 @@ export const ACTIONS = {
   narrowPane: { label: "Make pane narrower", group: "Panes", keys: ["Ctrl+Alt+Shift+Left"], run: pane((control, id) => control.resizePane(id, "row", -1)) },
   heightenPane: { label: "Make pane taller", group: "Panes", keys: ["Ctrl+Alt+Shift+Down"], run: pane((control, id) => control.resizePane(id, "column", 1)) },
   shortenPane: { label: "Make pane shorter", group: "Panes", keys: ["Ctrl+Alt+Shift+Up"], run: pane((control, id) => control.resizePane(id, "column", -1)) },
-  restartPane: { label: "Reconnect or restart pane", group: "Panes", keys: [], run: pane((control, id) => control.restartPane(id)) },
+  restartPane: { label: "Reconnect or restart pane", group: "Panes", keys: [], run: terminal((control, id) => control.restartPane(id)) },
   find: { label: "Find", group: "Terminal", keys: ["Ctrl+Shift+F"], run: pane((control, id) => control.openFind(id)) },
-  copy: { label: "Copy", group: "Terminal", keys: ["Ctrl+Shift+C"], run: pane((control, id) => control.copySelection(id)) },
+  copy: { label: "Copy", group: "Terminal", keys: ["Ctrl+Shift+C"], run: terminal((control, id) => control.copySelection(id)) },
   copyOrInterrupt: {
     label: "Copy, or interrupt when nothing is selected",
     group: "Terminal",
     keys: [],
-    run: pane((control, id) => control.hasSelection(id) && control.copySelection(id, { clear: true })),
+    run: terminal((control, id) => control.hasSelection(id) && control.copySelection(id, { clear: true })),
   },
-  paste: { label: "Paste", group: "Terminal", keys: ["Ctrl+Shift+V"], run: pane((control, id) => control.paste(id)) },
+  paste: { label: "Paste", group: "Terminal", keys: ["Ctrl+Shift+V"], run: terminal((control, id) => control.paste(id)) },
   pasteOrGiveKey: {
     label: "Paste, or send the key to the program",
     group: "Terminal",
     keys: ["Ctrl+V"],
-    run: pane((control, id, giveKey) => control.pasteOrGiveKey(id, giveKey)),
+    run: terminal((control, id, giveKey) => control.pasteOrGiveKey(id, giveKey)),
   },
-  selectAll: { label: "Select all", group: "Terminal", keys: ["Ctrl+Shift+A"], run: pane((control, id) => control.selectAll(id)) },
-  clear: { label: "Clear", group: "Terminal", keys: [], run: pane((control, id) => control.clear(id)) },
+  selectAll: { label: "Select all", group: "Terminal", keys: ["Ctrl+Shift+A"], run: terminal((control, id) => control.selectAll(id)) },
+  clear: { label: "Clear", group: "Terminal", keys: [], run: terminal((control, id) => control.clear(id)) },
   zoomIn: { label: "Zoom in", group: "Terminal", keys: ["Ctrl+=", "Ctrl+Shift+="], run: (control) => control.zoom(1) },
   zoomOut: { label: "Zoom out", group: "Terminal", keys: ["Ctrl+-", "Ctrl+Shift+-"], run: (control) => control.zoom(-1) },
   resetZoom: { label: "Reset zoom", group: "Terminal", keys: ["Ctrl+0"], run: (control) => control.zoom("reset") },
-  scrollToTop: { label: "Scroll to top", group: "Terminal", keys: ["Shift+Home"], run: pane((control, id) => control.scroll(id, "top")) },
-  scrollToBottom: { label: "Scroll to bottom", group: "Terminal", keys: ["Shift+End"], run: pane((control, id) => control.scroll(id, "bottom")) },
-  scrollPageUp: { label: "Scroll one page up", group: "Terminal", keys: ["Shift+PageUp"], run: pane((control, id) => control.scroll(id, { pages: -1 })) },
-  scrollPageDown: { label: "Scroll one page down", group: "Terminal", keys: ["Shift+PageDown"], run: pane((control, id) => control.scroll(id, { pages: 1 })) },
-  scrollUp: { label: "Scroll one line up", group: "Terminal", keys: ["Ctrl+Shift+Up"], run: pane((control, id) => control.scroll(id, { lines: -1 })) },
-  scrollDown: { label: "Scroll one line down", group: "Terminal", keys: ["Ctrl+Shift+Down"], run: pane((control, id) => control.scroll(id, { lines: 1 })) },
+  scrollToTop: { label: "Scroll to top", group: "Terminal", keys: ["Shift+Home"], run: terminal((control, id) => control.scroll(id, "top")) },
+  scrollToBottom: { label: "Scroll to bottom", group: "Terminal", keys: ["Shift+End"], run: terminal((control, id) => control.scroll(id, "bottom")) },
+  scrollPageUp: { label: "Scroll one page up", group: "Terminal", keys: ["Shift+PageUp"], run: terminal((control, id) => control.scroll(id, { pages: -1 })) },
+  scrollPageDown: { label: "Scroll one page down", group: "Terminal", keys: ["Shift+PageDown"], run: terminal((control, id) => control.scroll(id, { pages: 1 })) },
+  scrollUp: { label: "Scroll one line up", group: "Terminal", keys: ["Ctrl+Shift+Up"], run: terminal((control, id) => control.scroll(id, { lines: -1 })) },
+  scrollDown: { label: "Scroll one line down", group: "Terminal", keys: ["Ctrl+Shift+Down"], run: terminal((control, id) => control.scroll(id, { lines: 1 })) },
   previousWord: { label: "Move one word left", group: "Typing", keys: ["Ctrl+Left"], run: type("\x1bb") },
   nextWord: { label: "Move one word right", group: "Typing", keys: ["Ctrl+Right"], run: type("\x1bf") },
   deletePreviousWord: { label: "Delete previous word", group: "Typing", keys: ["Ctrl+Backspace"], run: type("\x17") },
@@ -183,11 +187,14 @@ export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 /** These only mean something as a key, so no list offers them. */
 export const KEY_ONLY: ActionId[] = ["copyOrInterrupt", "pasteOrGiveKey"]
 
+const TERMINAL_ONLY: ActionId[] = ["restartPane", "copy", "paste", "selectAll", "clear", "scrollToTop", "scrollToBottom", "scrollPageUp", "scrollPageDown", "scrollUp", "scrollDown", "previousWord", "nextWord", "deletePreviousWord", "deleteNextWord", "deleteLine"]
+
 /** Whether a list should offer it now. Tabs by number are in the search, under their names. */
 export function isUseful(id: ActionId, state: AppState): boolean {
   const { tabs, activeTab, panes, tool, settings, pin } = state
   if (KEY_ONLY.includes(id) || /^tab\d+$/.test(id)) return false
   const tab = tabs.find((other) => other.id === activeTab)
+  if (TERMINAL_ONLY.includes(id) && panes[tab?.activePane ?? ""]?.kind === "file") return false
   if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
   if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"

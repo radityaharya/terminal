@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test"
+import { TOOLS } from "@/ai/tools"
+import { filterItems } from "@/app/filter"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
 import type { Profile, SavedTabs, Settings, Startup } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
+import { ACTION_IDS, isUseful, runAction } from "./actions"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
+import { searchTerms } from "./files"
 import type { Result } from "./result"
-import { createAppStore, themeOf, toolPlace } from "./store"
+import { createAppStore, HERE, themeOf, toolPlace } from "./store"
 import { widthOf } from "./widths"
 
 const server: Profile = {
@@ -908,4 +912,220 @@ test("a server's own address opens that server's port, and every other link stay
   hooks.session({ type: "connected", machine: null })
   expect(await click(pane, link)).toEqual([])
   expect(store.getState().notice?.text).toContain("can’t be shared")
+})
+
+/** A tab with a terminal and a file opened from it. */
+async function beside(options: Parameters<typeof open>[0] = {}) {
+  const app = await open(options)
+  const terminal = app.control.focusedPane() ?? ""
+  const opened = value(app.control.openFile("/srv/example/notes.md", { from: terminal, line: 9, column: 4 }))
+  await settled()
+  return { ...app, terminal, ...opened }
+}
+
+test("a file opens beside the terminal, and further files go into the same pane, each once", async () => {
+  const { control, store, fake, terminal, pane, file } = await beside()
+  expect(control.listTabs()[0].panes).toMatchObject([
+    { id: terminal, kind: "terminal", file: null },
+    { id: pane, kind: "file", file: "/srv/example/notes.md", title: "notes.md", state: "running", workingDirectory: "/srv/example", focused: true },
+  ])
+  expect(value(control.openFile("/tmp/other.txt", { from: terminal })).pane).toBe(pane)
+  expect(store.getState().panes[pane].files?.open.length).toBe(2)
+  expect(value(control.openFile("/srv/example/notes.md", { from: terminal, line: 2 }))).toEqual({ pane, file })
+  expect(store.getState().panes[pane].files).toMatchObject({ active: 0, open: [{ line: 2 }, { path: "/tmp/other.txt" }] })
+  expect(store.getState().tabs[0].root.type === "split" && store.getState().tabs[0].root).toMatchObject({ direction: "row" })
+  expect(fake.panes.has(pane)).toBe(false)
+  expect(code(control.openFile(""))).toBe("invalid")
+  expect(code(control.openFile("/tmp/x", { from: "pane-99" }))).toBe("notFound")
+})
+
+test("a file opens below when there is no room beside", async () => {
+  const { control, store } = await open()
+  control.measurePanes(() => ({ width: 500, height: 700 }))
+  value(control.openFile("/tmp/x"))
+  expect(store.getState().tabs[0].root).toMatchObject({ direction: "column" })
+})
+
+test("no program can be started, typed into or read in a file pane", async () => {
+  const { control, fake, pane, store } = await beside()
+  control.attach(pane, {} as HTMLElement)()
+  for (const result of [
+    await control.sendText(pane, "rm x\r"),
+    await control.sendKeys(pane, ["Enter"]),
+    await control.stampOf(pane),
+    await control.restartPane(pane),
+    await control.paste(pane, "text"),
+    control.readScreen(pane),
+    control.find(pane, "x"),
+    control.clear(pane),
+    control.openFind(pane),
+  ])
+    expect(result).toEqual({ ok: false, error: { code: "invalid", message: "This pane shows a file, not a terminal." } })
+  expect(code(control.askWhy(pane))).toBe("invalid")
+  expect(store.getState().finding).toBeNull()
+  expect(fake.panes.has(pane)).toBe(false)
+  let found = 0
+  control.attachView(pane, { focus: () => {}, find: () => found++ })
+  value(control.openFind(pane))
+  expect(found).toBe(1)
+})
+
+test("a file pane splits, moves, resizes, maximises and takes the keyboard like any pane", async () => {
+  const { control, store, fake, terminal, pane } = await beside()
+  let focused = 0
+  control.attachView(pane, { focus: () => focused++ })
+  value(control.focusNeighbour(pane, "left"))
+  value(control.focusNeighbour(terminal, "right"))
+  expect(control.focusedPane()).toBe(pane)
+  value(control.toggleMaximized(pane))
+  expect(store.getState().tabs[0].maximized).toBe(pane)
+  value(control.resizePane(pane, "row", 1))
+  expect(focused).toBeGreaterThan(1)
+  const { pane: shell } = value(control.splitPane(pane, "column"))
+  value(await control.sendText(shell, "ls"))
+  expect(store.getState().panes[shell]).toMatchObject({ kind: "terminal", cwd: "/srv/example" })
+  expect(fake.panes.get(shell)?.sent).toBe("ls")
+  value(await control.closePane(terminal))
+  value(await control.closePane(shell))
+  expect(control.listTabs()[0].title).toBe("notes.md")
+  value(control.renameTab(store.getState().tabs[0].id, "reading"))
+  expect(control.listTabs()[0].title).toBe("reading")
+})
+
+test("unsaved changes are asked about before a pane, a tab or the window closes", async () => {
+  const { control, store, fake, pane, file } = await beside()
+  value(control.markUnsaved(file, true))
+  for (const close of [() => control.closePane(pane), () => control.closeTab(store.getState().tabs[0].id), () => control.quit()]) {
+    const closing = close()
+    await settled()
+    expect(store.getState().question).toMatchObject({ detail: "Changes to \u2068notes.md\u2069 on this computer aren’t saved. Closing loses them.", confirm: "Close without saving" })
+    store.getState().question?.answer(false)
+    expect(code(await closing)).toBe("refused")
+  }
+  expect(store.getState().panes[pane]).toBeDefined()
+  expect(fake.quit).toBe(false)
+  value(control.markUnsaved(file, false))
+  value(await control.closePane(pane))
+  expect(store.getState().question).toBeNull()
+  expect(code(control.markUnsaved(file, true))).toBe("notFound")
+})
+
+test("files come back after closing and in the next session, at their place and never with their contents", async () => {
+  const first = await beside()
+  value(first.control.markUnsaved(first.file, true))
+  const closing = first.control.closePane(first.pane)
+  await settled()
+  first.store.getState().question?.answer(true)
+  value(await closing)
+  value(await first.control.reopenTab())
+  const back = first.control.focusedPane() ?? ""
+  const kept = { path: "/srv/example/notes.md", server: null, profile: null, way: null, line: 9, column: 4 }
+  expect(first.store.getState().panes[back]).toMatchObject({ kind: "file", files: { active: 0, open: [{ ...kept, unsaved: false }] } })
+  await first.control.quit()
+  const tabs = first.fake.saved.tabs.at(-1)!
+  expect(tabs.tabs[0].root).toMatchObject({ second: { type: "pane", cwd: "/srv/example", files: { active: 0, open: [kept] } } })
+  expect(Object.keys((tabs.tabs[0].root as { second: { files: { open: object[] } } }).second.files.open[0]).sort()).toEqual(Object.keys(kept).sort())
+  expect("files" in (tabs.tabs[0].root as { first: object }).first).toBe(false)
+
+  const second = await open({ tabs })
+  const [terminal, file] = second.control.listTabs()[0].panes
+  expect([terminal.kind, file.kind, file.title]).toEqual(["terminal", "file", "notes.md"])
+  expect(second.fake.panes.has(file.id)).toBe(false)
+})
+
+test("a pane whose list of files was lost stays a file pane and starts nothing", async () => {
+  const saved: SavedTabs = { active: 0, tabs: [{ name: null, root: { type: "pane", profile: "server", cwd: "/srv", way: null, files: { open: [], active: 0 } } }] }
+  const { control, fake } = await open({ tabs: saved })
+  const [pane] = control.listTabs()[0].panes
+  expect(pane).toMatchObject({ kind: "file", title: "File", server: "Example", file: null })
+  expect(fake.panes.size).toBe(0)
+})
+
+test("a file of a server stays on it: the tools follow, and a terminal beside it logs in there", async () => {
+  const { control, store, fake } = await open()
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  fake.panes.get(login)!.hooks.session({ type: "connected", machine: "server-1" })
+  const { pane } = value(control.openFile("/etc/motd", { from: login }))
+  expect(control.placeOf(pane)).toMatchObject({ machine: { id: "server-1", name: "Example" }, problem: null })
+  expect(toolPlace(store.getState())).toMatchObject({ machine: { id: "server-1" }, step: null })
+  const { pane: shell } = value(control.splitPane(pane, "row"))
+  await settled()
+  expect(store.getState().panes[shell]).toMatchObject({ kind: "terminal", profile: "server", server: "Example", cwd: null })
+  const tabs = await control.quit().then(() => fake.saved.tabs.at(-1)!)
+
+  const later = await open({ tabs })
+  const restored = later.control.listTabs().flatMap((tab) => tab.panes).find((pane) => pane.kind === "file")!
+  expect(later.control.placeOf(restored.id)).toMatchObject({ machine: { id: null, name: "Example" }, problem: "Example isn’t connected." })
+})
+
+test("a server without a saved profile offers no terminal from its file, but a local shell is still one", async () => {
+  const { control, store, fake } = await open()
+  const { pane: command } = value(control.openTab({ command: ["sh"], machine: { id: "server-1", name: "Elsewhere" } }))
+  await settled()
+  const { pane } = value(control.openFile("/etc/motd", { from: command }))
+  expect(code(control.splitPane(pane, "row"))).toBe("invalid")
+  expect(store.getState().notice?.text).toBe("There is no saved server to open a terminal on Elsewhere with.")
+  const { pane: local } = value(control.splitPane(pane, "row", { profile: null }))
+  expect(store.getState().panes[local]).toMatchObject({ server: null, cwd: null })
+  await control.quit()
+  expect(fake.saved.tabs.at(-1)!.tabs.at(-1)!.root).toMatchObject({ first: {}, second: {} })
+  expect(JSON.stringify(fake.saved.tabs.at(-1))).toContain('"cwd":null,"way":null,"files"')
+})
+
+test("keys for a terminal are left to the file, and lists don't offer them", async () => {
+  const { control, store, pane } = await beside()
+  for (const id of ["paste", "copy", "selectAll", "clear", "scrollToTop", "previousWord", "deleteLine", "restartPane", "copyOrInterrupt", "pasteOrGiveKey"] as const)
+    expect(runAction(control, id)).toBe(false)
+  const offered = ACTION_IDS.filter((id) => isUseful(id, store.getState()))
+  for (const id of ["paste", "clear", "selectAll", "restartPane"] as const) expect(offered).not.toContain(id)
+  for (const id of ["splitRight", "closePane", "find", "maximizePane"] as const) expect(offered).toContain(id)
+  expect(control.focusedPane()).toBe(pane)
+})
+
+test("the assistant sees what a file pane is, and can't type or read in it", async () => {
+  const { control, pane } = await beside()
+  const context = { control, signal: new AbortController().signal, machine: HERE }
+  const listed = (await TOOLS.list_tabs.run(context)) as { ok: true; value: { panes: unknown[] }[] }
+  expect(listed.value[0].panes[1]).toMatchObject({ id: pane, kind: "file", file: "/srv/example/notes.md" })
+  for (const result of [
+    await TOOLS.run_command.run(context, { pane, command: "ls" }),
+    await TOOLS.type_text.run(context, { pane, text: "x" }),
+    await TOOLS.press_keys.run(context, { pane, keys: ["Enter"] }),
+    TOOLS.read_terminal.run(context, { pane }),
+    TOOLS.find_text.run(context, { pane, text: "x" }),
+    TOOLS.restart_pane.run(context, { pane }),
+  ])
+    expect(await result).toMatchObject({ ok: false, error: { message: "This pane shows a file, not a terminal." } })
+})
+
+test("a terminal from a file waits when the server's profile leads elsewhere by now", async () => {
+  const { control, store, fake } = await open()
+  const { pane: login } = value(control.openTab({ profile: "server" }))
+  value(await control.sendText(login, ""))
+  const { pane } = value(control.openFile("/etc/motd", { from: login }))
+  const target = { ...server.target, host: "other.test" } as Profile["target"]
+  control.settingsArrived({ revision: 9, settings: { ...settings, profiles: [{ ...server, target }] } })
+  const { pane: shell } = value(control.splitPane(pane, "row"))
+  expect(code(await control.sendText(shell, ""))).toBe("refused")
+  expect(store.getState().panes[shell].state).toBe("ended")
+  expect(fake.panes.has(shell)).toBe(false)
+})
+
+test("a local file is one file from every profile, and outlasts its profile", async () => {
+  const local: Profile = { ...server, id: "local", target: { type: "local", program: "", args: [], cwd: "" } }
+  const { control, store } = await open({ profiles: [local] })
+  const { pane: other } = value(control.openTab({ profile: "local" }))
+  const first = value(control.openFile("/tmp/x", { from: other, line: Number.NaN, column: -2 }))
+  expect(store.getState().panes[first.pane].files?.open[0]).toMatchObject({ line: 1, column: 1 })
+  expect(value(control.openFile("/tmp/x", { from: control.listTabs()[0].panes[0].id }))).toEqual(first)
+  control.settingsArrived({ revision: 9, settings: { ...settings, profiles: [] } })
+  const { pane: shell } = value(control.splitPane(first.pane, "row"))
+  expect(store.getState().panes[shell]).toMatchObject({ profile: null, cwd: "/tmp" })
+})
+
+test("the search finds a tab by any of its files, by name, folder and machine", () => {
+  const ref = (path: string, server: string | null) => ({ id: path, path, server, machine: null, profile: null, way: null, line: 1, column: 1, unsaved: false })
+  const terms = searchTerms([ref("/srv/forest/front.ts", null), ref("/etc/behind.conf", "Cedar")])
+  for (const query of ["behind", "forest", "cedar", "etc"]) expect(filterItems([{ group: "Open", label: "front.ts", terms }], query)).toHaveLength(1)
 })

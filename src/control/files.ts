@@ -1,0 +1,38 @@
+import type { SavedFile, SavedFiles } from "@/ipc/bindings"
+
+/** A file that is open in a pane. */
+export type FileRef = SavedFile & {
+  id: string
+  /** The server's connection, if there is one. */
+  machine: string | null
+  unsaved: boolean
+}
+
+export type Files = { open: FileRef[]; active: number }
+
+/** What a file pane has on screen. */
+export type FileView = {
+  focus(): void
+  find?(): void
+}
+
+export const frontFile = (files: Files | null): FileRef | undefined => files?.open[files.active]
+
+export const fileName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path
+
+export const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || (path.startsWith("/") ? "/" : null)
+
+/** The same path on the same machine. A server is the same when it is reached the same way. */
+export const sameFile = (a: FileRef, b: FileRef) =>
+  a.path === b.path && a.server === b.server && (a.server === null || (a.profile === b.profile && a.way === b.way && (a.profile !== null || a.machine === b.machine)))
+
+/** What the search finds a tab by, also for the files behind the one in front. */
+export const searchTerms = (files: FileRef[]) => files.map(({ path, server }) => `${path} ${server ?? ""}`).join(" ")
+
+/** Lines and columns count from 1. Anything else would keep the whole session from being saved. */
+export const countFrom1 = (value: number) => (Number.isInteger(value) && value > 0 && value < 2 ** 32 ? value : 1)
+
+export const savedFiles = ({ open, active }: Files): SavedFiles => ({
+  open: open.map(({ path, server, profile, way, line, column }) => ({ path, server, profile, way, line, column })),
+  active,
+})

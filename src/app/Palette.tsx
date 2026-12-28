@@ -4,6 +4,7 @@ import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, u
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
+import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -68,6 +69,7 @@ export function Switcher() {
         group: "Open",
         label,
         ...about[index],
+        terms: searchTerms(paneIds(tab.root).flatMap((id) => panes[id]?.files?.open ?? [])),
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
