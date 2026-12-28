@@ -3,7 +3,7 @@ import { type ReactNode, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
-import { paneTitle, type Tab } from "@/control/store"
+import { paneTitle, profileOf, type Tab } from "@/control/store"
 import type { Profile } from "@/ipc/bindings"
 import { TERMINAL, WIDTHS } from "@/control/widths"
 import { cn } from "@/lib/utils"
@@ -156,6 +156,7 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
   const title = useApp((state) => (state.panes[id] ? paneTitle(state.panes[id], state.settings) : ""))
+  const profile = useApp((state) => profileOf(state.settings, state.panes[id]?.profile ?? null))
   if (!pane) return null
   return (
     <button
@@ -166,10 +167,11 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
         control.focusPane(id)
       }}
       className={cn(
-        "flex h-8 w-full items-center gap-2 rounded-sm pr-1 pl-9 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
+        "flex h-8 w-full items-center gap-2 rounded-sm pr-1 pl-6 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground",
         current && "text-foreground",
       )}
     >
+      <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />
       <span className="flex-1 truncate">{title}</span>
       <span className="grid size-mini place-items-center empty:hidden">
         <Status panes={[pane]} />
