@@ -324,6 +324,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
         onClose={() => setMenu(null)}
         items={[
           { label: "End process", run: () => end(false) },
+          "divider",
           { label: "Force to end", run: () => end(true) },
         ]}
       />
