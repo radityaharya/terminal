@@ -119,8 +119,12 @@ const RowHint = ({ action }: { action: ActionId }) => (
 
 function ProfileRow({ profile }: { profile: Profile }) {
   const control = useControl()
+  const open = () => {
+    if (control.store.getState().view.type !== "terminal") control.showTerminal()
+    control.openTab({ profile: profile.id })
+  }
   return (
-    <button type="button" onPointerEnter={titleWhenCut} className={row} onClick={() => control.openTab({ profile: profile.id })}>
+    <button type="button" onPointerEnter={titleWhenCut} className={row} onClick={open}>
       <ProfileGlyph icon={profile.icon} color={profile.color} />
       <span className="truncate">{profile.name}</span>
     </button>
