@@ -113,10 +113,11 @@ export function AgentComposer({ agent, takesKeys }: { agent: AgentSession; takes
       if (!event.repeat) send()
     }
   }
-  const select = (option: Option, icon?: React.ReactNode) => (
+  const select = (option: Option, icon?: React.ReactNode, iconOnly?: boolean) => (
     <SmallChoice
       label={option.name}
       icon={icon}
+      iconOnly={iconOnly}
       value={option.value}
       options={option.choices.map(({ value, label }) => ({ value, label }))}
       onChange={(value) => void agent.setOption(option.id, value)}
@@ -152,7 +153,7 @@ export function AgentComposer({ agent, takesKeys }: { agent: AgentSession; takes
           />
           <div className="flex items-center gap-1 px-[3px] pt-1 pb-[3px]">
             {model && <ModelChoice agent={agent} option={model} />}
-            {effort && select(effort, <Gauge className="size-3.5 shrink-0" />)}
+            {effort && select(effort, <Gauge className="size-3.5 shrink-0" />, effort.value === "default")}
             <div className="flex shrink-0 grow items-center justify-between gap-1">
               <span className="flex">{mode && select(mode)}</span>
               {running ? (
