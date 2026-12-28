@@ -91,7 +91,7 @@ const ENDED = 6
 const GONE = 7
 /** ssh's own failure: the connection is gone. */
 const SSH_FAILED = 255
-const APPEARS = 1500
+const SHOWS = 1500
 
 /** What the bar below a pane says of its session, and what its button does. No button when there is nothing to go back to. */
 export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | "server" | "exit" | "error">): { text: string; button: string | null } {
@@ -237,9 +237,9 @@ export class Zellij {
     return sitesOf(this.host.app.getState()).find((site) => site.key === key)?.machine ?? null
   }
 
-  /** A new session shows in the list a moment after its terminal started. */
-  made(key: string) {
-    ;(this.host.later ?? later)(() => void this.look(key), APPEARS)
+  /** What a terminal did to a session shows in the list a moment later. */
+  changed(key: string) {
+    ;(this.host.later ?? later)(() => void this.look(key), SHOWS)
   }
 
   private session(key: string, name: string): { group: Group; session: ZellijSession } | undefined {

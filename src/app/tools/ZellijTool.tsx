@@ -223,7 +223,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
     )
   return (
     <div onContextMenu={onContextMenu} className="flex h-12 items-center gap-1 pr-2 hover:bg-hover">
-      <button ref={main} type="button" data-row onKeyDown={onKeyDown} onDoubleClick={() => attach(false)} className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-xs pl-4 text-left">
+      <button ref={main} type="button" data-row onClick={(event) => event.currentTarget.focus()} onKeyDown={onKeyDown} onDoubleClick={() => attach(false)} className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-xs pl-4 text-left">
         <span dir="auto" title={shown} className={cn("w-full truncate text-left text-ui", group.lost && "text-muted-foreground")}>
           {shown}
         </span>

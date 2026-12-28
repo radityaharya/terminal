@@ -531,7 +531,7 @@ export class Control {
     if (split && source && tab) this.putBeside(tab, source, "row", pane)
     else this.events.emit({ type: "paneOpened", pane, tab: this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane }) })
     this.focusPane(pane)
-    if (session.create) this.zellij.made(group.key)
+    if (session.create) this.zellij.changed(group.key)
     return done({ pane })
   }
 
@@ -1018,6 +1018,8 @@ export class Control {
     this.setState(id, "ended")
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
+    // Its client has left, so the list is out of date.
+    if (pane.zellij) this.zellij.changed(keyOfPane(pane))
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
