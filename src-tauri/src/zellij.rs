@@ -58,7 +58,7 @@ const SCRIPT: &str = concat!(
     r#"t=$("$z" "--session=$n" action list-tabs --json 2>&1 </dev/null) || failed "$t"; "#,
     r#"o=$("$z" "--session=$n" action list-panes --json --all 2>&1 </dev/null) || failed "$o"; "#,
     r#"printf "%s\n" "$t" | grep -E "^(  [{]|    \"(tab_id|active)\": )" | sed "s/^/@rh tab /"; "#,
-    r#"printf "%s\n" "$o" | grep -E "^(  [{]|    \"(is_plugin|is_floating|is_suppressed|is_focused|exited|title|pane_x|pane_y|pane_rows|pane_columns|pane_command|terminal_command|tab_id|tab_position|tab_name)\": )" | sed "s/^/@rh pane /"; say end;; "#,
+    r#"printf "%s\n" "$o" | grep -E "^(  [{]|    \"(is_plugin|is_floating|is_suppressed|exited|title|pane_x|pane_y|pane_rows|pane_columns|pane_command|terminal_command|tab_id|tab_position|tab_name)\": )" | sed "s/^/@rh pane /"; say end;; "#,
     r#"attach) [ "$(state "$n")" = none ] && exit 3; open;; "#,
     r#"create) [ "$(state "$n")" = none ] || exit 4; open;; "#,
     r#"end) [ "$(state "$n")" = running ] || say gone; "#,
@@ -121,7 +121,6 @@ pub struct ZellijPaneBox {
     width: u32,
     height: u32,
     floating: bool,
-    focused: bool,
     exited: bool,
 }
 
@@ -287,7 +286,6 @@ fn read_detail(out: &[u8]) -> Result<Option<Vec<ZellijTab>>, String> {
             width: cells("pane_columns"),
             height: cells("pane_rows"),
             floating: flag("is_floating"),
-            focused: flag("is_focused"),
             exited: flag("exited"),
         });
     }

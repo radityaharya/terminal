@@ -536,7 +536,7 @@ export type ZellijPaneBox = {
 /**
  * What runs in it, or else empty.
  */
-command: string, title: string, x: number, y: number, width: number, height: number, floating: boolean, focused: boolean, exited: boolean, };
+command: string, title: string, x: number, y: number, width: number, height: number, floating: boolean, exited: boolean, };
 
 export type ZellijSession = { name: string, 
 /**

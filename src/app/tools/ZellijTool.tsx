@@ -396,7 +396,7 @@ function Picture({ tab }: { tab: ZellijTab }) {
         <div className="relative w-full max-w-160" style={{ aspectRatio: `${width} / ${height * 2}` }}>
           {tiled.map((pane, index) => (
             <div key={index} className="absolute p-0.5" style={{ left: share(pane.x - left, width), top: share(pane.y - top, height), width: share(pane.width, width), height: share(pane.height, height) }}>
-              <div title={shownName(paneLabel(pane))} className={cn("flex size-full items-center justify-center overflow-hidden rounded-md border bg-card px-1", pane.focused && "border-ring")}>
+              <div title={shownName(paneLabel(pane))} className="flex size-full items-center justify-center overflow-hidden rounded-md border bg-card px-1">
                 <span dir="auto" className="truncate font-mono text-caption">
                   {shownName(paneLabel(pane))}
                   {pane.exited && " (ended)"}
