@@ -120,6 +120,8 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
     place.current = line ? { number: numbers[line.index], start: line.start, offset: at.scrollTop - line.start } : null
   }
 
+  /** Read before the page changes: a shorter log moves it by itself. */
+  const before = list.current?.scrollTop ?? 0
   // Someone reading further up or selecting keeps the same lines before their eyes, whatever changes above them.
   useLayoutEffect(() => {
     const at = list.current
@@ -129,7 +131,7 @@ export function DockerLogs({ machine, container, gone, looked, quiet, lost }: { 
       const line = virtual.measurementsCache[numbers.indexOf(was.number)]
       if (line) {
         const start = line.start + (was.offset < line.size ? was.offset : line.size - LINE)
-        if (start !== was.start + was.offset) scrollTo(at, at.scrollTop + start - was.start - was.offset)
+        if (start !== was.start + was.offset) scrollTo(at, before + start - was.start - was.offset)
       } else if (!wanted && was.number < (numbers[0] ?? 0)) scrollTo(at, 0)
     }
     notePlace(at)
