@@ -258,7 +258,8 @@ fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + 
         ended(&watched, PollTimeout::NONE);
         // Not collected yet, so the group's number is still its own.
         let _ = killpg(group, Signal::SIGKILL);
-        let lost = remote && child.wait().is_ok_and(|status| status.code() == Some(255));
+        let status = child.wait();
+        let lost = remote && status.is_ok_and(|status| status.code() == Some(255));
         // Both readers have gone once nothing can send any more.
         let _ = all_read.recv_timeout(REST);
         let said = String::from_utf8_lossy(&guard(&said)).trim().to_string();
@@ -395,6 +396,11 @@ mod tests {
         let own = line(&events);
         running.end();
         assert!(!alive(&own));
+        let deadline = std::time::Instant::now() + PATIENCE;
+        while std::path::Path::new(&format!("/proc/{own}")).exists() {
+            assert!(std::time::Instant::now() < deadline, "its number was never given back");
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// What an agent would start, and what breaks away from it.
