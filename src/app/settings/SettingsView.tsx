@@ -30,7 +30,9 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   const control = useControl()
   const view = useRef<HTMLDivElement>(null)
   // The view itself takes the focus, so the first Tab shows where it is and a click shows no ring.
-  useEffect(() => view.current?.focus(), [])
+  useEffect(() => {
+    if (!view.current?.contains(document.activeElement)) view.current?.focus()
+  }, [])
   useEffect(() => view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [section])
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.

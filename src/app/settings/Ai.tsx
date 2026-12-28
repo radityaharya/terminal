@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
@@ -23,6 +23,11 @@ export function Ai() {
   const [refused, setRefused] = useState(false)
   const [key, setKey] = useState("")
   const keyField = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Whoever goes through the pages by keyboard stays among them.
+    if (!ai.baseUrl && !document.activeElement?.closest("nav")) addressField.current?.focus()
+  }, [])
   const saved = useQuery({
     queryKey: ["ai-key", ai.baseUrl],
     enabled: ai.baseUrl !== "",
@@ -71,6 +76,7 @@ export function Ai() {
         detail={!refused ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
       >
         <Input
+          ref={addressField}
           id="ai-address"
           placeholder="http://127.0.0.1:11434/v1"
           value={address ?? ai.baseUrl}
