@@ -33,6 +33,8 @@ export default function AiTool() {
     assistant.clear()
   }
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
+  // A server that is set up while the sidebar is open must not take the keyboard from the settings.
+  const [atOpening] = useState(connected)
   return (
     <>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
@@ -43,7 +45,7 @@ export default function AiTool() {
       {connected ? (
         <>
           {empty ? <Welcome /> : <Entries />}
-          <Composer />
+          <Composer takesKeys={atOpening} />
         </>
       ) : (
         <Connect />
@@ -436,7 +438,7 @@ const MODES: { value: Mode; label: string; detail: string }[] = [
   { value: "full", label: "Full control", detail: "Acts on its own until you stop it" },
 ]
 
-function Composer() {
+function Composer({ takesKeys }: { takesKeys: boolean }) {
   const control = useControl()
   const assistant = useAssistant()
   const draft = useConversation((state) => state.draft)
@@ -445,7 +447,9 @@ function Composer() {
   const model = useApp((state) => state.settings.ai.model)
   const waiting = useConversation((state) => state.entries.some((entry) => entry.type === "step" && entry.state === "waiting"))
   const field = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => field.current?.focus(), [])
+  useEffect(() => {
+    if (takesKeys) field.current?.focus()
+  }, [])
 
   const [choosing, setChoosing] = useState(false)
   const send = () => {
