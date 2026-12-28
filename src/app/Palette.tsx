@@ -169,6 +169,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           aria-label={label}
           initialFocus={input}
           finalFocus={false}
+          // A press on the list or its scrollbar would leave the next letters without a field.
+          onFocus={(event) => event.target !== input.current && input.current?.focus()}
           className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
           <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
@@ -206,12 +208,10 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 <div
                   id={`${id}-${index}`}
                   role="option"
-                  tabIndex={-1}
                   aria-selected={index === current}
                   // The web view also reports a move when the list scrolls under a pointer at rest.
                   onPointerMove={({ movementX, movementY }) => (movementX || movementY) && index !== current && select(index, true)}
                   onClick={(event) => item.run(event.ctrlKey)}
-                  onKeyDown={onKeyDown}
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
