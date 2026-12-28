@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 /** Which calls a key press leads to, in a view. */
-function press(view: View, code: string, key: string, target?: object) {
+function press(view: View, code: string, key: string, target?: object, repeat = false) {
   const calls: string[] = []
   const store = createAppStore()
   store.setState({ view, activeTab: "tab", tabs: [{ id: "tab", name: null, root: { type: "pane", id: "pane" }, activePane: "pane", maximized: null }] })
@@ -32,7 +32,7 @@ function press(view: View, code: string, key: string, target?: object) {
     openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
   } as unknown as Control
   const stop = listenForShortcuts(control)
-  const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false })
+  const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false, repeat })
   if (target) Object.defineProperty(event, "target", { value: target })
   window.dispatchEvent(event)
   stop()
@@ -60,4 +60,13 @@ test("in a text field, the keys that select and redo belong to the field", () =>
   expect(press({ type: "terminal" }, "ArrowRight", "ArrowRight", field)).toEqual([])
   expect(press({ type: "terminal" }, "KeyZ", "Z", field)).toEqual([])
   expect(press({ type: "terminal" }, "KeyT", "T", field)).toEqual(["openShell"])
+})
+
+test("held keys open and close things once, but go on moving", () => {
+  const held = (code: string, key: string) => press({ type: "terminal" }, code, key, undefined, true)
+  expect(held("KeyT", "T")).toEqual([])
+  expect(held("KeyW", "W")).toEqual([])
+  expect(held("KeyE", "E")).toEqual([])
+  expect(held("ArrowRight", "ArrowRight")).toEqual(["cycleTab"])
+  expect(held("Equal", "=")).toEqual(["zoom"])
 })

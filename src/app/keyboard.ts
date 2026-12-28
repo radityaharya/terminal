@@ -8,6 +8,10 @@ const worksInFields = (id: ActionId) => {
   return group === "App" || group === "Tabs" || id === "find"
 }
 
+/** These open, close or toggle something, so holding their keys does it once. Moving, scrolling and typing go on. */
+const ONCE: ActionId[] = ["newTab", "closeTab", "reopenTab", "renameTab", "splitRight", "splitDown", "closePane", "maximizePane", "restartPane", "find"]
+const runsOnce = (id: ActionId) => ONCE.includes(id) || (ACTIONS[id] as Action).group === "App"
+
 /** Every text field selects by word and redoes with these, so there they are never a shortcut. */
 const EDITS_TEXT = ["Ctrl+Shift+Left", "Ctrl+Shift+Right", "Ctrl+Shift+Z"]
 
@@ -79,7 +83,7 @@ export function listenForShortcuts(control: Control): () => void {
     const step = sequencer.press(keys)
     if (step.type === "pass" || step.type === "literal") return
     let used = step.type === "taken" || !step.pass
-    if (step.type === "run") {
+    if (step.type === "run" && !(event.repeat && step.actions.every(runsOnce))) {
       const text = step.actions.some((id) => id === "copy" || id === "copyOrInterrupt") && selectedText(event.target)
       if (text) {
         event.preventDefault()
