@@ -6,7 +6,7 @@ import { ensureContrast } from "../../../vendor/ghostty-web/lib/renderer/contras
 import { useApp } from "../context"
 import { previewRows } from "./look"
 
-const fontOf = (family: string) => `"${family.replaceAll('"', "")}", "JetBrains Mono", monospace`
+export const fontOf = (family: string) => `"${family.replaceAll('"', "")}", "JetBrains Mono", monospace`
 
 /** A few lines as programs print them. */
 function linesOf({ colors, cursor, cursorText, selection }: Palette["terminal"], shown = (color: string) => color): ReactNode[] {

@@ -11,7 +11,7 @@ import type { Palette, Theme, ThemeFont } from "@/ipc/bindings"
 import { ANSI_COLORS, DEFAULT_THEME, INTERFACE_GROUPS, isPlainFont, MAX_NAME, plainName, problemsOf, TERMINAL_COLORS } from "@/theme/theme"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
-import { Sample } from "./Sample"
+import { fontOf, Sample } from "./Sample"
 import { GroupHeading, NumberRow, Setting, Toolbar, useFontFamilies, WEIGHTS } from "./SettingsView"
 
 export function Themes() {
@@ -255,7 +255,7 @@ function Font({ font }: { font: ThemeFont | null }) {
       {font && (
         <>
           <Setting label="Font">
-            {(id) => <Choice id={id} className="w-72" search="Find a font" value={font.family} options={families.map((value) => ({ value, label: value }))} onChange={(family) => change({ family })} />}
+            {(id) => <Choice id={id} className="w-72" search="Find a font" value={font.family} options={families.map((value) => ({ value, label: value, font: fontOf(value) }))} onChange={(family) => change({ family })} />}
           </Setting>
           <NumberRow label="Font size" min={6} max={48} step={0.5} value={font.size} onChange={(size) => change({ size })} />
           <Setting label="Text weight">{(id) => <Choice id={id} value={font.weight} options={WEIGHTS} onChange={(weight) => change({ weight })} />}</Setting>

@@ -12,7 +12,7 @@ import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { contrastSteps } from "./look"
 import { readNumber, stepped, written } from "./number"
-import { Preview } from "./Sample"
+import { fontOf, Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
 import { Themes } from "./Themes"
@@ -205,7 +205,7 @@ type ChoiceProps<K extends keyof Settings> = {
   setting: K
   label: string
   detail?: string
-  options: { value: Settings[K] & (string | number); label: string }[]
+  options: { value: Settings[K] & (string | number); label: string; font?: string }[]
   className?: string
   search?: string
 }
@@ -279,7 +279,7 @@ function Appearance() {
         </Setting>
       ) : (
         <>
-          <ChoiceSetting setting="fontFamily" label="Font" detail={absent ? `Not among your monospace fonts. If it isn’t installed, ${BUNDLED_FONT} is used.` : undefined} className="w-72" search="Find a font" options={families.map((value) => ({ value, label: value }))} />
+          <ChoiceSetting setting="fontFamily" label="Font" detail={absent ? `Not among your monospace fonts. If it isn’t installed, ${BUNDLED_FONT} is used.` : undefined} className="w-72" search="Find a font" options={families.map((value) => ({ value, label: value, font: fontOf(value) }))} />
           <NumberField setting="fontSize" label="Font size" min={6} max={48} step={0.5} />
           <ChoiceSetting setting="fontWeight" label="Text weight" options={WEIGHTS} />
           <ChoiceSetting setting="fontWeightBold" label="Bold weight" options={WEIGHTS} />

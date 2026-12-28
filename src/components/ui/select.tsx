@@ -6,7 +6,8 @@ import { Input } from "./input"
 type Props<T> = {
   id?: string
   value: T
-  options: { value: T; label: string }[]
+  /** With a font, the label is written in it. */
+  options: { value: T; label: string; font?: string }[]
   onChange(value: T): void
   className?: string
   /** What the field to search with says. For long lists. */
@@ -28,28 +29,36 @@ export function Choice<T extends string | number>({ id, value, options, onChange
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </Select.Trigger>
       <Select.Portal>
-        <Select.Positioner sideOffset={4} alignItemWithTrigger={false} className="z-50">
-          {/* While searching it keeps its size, so nothing moves with the number of matches. */}
+        {/* With a search it keeps its full height while the box in it shrinks, so the box never changes sides. The field stays next to the button. */}
+        <Select.Positioner
+          sideOffset={4}
+          alignItemWithTrigger={false}
+          className={cn("z-50", search && "pointer-events-none flex h-(--available-height) max-h-80 flex-col data-[side=top]:justify-end")}
+        >
           <Select.Popup
             className={cn(
               "max-w-(--available-width) animate-enter rounded-xl bg-card p-menu shadow-float outline-none",
-              search ? "flex h-(--available-height) max-h-80 w-(--anchor-width) flex-col gap-2" : "max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto",
+              search ? "pointer-events-auto flex max-h-full w-(--anchor-width) flex-col gap-2 data-[side=top]:flex-col-reverse" : "max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto",
             )}
           >
             {search && (
               <>
                 <Select.Input render={<Input />} aria-label={search} placeholder={search} />
-                <Select.Empty className="px-2 text-ui text-muted-foreground">Nothing matches.</Select.Empty>
+                <Select.Empty className="px-2 py-1 text-ui text-muted-foreground">Nothing matches.</Select.Empty>
               </>
             )}
-            <Select.List className={cn(search && "min-h-0 flex-1 overflow-y-auto")}>
+            <Select.List className={cn(search && "min-h-0 overflow-y-auto empty:hidden")}>
               {options.map((option) => (
                 <Select.Item
                   key={option.value}
                   value={option.value}
-                  className="flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-highlighted:bg-hover"
+                  className={cn(
+                    "flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-highlighted:bg-hover",
+                    // Fonts load only for the rows in view.
+                    option.font && "[content-visibility:auto]",
+                  )}
                 >
-                  <Select.ItemText dir="auto" className="truncate" title={option.label}>
+                  <Select.ItemText dir="auto" className="truncate" style={{ fontFamily: option.font }} title={option.label}>
                     {option.label}
                   </Select.ItemText>
                   <Select.ItemIndicator>
