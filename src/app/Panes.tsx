@@ -162,7 +162,7 @@ function PaneFooter({ pane }: { pane: Pane }) {
   return (
     <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui">
       <span className="size-2 shrink-0 rounded-full bg-peach" />
-      <span className="min-w-32 flex-1 select-text">{endedText(pane, remote, name, route)}</span>
+      <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
       <Button variant="ghost" size="row" title={closeKeys} onClick={() => void control.closePane(pane.id, { force: true })}>
         Close
       </Button>

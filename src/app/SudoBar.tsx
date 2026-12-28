@@ -18,7 +18,7 @@ export function SudoBar({ pane, sudo }: { pane: string; sudo: SudoPrompt }) {
   }
   return (
     <div role="status" className="absolute right-4 bottom-3 flex max-w-[calc(100%-32px)] items-center gap-1 rounded-md border bg-card p-1 shadow-float">
-      {sudo.refused && <span className="truncate pl-2 text-caption">The saved password is wrong</span>}
+      {sudo.refused && <span title="The saved password is wrong" className="truncate pl-2 text-caption">The saved password is wrong</span>}
       {sudo.saved && !sudo.refused && (
         <Button size="row" onClick={() => void control.useSavedPassword(pane).then((result) => (control.report(result), back()))}>
           Fill in password

@@ -52,7 +52,11 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
         </TabList>
         {groups.map(([name, members]) => (
           <section key={name} aria-label={name} className="flex flex-col gap-1">
-            <Heading>{name}</Heading>
+            <Heading>
+              <span title={name} className="truncate">
+                {name}
+              </span>
+            </Heading>
             {members.map((profile) => (
               <ProfileRow key={profile.id} profile={profile} />
             ))}

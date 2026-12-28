@@ -172,14 +172,16 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 setSelected(0)
               }}
               onKeyDown={onKeyDown}
-              className="min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+              className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
           <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && item.group !== "New" && (
-                  <div className="px-3 pt-3 pb-1 text-caption text-muted-foreground">{item.group}</div>
+                  <div title={item.group} className="truncate px-3 pt-3 pb-1 text-caption text-muted-foreground">
+                    {item.group}
+                  </div>
                 )}
                 <div
                   id={`${id}-${index}`}
@@ -195,12 +197,14 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   <span className={cn("min-w-0 shrink-0 truncate", item.detail ? "w-[38%]" : "flex-1 shrink")} title={item.label}>
                     {item.label}
                   </span>
-                  {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">{item.detail}</span>}
+                  {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
+                      {item.detail}
+                    </span>}
                   {item.keys && <Kbd keys={item.keys} />}
                 </div>
               </div>
             ))}
-            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui text-muted-foreground">Nothing matches “{query}”.</p>}
+            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “{query}”.</p>}
           </div>
           {shown[current]?.hint && <p className="shrink-0 border-t px-5 py-3 text-caption text-muted-foreground">{shown[current].hint}</p>}
         </Dialog.Popup>

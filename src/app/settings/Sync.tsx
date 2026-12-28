@@ -417,7 +417,9 @@ const kindOf = (kind: string) => kind.replace(/^ssh-|-nistp\d+$/g, "").replace("
 const KeyLine = ({ name, kind, encrypted, fingerprint, note, children }: { name: string; kind: string; encrypted: boolean; fingerprint: string; note?: string | false; children: ReactNode }) => (
   <div className={cn(rowClass, "justify-between gap-5")}>
     <div className="min-w-0">
-      <p className="truncate text-ui">{name}</p>
+      <p className="truncate text-ui" title={name}>
+        {name}
+      </p>
       <p className="truncate text-caption text-muted-foreground" title={fingerprint}>
         {kindOf(kind)}, {encrypted ? "has a passphrase" : "no passphrase"}, {note && `${note}, `}<span className="font-mono text-[11px]">{fingerprint}</span>
       </p>

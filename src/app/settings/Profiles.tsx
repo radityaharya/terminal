@@ -33,6 +33,8 @@ export function Profiles() {
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
 
+  const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
+
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", icon: "server", color: "", fixedTitle: true, target: SSH }, before: null })
 
@@ -48,14 +50,20 @@ export function Profiles() {
       </Toolbar>
       {groups.map(([name, members]) => (
         <section key={name} aria-label={name}>
-          <GroupHeading>{name}</GroupHeading>
+          <GroupHeading>
+            <span title={name} className="block truncate">
+              {name}
+            </span>
+          </GroupHeading>
           {members.map((profile) => (
             <div key={profile.id} className="flex h-10 items-center gap-2 border-b">
               <ProfileGlyph icon={profile.icon} color={profile.color} />
               <span className="w-[38%] shrink-0 truncate text-ui" title={profile.name}>
                 {profile.name}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground">{[describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
+                {addressOf(profile)}
+              </span>
               <Button variant="ghost" size="icon" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
@@ -152,7 +160,9 @@ function JumpHosts({ own, jumps, onChange }: { own: string; jumps: Jump[]; onCha
       {jumps.map((jump, index) => (
         <div key={jump.type === "profile" ? jump.id : JSON.stringify(jump)} className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-2 pl-3">
           <span className="font-mono text-key text-muted-foreground">{index + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-ui">{nameOf(jump)}</span>
+          <span className="min-w-0 flex-1 truncate text-ui" title={nameOf(jump)}>
+            {nameOf(jump)}
+          </span>
           {jump.type === "address" && jump.identityFiles.length > 0 && (
             <span className="max-w-[45%] truncate font-mono text-meta text-muted-foreground" title={jump.identityFiles.join(", ")}>
               {jump.identityFiles.join(", ")}

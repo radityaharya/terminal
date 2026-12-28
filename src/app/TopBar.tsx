@@ -85,7 +85,7 @@ function CurrentTitle() {
     return tab ? tabTitle(tab, state) : ""
   })
   return (
-    <span data-tauri-drag-region className="truncate px-1 text-label">
+    <span data-tauri-drag-region title={title} className="truncate px-1 text-label">
       {title}
     </span>
   )
