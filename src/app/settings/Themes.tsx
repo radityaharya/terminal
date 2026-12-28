@@ -10,6 +10,7 @@ import { type Draft, isDark } from "@/control/store"
 import type { Palette, Theme, ThemeFont } from "@/ipc/bindings"
 import { ANSI_COLORS, DEFAULT_THEME, INTERFACE_GROUPS, isPlainFont, MAX_NAME, plainName, problemsOf, TERMINAL_COLORS } from "@/theme/theme"
 import { cn } from "@/lib/utils"
+import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { fontOf, Sample } from "./Sample"
 import { GroupHeading, NumberRow, Setting, Toolbar, useFontFamilies, WEIGHTS } from "./SettingsView"
@@ -168,7 +169,7 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
           maxLength={MAX_NAME}
           aria-invalid={!theme.name.trim()}
           onChange={(event) => control.changeDraft({ name: plainName(event.target.value) })}
-          onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && !reason && save()}
+          onKeyDown={(event) => event.key === "Enter" && !isComposing(event.nativeEvent) && !reason && save()}
           className="flex-1 basis-40"
         />
         <div role="group" aria-label="Colours to edit" className="flex gap-1">

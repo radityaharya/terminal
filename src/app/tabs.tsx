@@ -8,6 +8,7 @@ import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
 import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { isComposing } from "./composing"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
@@ -314,7 +315,7 @@ export function RenameField({ tab, title, glyph }: { tab: string; title: string;
       onFocus={(event) => event.target.select()}
       onBlur={(event) => finish(changed(event.target.value), event.relatedTarget)}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return
+        if (isComposing(event.nativeEvent)) return
         if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}

@@ -6,6 +6,7 @@ import { Kbd, readable } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf } from "@/control/actions"
 import { conflictsWith, isSequence, shortcutOf, withTwoStepKeys } from "@/control/shortcuts"
 import type { Settings } from "@/ipc/bindings"
+import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { filterItems } from "../filter"
 import { cn } from "@/lib/utils"
@@ -104,7 +105,7 @@ export function Shortcuts() {
             setRecorded(null)
             setQuery(event.target.value)
           }}
-          onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+          onKeyDown={(event) => event.key === "Escape" && !isComposing(event.nativeEvent) && setQuery("")}
         />
       </Toolbar>
       <div data-two-step data-place="first" className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>

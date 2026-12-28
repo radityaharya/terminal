@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { keysOf } from "@/control/actions"
 import { shortcutOf } from "@/control/shortcuts"
 import { type SettingsSection, themeOf } from "@/control/store"
+import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
@@ -47,7 +48,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
       const { recording, draft } = control.store.getState()
-      if (event.defaultPrevented || open || inTool || recording) return
+      if (event.defaultPrevented || isComposing(event) || open || inTool || recording) return
       const field = view.current?.querySelector<HTMLInputElement>("[data-find]")
       const keys = shortcutOf(event)
       if (field && keys && ["Ctrl+F", ...keysOf("find", control.store.getState().settings)].includes(keys)) {

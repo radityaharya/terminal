@@ -7,6 +7,7 @@ import type { Control } from "@/control/control"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
+import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
@@ -261,8 +262,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
     // These keys choose among the suggestions of an input method first.
-    // The press that ends a word arrives after it, and only its code 229 still tells.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isComposing(event.nativeEvent)) return
     const { key, ctrlKey, shiftKey } = event
     // With something typed, Home and End move in the text as in any field.
     const toEnds = !shiftKey && (ctrlKey || query === "")
