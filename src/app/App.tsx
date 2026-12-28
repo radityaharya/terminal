@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, paletteOf, themeOf } from "@/control/store"
+import { isDark, paletteOf, type Question, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
@@ -103,15 +103,20 @@ function Empty() {
 }
 
 function QuestionDialog() {
-  const control = useControl()
   const question = useApp((state) => state.question)
-  if (!question) return null
+  return question && <Asked question={question} />
+}
+
+function Asked({ question }: { question: Question }) {
+  const control = useControl()
+  // Read before its own button takes the focus, which the dialog would otherwise go back to.
+  const [asker] = useState(() => document.activeElement as HTMLElement | null)
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
-          finalFocus={() => control.store.getState().view.type === "settings"}
+          finalFocus={() => control.store.getState().view.type === "settings" && asker}
           className={dialogClass("w-96")}
         >
           <DialogBody>
