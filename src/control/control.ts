@@ -1033,6 +1033,11 @@ export class Control {
     this.setView({ type: "settings", section })
   }
 
+  /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
+  editProfile(profile: string) {
+    this.setView({ type: "settings", section: "profiles", editing: { profile, back: this.store.getState().view.type !== "settings" } })
+  }
+
   showTerminal() {
     this.setView({ type: "terminal" })
     this.focusEngine(this.focusedPane())

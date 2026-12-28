@@ -187,6 +187,11 @@ function PaneFooter({ pane }: { pane: Pane }) {
       <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
         Close
       </Button>
+      {remote && !pane.connected && profile && (
+        <Button variant="ghost" size="row" onClick={() => control.editProfile(profile.id)}>
+          Edit server
+        </Button>
+      )}
       <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
         {pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"}
         <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />

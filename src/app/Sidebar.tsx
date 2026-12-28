@@ -149,6 +149,8 @@ function ProfileRow({ profile }: { profile: Profile }) {
           { label: "Open in a new tab", run: () => open() },
           { label: "Open in a split right", disabled: !pane, run: () => open("row") },
           { label: "Open in a split down", disabled: !pane, run: () => open("column") },
+          "divider",
+          { label: "Edit", run: () => control.editProfile(profile.id) },
         ]}
       />
     </>

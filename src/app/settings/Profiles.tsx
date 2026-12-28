@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
-import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -32,6 +32,15 @@ export function Profiles() {
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
+  const asked = useApp((state) => (state.view.type === "settings" ? state.view.editing : undefined))
+  useEffect(() => {
+    const profile = asked && profileOf(control.store.getState().settings, asked.profile)
+    if (profile) setEditing({ profile, before: profile })
+  }, [control, asked])
+  const close = () => {
+    setEditing(null)
+    if (asked?.back && editing?.profile.id === asked.profile) control.showTerminal()
+  }
 
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
 
@@ -79,12 +88,12 @@ export function Profiles() {
           key={editing.profile.id}
           profile={editing.profile}
           groups={groups.map(([name]) => name)}
-          onCancel={() => setEditing(null)}
+          onCancel={close}
           onSave={(profile) => {
             void control.saveProfile(profile, editing.before).then((result) => {
               if (!result.ok) control.notify(result.error.message, "error")
             })
-            setEditing(null)
+            close()
           }}
         />
       )}
