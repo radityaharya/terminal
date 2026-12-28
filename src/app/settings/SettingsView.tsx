@@ -300,6 +300,7 @@ function TabbyImport() {
         <Button
           variant="outline"
           disabled={!found || busy}
+          focusableWhenDisabled={busy}
           onClick={async () => {
             setBusy(true)
             setSkipped(await importFromTabby(control))
