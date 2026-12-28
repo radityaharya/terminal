@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
+import type { AgentEvent, ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -70,6 +70,10 @@ export interface Backend {
   /** An empty key removes the saved one. */
   saveAiKey(baseUrl: string, key: string): Promise<void>
   listAiModels(baseUrl: string): Promise<Model[]>
+  /** The whole path of the program it started. It rejects with `missing` when there is none. */
+  startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
+  writeAgent(id: string, line: string): Promise<void>
+  closeAgent(id: string): Promise<void>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
   stopAiReply(id: string): Promise<void>
   /** `machine` is a server's connection, and null for this computer. */
@@ -125,6 +129,9 @@ export const tauriBackend: Backend = {
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
+  startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
+  writeAgent: (id, line) => invoke("write_agent", { id, line }),
+  closeAgent: (id) => invoke("close_agent", { id }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
   dockerState: (machine) => invoke("docker_state", { machine }),

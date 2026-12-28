@@ -1,3 +1,4 @@
+mod agent;
 mod ai;
 mod config;
 mod desktop;
@@ -453,9 +454,10 @@ fn import_tabby(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) ->
 
 /// Closes for real, after the interface has asked about running programs.
 #[tauri::command]
-fn quit(app: AppHandle, state: State<App>, shares: State<Shares>) {
+fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>) {
     remember_window(&app, &state.saved.store);
     state.sessions().clear();
+    agents.end();
     shares.end();
     app.exit(0);
 }
@@ -484,6 +486,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     let store = Store::new(directory)?;
     let zsh = launch::install_shell_integration(&app.path().app_data_dir()?)?;
     let window = store.window();
+    app.manage(agent::Agents::default());
     app.manage(ai::Replies::default());
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
@@ -579,6 +582,9 @@ fn main() {
             save_tabs,
             import_tabby,
             quit,
+            agent::start_agent,
+            agent::write_agent,
+            agent::close_agent,
             ai::has_ai_key,
             ai::save_ai_key,
             ai::list_ai_models,
