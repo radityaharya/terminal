@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch"
 import { isSame } from "@/control/merge"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
+import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
 import { ProfileGlyph } from "../tabs"
@@ -112,7 +113,7 @@ export function Profiles() {
   )
 }
 
-function Field({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
+function Field({ label, detail, wrong, children }: { label: string; detail?: string; wrong?: boolean; children(id: string): ReactNode }) {
   const id = useId()
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -120,7 +121,7 @@ function Field({ label, detail, children }: { label: string; detail?: string; ch
         {label}
       </label>
       {children(id)}
-      {detail && <p className="text-caption text-muted-foreground">{detail}</p>}
+      {detail && <p className={cn("text-caption", wrong ? "text-destructive-text" : "text-muted-foreground")}>{detail}</p>}
     </div>
   )
 }
@@ -290,7 +291,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: Dialog
     change(next)
   }
 
-  const badPort = port !== "" && !(Number.isInteger(Number(port)) && Number(port) >= 1 && Number(port) <= 65535)
+  const badPort = port !== "" && !(/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535)
   const noHost = target.type === "ssh" && target.host.trim() === ""
   // What was there before may stay, so the rest can still be edited.
   const old = profile.target.type === "ssh" ? profile.target : null
@@ -371,15 +372,15 @@ function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: Dialog
             <Field label="Name">{(id) => <Input ref={nameField} id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
-                <Field label="Host" detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
+                <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
                   {(id) => (
                     <Input ref={hostField} id={id} onBlur={splitHost} value={target.host} aria-invalid={tried && (noHost || badHost)} onChange={(event) => change({ target: { ...target, host: event.target.value } })} />
                   )}
                 </Field>
-                <Field label="User" detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
+                <Field label="User" wrong={tried && badUser} detail={tried && badUser ? "This can’t be a user name." : "Empty uses ~/.ssh/config"}>
                   {(id) => <Input id={id} value={target.user} aria-invalid={tried && badUser} onChange={(event) => change({ target: { ...target, user: event.target.value } })} />}
                 </Field>
-                <Field label="Port" detail={badPort ? "Between 1 and 65535" : undefined}>
+                <Field label="Port" wrong={badPort} detail={badPort ? "Between 1 and 65535" : "Empty uses ~/.ssh/config"}>
                   {(id) => <Input id={id} inputMode="numeric" placeholder="22" value={port} aria-invalid={badPort} onChange={(event) => setPort(event.target.value.trim())} />}
                 </Field>
                 <Field label="Key files">
@@ -445,7 +446,7 @@ function ProfileDialog({ profile, groups, onSave, onCancel, finalFocus }: Dialog
             </Field>
             <div className="col-span-2 flex items-center justify-between gap-5">
               <label htmlFor={titleSwitch} className="text-ui">
-                Keep this name as the title
+                Keep this name on the tab
               </label>
               <Switch id={titleSwitch} checked={draft.fixedTitle} onCheckedChange={(fixedTitle) => change({ fixedTitle })} />
             </div>
