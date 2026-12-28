@@ -1,0 +1,58 @@
+import { expect, test } from "bun:test"
+import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
+import { type Manager, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+
+const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
+const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, ...more })
+const task = (id: string, more: Partial<SwarmTask> = {}): SwarmTask => ({ id, service: "api", slot: 1, node: "n1", wanted: "running", state: "running", at: "2026-01-02T11:58:00.5Z", reason: null, ...more })
+const node = (id: string, more: Partial<SwarmNode> = {}): SwarmNode => ({ id, name: id, manager: false, leader: false, availability: "active", state: "ready", unreachable: false, address: "", ...more })
+const swarm = (more: Partial<Manager>): Manager => ({ type: "manager", now: "", nodes: [], services: [], tasks: [], ...more })
+
+test("a service says whether it is whole, and why not", () => {
+  const failed = (id: string, at = "2026-01-02T11:59:00Z") => task(id, { state: "failed", wanted: "shutdown", at })
+  const detail = (more: Partial<SwarmService>, tasks: SwarmTask[] = []) => swarmRows(swarm({ services: [service("api", more)], tasks }), "services", "", NOW)[0]
+  expect(detail({ ports: ["80:3000", "443:3000"] })).toMatchObject({ detail: "Running · Ports 80, 443", count: "2 of 2", tone: "good" })
+  expect(detail({ running: 1 }, [failed("a"), failed("b")])).toMatchObject({ detail: "A task keeps failing", tone: "warn" })
+  // What failed long ago is no longer what is wrong.
+  expect(detail({ running: 1 }, [failed("a", "2026-01-01T00:00:00Z")]).detail).toBe("Starting")
+  expect(detail({ running: 0 }, [task("a", { state: "pending", reason: "no suitable node" })])).toMatchObject({ detail: "A task is waiting", reason: "no suitable node" })
+  expect(detail({ running: 0, wanted: 0 })).toMatchObject({ detail: "Scaled to zero", tone: "rest" })
+  expect(detail({ update: "rollback_completed" }).detail).toBe("Rolled back")
+  expect(detail({ mode: "job", running: 0 })).toMatchObject({ detail: "Job", count: undefined, tone: "good" })
+})
+
+test("lists can be filtered, and trouble is summed up", () => {
+  const found = swarm({ services: [service("forest_api", { stack: "forest", running: 1 }), service("forest_web", { stack: "forest", image: "oak:2" }), service("proxy")], tasks: [task("a", { service: "forest_api", state: "rejected", at: "2026-01-02T11:00:01Z" })] })
+  const names = (rows: { name: string }[]) => rows.map(({ name }) => name)
+  expect(names(swarmRows(found, "services", "oak", NOW))).toEqual(["forest_web"])
+  expect(names(swarmRows(found, "services", "", NOW, true))).toEqual(["forest_api"])
+  expect(swarmRows(found, "stacks", "", NOW)).toMatchObject([{ name: "forest", detail: "2 services · 1 short", tone: "warn" }])
+  expect(names(stackServices(found, "forest", NOW))).toEqual(["forest_api", "forest_web"])
+  expect(troubleOf(found, NOW)).toBe("1 service is short · 1 task failed in the last hour")
+  expect(troubleOf(swarm({ services: [service("proxy")] }), NOW)).toBeNull()
+})
+
+test("a node says its part and what keeps it from work", () => {
+  const rows = swarmRows(swarm({ nodes: [node("cedar", { manager: true, leader: true }), node("maple", { availability: "drain" }), node("birch", { state: "down" })], tasks: [task("a", { node: "cedar" })] }), "nodes", "", NOW)
+  expect(rows.map(({ detail, tone }) => [detail, tone])).toEqual([["Manager, leader · 1 task", "good"], ["Worker · Drained, takes no tasks", "rest"], ["Worker · Down", "warn"]])
+})
+
+test("tasks stand by replica, the newest first, with the reason they failed", () => {
+  const found = swarm({ services: [service("api")], nodes: [node("n1", { name: "maple" })] })
+  const tasks = [task("ten", { slot: 10 }), task("old", { slot: 2, state: "failed", wanted: "shutdown", at: "2026-01-02T11:00:00Z", reason: "port is taken" }), task("new", { slot: 2 }), task("global", { slot: null, node: "" })]
+  const rows = taskRows(found, tasks, "service", NOW)
+  expect(rows.map(({ key }) => key)).toEqual(["new", "old", "ten", "global"])
+  expect(rows[1]).toMatchObject({ name: "api.2", detail: "maple · Failed 1 h ago", reason: "port is taken", tone: "rest" })
+  expect(rows[3]).toMatchObject({ name: "api.global", detail: "No node yet · Running for 2 min" })
+})
+
+test("ages become times of day when nobody is counting", () => {
+  expect(taskState(task("a"), null)).toMatch(/^Running since \d/)
+  expect(taskState(task("a", { state: "failed" }), null)).toMatch(/^Failed at \d/)
+  expect(taskState(task("a", { at: "" }), NOW)).toBe("Running")
+})
+
+test("a worker names the managers if Docker does", () => {
+  expect(workerNote("web-1", ["10.0.0.1", "10.0.0.2"])).toBe("web-1 is a worker, so it can’t show its swarm. A manager can: 10.0.0.1, 10.0.0.2.")
+  expect(workerNote("this computer", [])).toBe("This computer is a worker, so it can’t show its swarm.")
+})

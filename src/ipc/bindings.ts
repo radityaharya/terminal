@@ -129,6 +129,12 @@ builtIn: boolean, project: string | null, usedBy: Array<string>, };
 
 export type DockerState = { containers: Array<DockerContainer>, images: Array<DockerImage>, volumes: Array<DockerVolume>, networks: Array<DockerNetwork>, };
 
+export type DockerSwarm = { "type": "none" } | { "type": "locked" } | { "type": "worker", managers: Array<string>, } | { "type": "broken", error: string, } | { "type": "manager", 
+/**
+ * The server's time, to count ages by.
+ */
+now: string, nodes: Array<SwarmNode>, services: Array<SwarmService>, tasks: Array<SwarmTask>, };
+
 export type DockerVolume = { name: string, driver: string, project: string | null, usedBy: Array<string>, };
 
 /**
@@ -338,6 +344,48 @@ saved: boolean,
  * That password was just tried and is wrong.
  */
 refused: boolean, };
+
+export type SwarmNode = { id: string, name: string, manager: boolean, leader: boolean, 
+/**
+ * active, pause or drain.
+ */
+availability: string, 
+/**
+ * ready, down, unknown or disconnected.
+ */
+state: string, 
+/**
+ * A manager that the others can't reach.
+ */
+unreachable: boolean, address: string, };
+
+export type SwarmService = { id: string, name: string, stack: string | null, image: string, 
+/**
+ * replicated, global or job.
+ */
+mode: string, wanted: number, running: number, ports: Array<string>, 
+/**
+ * How the last update or rollback stands, such as updating or rollback_completed.
+ */
+update: string | null, };
+
+export type SwarmTask = { id: string, service: string, 
+/**
+ * Which replica it is. A service on every node has none.
+ */
+slot: number | null, node: string, 
+/**
+ * What it is meant to be, such as running or shutdown.
+ */
+wanted: string, state: string, 
+/**
+ * When it came into this state, by the server's clock, as RFC 3339.
+ */
+at: string, 
+/**
+ * Why it failed or waits, in Docker's words.
+ */
+reason: string | null, };
 
 /**
  * What the first sync would do, in numbers.
