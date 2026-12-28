@@ -28,3 +28,9 @@ test("the group with the best match leads", () => {
   const found = filterItems([item("web-1", "Open"), item("web", "Servers")], "web")
   expect(found.map(({ group }) => group)).toEqual(["Servers", "Open"])
 })
+
+test("accents don't have to be typed, and may be", () => {
+  const names = [item("Zürich"), item("münster")]
+  expect(filterItems(names, "zurich")).toEqual([names[0]])
+  expect(filterItems(names, "MÜN")).toEqual([names[1]])
+})
