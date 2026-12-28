@@ -47,6 +47,12 @@ impl Found {
         self.programs.get(name)
     }
 
+    /// As if it had been found there.
+    #[cfg(test)]
+    pub fn put(&mut self, program: &Program, path: String) {
+        self.programs.insert(program.name, path);
+    }
+
     /// Lets it be looked for again, as it may have been moved or removed.
     pub fn forget(&mut self, program: &Program) {
         self.programs.remove(program.name);

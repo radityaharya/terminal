@@ -41,12 +41,16 @@ pub const SMALL: u64 = 64 * 1024;
 
 pub const DOCKER: Program = Program { name: "docker", folders: &[], env: &[] };
 
-/// Finds the server's Docker the way its own command does, which is given if there is one. One line
+/// Finds the server's Docker the way its own command does, which is given if there is one, and else
+/// the user's own rootless one, whose address is often set only for shells that a person types in. One line
 /// in double quotes only, for login shells such as csh: it is sent in single ones.
-const LOOK: &str = r#"h=$DOCKER_HOST; [ -n "$h" ] || [ -z "$1" ] || h=$("$1" context inspect --format "{{.Endpoints.docker.Host}}" 2>/dev/null); [ -n "$h" ] || h=unix:///var/run/docker.sock; case $h in unix://*) s=${h#unix://} ;; *) echo "elsewhere -"; exit ;; esac; if [ ! -S "$s" ]; then echo "absent $s"; elif [ ! -w "$s" ]; then echo "denied $s"; else echo "there $s"; fi"#;
+const LOOK: &str = r#"h=$DOCKER_HOST; d=$h; [ -n "$h" ] || [ -z "$1" ] || h=$("$1" context inspect --format "{{.Endpoints.docker.Host}}" 2>/dev/null); [ -n "$h" ] || h=unix://$2; case $h in unix://*) s=${h#unix://} ;; *) echo "elsewhere -"; exit ;; esac; if [ -z "$d" ] && [ ! -S "$s" ] && [ "$s" = "$2" ]; then r=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock; [ -S "$r" ] && s=$r; fi; if [ ! -S "$s" ]; then echo "absent $s"; elif [ ! -w "$s" ]; then echo "denied $s"; else echo "there $s"; fi"#;
 
-fn look(docker: Option<&String>) -> Vec<String> {
-    ["sh", "-c", LOOK, "sh", docker.map_or("", |path| path)].map(String::from).to_vec()
+/// Where Docker listens unless it is told otherwise.
+const SYSTEM: &str = "/var/run/docker.sock";
+
+fn look(docker: Option<&String>, system: &str) -> Vec<String> {
+    ["sh", "-c", LOOK, "sh", docker.map_or("", |path| path), system].map(String::from).to_vec()
 }
 
 pub struct Output {
@@ -106,7 +110,11 @@ pub fn finish(mut command: Command, most: u64, time: Duration) -> Result<Output,
 
 /// An ssh that can only use the connection behind this socket, and never opens another.
 pub fn through(control: &Path) -> Command {
-    let mut command = Command::new("ssh");
+    by(Path::new("ssh"), control)
+}
+
+fn by(ssh: &Path, control: &Path) -> Command {
+    let mut command = Command::new(ssh);
     command.args(["-F", "none", "-S"]).arg(control);
     command.args(["-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ProxyCommand=false"]);
     command
@@ -178,6 +186,10 @@ pub struct Connection {
     folder: PathBuf,
     docker: tokio::sync::Mutex<Docker>,
     found: Mutex<Found>,
+    /// Where the server's Docker is, for its command, once it was found.
+    host: Mutex<Option<String>>,
+    /// The program that reaches the server, so that a test can stand in for it.
+    ssh: PathBuf,
     /// Shared with every pane that uses the same connection of the user's.
     pub ports: Arc<Ports>,
     /// The pane's processes, until the server has let them in.
@@ -204,7 +216,7 @@ impl Connection {
 
     /// Runs a command on the server, read by its login shell.
     pub fn run(&self, line: &str, most: u64, time: Duration) -> Result<Output, String> {
-        let mut command = through(&self.control);
+        let mut command = by(&self.ssh, &self.control);
         command.args(["-T", "--", "server", line]);
         finish(command, most, time)
     }
@@ -219,6 +231,12 @@ impl Connection {
         find(&self.found, program, &|words| self.run_words(words, ANSWER))
     }
 
+    /// The server's Docker command with these arguments, sent to the Docker that the app reads.
+    pub fn docker_words(&self, args: &[String]) -> Result<Vec<String>, String> {
+        let docker = self.find(&DOCKER)?.unwrap_or_else(|| DOCKER.name.into());
+        Ok(aimed(docker, guard(&self.host).as_deref(), args))
+    }
+
     /// A program for a pane of its own on this server, from where it was found.
     pub fn launch(&self, words: &[String]) -> Launch {
         let mut words = words.to_vec();
@@ -228,6 +246,11 @@ impl Connection {
             && let Some(path) = found.known(name)
         {
             name.clone_from(path);
+        }
+        if words.first().is_some_and(|name| name.rsplit('/').next() == Some(DOCKER.name))
+            && let Some(host) = guard(&self.host).as_deref()
+        {
+            words.splice(1..1, ["-H".into(), host.into()]);
         }
         let mut args: Vec<_> = through(&self.control).get_args().map(OsStr::to_owned).collect();
         args.extend(["-tt", "--", "server", &line(&words)].map(Into::into));
@@ -255,7 +278,7 @@ impl Connection {
         let own = self.clone();
         let (state, command, path) = blocking(move || {
             let look = |command: Option<&String>| {
-                let done = own.run_words(&look(command), ANSWER)?;
+                let done = own.run_words(&look(command, SYSTEM), ANSWER)?;
                 // A login shell may print something of its own first.
                 let out = String::from_utf8_lossy(&done.out).into_owned();
                 let (state, path) = out.lines().last().unwrap_or_default().split_once(' ').unwrap_or_default();
@@ -280,6 +303,7 @@ impl Connection {
             "there" | "elsewhere" => {}
             _ => return Err("This server didn’t say where its Docker is.".into()),
         }
+        *guard(&self.host) = (state == "there").then(|| format!("unix://{path}"));
         if state == "there" {
             let own = self.clone();
             let socket = blocking(move || Ok(add_forward(&own.folder, &own.id, &own.control, &path))).await?;
@@ -304,7 +328,7 @@ impl Connection {
         let socket = self.file("dial");
         let _ = fs::remove_file(&socket);
         let listener = UnixListener::bind(&socket).map_err(|error| error.to_string())?;
-        if let Some(old) = docker.bridge.replace(spawn(bridge(listener, self.control.clone(), command))) {
+        if let Some(old) = docker.bridge.replace(spawn(bridge(listener, self.ssh.clone(), self.control.clone(), aimed(command, guard(&self.host).as_deref(), &["system".into(), "dial-stdio".into()])))) {
             old.abort();
         }
         if answers(&socket).await {
@@ -379,19 +403,24 @@ async fn answers(socket: &Path) -> bool {
 }
 
 /// Gives every connection to this socket to a `docker system dial-stdio` on the server.
-async fn bridge(listener: UnixListener, control: PathBuf, docker: String) {
-    let dial = line(&[docker, "system".into(), "dial-stdio".into()]);
+async fn bridge(listener: UnixListener, ssh: PathBuf, control: PathBuf, words: Vec<String>) {
+    let dial = line(&words);
     while let Ok((stream, _)) = listener.accept().await {
         let Ok(stream) = stream.into_std() else { continue };
         let _ = stream.set_nonblocking(false);
         let Ok(other) = stream.try_clone() else { continue };
-        let mut command = through(&control);
+        let mut command = by(&ssh, &control);
         command.args(["-T", "--", "server", &dial]);
         command.stdin(OwnedFd::from(stream)).stdout(OwnedFd::from(other)).stderr(Stdio::null());
         if let Ok(mut child) = command.spawn() {
             thread::spawn(move || child.wait());
         }
     }
+}
+
+fn aimed(docker: String, host: Option<&str>, args: &[String]) -> Vec<String> {
+    let host = host.map(|host| ["-H".to_owned(), host.to_owned()]);
+    [docker].into_iter().chain(host.into_iter().flatten()).chain(args.iter().cloned()).collect()
 }
 
 fn line(words: &[String]) -> String {
@@ -451,7 +480,7 @@ impl Shares {
         known.retain(|_, connection| connection.strong_count() > 0);
         let same = known.values().filter_map(Weak::upgrade).find(|other| other.control == control);
         let ports = same.map_or_else(|| Arc::new(Ports::new(folder.clone(), id.clone(), control.clone())), |other| other.ports.clone());
-        let connection = Arc::new(Connection { id: id.clone(), control, borrowed, folder: folder.clone(), docker, found: Mutex::default(), ports, waiting: AtomicI32::new(0) });
+        let connection = Arc::new(Connection { id: id.clone(), control, borrowed, folder: folder.clone(), docker, found: Mutex::default(), host: Mutex::default(), ssh: "ssh".into(), ports, waiting: AtomicI32::new(0) });
         known.insert(id, Arc::downgrade(&connection));
         Some((connection, open))
     }
@@ -602,12 +631,89 @@ mod tests {
     fn looking_for_docker_works_in_a_plain_shell() {
         let look = |host: &str| {
             let mut command = Command::new("sh");
-            command.args(["-c", &line(&look(None))]).env("DOCKER_HOST", host).env("PATH", "/nowhere:/bin");
+            command.args(["-c", &line(&look(None, SYSTEM))]).env("DOCKER_HOST", host).env("PATH", "/nowhere:/bin");
             String::from_utf8(finish(command, SMALL, ANSWER).unwrap().out).unwrap()
         };
         assert!(look("unix:///no/such.sock").starts_with("absent "));
         assert!(look("unix:///no/such.sock").trim_end().ends_with(" /no/such.sock"));
         assert!(look("tcp://127.0.0.1:1").starts_with("elsewhere "));
+    }
+
+    /// A “server” that is this computer with a home of its own, without socket forwarding. Its Docker is a
+    /// script that notes what it was asked, known as already found, and nothing reaches the real one.
+    fn far() -> (tempfile::TempDir, Arc<Connection>) {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().display().to_string();
+        let script = |name: &str, text: String| {
+            let file = folder.path().join(name);
+            fs::write(&file, format!("#!/bin/sh\n{text}\n")).unwrap();
+            fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+            file
+        };
+        fs::create_dir(folder.path().join("bin")).unwrap();
+        script("bin/docker", format!(r#"echo "$*" >> '{home}/asked'
+case "$*" in
+"context "*) echo unix:///var/run/docker.sock ;;
+*dial-stdio) cr=$(printf '\r'); while read -r line && [ "$line" != "$cr" ]; do :; done; printf 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK' ;;
+esac"#));
+        let ssh = script("ssh", format!(r#"for last; do :; done; exec env -i HOME='{home}' XDG_RUNTIME_DIR='{home}' PATH=/usr/bin:/bin SHELL=/bin/sh DOCKER_HOST="$(cat '{home}/host' 2>/dev/null)" sh -c "$last""#));
+        let connection = Connection {
+            id: "far".into(),
+            control: folder.path().join("far.ssh"),
+            borrowed: true,
+            folder: folder.path().to_owned(),
+            docker: Default::default(),
+            found: Mutex::default(),
+            host: Mutex::default(),
+            ssh,
+            ports: Arc::new(Ports::new(folder.path().to_owned(), "far".into(), folder.path().join("far.ssh"))),
+            waiting: AtomicI32::new(0),
+        };
+        guard(&connection.found).put(&DOCKER, folder.path().join("bin/docker").display().to_string());
+        (folder, Arc::new(connection))
+    }
+
+    #[test]
+    fn without_forwarding_the_servers_own_docker_is_found_and_connects() {
+        let (home, server) = far();
+        let _socket = std::os::unix::net::UnixListener::bind(home.path().join("docker.sock")).unwrap();
+        // This computer may have a socket in the usual place, so the test names its own.
+        fs::write(home.path().join("host"), format!("unix://{}/docker.sock", home.path().display())).unwrap();
+        let socket = tauri::async_runtime::block_on(server.docker()).unwrap();
+        assert_eq!(socket, server.file("dial"));
+        let asked = fs::read_to_string(home.path().join("asked")).unwrap();
+        assert!(asked.lines().any(|line| line == format!("-H unix://{}/docker.sock system dial-stdio", home.path().display())), "{asked}");
+    }
+
+    #[test]
+    fn compose_and_shells_go_to_the_found_docker() {
+        let (home, server) = far();
+        let program = home.path().join("bin/docker").display().to_string();
+        *guard(&server.host) = Some("unix:///a b.sock".into());
+        let words = server.docker_words(&["compose".into(), "-p".into(), "forest".into(), "stop".into()]).unwrap();
+        assert_eq!(words, [&program, "-H", "unix:///a b.sock", "compose", "-p", "forest", "stop"]);
+        assert!(server.run_words(&words, ANSWER).unwrap().ok);
+        assert_eq!(fs::read_to_string(home.path().join("asked")).unwrap(), "-H unix:///a b.sock compose -p forest stop\n");
+        let launch = server.launch(&["docker".into(), "exec".into(), "web".into()]);
+        assert_eq!(launch.args.last().unwrap(), line(&[program, "-H".into(), "unix:///a b.sock".into(), "exec".into(), "web".into()]).as_str());
+    }
+
+    #[test]
+    fn a_rootless_docker_is_found_without_being_told_where() {
+        let folder = tempfile::tempdir().unwrap();
+        let system = folder.path().join("system.sock").display().to_string();
+        let own = folder.path().join("docker.sock");
+        let found = || {
+            let mut command = Command::new("sh");
+            command.args(["-c", &line(&look(None, &system))]).env_remove("DOCKER_HOST").env("XDG_RUNTIME_DIR", folder.path());
+            String::from_utf8(finish(command, SMALL, ANSWER).unwrap().out).unwrap()
+        };
+        assert_eq!(found(), format!("absent {system}\n"));
+        let _own = std::os::unix::net::UnixListener::bind(&own).unwrap();
+        assert_eq!(found(), format!("there {}\n", own.display()));
+        // The system's, where there is one.
+        let _system = std::os::unix::net::UnixListener::bind(&system).unwrap();
+        assert_eq!(found(), format!("there {system}\n"));
     }
 
     #[test]
