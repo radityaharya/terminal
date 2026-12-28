@@ -38,6 +38,8 @@ function useDocker(machine: Machine) {
   const { data, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["docker", machine.id],
     enabled: false,
+    // This computer's Docker is there without a network too.
+    networkMode: "always",
     queryFn: async () => {
       const state = await control.dockerState(machine)
       if (!state.ok) throw new Error(state.error.message)
