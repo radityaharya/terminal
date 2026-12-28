@@ -9,10 +9,9 @@ import type { Result } from "@/control/result"
 import { type Draft, isDark, settingsInUse } from "@/control/store"
 import type { Palette, Theme, ThemeFont } from "@/ipc/bindings"
 import { ANSI_COLORS, DEFAULT_THEME, INTERFACE_GROUPS, isPlainFont, MAX_NAME, plainName, problemsOf, TERMINAL_COLORS } from "@/theme/theme"
+import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { GroupHeading, NumberRow, Setting, Toolbar, useFontFamilies, WEIGHTS } from "./SettingsView"
-
-const MAX_PROBLEMS = 3
 
 export function Themes() {
   const draft = useApp((state) => state.draft)
@@ -138,22 +137,14 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         >
           Save
         </Button>
-        {/* In the bar, so it is in view wherever the page is scrolled to. */}
-        <p role="status" className="basis-full text-caption text-destructive-text empty:hidden">
-          {reason}
+        {/* In the bar, so it is in view wherever the page is scrolled to. As tall without a text, so that the colours stay where they are. */}
+        <p
+          role="status"
+          title={problems.map(({ text }) => text).join("\n") || undefined}
+          className={cn("min-h-4 basis-full text-caption", reason ? "text-destructive-text" : "truncate text-muted-foreground")}
+        >
+          {reason ?? (others.length > 0 && `${others.length > 1 ? `1 of ${others.length}: ` : ""}${others[0].text}`)}
         </p>
-      </div>
-      <div role="status">
-        {others.length > 0 && (
-          <ul className="flex flex-col gap-1 pt-3 text-caption text-muted-foreground">
-            {others.slice(0, MAX_PROBLEMS).map(({ text, blocks }) => (
-              <li key={text} className={blocks ? "text-destructive-text" : undefined}>
-                {text} {blocks && "Change it to save the theme."}
-              </li>
-            ))}
-            {others.length > MAX_PROBLEMS && <li>And {others.length - MAX_PROBLEMS} more.</li>}
-          </ul>
-        )}
       </div>
       {INTERFACE_GROUPS.map(({ name, colors }) => (
         <section key={name} aria-label={name}>
