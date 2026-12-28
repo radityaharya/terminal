@@ -263,7 +263,7 @@ export class Control {
     const last = this.recent.find((id) => id !== activeTab)
     if (last) return this.focusTab(last)
     const reason = "No other tab was used yet."
-    this.notify(reason, "plain", "top")
+    this.notify(reason)
     return failed("notFound", reason)
   }
 
@@ -324,7 +324,7 @@ export class Control {
     const saved = this.closed.pop()
     if (!saved) {
       const reason = "There is nothing closed to reopen."
-      this.notify(reason, "plain", "top")
+      this.notify(reason)
       return failed("notFound", reason)
     }
     if ("spot" in saved) return this.reopenPane(saved)
@@ -424,7 +424,7 @@ export class Control {
     const next = neighbour(tab.root, pane, side) ?? farthest(tab.root, pane, OPPOSITE[side])
     if (next) return this.focusPane(next)
     const reason = "There is no other pane in that direction."
-    this.notify(reason, "plain", "top")
+    this.notify(reason)
     return failed("notFound", reason)
   }
 
@@ -673,7 +673,7 @@ export class Control {
     }
     if (!this.hasSelection(pane)) {
       const reason = "Nothing is selected."
-      this.notify(reason, "plain", "top")
+      this.notify(reason)
       return failed("invalid", reason)
     }
     // The shell knows what it is, and answers by writing to the clipboard.
@@ -704,7 +704,7 @@ export class Control {
     )
     if (!pasted.ok || !empty || otherwise) return pasted
     const reason = "There is no text on the clipboard."
-    this.notify(reason, "plain", "top")
+    this.notify(reason)
     return failed("invalid", reason)
   }
 
@@ -739,7 +739,7 @@ export class Control {
         if (this.store.getState().settings.copyOnSelect) void this.copyText(text).then((result) => this.report(result))
       },
       clipboard: (text) => void this.copyText(text).then((result) => this.report(result)),
-      dragged: () => this.notify("This program uses the mouse. Hold Shift and drag to copy.", "plain", "top"),
+      dragged: () => this.notify("This program uses the mouse. Hold Shift and drag to copy."),
       link: (url) => void this.openLink(url).then((result) => this.report(result)),
       focused: () => this.notePaneFocus(pane),
       typed: (text) => this.noteTyping(pane, text),
@@ -1321,9 +1321,8 @@ export class Control {
     })
   }
 
-  /** At the top it covers no text of the terminal. */
-  notify(text: string, tone: Notice["tone"] = "plain", place: Notice["place"] = "bottom") {
-    this.store.setState({ notice: { id: ++this.counter, text, tone, place } })
+  notify(text: string, tone: Notice["tone"] = "plain") {
+    this.store.setState({ notice: { id: ++this.counter, text, tone } })
   }
 
   dismissNotice() {

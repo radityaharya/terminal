@@ -72,7 +72,7 @@ export function KeyHintBar() {
   const rest = [...next].filter(([action]) => canRun(action, control.store.getState()) && !hasButton(action, { settings, tabs, tool, asks }))
   return (
     <div role="status" className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center">
-      <div data-hint-bar className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">
+      <div className="flex max-h-[70vh] max-w-full flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden rounded-xl bg-card px-4 py-3 text-ui shadow-float">
         <Kbd keys={pressed.join(" ")} />
         {rest.map(([action, keys]) => (
           <span key={action} className="flex items-center gap-2 whitespace-nowrap">
