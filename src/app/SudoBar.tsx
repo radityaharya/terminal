@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
+import { KeyRound, Pencil } from "lucide-react"
 import { useEffect, useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
@@ -6,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
 import type { SudoPrompt } from "@/ipc/bindings"
 import { useControl } from "./context"
+import { FooterButton } from "./FooterButton"
 import { keepFocus } from "./tabs"
 
 /** What sudo's prompt in a pane can be answered with. */
@@ -19,17 +21,24 @@ export function SudoBar({ pane, sudo }: { pane: string; sudo: SudoPrompt }) {
   }
   return (
     <>
-      <div role="status" onMouseDown={keepFocus} className="absolute right-4 bottom-3 flex max-w-[calc(100%-32px)] flex-wrap items-center justify-end gap-1 rounded-md border bg-card p-1 shadow-float">
-        {sudo.refused && <span title="The saved password is wrong" className="truncate pl-2 text-caption">The saved password is wrong</span>}
-        {sudo.saved && !sudo.refused && (
-          <Button size="row" onClick={() => void control.useSavedPassword(pane).then((result) => (control.report(result), back()))}>
-            Fill in password
-            <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0" />
-          </Button>
-        )}
-        <Button variant="ghost" size="row" onClick={change}>
-          {sudo.saved ? "Change" : "Save password"}
-        </Button>
+      <div
+        role="status"
+        onMouseDown={keepFocus}
+        className="absolute right-4 bottom-3 flex max-w-[calc(100%-32px)] flex-wrap items-center justify-end gap-1 rounded-md border bg-card p-1 shadow-float @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:overflow-y-auto @max-[12rem]:border-0 @max-[12rem]:p-0"
+      >
+        {sudo.refused && <span className="px-2 text-caption wrap-anywhere @max-[12rem]:px-1 @max-[12rem]:pt-1">The saved password is wrong</span>}
+        <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-1 bg-card">
+          {sudo.saved && !sudo.refused && (
+            <FooterButton label="Fill in password" keys="Enter" icon={KeyRound} onClick={() => void control.useSavedPassword(pane).then((result) => (control.report(result), back()))}>
+              <Kbd keys="Enter" className="text-current [&_kbd]:border-transparent [&_kbd]:bg-transparent [&_kbd]:px-0 @max-xs:hidden" />
+            </FooterButton>
+          )}
+          {sudo.saved ? (
+            <FooterButton variant="ghost" label="Change" title="Change the saved password" icon={Pencil} onClick={change} />
+          ) : (
+            <FooterButton variant="ghost" label="Save password" icon={KeyRound} onClick={change} />
+          )}
+        </div>
       </div>
       {open && <PasswordDialog pane={pane} sudo={sudo} onClose={() => setOpen(false)} />}
     </>
