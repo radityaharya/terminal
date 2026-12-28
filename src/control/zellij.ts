@@ -147,6 +147,7 @@ export type ZellijHost = {
   backend: Pick<Backend, "zellijState" | "zellijAct" | "zellijDetail">
   ask(question: Omit<Question, "answer">): Promise<boolean>
   later?: typeof later
+  notify(message: string): void
   /** What the panes are attached to is kept for the next start. */
   save?(): void
 }
@@ -358,19 +359,23 @@ export class Zellij {
     const where = onMachine(group)
     const kept = saves
       ? "Zellij keeps its tabs, panes, folders and commands, so you can bring it back."
-      : "This Zellij can’t be asked to save it first, so you may not be able to bring it back."
+      : "This Zellij can’t be asked to save it first, and some such versions never save a session that holds one plain shell, so you may not be able to bring it back."
     const title = `End “${shownName(name)}” ${where}?`
     if (!(await this.host.ask({ title, detail: `This stops every program in it. ${kept} What is on screen is lost.`, confirm: "End session" })))
       return failed("refused", "Nothing was ended.")
     const broke = `The connection broke off. “${shownName(name)}” may or may not have been ended.`
+    const ended = (kept: boolean) => {
+      this.closed(key, name, kept ? "ended" : "deleted")
+      if (!kept) this.host.notify(`“${shownName(name)}” ${where} is gone: Zellij hadn’t saved it, so it can’t be brought back.`)
+    }
     return this.act(group, name, { type: "end", save: saves }, broke, async (outcome) => {
-      if (outcome.type === "done") this.closed(key, name, outcome.kept ? "ended" : "deleted")
+      if (outcome.type === "done") ended(outcome.kept)
       if (outcome.type !== "unsaved") return this.outcome(group, name, outcome)
       const detail = `${outcome.reason || "Zellij didn’t say why."} If you end it anyway, you may not be able to bring it back.`
       if (!(await this.host.ask({ title: `Couldn’t save “${shownName(name)}” ${where}. End it anyway?`, detail, confirm: "End without saving" })))
         return failed("refused", "Nothing was ended.")
       return this.act(group, name, { type: "end", save: false }, broke, async (outcome) => {
-        if (outcome.type === "done") this.closed(key, name, outcome.kept ? "ended" : "deleted")
+        if (outcome.type === "done") ended(outcome.kept)
         return this.outcome(group, name, outcome)
       })
     })

@@ -233,7 +233,7 @@ export class Control {
   }
 
   get zellij(): Zellij {
-    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), save: () => this.scheduleSave() }))
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), notify: (message) => this.notify(message), save: () => this.scheduleSave() }))
   }
 
   /* Reading */
