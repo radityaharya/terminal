@@ -106,6 +106,8 @@
   background: rgb(255 196 0 / 0.4);
 }
 .pdfViewer .textLayer .highlight.selected {
+  /* Found, it is scrolled to the top, where the find bar is. */
+  scroll-margin-top: 96px;
   background: rgb(255 110 0 / 0.55);
 }
 
