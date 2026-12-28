@@ -83,24 +83,27 @@ export function Profiles() {
 
   return (
     <div ref={view}>
-      <Toolbar>
-        {profiles.length === 0 ? (
-          <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
-        ) : (
-          <Input
-            aria-label="Find a profile"
-            placeholder="Find a profile"
-            value={query}
-            data-unsaved={query ? "" : undefined}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
-            className="flex-1 basis-60"
-          />
-        )}
-        <Button ref={addButton} variant="outline" onClick={add}>
-          <Plus /> Add profile
-        </Button>
-      </Toolbar>
+      {/* Past the padding above it, where rows would show while they scroll. */}
+      <div data-pinned className={cn("sticky -top-3 z-10 bg-background", profiles.length > 0 && "border-b")}>
+        <Toolbar>
+          {profiles.length === 0 ? (
+            <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
+          ) : (
+            <Input
+              aria-label="Find a profile"
+              placeholder="Find a profile"
+              value={query}
+              data-unsaved={query ? "" : undefined}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+              className="flex-1 basis-60"
+            />
+          )}
+          <Button ref={addButton} variant="outline" onClick={add}>
+            <Plus /> Add profile
+          </Button>
+        </Toolbar>
+      </div>
       {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
