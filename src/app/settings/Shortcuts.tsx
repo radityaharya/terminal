@@ -1,5 +1,5 @@
 import { Plus, RotateCcw, X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Kbd } from "@/components/ui/kbd"
@@ -125,7 +125,9 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
   const [presses, setPresses] = useState<string[]>([])
   const [refused, setRefused] = useState(false)
   const keys = presses.join(" ")
+  const view = useRef<HTMLDivElement>(null)
 
+  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [])
   useEffect(() => {
     store.setState({ recording: true })
     return () => store.setState({ recording: false })
@@ -150,7 +152,7 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
   }, [presses, keys, limit, onSave, onCancel])
 
   return (
-    <div className="flex w-full flex-col items-end gap-1">
+    <div ref={view} className="flex w-full scroll-my-2 flex-col items-end gap-1">
       <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
         <div role="status" className="flex h-9 items-center gap-2 rounded-lg border border-ring bg-card px-3 ring-3 ring-brand-halo">
           {keys && <Kbd keys={keys} />}
@@ -165,7 +167,8 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
           Cancel
         </Button>
       </div>
-      <p className="text-right text-caption text-muted-foreground">
+      {/* As tall without a hint, so that the rows below stay where they are. */}
+      <p className="min-h-4 text-right text-caption text-muted-foreground">
         {refused ? "Start with Ctrl, Alt, Super or a function key, so that typing still works." : keys && <Effect keys={keys} action={action} settings={settings} />}
       </p>
     </div>
