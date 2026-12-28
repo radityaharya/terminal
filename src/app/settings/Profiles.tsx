@@ -91,6 +91,7 @@ export function Profiles() {
             <Input
               aria-label="Find a profile"
               placeholder="Find a profile"
+              dir="auto"
               value={query}
               data-unsaved={query ? "" : undefined}
               onChange={(event) => setQuery(event.target.value)}
@@ -106,7 +107,7 @@ export function Profiles() {
       {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
-            <span title={name} className="block truncate">
+            <span dir="auto" title={name} className="block truncate text-left">
               {name}
             </span>
           </GroupHeading>
@@ -115,7 +116,7 @@ export function Profiles() {
               {/* The pencil does the same for the keyboard, and gets the focus back. */}
               <div className="flex h-full min-w-0 flex-1 items-center gap-2" onClick={() => editButton(profile.id)?.click()}>
                 <ProfileGlyph icon={profile.icon} color={profile.color} />
-                <span className="w-[42%] shrink-0 truncate text-ui" title={profile.name}>
+                <span dir="auto" className="w-[42%] shrink-0 truncate text-left text-ui" title={profile.name}>
                   {profile.name}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
@@ -142,7 +143,7 @@ export function Profiles() {
           ))}
         </section>
       ))}
-      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “{query}”.</p>}
+      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “<bdi>{query}</bdi>”.</p>}
       {editing && (
         <ProfileDialog
           key={editing.profile.id}
@@ -233,7 +234,7 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
       {jumps.map((jump, index) => (
         <div key={jump.type === "profile" ? jump.id : JSON.stringify(jump)} className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-2 pl-3">
           <span className="font-mono text-key text-muted-foreground">{index + 1}</span>
-          <span className="min-w-0 flex-1 truncate text-ui" title={nameOf(jump)}>
+          <span dir="auto" className="min-w-0 flex-1 truncate text-left text-ui" title={nameOf(jump)}>
             {nameOf(jump)}
           </span>
           {jump.type === "address" && jump.identityFiles.length > 0 && (
@@ -421,7 +422,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
                 />
               )}
             </Field>
-            <Field label="Name">{(id) => <Input ref={nameField} id={id} value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
+            <Field label="Name">{(id) => <Input ref={nameField} id={id} dir="auto" value={draft.name} onChange={(event) => change({ name: event.target.value })} />}</Field>
             {target.type === "ssh" ? (
               <>
                 <Field label="Host" wrong={tried && (noHost || badHost)} detail={tried && (noHost || badHost) ? "Enter a host name or an alias." : "Or an alias from ~/.ssh/config"}>
@@ -471,7 +472,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             <Field label="Group">
               {(id) => (
                 <>
-                  <Input id={id} list={groupList} value={draft.group} onChange={(event) => change({ group: event.target.value })} />
+                  <Input id={id} dir="auto" list={groupList} value={draft.group} onChange={(event) => change({ group: event.target.value })} />
                   <datalist id={groupList}>
                     {groups.map((name) => (
                       <option key={name} value={name} />
