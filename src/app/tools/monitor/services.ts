@@ -49,6 +49,19 @@ export function detailRows(details: { name: string; value: string }[], size: (by
   })
 }
 
+/** Lines of a log that are kept on screen. */
+const KEPT = 500
+export const LEFT_OUT = "Some lines were left out here."
+
+/** `left` is the place of a line that stands for lines that were left out. */
+export type Log = { lines: { text: string; left?: boolean }[]; cursor: string | null; denied: boolean }
+
+/** What was there with what is new below it. */
+export function joinLog(before: Log | null, { log, cursor, cut, denied }: { log: string[]; cursor: string | null; cut: boolean; denied: boolean }): Log {
+  const added = [...(cut ? [{ text: LEFT_OUT, left: true }] : []), ...log.map((text) => ({ text }))]
+  return { lines: [...(before?.lines ?? []), ...added].slice(-KEPT), cursor: cursor ?? before?.cursor ?? null, denied: before ? before.denied : denied }
+}
+
 /** Asks now and then while wanted, never twice at a time, and less often after a failure. The last answer stays. */
 export function usePoll<T>(ask: () => Promise<Result<T>>, every: number, wanted: boolean, about: string) {
   const [answer, setAnswer] = useState<{ about: string; value: T } | null>(null)

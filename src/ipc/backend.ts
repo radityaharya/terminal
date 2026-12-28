@@ -40,9 +40,11 @@ import type {
   SwarmTask,
   SyncPreview,
   SyncStatus,
-  Service,
   Sensors,
+  ServiceActed,
+  ServiceList,
   ServiceReport,
+  ServiceVerb,
   SystemSample,
   Theme,
   ZellijAction,
@@ -185,8 +187,9 @@ export interface Backend {
   processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
   /** Pressure, and on request graphics cards and temperatures. */
   machineSensors(machine: string | null, gpus: boolean, temperatures: boolean): Promise<Sensors>
-  serviceList(machine: string | null, all: boolean): Promise<Service[] | null>
-  serviceReport(machine: string | null, name: string, user: boolean): Promise<ServiceReport>
+  serviceList(machine: string | null, all: boolean): Promise<ServiceList | null>
+  serviceAct(machine: string | null, name: string, user: boolean, verb: ServiceVerb): Promise<ServiceActed>
+  serviceReport(machine: string | null, name: string, user: boolean, after: string | null): Promise<ServiceReport>
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
@@ -286,7 +289,8 @@ export const tauriBackend: Backend = {
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   machineSensors: (machine, gpus, temperatures) => invoke("machine_sensors", { machine, gpus, temperatures }),
   serviceList: (machine, all) => invoke("service_list", { machine, all }),
-  serviceReport: (machine, name, user) => invoke("service_report", { machine, name, user }),
+  serviceAct: (machine, name, user, verb) => invoke("service_act", { machine, name, user, verb }),
+  serviceReport: (machine, name, user, after) => invoke("service_report", { machine, name, user, after }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),

@@ -1647,3 +1647,40 @@ test("closing one file of several asks about its changes only, and the last one 
   value(await closing)
   expect(store.getState().panes[pane]).toBeUndefined()
 })
+
+test("acting on a service asks first, and leaves sudo to a tab of its own", async () => {
+  const { control, backend, fake } = await open()
+  const acted: string[] = []
+  backend.serviceAct = async (machine, name, user, verb) => (acted.push(`${machine} ${verb} ${name}`), user ? { type: "failed", said: "Job failed." } : { type: "sudo" })
+  const answer = async (yes: boolean) => {
+    await Promise.resolve()
+    const { question } = control.store.getState()
+    question!.answer(yes)
+    return `${question!.title} ${question!.detail}`
+  }
+  const service = { name: "sshd.service", user: false }
+  let done = control.actOnService({ id: "m", name: "cedar" }, service, "stop", false)
+  expect(await answer(false)).toBe("Stop \u2068sshd.service\u2069 on cedar? It stays stopped until it is started again. What depends on it may stop too. You are connected through it, and may not get back in. A tab opens on cedar, where sudo may ask for your password.")
+  expect([(await done).ok, acted]).toEqual([false, []])
+  done = control.actOnService({ id: "m", name: "cedar" }, service, "restart", false)
+  await answer(true)
+  expect((await done).ok).toBe(true)
+  const tab = Object.values(control.store.getState().panes).at(-1)!
+  expect(tab.command).toEqual(["sudo", "systemctl", "restart", "--", "sshd.service"])
+  // A failure is left to be read; success closes it.
+  await control.sendText(tab.id, "")
+  fake.panes.get(tab.id)!.hooks.session({ type: "connected", machine: "m" })
+  const exit = async (code: number) => (fake.panes.get(tab.id)!.hooks.session({ type: "exited", code, signal: null }), await settled())
+  // As if the password had taken a while.
+  const now = Date.now
+  Date.now = () => now() + 5000
+  await exit(1)
+  Date.now = now
+  expect(control.store.getState().panes[tab.id]?.state).toBe("ended")
+  await exit(0)
+  expect(control.store.getState().panes[tab.id]).toBeUndefined()
+  done = control.actOnService({ id: null, name: "this computer" }, { name: "sync.service", user: true }, "start", false)
+  expect(await answer(true)).not.toContain("sudo")
+  expect(await done).toMatchObject({ ok: false, error: { message: "\u2068sync.service\u2069 couldn’t be started. Job failed." } })
+  expect(acted).toEqual(["m restart sshd.service", "null start sync.service"])
+})

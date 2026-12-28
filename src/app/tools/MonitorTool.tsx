@@ -118,7 +118,7 @@ function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, s
   const services = failed.value != null
   const shownList = list === "services" && !services ? "processes" : list
   /** While they are listed, that list knows more than the last look for failed ones. */
-  const broken = (shownList === "services" && all.value ? all.value : (failed.value ?? [])).filter(({ state }) => state === "failed").length
+  const broken = (shownList === "services" && all.value ? all.value : failed.value)?.services.filter(({ state }) => state === "failed").length ?? 0
   const lists: List[] = services ? ["processes", "containers", "services"] : ["processes", "containers"]
   /** A low and narrow tool has no room for all of them beside the filter. */
   const menu = services && room.low && room.width === "compact"
@@ -191,7 +191,7 @@ function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, s
                   {!(shownList === "services" && service) && <SearchField label={`Filter ${shownList}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />}
                 </div>
                 {shownList === "services" ? (
-                  <Services machine={machine} lost={lost !== null} services={all.value ?? undefined} problem={all.problem} onRetry={all.retry} query={query} open={service} onOpen={setService} troubled={problem !== null} />
+                  <Services machine={machine} lost={lost !== null} services={all.value?.services} problem={all.problem} onRetry={all.retry} query={query} open={service} onOpen={setService} troubled={problem !== null} root={failed.value?.root ?? false} onActed={() => (failed.retry(), all.retry())} />
                 ) : (
                   <ProcessList key={shownList} machine={machine} lost={lost !== null} rows={shownList === "processes" ? processRows(seen.sample.processes) : seen.containers} order={order} onOrder={setOrder} tree={tree} onTree={setTree} query={query} />
                 )}

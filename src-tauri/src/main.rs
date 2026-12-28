@@ -659,6 +659,7 @@ fn main() {
             monitor::sensors::machine_sensors,
             monitor::services::service_list,
             monitor::services::service_report,
+            monitor::services::service_act,
             zellij::zellij_state,
             zellij::zellij_act,
             zellij::zellij_detail,

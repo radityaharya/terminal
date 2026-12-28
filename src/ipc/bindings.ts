@@ -319,6 +319,8 @@ export type Service = { name: string,
  */
 user: boolean, state: ServiceState, description: string, };
 
+export type ServiceActed = { "type": "done" } | { "type": "sudo" } | { "type": "failed", said: string, };
+
 export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" } | { "type": "remove" };
 
 export type ServiceDetail = { 
@@ -327,17 +329,37 @@ export type ServiceDetail = {
  */
 name: string, value: string, };
 
+export type ServiceList = { 
+/**
+ * Whoever asks is root there, and needs no sudo.
+ */
+root: boolean, services: Array<Service>, };
+
 export type ServiceReport = { 
 /**
  * As it is now, unless systemd didn't say.
  */
-state: ServiceState | null, details: Array<ServiceDetail>, log: Array<string>, 
+state: ServiceState | null, details: Array<ServiceDetail>, 
 /**
- * The user may not read all of it.
+ * Only what came after the cursor that was asked from.
+ */
+log: Array<string>, 
+/**
+ * Where to ask from next, unless nothing was there.
+ */
+cursor: string | null, 
+/**
+ * Lines between the cursor and these were left out.
+ */
+cut: boolean, 
+/**
+ * The user may not read all of it. Only said when asked without a cursor.
  */
 denied: boolean, };
 
 export type ServiceState = "failed" | "starting" | "running" | "finished" | "stopped";
+
+export type ServiceVerb = "start" | "restart" | "stop";
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
