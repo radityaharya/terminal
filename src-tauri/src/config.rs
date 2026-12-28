@@ -154,11 +154,30 @@ pub struct Settings {
     pub tab_width: u16,
     pub sidebar_width: u16,
     pub tool_width: u16,
+    /// Whether each side tool was last left narrow, wide or filling the window. Of this computer alone.
+    #[serde(deserialize_with = "tool_sizes")]
+    pub tool_sizes: BTreeMap<String, ToolSize>,
     /// Only the actions the user changed; the rest keep the app's defaults.
     /// Keys pressed one after the other are separated by spaces.
     pub shortcuts: BTreeMap<String, Vec<String>>,
     pub profiles: Vec<Profile>,
     pub ai: AiSettings,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ToolSize {
+    Narrow,
+    Wide,
+    Full,
+}
+
+/// What can't be read is forgotten, and doesn't cost the rest of the file.
+fn tool_sizes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, ToolSize>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let entries = value.as_object().into_iter().flatten();
+    Ok(entries.filter_map(|(tool, size)| Some((tool.clone(), ToolSize::deserialize(size).ok()?))).collect())
 }
 
 impl Default for Settings {
@@ -185,6 +204,7 @@ impl Default for Settings {
             tab_width: 192,
             sidebar_width: 224,
             tool_width: 352,
+            tool_sizes: BTreeMap::new(),
             shortcuts: BTreeMap::new(),
             profiles: Vec::new(),
             ai: AiSettings::default(),
@@ -534,6 +554,21 @@ mod tests {
         assert_eq!(widths(r#"{"tabWidth": 1, "sidebarWidth": 9000, "toolWidth": 1}"#), (96, 480, 320));
         // As the version before these widths would read a file that has them.
         assert_eq!(widths(r#"{"somethingNewer": 5}"#), (192, 224, 352));
+    }
+
+    #[test]
+    fn a_broken_tool_size_is_forgotten_and_nothing_else() {
+        let (_directory, store) = store();
+        let sizes = |text: &str| {
+            fs::write(store.directory.join(SETTINGS), text).unwrap();
+            let loaded = store.settings();
+            assert!(loaded.set_aside.is_none());
+            assert_eq!(loaded.value.font_size, 20.0);
+            loaded.value.tool_sizes.into_iter().collect::<Vec<_>>()
+        };
+        assert_eq!(sizes(r#"{"fontSize": 20}"#), []);
+        assert_eq!(sizes(r#"{"fontSize": 20, "toolSizes": {"ai": "full", "docker": "huge", "monitor": 3}}"#), [("ai".to_string(), ToolSize::Full)]);
+        assert_eq!(sizes(r#"{"fontSize": 20, "toolSizes": "wide"}"#), []);
     }
 
     #[test]

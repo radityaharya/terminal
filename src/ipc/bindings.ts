@@ -403,6 +403,10 @@ sidebar: boolean,
  */
 tabWidth: number, sidebarWidth: number, toolWidth: number, 
 /**
+ * Whether each side tool was last left narrow, wide or filling the window. Of this computer alone.
+ */
+toolSizes: { [key in string]: ToolSize }, 
+/**
  * Only the actions the user changed; the rest keep the app's defaults.
  * Keys pressed one after the other are separated by spaces.
  */
@@ -643,6 +647,8 @@ export type Theme = { id: string, name: string, dark: Palette, light: Palette,
 font: ThemeFont | null, };
 
 export type ThemeFont = { family: string, size: number, weight: number, weightBold: number, };
+
+export type ToolSize = "narrow" | "wide" | "full";
 
 /**
  * Why something didn't work, for the interface to put into words.

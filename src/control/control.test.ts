@@ -34,6 +34,7 @@ const settings = {
   tabLayout: "top",
   sidebar: true,
   shortcuts: {},
+  toolSizes: {},
   profiles: [server],
   ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
 } as unknown as Settings
@@ -1793,6 +1794,53 @@ test("a tool goes on filling the window when a tab or pane closes behind it", as
   value(await control.closePane(second, { force: true }))
   expect(store.getState().panes[first]).toBeDefined()
   expect(store.getState().toolFull).toBe(true)
+})
+
+test("each tool opens as wide as the user left it", async () => {
+  const { control, store } = await open()
+  const size = () => [store.getState().toolExpanded, store.getState().toolFull]
+  control.openTool("docker")
+  control.toggleToolSize()
+  control.toggleToolFull()
+  control.openTool("monitor")
+  expect(size()).toEqual([false, false])
+  control.openTool("docker")
+  expect(size()).toEqual([true, true])
+  // Made room for something, which is not a choice.
+  control.showBesideTool()
+  control.closeTool()
+  control.openTool("docker")
+  expect(size()).toEqual([true, true])
+  control.toggleToolSize()
+  control.closeTool()
+  control.openTool("docker")
+  expect(size()).toEqual([true, false])
+  expect(store.getState().settings.toolSizes).toEqual({ docker: "wide" })
+})
+
+test("a tool doesn't open over a terminal that asks for something or failed", async () => {
+  const { control, store } = await open()
+  const pane = value(control.openTab()).pane
+  control.openTool("docker")
+  control.toggleToolFull()
+  control.closeTool()
+  store.setState(({ panes }) => ({ panes: { ...panes, [pane]: { ...panes[pane]!, error: "No such program." } } }))
+  control.openTool("docker")
+  expect([store.getState().toolExpanded, store.getState().toolFull]).toEqual([true, false])
+  expect(store.getState().settings.toolSizes).toEqual({ docker: "full" })
+})
+
+test("asking why a command failed leaves it in sight", async () => {
+  const { control, store } = await open({ tabs: undefined })
+  const pane = value(control.openTab()).pane
+  control.openTool("ai")
+  control.toggleToolSize()
+  control.toggleToolFull()
+  control.closeTool()
+  store.setState(({ panes }) => ({ panes: { ...panes, [pane]: { ...panes[pane]!, lastCode: 2 } } }))
+  value(control.askWhy(pane))
+  expect([store.getState().tool, store.getState().toolFull, store.getState().toolExpanded]).toEqual(["ai", false, true])
+  expect(store.getState().settings.toolSizes).toEqual({ ai: "full" })
 })
 
 test("going to what a wide tool hides gives it its narrow width", async () => {

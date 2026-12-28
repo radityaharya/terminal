@@ -181,6 +181,9 @@ type Held = {
   agreed?: string
 }
 
+/** A pane that asks for something or says that it failed, and so is not to be covered. */
+const needsSeeing = (pane: Pane | undefined) => !!pane && (pane.sudo !== null || pane.error !== null || pane.state === "ended" || (pane.server !== null && pane.kind === "terminal" && !pane.connected))
+
 export class Control {
   private readonly events = new Events()
   private readonly engines = new Map<string, PaneEngine>()
@@ -2073,8 +2076,24 @@ export class Control {
     this.focusEngine(this.focusedPane())
   }
 
+  /** It opens as wide as it was last left. */
   openTool(tool: ToolId) {
-    this.store.setState({ tool })
+    const { tool: open, settings, tabs, activeTab, panes } = this.store.getState()
+    if (open === tool) return
+    const size = settings.toolSizes[tool] ?? "narrow"
+    const tab = tabs.find((other) => other.id === activeTab)
+    // What waits for an answer or went wrong is not covered unasked.
+    const covers = !tab || !paneIds(tab.root).some((id) => needsSeeing(panes[id]))
+    this.store.setState({ tool, toolExpanded: size !== "narrow", toolFull: size === "full" && covers })
+  }
+
+  /** Only what the user chose is kept, not what made room for something. */
+  private keepSize() {
+    const { tool, toolExpanded, toolFull, settings } = this.store.getState()
+    if (!tool) return
+    const size = toolFull ? "full" : toolExpanded ? "wide" : "narrow"
+    if ((settings.toolSizes[tool] ?? "narrow") === size) return
+    void this.changeSettings({ toolSizes: { ...settings.toolSizes, [tool]: size } }).then((result) => this.report(result))
   }
 
   closeTool() {
@@ -2090,6 +2109,7 @@ export class Control {
   /** Shrinking a tool that fills the window brings it back to the size it had. */
   toggleToolSize() {
     this.store.setState(({ toolExpanded, toolFull }) => (toolFull ? { toolFull: false } : { toolExpanded: !toolExpanded }))
+    this.keepSize()
   }
 
   /** Before going to something a wide tool would hide, it takes its narrow width again. */
@@ -2101,6 +2121,7 @@ export class Control {
   toggleToolFull() {
     this.wentBehind = false
     this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
+    this.keepSize()
   }
 
   /** Set when something was gone to, so that the keyboard follows there. */
@@ -2198,6 +2219,8 @@ export class Control {
     if (!isFailure(state.lastCode)) return failed("invalid", "The last command didn’t fail.")
     this.patchPane(pane, { justFailed: false })
     this.openTool("ai")
+    // The failure that is asked about stays in sight.
+    this.leaveFull()
     this.events.emit({ type: "helpAsked", pane, text: `Why did the last command fail? It ended with code ${state.lastCode}.` })
     return done()
   }
