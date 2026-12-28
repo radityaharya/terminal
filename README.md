@@ -4,7 +4,7 @@ A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, 
 
 ![A terminal beside the file that was opened from it, with saved servers on the left](screenshots/files.png)
 
-Click a file name in the output, such as `invoice.py:22`, and it opens beside the terminal at that line, ready to edit and save. Ctrl+Shift+G opens any file below the terminal's folder by name.
+Click a file name in the output, such as `invoice.py:22`, and it opens beside the terminal at that line, ready to edit and save.
 
 ## What's in it
 
@@ -16,27 +16,31 @@ Click a file name in the output, such as `invoice.py:22`, and it opens beside th
 - Encrypted sync between your computers
 - Import from Tabby
 
+### Files
+
+Edit code, preview Markdown with its diagrams, and look at pictures and PDFs, on this computer or on a server. `Ctrl+Shift+G` finds a file by name. If something else changed the file, you can compare both versions before you save.
+
 ### Docker and Swarm
 
-Containers, images, volumes, logs and shells. On a swarm manager you also get services, stacks and nodes, one log for all replicas, and buttons to scale, update or roll back.
+Containers, images, volumes, logs and shells. On a swarm manager you also get services, stacks, nodes, secrets, configs and networks. Follow one log for all replicas, and scale, update or roll back a service.
 
 ![A swarm service with its three replicas and their log](screenshots/swarm.png)
 
 ### Zellij
 
-Sessions on this computer and on the servers you're connected to, in one list. Attach in a tab or a split, or bring back one that ended.
+Sessions on this computer and on the servers you're connected to, in one list. Attach in a tab or a split, go straight to one of its panes, or bring back a session that ended.
 
 ![A Zellij session on a server, beside the list of sessions](screenshots/zellij.png)
 
 ### OpenCode
 
-Runs the [OpenCode](https://opencode.ai) you already have, with your own models and settings, in the folder you're in. You see each edit, and it asks before it runs a command if your OpenCode settings say so. Without OpenCode, the sidebar works with any OpenAI-compatible API.
+Runs the [OpenCode](https://opencode.ai) you already have, with your own models and settings, in a folder here or on a server. You see each edit and can undo it. It asks before it runs a command if your OpenCode settings say so. Without OpenCode, the sidebar works with any OpenAI-compatible API.
 
 ![OpenCode shows its edit and asks before it runs the tests](screenshots/opencode.png)
 
 ### Monitor
 
-CPU, memory, disk, network and processes. Like Docker, it follows the server you're connected to, or stays pinned to one.
+CPU, memory, disks, network, temperatures and processes, with up to an hour of history. It also lists systemd services, which you can start, restart and stop. Like Docker, it follows the server you're connected to, or stays pinned to one.
 
 ![The monitor at its full width](screenshots/monitor.png)
 
@@ -50,7 +54,7 @@ The screenshots are from the app itself. The servers, the monitor's numbers and 
 
 ## Install
 
-Download a package from [Releases](https://github.com/radityaharya/terminal/releases). They are for 64-bit Intel and AMD computers. The latest one, 0.2.1, doesn't have opening files, Swarm, Zellij, OpenCode, sudo passwords, `localhost` links or pinning yet. For those, [build it yourself](#build-it-yourself).
+Download a package from [Releases](https://github.com/radityaharya/terminal/releases). They are for 64-bit Intel and AMD computers.
 
 ```sh
 sudo apt install ./terminal_*.deb   # Debian, Ubuntu
@@ -86,6 +90,7 @@ Nobody can recover the passphrase. The format is in [docs/sync.md](docs/sync.md)
 | `Ctrl+Shift+T` | New tab |
 | `Ctrl+Shift+S` / `Ctrl+Shift+D` | Split right / down |
 | `Ctrl+Shift+E` | Search tabs and servers |
+| `Ctrl+Shift+G` | Open a file |
 | `Ctrl+Shift+P` | All commands |
 | `Ctrl+Shift+L` | Last used tab |
 | `Ctrl+Shift+I` | AI |
@@ -97,16 +102,15 @@ You can change them in Settings.
 
 ## Status
 
-Early.
-It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider.
-Conversations with the built-in AI are kept only until the app closes.
-Files of a server open only for one from a saved profile that offers SFTP, and unsaved changes are lost if the app crashes.
-Ctrl+Shift+G lists up to 20,000 files, and on a server only those below a folder it can tell for certain, which needs Linux there.
-OpenCode works on this computer and on Linux servers, from version 2.6, and undoing its changes needs git on that machine.
-Zellij needs 0.39 or newer, and 0.44 or newer to show a session's tabs and panes or to save it before ending it; going to a single pane needs 0.44.1.
-Docker, the monitor and `localhost` links only follow servers opened from a saved profile, and the monitor needs Linux on the server, with systemd to show services.
-The monitor shows GPU use only where Linux itself reports it, which NVIDIA’s own driver doesn’t.
-Failed-command marks work in zsh, in bash 5.1 or newer started without options, and in shells that send OSC 133.
+Early. It has only been tested on Ubuntu with COSMIC on Wayland, and the built-in AI not yet with a real provider.
+
+- **Files:** unsaved changes are lost if the app crashes. In a file that mixes Windows and Unix line endings, typing at the end of a line can break that line's ending. `Ctrl+Shift+G` lists up to 20,000 files.
+- **Servers:** Docker, the monitor, files and `localhost` links only work for servers opened from a saved profile. Files need SFTP there, and the monitor needs Linux.
+- **OpenCode:** needs version 2.6 or newer, here or on a Linux server. Undo needs git on that machine.
+- **Built-in AI:** conversations are kept only until the app closes.
+- **Zellij:** needs 0.39 or newer. Showing a session's tabs and panes needs 0.44, and going to a single pane needs 0.44.1.
+- **Monitor:** services need systemd. NVIDIA's own driver doesn't report GPU use to it.
+- **Failed-command marks:** work in zsh, in bash 5.1 or newer started without options, and in shells that send OSC 133.
 
 In full control mode, the AI can run commands without asking.
 
