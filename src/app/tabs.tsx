@@ -203,23 +203,28 @@ export function TabEnd({ tab, title, index, panes }: { tab: string; title: strin
 export function RenameField({ tab, title }: { tab: string; title: string }) {
   const control = useControl()
   const finished = useRef(false)
+  // The title may change while the field is open.
+  const [shown] = useState(title)
   const finish = (name?: string) => {
     if (finished.current) return
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
     control.startRenaming(null)
   }
+  /** A title that was only looked at goes on following the program. */
+  const changed = (name: string) => (name === shown ? undefined : name)
   return (
     <input
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
-      defaultValue={title}
+      defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}
-      onBlur={(event) => finish(event.target.value === title ? undefined : event.target.value)}
+      onBlur={(event) => finish(changed(event.target.value))}
       onKeyDown={(event) => {
-        if (event.key === "Enter") finish(event.currentTarget.value)
+        if (event.nativeEvent.isComposing) return
+        if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}
       className="mx-1 h-mini min-w-0 flex-1 rounded-mini border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"
