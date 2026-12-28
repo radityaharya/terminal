@@ -28,6 +28,8 @@ import type {
   Stamp,
   SwarmTask,
   SyncStatus,
+  Service,
+  ServiceReport,
   SystemSample,
   Theme,
 } from "@/ipc/bindings"
@@ -2142,6 +2144,16 @@ export class Control {
   /** Whose processes are and their whole command lines, which may hold passwords: for the screen only. */
   processDetails({ id }: Machine, processes: ProcessRef[]): Promise<Result<ProcessDetail[]>> {
     return this.attempt(() => this.backend.processDetails(id, processes))
+  }
+
+  /** The failed services, or all of them. Nothing on a machine without systemd. */
+  serviceList({ id }: Machine, all: boolean): Promise<Result<Service[] | null>> {
+    return this.attempt(() => this.backend.serviceList(id, all))
+  }
+
+  /** A service and the end of its log, which may hold secrets: for the screen only. */
+  serviceReport({ id }: Machine, name: string, user: boolean): Promise<Result<ServiceReport>> {
+    return this.attempt(() => this.backend.serviceReport(id, name, user))
   }
 
   dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {
