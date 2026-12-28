@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import type { Result } from "@/control/result"
+import { failed, type Result } from "@/control/result"
 import { inWords, previewLines } from "@/control/sync"
 import type { SyncBackend } from "@/ipc/backend"
 import type { Code, SetupCode, SetupStep, SyncPreview, SyncStatus } from "@/ipc/bindings"
@@ -14,15 +14,18 @@ import { GroupHeading, rowClass, Setting } from "./SettingsView"
 
 const SHORTEST = 12
 
-/** Runs one thing at a time and keeps what went wrong. */
+/** Runs one thing at a time and keeps what went wrong. A newer one, such as a cancel, takes the place of the last. */
 function useWork() {
   const control = useControl()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const latest = useRef(0)
   const run = async <T,>(ask: (sync: SyncBackend) => Promise<T>): Promise<Result<T>> => {
+    const turn = ++latest.current
     setBusy(true)
     setError(null)
     const result = await control.withSync(ask)
+    if (turn !== latest.current) return failed("refused", "Something else was asked for meanwhile.")
     setBusy(false)
     if (!result.ok) setError(result.error.message)
     return result
@@ -59,6 +62,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
   const [address, setAddress] = useState("")
   const [secret, setSecret] = useState("")
   const [preview, setPreview] = useState<SyncPreview | null>(null)
+  const [cancelling, setCancelling] = useState(false)
 
   const connect = async () => {
     const result = await run((sync) => (withCode ? sync.connectWithCode(secret) : sync.connect(address, secret)))
@@ -78,7 +82,8 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
     else setStep(result.value)
   }
   const cancel = () => {
-    void run((sync) => sync.cancel())
+    setCancelling(true)
+    void run((sync) => sync.cancel()).then(() => setCancelling(false))
     setPreview(null)
     setStep(null)
     onEnd()
@@ -100,7 +105,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
           <Button disabled={busy} onClick={() => void confirm()}>
             Turn on sync
           </Button>
-          <Button variant="outline" onClick={cancel}>
+          <Button variant="outline" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
         </Actions>
@@ -138,7 +143,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
       <Problem>{error}</Problem>
       <Actions>
         <Button type="submit" disabled={busy || !ready}>
-          {busy ? "Connecting…" : "Continue"}
+          {busy && !cancelling ? "Connecting…" : "Continue"}
         </Button>
         <Button
           variant="ghost"
