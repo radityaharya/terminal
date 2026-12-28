@@ -42,6 +42,8 @@ const look = EditorView.theme({
   "&.cm-merge-b .cm-changedLine, &.cm-unified .cm-changedLine, .cm-insertedLine": { backgroundColor: tint(NEW, 12) },
   "&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText": { background: tint(OLD, 18) },
   "&.cm-merge-b .cm-changedText, &.cm-unified .cm-changedText": { background: tint(NEW, 18) },
+  // The colours of code are too faint on a tint.
+  ".cm-changedLine, .cm-changedLine span, .cm-deletedChunk .cm-deletedLine, .cm-deletedChunk .cm-deletedLine *": { color: "var(--foreground)" },
   "del, .cm-deletedLine": { textDecoration: "none" },
   ".cm-collapsedLines": { background: tint("currentColor", 7), color: "inherit", padding: "4px 8px" },
 })
