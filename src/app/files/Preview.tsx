@@ -50,15 +50,16 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
       setTimes((times) => times + 1)
     })
   // What a server calls its own is not to be asked of this computer.
-  const unreachable = file.server !== null && (target.type === "file" || (target.type === "web" && ownPort(target.url) !== null))
+  const unreachable = file.server !== null && target.type === "web" && ownPort(target.url) !== null
   // One beside the document comes at once. One from the web waits for a click.
   useEffect(() => {
-    if (target.type === "file" && !unreachable && !pictures.has(key)) take(control.readBeside(file.id, key))
-  }, [key])
+    if (target.type === "file" && !pictures.has(key)) take(control.readBeside(file.id, key))
+    // Again over a new connection, if it was lost before.
+  }, [key, file.machine, file.offline])
 
   if (address) return <img src={address} alt={alt ?? ""} className="inline max-w-full" />
   const name = alt || (target.type === "file" ? fileName(target.path) : "Picture")
-  if (unreachable) return <span className="text-muted-foreground">{name}: pictures on a server can’t be shown yet.</span>
+  if (unreachable) return <span className="text-muted-foreground">{name}: its address is one of the server’s own, so it isn’t loaded.</span>
   if (target.type === "web") {
     return (
       <span className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-1 text-muted-foreground" title={target.url}>
@@ -81,7 +82,7 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
       </span>
     )
   }
-  return <span className="text-muted-foreground">{current.problem ? `${name}: ${current.problem}` : name}</span>
+  return <span className="text-muted-foreground">{current.problem ? `${name}: ${current.problem}` : file.server === null ? name : `${name}: loading…`}</span>
 }
 
 function hostOf(url: string) {

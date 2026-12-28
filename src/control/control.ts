@@ -160,6 +160,7 @@ export class Control {
   private readonly views = new Map<string, FileView>()
   /** What was last read of each open file, so that it shows at once when it comes back into view. */
   private readonly texts = new Map<string, Result<FileRead>>()
+  private readonly loading = new Map<string, Promise<Result<FileRead>>>()
   /** The files that are open in an editor, with what they were on disk when last read or written. */
   private readonly drafts = new Map<string, Held>()
   private readonly fileSaves = new Map<string, Promise<Result>>()
@@ -530,8 +531,7 @@ export class Control {
     const at = open().findIndex(({ id }) => id === file)
     if (!files || at < 0) return done()
     const left = files.open.filter(({ id }) => id !== file)
-    this.texts.delete(file)
-    this.drafts.delete(file)
+    this.forget(files.open[at])
     this.showFiles(pane, { open: left, active: Math.min(files.active > at ? files.active - 1 : files.active, left.length - 1) })
     return done()
   }
@@ -558,7 +558,17 @@ export class Control {
     // A file that was shown in part goes on being shown that way.
     const part = head || (before?.ok === true && before.value.type === "text" && before.value.cut)
     const writes = this.drafts.get(file)?.writes
-    const read = await this.readFrom(ref, part, before)
+    // A server's file that takes long is fetched once, however often it is looked at meanwhile.
+    const key = ref.server !== null && !before?.ok ? `${file} ${part} ${ref.machine}` : null
+    let reading = key === null ? undefined : this.loading.get(key)
+    if (!reading) {
+      reading = this.readFrom(ref, part, before)
+      if (key !== null) {
+        this.loading.set(key, reading)
+        void reading.finally(() => this.loading.delete(key))
+      }
+    }
+    const read = await reading
     // What was read before stays on screen while its server can't be reached.
     if (!read.ok && before?.ok && this.fileRef(file)?.offline) return before
     const held = this.drafts.get(file)
@@ -585,9 +595,21 @@ export class Control {
   async readBeside(file: string, path: string): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
     if (!ref) return failed("notFound", "There is no such file.")
-    // Its paths are the server's, and never name a file of this computer.
-    if (ref.server !== null) return failed("invalid", "Pictures on a server can’t be shown yet.")
-    return this.attempt(() => this.backend.readFile(path, false))
+    // A server's paths are its own, and never name a file of this computer.
+    if (ref.server === null) return this.attempt(() => this.backend.readFile(path, false))
+    const machine = this.machineOf(ref)
+    if (!machine) return this.unreached(ref)
+    const read = await this.attempt(() => this.backend.readServerPicture(machine, path, file))
+    if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
+    if (read.ok) this.reach((other) => other.id === file, machine)
+    return read
+  }
+
+  /** Leaves what a closed file still waits for from its server. */
+  private forget({ id, server }: FileRef) {
+    this.texts.delete(id)
+    this.drafts.delete(id)
+    if (server !== null) void this.backend.stopServerReads(id)
   }
 
   fetchPicture(url: string): Promise<Result<FileRead>> {
@@ -715,8 +737,8 @@ export class Control {
     if (ref.server === null) return this.attempt(() => this.backend.readFile(ref.path, head))
     const machine = this.machineOf(ref)
     if (!machine) return this.unreached(ref)
-    const known = before?.ok && before.value.type === "text" ? before.value.version : null
-    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head, known))
+    const known = before?.ok && (before.value.type === "text" || before.value.type === "picture") ? before.value.version : null
+    const read = await this.attempt(() => this.backend.readServerFile(machine, ref.path, head, known, ref.id))
     if (!read.ok && isClosed(read.error.message)) return this.unreached(ref)
     if (!read.ok) return read
     this.reach((other) => other.id === ref.id, machine)
@@ -1029,8 +1051,7 @@ export class Control {
     this.engines.delete(id)
     this.views.delete(id)
     for (const file of this.store.getState().panes[id]?.files?.open ?? []) {
-      this.texts.delete(file.id)
-      this.drafts.delete(file.id)
+      this.forget(file)
     }
     this.unfinished.delete(id)
     this.startedAt.delete(id)
