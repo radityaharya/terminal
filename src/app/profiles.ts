@@ -45,8 +45,8 @@ export function parseAddress(text: string): Extract<Jump, { type: "address" }> |
 
 type Server = { user: string; host: string; port: number | null; identityFiles: string[]; jumps: Jump[] }
 
-/** Reads `ssh -p 2222 -i key -J gate me@host` or an address alone. Null when it holds anything a profile has no field for. */
-export function parseServer(text: string): Server | null {
+/** Reads `ssh -p 2222 -i key -J gate me@host` or an address alone. Null when it can't be read, or the first option that a profile has no field for. */
+export function parseServer(text: string): Server | { unknown: string } | null {
   const [first, ...rest] = text.trim().split(/\s+/)
   const words = first === "ssh" && rest.length > 0 ? rest : [first, ...rest]
   const server: Server = { user: "", host: "", port: null, identityFiles: [], jumps: [] }
@@ -60,6 +60,7 @@ export function parseServer(text: string): Server | null {
       server.port ??= address.port
       continue
     }
+    if (!/^-[pliJ]/.test(word)) return { unknown: word.slice(0, 2) }
     const value = word.slice(2) || words.shift()
     if (!value || /["'\\]/.test(value)) return null
     if (word[1] === "p") {

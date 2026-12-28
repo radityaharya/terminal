@@ -45,9 +45,13 @@ test("a pasted ssh command fills in the server", () => {
   expect(parseServer("ssh")).toEqual({ ...plain, host: "ssh" })
   expect(parseServer(" ssh me@web -p 2222 ")).toEqual({ ...plain, user: "me", port: 2222 })
   expect(parseServer("ssh -p2222 -l me -i ~/.ssh/web web")).toEqual({ ...plain, user: "me", port: 2222, identityFiles: ["~/.ssh/web"] })
-  expect(parseServer("ssh -J me@gate:22,inner web")?.jumps).toEqual([
-    { type: "address", user: "me", host: "gate", port: 22, identityFiles: [] },
-    { type: "address", user: "", host: "inner", port: null, identityFiles: [] },
-  ])
-  for (const text of ["", "ssh web uptime", "ssh -A web", "ssh -p x web", "ssh -p", "ssh -i 'my key' web", "ssh -J a;b web", "my server"]) expect(parseServer(text)).toBeNull()
+  expect(parseServer("ssh -J me@gate:22,inner web")).toEqual({
+    ...plain,
+    jumps: [
+      { type: "address", user: "me", host: "gate", port: 22, identityFiles: [] },
+      { type: "address", user: "", host: "inner", port: null, identityFiles: [] },
+    ],
+  })
+  for (const text of ["", "ssh web uptime", "ssh -p x web", "ssh -p", "ssh -i 'my key' web", "ssh -J a;b web", "my server"]) expect(parseServer(text)).toBeNull()
+  for (const [text, unknown] of [["ssh -A web", "-A"], ["ssh -p 22 web -L 80:db:80", "-L"], ["ssh -oPort=22 web", "-o"]]) expect(parseServer(text)).toEqual({ unknown })
 })

@@ -1,5 +1,5 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
-import { X } from "lucide-react"
+import { CircleAlert, X } from "lucide-react"
 import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
@@ -161,11 +161,32 @@ function NoticeView({ notice }: { notice: Notice }) {
   /** It stays while someone points at it or has the keyboard in it. */
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
+  /** An error that had its time over the tabs waits at the foot of the tool rail, where nothing is. */
+  const [folded, setFolded] = useState<number | null>(null)
+  const [openedByKeys, setOpenedByKeys] = useState(false)
+  const isFolded = folded === notice.id
   useEffect(() => {
-    if (notice.tone === "error" || pointed || focused) return
-    const timer = setTimeout(() => control.dismissNotice(), NOTICE_TIME)
+    if (isFolded || pointed || focused) return
+    const pass = () => {
+      if (notice.tone !== "error") return control.dismissNotice()
+      setFolded(notice.id)
+      // Another notice must not take the keyboard.
+      setOpenedByKeys(false)
+    }
+    const timer = setTimeout(pass, NOTICE_TIME)
     return () => clearTimeout(timer)
-  }, [control, notice, pointed, focused])
+  }, [control, notice, isFolded, pointed, focused])
+  if (isFolded) {
+    const unfold = ({ currentTarget }: { currentTarget: Element }) => {
+      setOpenedByKeys(document.activeElement === currentTarget)
+      setFolded(null)
+    }
+    return (
+      <Button variant="outline" size="icon" aria-label={`Show again: ${notice.text}`} title={notice.text} onMouseDown={keepFocus} onClick={unfold} className="fixed right-2 bottom-2">
+        <CircleAlert className="text-destructive-text" />
+      </Button>
+    )
+  }
   const dismiss = ({ currentTarget }: { currentTarget: Element }) => {
     const at = document.activeElement
     const pane = control.focusedPane()
@@ -184,7 +205,7 @@ function NoticeView({ notice }: { notice: Notice }) {
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="line-clamp-2 min-w-0 select-text wrap-anywhere group-hover:line-clamp-none group-has-[:focus-visible]:line-clamp-none">{notice.text}</span>
-      <Button variant="ghost" size="icon" aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
+      <Button variant="ghost" size="icon" autoFocus={openedByKeys} aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
     </div>

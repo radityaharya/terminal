@@ -120,8 +120,8 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
         </div>
         <Problem>{error}</Problem>
         <Actions>
-          <Button disabled={busy} onClick={() => void confirm()}>
-            Turn on sync
+          <Button disabled={busy} focusableWhenDisabled onClick={() => void confirm()}>
+            {busy ? "Turning on…" : "Turn on sync"}
           </Button>
           <Button variant="outline" disabled={busy} onClick={cancel}>
             Cancel
@@ -160,7 +160,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
       )}
       <Problem>{error}</Problem>
       <Actions>
-        <Button type="submit" disabled={busy || !ready}>
+        <Button type="submit" disabled={busy || !ready} focusableWhenDisabled={busy}>
           {doing ?? "Continue"}
         </Button>
         <Button
@@ -195,7 +195,7 @@ function KnownPassphrase({ busy, error, onCancel, onDone }: PassphraseProps) {
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
-        <Button type="submit" disabled={busy || !passphrase}>
+        <Button type="submit" disabled={busy || !passphrase} focusableWhenDisabled={busy}>
           {busy ? "Checking…" : "Continue"}
         </Button>
         <Button variant="outline" onClick={onCancel}>
@@ -260,7 +260,7 @@ function NewPassphrase({ busy, error, onCancel, onDone, confirm, dangerous }: Pa
       </FieldRow>
       <Problem>{error}</Problem>
       <Actions>
-        <Button type="submit" variant={dangerous ? "destructive" : "default"} disabled={!ready}>
+        <Button type="submit" variant={dangerous ? "destructive" : "default"} disabled={!ready} focusableWhenDisabled={busy}>
           {busy ? "Working…" : confirm}
         </Button>
         <Button variant="outline" onClick={onCancel}>
@@ -344,14 +344,14 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
           <Problem>{open === null && error}</Problem>
         </div>
         {remedy === "join" ? (
-          <Button disabled={busy} onClick={() => void joinAgain()}>
+          <Button disabled={busy} focusableWhenDisabled onClick={() => void joinAgain()}>
             {trouble?.code === "vault_gone" ? "Set up again" : "Enter passphrase"}
           </Button>
         ) : remedy ? (
           <Button disabled={open === remedy} onClick={() => show(remedy)}>Replace token</Button>
         ) : (
           <div className="flex shrink-0 gap-2">
-            <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
+            <Button variant="outline" disabled={syncing} focusableWhenDisabled onClick={() => void run((sync) => sync.now())}>
               Sync now
             </Button>
             {trouble?.code === "damaged" && (
@@ -434,7 +434,7 @@ function Token({ onDone }: { onDone(): void }) {
     >
       <div className="flex gap-2">
         <Input data-unsaved type="password" aria-label="New API token" placeholder="New token" autoFocus value={token} onChange={(event) => setToken(event.target.value)} />
-        <Button type="submit" disabled={busy || !token.trim()}>
+        <Button type="submit" disabled={busy || !token.trim()} focusableWhenDisabled={busy}>
           {busy ? "Checking…" : "Use token"}
         </Button>
       </div>

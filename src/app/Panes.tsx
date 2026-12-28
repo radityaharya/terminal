@@ -1,12 +1,12 @@
-import { type LucideIcon, Pencil, RotateCw, X } from "lucide-react"
-import { type ComponentProps, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
-import { Button } from "@/components/ui/button"
+import { Pencil, RotateCw, X } from "lucide-react"
+import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { arrange, type Divider, type Rect } from "@/control/layout"
 import { type Pane, profileOf, routeOf, type Tab } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { FindBar } from "./FindBar"
+import { FooterButton } from "./FooterButton"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { SudoBar } from "./SudoBar"
 import { keepFocus } from "./tabs"
@@ -21,7 +21,12 @@ const place = ({ left, top, width, height }: Rect) => ({
 
 /** Only the active tab is mounted, so hidden terminals draw nothing. */
 export function Panes({ tab }: { tab: Tab }) {
+  const control = useControl()
   const area = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = area.current
+    return element ? control.measurePanes(() => ({ width: element.clientWidth, height: element.clientHeight })) : undefined
+  }, [control])
   const { panes, dividers } = useMemo(
     () => arrange(tab.maximized ? { type: "pane", id: tab.maximized } : tab.root),
     [tab.root, tab.maximized],
@@ -163,17 +168,6 @@ function endedText(pane: Pane, remote: boolean, name: string, route: string[]): 
   if (remote) return `Couldn’t connect to ${name}.`
   if (pane.exit?.signal) return `The program was stopped by signal ${pane.exit.signal}.`
   return `The program ended with code ${pane.exit?.code ?? "unknown"}.`
-}
-
-/** In a narrow pane only its icon is left, so that every button and the message fit. */
-function FooterButton({ label, keys, icon: Icon, children, ...props }: ComponentProps<typeof Button> & { label: string; keys?: string; icon: LucideIcon }) {
-  return (
-    <Button size="row" aria-label={label} title={keys ? `${label} (${keys})` : label} className="max-w-full @max-[12rem]:w-8 @max-[12rem]:px-0" {...props}>
-      <Icon className="hidden @max-[12rem]:block" />
-      <span className="@max-[12rem]:hidden">{label}</span>
-      {children}
-    </Button>
-  )
 }
 
 function PaneFooter({ pane }: { pane: Pane }) {

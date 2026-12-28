@@ -531,7 +531,7 @@ test("deleting a profile asks in the app too, even in full control", async () =>
   for (const yes of [false, true]) {
     const sending = assistant.send("go")
     await settled()
-    expect(control.store.getState().question).toMatchObject({ title: "Delete Box?", safe: true })
+    expect(control.store.getState().question).toMatchObject({ title: "Delete \u2068Box\u2069?", safe: true })
     expect(control.store.getState().settings.profiles).toHaveLength(1)
     control.store.getState().question?.answer(yes)
     await sending
