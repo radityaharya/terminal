@@ -12,6 +12,12 @@ export const END = 12
 const KEPT = 10_000
 const TAIL = 1000
 
+/** Whether some of its text is selected, which has to stay in reach of the mouse. */
+function isSelected(at: HTMLElement): boolean {
+  const selection = getSelection()
+  return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
+}
+
 /** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. */
 export function DockerLogs({ machine, container, looked }: { machine: Machine; container: DockerContainer; looked: number }) {
   const control = useControl()
@@ -45,8 +51,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
       if (first) book.current = book.current.again()
       first = false
       const gone = book.current.add(event.lines, event.skipped)
-      // Someone reading further up keeps the same lines before their eyes.
-      if (gone > 0 && !following.current && list.current) list.current.scrollTop -= gone * LINE
+      // Someone reading further up or selecting keeps the same lines before their eyes.
+      if (gone > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= gone * LINE
       setVersion((version) => version + 1)
     })
   }, [control, machine, id, attempt])
@@ -63,7 +69,7 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every new line and every search may move the end.
   useLayoutEffect(() => {
-    if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
+    if (following.current && list.current && !isSelected(list.current)) list.current.scrollTop = list.current.scrollHeight
   }, [version, wanted, lines.length])
 
   const look = (at: HTMLElement) => setCut(at.scrollWidth - at.scrollLeft - at.clientWidth > 1)
@@ -99,7 +105,7 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
             {/* Moved as one, so that lines follow each other as text and are copied as lines. */}
             <div style={{ transform: `translateY(${shown[0]?.start ?? 0}px)` }} className="absolute top-0 left-0">
               {shown.map(({ index }) => (
-                <div key={index} data-line className="whitespace-pre">
+                <div key={wanted ? index : book.current.first + index} data-line className="whitespace-pre">
                   <Line text={lines[index]} wanted={wanted} />
                 </div>
               ))}
