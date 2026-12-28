@@ -3,6 +3,7 @@ import type { Settings } from "@/ipc/bindings"
 import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
 import type { Result } from "./result"
+import type { AppState } from "./store"
 
 /** False means the key press should go to the program instead. */
 type Outcome = Result<unknown> | Promise<Result<unknown>> | void | false
@@ -179,6 +180,17 @@ export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[]
 
 /** These only mean something as a key, so no list offers them. */
 export const KEY_ONLY: ActionId[] = ["copyOrInterrupt", "pasteOrGiveKey"]
+
+/** Whether a list should offer it now. Tabs by number are in the search, under their names. */
+export function isUseful(id: ActionId, { tabs, activeTab, panes, tool, settings }: AppState): boolean {
+  if (KEY_ONLY.includes(id) || /^tab\d+$/.test(id)) return false
+  const tab = tabs.find((other) => other.id === activeTab)
+  if (["nextTab", "previousTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
+  if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
+  if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
+  if (id === "toggleToolSize") return tool !== null
+  return id !== "toggleSidebar" || settings.tabLayout === "left"
+}
 
 export function keysOf(id: ActionId, settings: Settings): string[] {
   const own = settings.shortcuts[id]

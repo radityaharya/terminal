@@ -2,7 +2,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
-import { ACTION_IDS, ACTIONS, type Action, KEY_ONLY, keysOf, runAction } from "@/control/actions"
+import { ACTION_IDS, ACTIONS, type Action, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
 import { profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
@@ -108,11 +108,10 @@ export function Switcher() {
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
-  const tool = useApp((state) => state.tool)
   const defaultTheme = useApp((state) => state.defaultTheme)
   const items = useMemo(
     () => [
-      ...ACTION_IDS.filter((id) => id !== "openCommands" && !KEY_ONLY.includes(id) && (id !== "toggleToolSize" || tool !== null) && (id !== "toggleSidebar" || settings.tabLayout === "left")).map((id): Item => {
+      ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState())).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
@@ -137,7 +136,7 @@ export function Commands() {
         },
       })),
     ],
-    [control, settings, tool, defaultTheme],
+    [control, settings, defaultTheme],
   )
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }
