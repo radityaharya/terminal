@@ -220,8 +220,11 @@ function Docker(site: Site) {
     event.preventDefault()
     const service = manager?.services.find((service) => service.id === id)
     const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }
+    const list = event.currentTarget.closest("[data-rows]")
     const scale = () => {
       if (!service) return
+      // Back leads to the row it was chosen from.
+      spot(path.length).current = { key: service.id, offset: list?.scrollTop ?? 0 }
       setScaling(service.id)
       setPath([...path, { type: "service", id: service.id }])
     }
