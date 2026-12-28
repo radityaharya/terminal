@@ -748,9 +748,11 @@ export class Surface {
       // A Shift wheel bypassing mouse tracking is local, not an arrow-key request.
       if (event.mods & Mods.SHIFT && this.terminal.hasMouseTracking()) return;
       const count = Math.min(Math.abs(Math.round(event.deltaY / 33)), 5);
+      // Programs that ask for application cursor keys, such as less, know no others.
+      const arrow = this.terminal.getMode(1) ? '\x1bO' : '\x1b[';
       for (let i = 0; i < count && !this.closed && !this.host.disposed(); i++) {
         if (!this.host.inputEnabled()) break;
-        this.host.data(event.deltaY > 0 ? '\x1b[B' : '\x1b[A', 'report');
+        this.host.data(arrow + (event.deltaY > 0 ? 'B' : 'A'), 'report');
       }
       return;
     }
