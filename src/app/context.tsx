@@ -3,6 +3,7 @@ import { useStore } from "zustand"
 import type { ActionId } from "@/control/actions"
 import { keysOf } from "@/control/actions"
 import type { Assistant } from "@/ai/assistant"
+import type { Conversations } from "@/ai/conversations"
 import type { AgentChats } from "@/ai/chats"
 import type { Control } from "@/control/control"
 import type { AppState } from "@/control/store"
@@ -11,15 +12,18 @@ const ControlContext = createContext<Control | null>(null)
 
 export const ControlProvider = ControlContext.Provider
 
-const AssistantContext = createContext<Assistant | null>(null)
+const ConversationsContext = createContext<Conversations | null>(null)
 
-export const AssistantProvider = AssistantContext.Provider
+export const ConversationsProvider = ConversationsContext.Provider
 
-export function useAssistant(): Assistant {
-  const assistant = useContext(AssistantContext)
-  if (!assistant) throw new Error("AssistantProvider is missing")
-  return assistant
+export function useConversations(): Conversations {
+  const conversations = useContext(ConversationsContext)
+  if (!conversations) throw new Error("ConversationsProvider is missing")
+  return conversations
 }
+
+/** The conversation that shows. */
+export const useAssistant = (): Assistant => useStore(useConversations().store, (state) => state.shown)
 
 const AgentChatsContext = createContext<AgentChats | null>(null)
 

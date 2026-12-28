@@ -12,10 +12,10 @@ import { useApp, useControl } from "../context"
 
 const triggerClass =
   "flex h-8 min-w-0 items-center gap-1 rounded-sm px-1.5 text-label whitespace-nowrap text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
-const popupClass = "animate-enter rounded-xl bg-card p-menu shadow-float outline-none"
+export const popupClass = "animate-enter rounded-xl bg-card p-menu shadow-float outline-none"
 const ROW = 36
 /** Lines up with its button, on the other edge if that keeps it inside the panel. */
-const placement = { side: "top", align: "start", sideOffset: 8, collisionPadding: 8, collisionAvoidance: { side: "flip", align: "flip" } } as const
+export const placement = { side: "top", align: "start", sideOffset: 8, collisionPadding: 8, collisionAvoidance: { side: "flip", align: "flip" } } as const
 
 /** The panel a menu belongs to, found from its button. */
 export function usePanel() {
