@@ -166,6 +166,8 @@ function Docker(site: Site) {
   const top = manager ? path.at(-1) : undefined
   /** The task that the opened service's log is narrowed to. */
   const [only, setOnly] = useState<string | null>(null)
+  /** How often a task was chosen from the list. */
+  const [picked, setPicked] = useState(0)
   /** The service was reached with the arrows, so its log waits until they rest. */
   const [stepped, setStepped] = useState(false)
   const service = top?.type === "service" ? top.id : null
@@ -277,11 +279,13 @@ function Docker(site: Site) {
     spots.current.length = under.length + 1
     setStepped(byKeys)
     setOnly(null)
+    setPicked(0)
     setPath([...under, next])
   }
   const goBack = () => {
     if (path.length === 1) returning.current = path[0].id
     setOnly(null)
+    setPicked(0)
     setPath(path.slice(0, -1))
   }
   /** What every list of the swarm does, the one `depth` steps in. */
@@ -290,7 +294,10 @@ function Docker(site: Site) {
     from: spot(depth),
     onMenu,
     onOpen: (next: Leads) => {
-      if (next.type === "task") return setOnly(next.id)
+      if (next.type === "task") {
+        setPicked((times) => times + 1)
+        return setOnly(next.id)
+      }
       setScaling(null)
       show(next, path.slice(0, depth))
     },
@@ -306,7 +313,13 @@ function Docker(site: Site) {
   const side = (swarm: NonNullable<typeof manager>) => {
     if (!top) {
       const rows = overviewRows(swarm, clock, now)
-      return rows.length === 0 ? <EmptyState title="Nothing is wrong now" /> : <SwarmList key="overview" label="What needs a look" rows={rows} {...listProps(0)} focus={false} />
+      if (rows.length === 0) return <EmptyState title="Nothing is wrong now" />
+      return (
+        <>
+          <h2 className="flex h-bar shrink-0 items-center border-b px-4 text-label">Needs a look</h2>
+          <SwarmList key="overview" label="Needs a look" rows={rows} {...listProps(0)} focus={false} />
+        </>
+      )
     }
     const inner = { ...listProps(path.length), focus: !typingInTerminal() }
     if (top.type === "stack") {
@@ -334,7 +347,7 @@ function Docker(site: Site) {
       </Button>
     )
     const logView = log && <DockerLogs key={`${log.id} ${only}`} machine={machine} of={log} looked={swarmLooked} quiet={off} lost={lost !== null} extra={which} />
-    return <ServiceViews key={top.id} tasks={list} log={logView} toLog={only} wait={stepped} />
+    return <ServiceViews key={top.id} tasks={list} log={logView} toLog={picked} wait={stepped} />
   }
   const heading = () => {
     if (!manager || !top) return null
@@ -429,7 +442,13 @@ function Docker(site: Site) {
                 )}
                 <div className={cn("relative flex min-h-0 flex-1", split && "mt-2 border-t")}>
                   <div ref={listColumn} data-column="list" inert={covered} className={cn("flex min-h-0 min-w-0 flex-col", split ? "w-2/5 shrink-0 border-r" : "flex-1", covered && "invisible absolute inset-0")}>
-                    <SearchField label={`Filter ${isSwarm(kind) ? kind : `${kind}s`}`} value={query} onChange={setQuery} />
+                    <SearchField
+                      label={`Filter ${isSwarm(kind) ? kind : `${kind}s`}`}
+                      value={query}
+                      onChange={setQuery}
+                      // From the field, Down leads into the list.
+                      onDown={isSwarm(kind) ? () => listColumn.current?.querySelector<HTMLElement>("button[data-row][aria-current], button[data-row]")?.focus() : undefined}
+                    />
                     {!state || deciding ? <Loading on={machine.name} /> : isSwarm(kind) ? (manager ? rootList(manager) : <div className="flex-1" />) : <Rows key={kind} state={state} kind={kind} query={query} from={from} current={split ? (container?.id ?? open?.id) : undefined} onOpen={setOpen} />}
                     {/* While only those are shown, the way back stays. */}
                     {(trouble || (troubled && kind === "services")) && isSwarm(kind) && (
@@ -512,7 +531,7 @@ const Loading = ({ on }: { on: string }) => (
   </p>
 )
 
-export function SearchField({ label, value, onChange, className, children }: { label: string; value: string; onChange(value: string): void; className?: string; children?: ReactNode }) {
+export function SearchField({ label, value, onChange, onDown, className, children }: { label: string; value: string; onChange(value: string): void; onDown?(): void; className?: string; children?: ReactNode }) {
   const field = useRef<HTMLInputElement>(null)
   const clear = ({ currentTarget }: MouseEvent) => {
     // The button leaves now, so the keyboard goes back to the field.
@@ -532,6 +551,10 @@ export function SearchField({ label, value, onChange, className, children }: { l
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && onDown) {
+              event.preventDefault()
+              return onDown()
+            }
             if (event.key !== "Escape" || !value) return
             event.preventDefault()
             onChange("")

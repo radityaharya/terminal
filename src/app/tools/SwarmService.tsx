@@ -123,7 +123,7 @@ export function ServiceButtons({ machine, service, off, change, focus, onMore }:
 }
 
 /** A service's tasks and its log: one above the other with room for both, and else by turns. */
-export function ServiceViews({ tasks, log, toLog, wait }: { tasks: ReactNode; log: ReactNode; /** Another one of these brings the log into view. */ toLog: string | null; /** The log starts after a moment, as the arrows may move on. */ wait: boolean }) {
+export function ServiceViews({ tasks, log, toLog, wait }: { tasks: ReactNode; log: ReactNode; /** Each time this grows, the log comes into view. */ toLog: number; /** The log starts after a moment, as the arrows may move on. */ wait: boolean }) {
   const { width, low } = useRoom()
   const both = width !== "compact" && !low
   const [view, setView] = useState<"tasks" | "log">("tasks")
@@ -143,6 +143,9 @@ export function ServiceViews({ tasks, log, toLog, wait }: { tasks: ReactNode; lo
     <div
       data-part={name}
       inert={!both && view !== name}
+      // With less room, what was last used is what stays in view.
+      onFocus={() => setView(name)}
+      onPointerDown={() => setView(name)}
       className={cn("flex min-h-0 flex-col", both ? (name === "tasks" ? "flex-[2] border-b" : "flex-[3]") : cn("absolute inset-0", view !== name && "invisible"))}
     >
       {children}
