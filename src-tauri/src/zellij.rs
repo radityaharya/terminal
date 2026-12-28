@@ -53,6 +53,12 @@ const SCRIPT: &str = concat!(
     r#"tell "version $v"; [ -z "$o" ] || printf "%s\n" "$o" | while IFS= read -r l; do c=-; b=${l%" [Created "*}; e=${l##*" [Created "}; "#,
     r#"case "$e" in *EXITED*) ;; *) c=$($t "$z" "--session=$b" action list-clients 2>/dev/null </dev/null) && c=$(printf "%s\n" "$c" | grep -c "^[0-9]") || [ "$c" = 0 ] || c=-;; esac; "#,
     r#"tell "session $c $l"; done; say end;; "#,
+    // Of what Zellij says only the lines that are shown come back, which is a tenth of it.
+    r#"detail) [ "$(state "$n")" = running ] || say gone; "#,
+    r#"t=$("$z" "--session=$n" action list-tabs --json 2>&1 </dev/null) || failed "$t"; "#,
+    r#"o=$("$z" "--session=$n" action list-panes --json --all 2>&1 </dev/null) || failed "$o"; "#,
+    r#"printf "%s\n" "$t" | grep -E "^(  [{]|    \"(tab_id|active)\": )" | sed "s/^/@rh tab /"; "#,
+    r#"printf "%s\n" "$o" | grep -E "^(  [{]|    \"(is_plugin|is_floating|is_suppressed|exited|title|pane_x|pane_y|pane_rows|pane_columns|pane_command|terminal_command|tab_id|tab_position|tab_name)\": )" | sed "s/^/@rh pane /"; say end;; "#,
     r#"attach) [ "$(state "$n")" = none ] && exit 3; open;; "#,
     r#"create) [ "$(state "$n")" = none ] || exit 4; open;; "#,
     r#"end) [ "$(state "$n")" = running ] || say gone; "#,
@@ -89,6 +95,33 @@ pub struct ZellijSession {
     ended: bool,
     /// How many look at it. Null when that can't be told.
     clients: Option<u32>,
+    /// How long ago it was made, as Zellij words it: “2h 3m 5s”.
+    age: String,
+}
+
+/// The tabs of a running session, in their order.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ZellijTab {
+    name: String,
+    /// The one last looked at.
+    active: bool,
+    panes: Vec<ZellijPaneBox>,
+}
+
+/// A pane and where it is in its tab, in cells.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ZellijPaneBox {
+    /// What runs in it, or else empty.
+    command: String,
+    title: String,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    floating: bool,
+    exited: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, TS)]
@@ -192,7 +225,8 @@ fn read_list(program: &str, out: &[u8]) -> Result<Option<ZellijState>, String> {
                 };
                 let name = std::mem::take(&mut before) + name;
                 let ended = end.contains("EXITED");
-                state.sessions.push(ZellijSession { name, ended, clients: clients.parse().ok() });
+                let age = end.split_once(" ago]").map_or("", |(age, _)| age).into();
+                state.sessions.push(ZellijSession { name, ended, clients: clients.parse().ok(), age });
             }
             ("end", Some(_)) => complete = true,
             _ => {}
@@ -205,6 +239,60 @@ fn read_list(program: &str, out: &[u8]) -> Result<Option<ZellijState>, String> {
     }
 }
 
+/// One object for each `{` line, with the fields that follow it.
+fn objects<'a>(text: &'a str, kind: &'a str) -> Vec<serde_json::Map<String, serde_json::Value>> {
+    let mut all: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+    for line in text.lines().filter_map(|line| line.strip_prefix(MARK)?.strip_prefix(kind)?.strip_prefix(' ')) {
+        if line.trim() == "{" {
+            all.push(Default::default());
+        } else if let Some(object) = all.last_mut()
+            && let Ok(serde_json::Value::Object(field)) = serde_json::from_str(&format!("{{{}}}", line.trim().trim_end_matches(',')))
+        {
+            object.extend(field);
+        }
+    }
+    all
+}
+
+/// None when the session doesn't run any more.
+fn read_detail(out: &[u8]) -> Result<Option<Vec<ZellijTab>>, String> {
+    let text = String::from_utf8_lossy(out);
+    let last = text.lines().rev().find_map(|line| line.strip_prefix(MARK)).ok_or(UNREADABLE_TABS)?;
+    match last.split_once(' ').unwrap_or((last, "")) {
+        ("gone", _) => return Ok(None),
+        ("missing", _) => return Err(MISSING.into()),
+        ("failed", reason) => return Err(reason.trim().into()),
+        ("end", _) => {}
+        _ => return Err(UNREADABLE_TABS.into()),
+    }
+    let active: Vec<_> = objects(&text, "tab").into_iter().filter(|tab| tab.get("active").and_then(|active| active.as_bool()) == Some(true)).filter_map(|tab| tab.get("tab_id")?.as_u64()).collect();
+    let mut tabs: std::collections::BTreeMap<u64, ZellijTab> = Default::default();
+    for pane in objects(&text, "pane") {
+        let flag = |key: &str| pane.get(key).and_then(|value| value.as_bool()).unwrap_or(false);
+        let number = |key: &str| pane.get(key).and_then(|value| value.as_u64()).unwrap_or(0);
+        let words = |key: &str| pane.get(key).and_then(|value| value.as_str()).unwrap_or_default().to_owned();
+        // Zellij's own bars are plugins, and a hidden pane isn't part of the picture.
+        if flag("is_plugin") || flag("is_suppressed") {
+            continue;
+        }
+        let tab = tabs.entry(number("tab_position")).or_insert_with(|| ZellijTab { name: words("tab_name"), active: active.contains(&number("tab_id")), panes: Vec::new() });
+        let command = Some(words("pane_command")).filter(|command| !command.is_empty()).unwrap_or_else(|| words("terminal_command"));
+        let cells = |key: &str| u32::try_from(number(key)).unwrap_or(0);
+        tab.panes.push(ZellijPaneBox {
+            command,
+            title: words("title"),
+            x: cells("pane_x"),
+            y: cells("pane_y"),
+            width: cells("pane_columns"),
+            height: cells("pane_rows"),
+            floating: flag("is_floating"),
+            exited: flag("exited"),
+        });
+    }
+    Ok(Some(tabs.into_values().collect()))
+}
+
+const UNREADABLE_TABS: &str = "Couldn’t read its tabs and panes.";
 const UNREADABLE: &str = "Couldn’t read the list of sessions.";
 const MISSING: &str = "Zellij isn’t there any more.";
 
@@ -256,6 +344,17 @@ pub async fn zellij_state(shares: State<'_, Shares>, machine: Option<String>) ->
     .await
 }
 
+/// Null when the session doesn't run any more. Needs Zellij 0.44.
+#[tauri::command]
+pub async fn zellij_detail(shares: State<'_, Shares>, machine: Option<String>, program: String, name: String) -> Result<Option<Vec<ZellijTab>>, String> {
+    if !usable(&name) {
+        return Err("This session’s name can’t be used.".into());
+    }
+    let words = words(&program, "detail", &name, "");
+    let server = server(&shares, machine.as_deref())?;
+    blocking(move || read_detail(&run(server.as_deref(), &words)?.out)).await
+}
+
 #[tauri::command]
 pub async fn zellij_act(
     shares: State<'_, Shares>,
@@ -303,6 +402,8 @@ attach) if [ -s after ]; then cp after sessions; fi; exit 0;;
 list-sessions) [ -s broken ] && { cat broken >&2; exit 1; }; [ -s sessions ] || { echo "No active zellij sessions found." >&2; exit 1; }; cat sessions; exit;;
 --session=*) name=${1#--session=}; grep -qF -- "$name [" sessions || exit 1
   case "$3" in
+  list-tabs) cat tabs; exit;;
+  list-panes) cat panes; exit;;
   list-clients) [ -s clients ] || exit 2; cat clients; exit;;
   save-session) [ -s unsaved ] && { cat unsaved >&2; exit 1; }; touch saved; exit 0;;
   rename-session) OLD="$name [" NEW="$5 [" awk '{ old = ENVIRON["OLD"]; print index($0, old) == 1 ? ENVIRON["NEW"] substr($0, length(old) + 1) : $0 }' sessions > next; mv next sessions; exit;;
@@ -376,17 +477,17 @@ exit 2
     #[test]
     fn reads_every_session_whatever_its_name() {
         let state = Fake::new(SESSIONS).list().unwrap().unwrap();
-        let session = |name: &str, ended, clients| ZellijSession { name: name.into(), ended, clients };
+        let session = |name: &str, ended, clients, age: &str| ZellijSession { name: name.into(), ended, clients, age: age.into() };
         assert_eq!(state.version, "0.46.2");
         assert!(state.saves && !state.too_old);
         assert_eq!(
             state.sessions,
             [
-                session("test [Created 1s ago] (current)", false, Some(2)),
-                session("test اختبار الاسم", false, Some(2)),
-                session("test-one", false, Some(2)),
-                session("test-one-two", true, None),
-                session("test 'q\\\" $(touch hacked)\\\\ !", false, Some(2)),
+                session("test [Created 1s ago] (current)", false, Some(2), "2s"),
+                session("test اختبار الاسم", false, Some(2), "1day 2h 3m 2s"),
+                session("test-one", false, Some(2), "2s"),
+                session("test-one-two", true, None, "1s"),
+                session("test 'q\\\" $(touch hacked)\\\\ !", false, Some(2), "2s"),
             ]
         );
     }
@@ -480,6 +581,21 @@ exit 2
             let status = Command::new("/bin/sh").args(["-c", &line.join(" ")]).current_dir(fake.folder.path()).status().unwrap();
             assert_eq!(status.code(), Some(code), "{after}");
         }
+    }
+
+    #[test]
+    fn tabs_and_panes_are_read_without_what_is_nested() {
+        let fake = Fake::new("test-one [Created 2s ago] \n");
+        fake.set("tabs", "[\n  {\n    \"active\": false,\n    \"tab_id\": 0\n  },\n  {\n    \"active\": true,\n    \"tab_id\": 4\n  }\n]\n");
+        let pane = |tab: u32, more: &str| format!("  {{\n    \"tab_id\": {tab},\n    \"tab_position\": {},\n    \"tab_name\": \"watch \\\"q\\\"\",\n{more}    \"attention\": {{\n      \"title\": \"nested\"\n    }},\n    \"pane_columns\": 80\n  }}", u32::from(tab != 0));
+        let panes = [pane(4, "    \"title\": \"Pane #1\",\n    \"pane_command\": \"nvim src\",\n"), pane(0, "    \"is_plugin\": true,\n"), pane(0, "    \"is_floating\": true,\n    \"terminal_command\": \"htop\",\n")];
+        fake.set("panes", &format!("[\n{}\n]\n", panes.join(",\n")));
+        let out = fake.run(&words(&fake.program(), "detail", "test-one", ""));
+        let tabs = read_detail(&out.out).unwrap().unwrap();
+        assert_eq!(tabs.iter().map(|tab| (tab.name.as_str(), tab.active, tab.panes.len())).collect::<Vec<_>>(), [("watch \"q\"", false, 1), ("watch \"q\"", true, 1)]);
+        assert_eq!((tabs[0].panes[0].command.as_str(), tabs[0].panes[0].floating, tabs[0].panes[0].width), ("htop", true, 80));
+        assert_eq!((tabs[1].panes[0].command.as_str(), tabs[1].panes[0].title.as_str()), ("nvim src", "Pane #1"));
+        assert_eq!(read_detail(&fake.run(&words(&fake.program(), "detail", "test-on", "")).out).unwrap(), None);
     }
 
     #[test]

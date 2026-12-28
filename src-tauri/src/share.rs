@@ -243,6 +243,7 @@ impl Connection {
         command
     }
 
+    /// Runs a command on the server, read by its login shell.
     pub fn run(&self, line: &str, most: u64, time: Duration) -> Result<Output, String> {
         finish(self.command(line), most, time)
     }

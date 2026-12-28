@@ -533,6 +533,15 @@ create: boolean, };
  */
 export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, };
 
+/**
+ * A pane and where it is in its tab, in cells.
+ */
+export type ZellijPaneBox = { 
+/**
+ * What runs in it, or else empty.
+ */
+command: string, title: string, x: number, y: number, width: number, height: number, floating: boolean, exited: boolean, };
+
 export type ZellijSession = { name: string, 
 /**
  * It has ended and can be brought back.
@@ -541,7 +550,11 @@ ended: boolean,
 /**
  * How many look at it. Null when that can't be told.
  */
-clients: number | null, };
+clients: number | null, 
+/**
+ * How long ago it was made, as Zellij words it: “2h 3m 5s”.
+ */
+age: string, };
 
 /**
  * The sessions of one machine.
@@ -559,3 +572,12 @@ tooOld: boolean,
  * It can save a session at once. Older ones only do so by themselves, once a minute.
  */
 saves: boolean, sessions: Array<ZellijSession>, };
+
+/**
+ * The tabs of a running session, in their order.
+ */
+export type ZellijTab = { name: string, 
+/**
+ * The one last looked at.
+ */
+active: boolean, panes: Array<ZellijPaneBox>, };

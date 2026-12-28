@@ -29,7 +29,7 @@ const LONG: Duration = Duration::from_secs(180);
 // The scripts are one line each and use no single quotes, for login shells such as csh.
 
 /// Takes the folder for stores (empty on a server), the store's name and the folder to record.
-const OPEN: &str = r#"b=$1; [ -n "$b" ] || b=${XDG_CACHE_HOME:-$HOME/.cache}/rh-terminal-undo; command -v git >/dev/null 2>&1 || { echo nogit; exit; }; f=$(cd "$3" 2>/dev/null && pwd -P) || { echo nofolder; exit; }; h=$(cd 2>/dev/null && pwd -P); if [ "$f" = / ] || [ "$f" = "$h" ]; then echo home; exit; fi; umask 077; mkdir -p "$b" && chmod 700 "$b" || exit 1; [ -n "$1" ] || find "$b" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null; s=$b/$2; mkdir -p "$s" || exit 1; GIT_DIR=$s GIT_WORK_TREE=$f GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME=$s XDG_CONFIG_HOME=$s git init --quiet >/dev/null || exit 1; mkdir -p "$s/info" && echo "* -text -filter -ident -working-tree-encoding -diff" > "$s/info/attributes" || exit 1; echo "store:$s""#;
+const OPEN: &str = r#"b=$1; [ -n "$b" ] || b=${XDG_CACHE_HOME:-$HOME/.cache}/app.terminal-undo; command -v git >/dev/null 2>&1 || { echo nogit; exit; }; f=$(cd "$3" 2>/dev/null && pwd -P) || { echo nofolder; exit; }; h=$(cd 2>/dev/null && pwd -P); if [ "$f" = / ] || [ "$f" = "$h" ]; then echo home; exit; fi; umask 077; mkdir -p "$b" && chmod 700 "$b" || exit 1; [ -n "$1" ] || find "$b" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null; s=$b/$2; mkdir -p "$s" || exit 1; GIT_DIR=$s GIT_WORK_TREE=$f GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME=$s XDG_CONFIG_HOME=$s git init --quiet >/dev/null || exit 1; mkdir -p "$s/info" && echo "* -text -filter -ident -working-tree-encoding -diff" > "$s/info/attributes" || exit 1; echo "store:$s""#;
 
 /// Takes the store and the folder, and sets git up to see nothing of the user's or the project's.
 macro_rules! prelude {
@@ -526,7 +526,7 @@ mod tests {
     fn a_server_keeps_its_store_in_its_cache_and_undoes_there() {
         let (home, server) = crate::share::tests::far();
         put(&home.path().join("work/a b.txt"), "one");
-        let cache = home.path().join(".cache/rh-terminal-undo");
+        let cache = home.path().join(".cache/app.terminal-undo");
         let mut store = opened(&home, Some(server));
         assert_eq!(store.git, cache.join("a").display().to_string());
         assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o777, 0o700);
