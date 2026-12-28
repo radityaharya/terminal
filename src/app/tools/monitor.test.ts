@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, fullest, isFull, type History, isSwapping, linePath, memoryParts, percent, remember, SPAN, topOf, type UsageRow, upFor, usedOf } from "./monitor"
+import { agoOf, arrange, containerRows, fullest, isFull, type History, isSwapping, linePath, memoryParts, percent, remember, SPAN, topOf, type UsageRow, upFor, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
 
@@ -35,7 +35,10 @@ test("history goes back two minutes", () => {
 
 test("a line is placed by time and breaks where nothing was read", () => {
   const point = (at: number, cpu: number) => ({ at, cpu, memory: 0, network: 0, disk: 0 })
-  expect(linePath([point(0, 0), point(60_000, 100), point(63_000, 50)], "cpu", 100)).toBe("M47.5 100.0 M97.5 0.0 L100.0 50.0")
+  expect(linePath([point(0, 0), point(114_000, 100), point(120_000, 50)], "cpu", 100)).toBe("M0.0 100.0 M95.0 0.0 L100.0 50.0")
+  // Less than two minutes of readings fill the chart too.
+  expect(linePath([point(0, 0), point(2000, 100)], "cpu", 100)).toBe("M0.0 100.0 L100.0 0.0")
+  expect([agoOf(2000), agoOf(63_000), agoOf(120_000), agoOf(0)]).toEqual(["2 s ago", "1 min ago", "2 min ago", ""])
   expect(linePath([], "cpu", 100)).toBe("")
 })
 
@@ -58,6 +61,12 @@ test("the busiest come first, unless rows have to hold still", () => {
   expect(keys(arrange(rows, "memory", "", null))).toBe("cab")
   expect(keys(arrange(rows, "cpu", "", ["a", "c"]))).toBe("acb")
   expect(keys(arrange(rows, "cpu", "B", null))).toBe("b")
+})
+
+test("the filter also looks through what a row shows besides its name", () => {
+  const rows = ["maple", "birch"].map((name) => ({ key: name, name, cpu: 0, memory: 0 }))
+  expect(arrange(rows, "cpu", "forest", null, ({ key }) => (key === "birch" ? ["Forest", "/usr/bin/birch --slot 1"] : [])).map(({ key }) => key)).toEqual(["birch"])
+  expect(arrange(rows, "cpu", "slot", null)).toEqual([])
 })
 
 test("small shares keep a decimal", () => {

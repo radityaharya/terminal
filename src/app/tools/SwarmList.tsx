@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { type MouseEvent, type RefObject, useEffect, useRef } from "react"
+import { type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useRef } from "react"
 import type { DockerSwarm } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { END } from "./DockerLogs"
 import type { Site } from "./OnMachine"
 import { later } from "./retry"
-import type { Opened, SwarmRow } from "./swarm"
+import type { Leads, SwarmRow } from "./swarm"
 
 /** Docker says nothing when a task fails, so this is how often it is looked for. */
 const ALL = 15_000
@@ -99,11 +99,17 @@ type Props = {
   from: RefObject<Spot | undefined>
   /** Whether the keyboard comes back to the row too. */
   focus: boolean
-  onOpen(opened: Opened): void
+  onOpen(opened: Leads): void
+  /** The row whose item is open beside the list. */
+  current?: string | null
+  /** With it, the arrows open what they land on. */
+  onStep?(opened: Leads): void
+  /** Whether there is room for a column more. */
+  columns?: boolean
   onMenu(event: MouseEvent, name: string, id: string): void
 }
 
-export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: Props) {
+export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, current, onStep, columns }: Props) {
   const list = useRef<HTMLDivElement>(null)
   const virtual = useVirtualizer({
     count: rows.length,
@@ -124,8 +130,23 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: P
     back.current = null
     row.focus({ preventScroll: true })
   })
+  /** Up, Down, Home, End and the page keys go from row to row. */
+  const step = (event: KeyboardEvent) => {
+    const at = rows.findIndex(({ key }) => key === (event.target as HTMLElement).dataset.row)
+    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / 53) - 1)
+    const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1, PageUp: at - page, PageDown: at + page }[event.key]
+    if (at < 0 || to === undefined) return
+    event.preventDefault()
+    const next = rows[Math.max(0, Math.min(rows.length - 1, to))]
+    virtual.scrollToIndex(rows.indexOf(next))
+    const row = list.current?.querySelector<HTMLElement>(`button[data-row="${CSS.escape(next.key)}"]`)
+    // One that is out of view is drawn first.
+    if (row) row.focus()
+    else back.current = next.key
+    if (next.opens) onStep?.(next.opens)
+  }
   return (
-    <div ref={list} data-rows aria-label={label} className={cn("soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll", stale && "opacity-60")}>
+    <div ref={list} onKeyDown={step} data-rows aria-label={label} className={cn("soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll", stale && "opacity-60")}>
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start }) => {
           const row = rows[index]
@@ -146,6 +167,11 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: P
                   </span>
                 )}
               </span>
+              {columns && row.aside && (
+                <span title={row.aside} className="w-2/5 shrink-0 truncate text-caption text-muted-foreground">
+                  <bdi>{row.aside}</bdi>
+                </span>
+              )}
               {row.count && <span className="shrink-0 font-mono text-meta">{row.count}</span>}
             </>
           )
@@ -156,11 +182,12 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu }: P
                 <button
                   type="button"
                   data-row={row.key}
+                  aria-current={row.key === current || undefined}
                   onClick={() => {
                     from.current = { key: row.key, offset: list.current?.scrollTop ?? 0 }
                     onOpen(opens)
                   }}
-                  className={cn(className, "hover:bg-hover focus-visible:ring-inset")}
+                  className={cn(className, "hover:bg-hover focus-visible:ring-inset aria-current:bg-muted")}
                 >
                   {content}
                 </button>

@@ -59,8 +59,12 @@ const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && !target.closest(".terminal-host") && target.matches("input, textarea, [contenteditable]")
 
 /** What is selected in the app's own fields and texts, while one of them has the keyboard. */
-function selectedText(target: EventTarget | null): string {
+function selectedText(control: Control, target: EventTarget | null): string {
   if (target instanceof Element && target.closest(".terminal-host")) return ""
+  // An editor only draws what is in sight, so it says itself what is selected.
+  const file = target instanceof Element ? target.closest("[data-file]")?.getAttribute("data-file") : null
+  const chosen = file ? control.readSelection(file) : null
+  if (chosen?.ok && chosen.value) return chosen.value
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
     return target.type === "password" ? "" : target.value.slice(target.selectionStart ?? 0, target.selectionEnd ?? 0)
   return getSelection()?.toString() ?? ""
@@ -104,7 +108,7 @@ export function listenForShortcuts(control: Control): () => void {
     if (step.type === "pass" || step.type === "literal") return
     let used = step.type === "taken" || !step.pass
     if (step.type === "run" && !(event.repeat && step.actions.every(runsOnce))) {
-      const text = step.actions.some((id) => id === "copy" || id === "copyOrInterrupt") && selectedText(event.target)
+      const text = step.actions.some((id) => id === "copy" || id === "copyOrInterrupt") && selectedText(control, event.target)
       if (text) {
         event.preventDefault()
         event.stopImmediatePropagation()

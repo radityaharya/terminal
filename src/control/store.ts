@@ -71,7 +71,11 @@ export type Question = {
   title: string
   detail: string
   confirm: string
-  answer(accepted: boolean): void
+  /** A second thing to agree to, beside `confirm`. */
+  other?: string
+  /** `confirm` loses nothing. */
+  plain?: boolean
+  answer(accepted: boolean | "other"): void
 }
 
 export type Notice = { id: number; text: string; tone: "plain" | "error" }

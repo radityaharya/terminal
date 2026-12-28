@@ -20,6 +20,7 @@ use ts_rs::TS;
 use crate::guard;
 use crate::share::{Connection, Shares};
 
+pub mod details;
 mod remote;
 
 /// Rates over less than this jump about; over more they no longer say what happens now.

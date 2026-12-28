@@ -1,5 +1,45 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, DockerSwarm, ServiceChange, SwarmTask, FileRead, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState, ZellijTab } from "./bindings"
+import type {
+  AgentEvent,
+  BucketKey,
+  ChatEvent,
+  ChatRequest,
+  ContainerUsage,
+  Current,
+  DockerAction,
+  DockerEvent,
+  DockerKind,
+  DockerState,
+  DockerSwarm,
+  Encoding,
+  FileChange,
+  FileRead,
+  FileSave,
+  Imported,
+  LocalKey,
+  Model,
+  PaneSize,
+  ProcessDetail,
+  ProcessRef,
+  SavedTabs,
+  ServiceChange,
+  SessionEvent,
+  SessionRequest,
+  Settings,
+  SetupCode,
+  SetupStep,
+  Stamp,
+  Startup,
+  SwarmTask,
+  SyncPreview,
+  SyncStatus,
+  SystemSample,
+  Theme,
+  ZellijAction,
+  ZellijOutcome,
+  ZellijState,
+  ZellijTab,
+} from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -66,6 +106,8 @@ export interface Backend {
   findFiles(pane: string, folder: string | null, paths: string[]): Promise<(string | null)[]>
   /** With `head`, only the start of a file that is too large to show whole. */
   readFile(path: string, head: boolean): Promise<FileRead>
+  /** Writes it unless the file is no longer the `expected` version. Without one it is written whatever is there. */
+  writeFile(path: string, text: string, encoding: Encoding, expected: string | null, inPlace: boolean): Promise<FileSave>
   /** Within this many milliseconds, a second click makes a double click. */
   doubleClickTime(): Promise<number>
   /** Makes a port of a server reachable here, and tells at which port of this computer. */
@@ -76,6 +118,19 @@ export interface Backend {
   /** An empty key removes the saved one. */
   saveAiKey(baseUrl: string, key: string): Promise<void>
   listAiModels(baseUrl: string): Promise<Model[]>
+  /** The whole path of the program it started. It rejects with `missing` when there is none. */
+  startAgent(id: string, agent: string, folder: string, receive: (event: AgentEvent) => void): Promise<string>
+  writeAgent(id: string, line: string): Promise<void>
+  closeAgent(id: string): Promise<void>
+  /** Starts a place for pictures of the folder. It rejects, saying why, when there can be none. */
+  startUndo(id: string, folder: string): Promise<void>
+  takePicture(id: string): Promise<string>
+  pictureChanges(id: string, before: string, after: string): Promise<FileChange[]>
+  /** It rejects when the file is newer than the picture after. */
+  undoFile(id: string, before: string, after: string, path: string): Promise<void>
+  endUndo(id: string): Promise<void>
+  /** The folder the user picks, or null when they change their mind. */
+  chooseFolder(start: string): Promise<string | null>
   startAiReply(id: string, request: ChatRequest, receive: (event: ChatEvent) => void): Promise<void>
   stopAiReply(id: string): Promise<void>
   /** `machine` is a server's connection, and null for this computer. */
@@ -89,9 +144,10 @@ export interface Backend {
   dockerSwarm(machine: string | null): Promise<DockerSwarm>
   dockerTasks(machine: string | null, service: string): Promise<SwarmTask[]>
   dockerService(machine: string | null, service: string, change: ServiceChange): Promise<void>
-  followService(id: string, machine: string | null, service: string, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
+  followService(id: string, machine: string | null, service: string, task: string | null, tail: number, onEvent: (event: DockerEvent) => void): Promise<void>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
+  processDetails(machine: string | null, processes: ProcessRef[]): Promise<ProcessDetail[]>
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
@@ -136,12 +192,22 @@ export const tauriBackend: Backend = {
   openLink: (url) => invoke("open_link", { url }),
   findFiles: (pane, folder, paths) => invoke("find_files", { pane, folder, paths }),
   readFile: (path, head) => invoke("read_file", { path, head }),
+  writeFile: (path, text, encoding, expected, inPlace) => invoke("write_file", { path, text, encoding, expected, inPlace }),
   doubleClickTime: () => invoke("double_click_time"),
   openPort: (machine, port) => invoke("open_port", { machine, port }),
   keepServer: (machine, ended) => invoke("keep_server", { machine, ended: new Channel<null>(ended) }),
   hasAiKey: (baseUrl) => invoke("has_ai_key", { baseUrl }),
   saveAiKey: (baseUrl, key) => invoke("save_ai_key", { baseUrl, key }),
   listAiModels: (baseUrl) => invoke("list_ai_models", { baseUrl }),
+  startAgent: (id, agent, folder, receive) => invoke("start_agent", { id, agent, folder, channel: new Channel<AgentEvent>(receive) }),
+  writeAgent: (id, line) => invoke("write_agent", { id, line }),
+  closeAgent: (id) => invoke("close_agent", { id }),
+  startUndo: (id, folder) => invoke("start_undo", { id, folder }),
+  takePicture: (id) => invoke("take_picture", { id }),
+  pictureChanges: (id, before, after) => invoke("picture_changes", { id, before, after }),
+  undoFile: (id, before, after, path) => invoke("undo_file", { id, before, after, path }),
+  endUndo: (id) => invoke("end_undo", { id }),
+  chooseFolder: (start) => invoke("choose_folder", { start }),
   startAiReply: (id, request, receive) => invoke("start_ai_reply", { id, request, channel: new Channel<ChatEvent>(receive) }),
   stopAiReply: (id) => invoke("stop_ai_reply", { id }),
   dockerState: (machine) => invoke("docker_state", { machine }),
@@ -153,13 +219,14 @@ export const tauriBackend: Backend = {
   dockerSwarm: (machine) => invoke("docker_swarm", { machine }),
   dockerTasks: (machine, service) => invoke("docker_tasks", { machine, service }),
   dockerService: (machine, service, change) => invoke("docker_service", { machine, service, change }),
-  followService: (id, machine, service, tail, onEvent) => {
+  followService: (id, machine, service, task, tail, onEvent) => {
     const channel = new Channel<DockerEvent>()
     channel.onmessage = onEvent
-    return invoke("follow_service", { id, machine, service, tail, channel })
+    return invoke("follow_service", { id, machine, service, task, tail, channel })
   },
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
+  processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),

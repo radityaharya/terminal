@@ -148,7 +148,12 @@ function QuestionView({ question }: { question: Question }) {
             <Button variant="outline" autoFocus onClick={() => question.answer(false)}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={() => question.answer(true)}>
+            {question.other && (
+              <Button variant="destructive" onClick={() => question.answer("other")}>
+                {question.other}
+              </Button>
+            )}
+            <Button variant={question.plain ? "default" : "destructive"} onClick={() => question.answer(true)}>
               {question.confirm}
             </Button>
           </DialogFooter>
