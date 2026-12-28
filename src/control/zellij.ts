@@ -337,8 +337,17 @@ export class Zellij {
       return failed("failed", messageOf(error))
     }
     if (outcome.type === "naming") takeBack()
+    // Marked at once. Reading the tabs anew takes a slow line as long again.
+    if (outcome.type === "done") this.shows(busyWith(key, name), tab)
     void this.detail(busyWith(key, name))
     return this.outcome(found.group, name, outcome)
+  }
+
+  private shows(id: string, tab: number) {
+    this.store.setState(({ details }) => {
+      const tabs = details[id]?.tabs
+      return tabs ? { details: { ...details, [id]: { ...details[id], tabs: tabs.map((other) => ({ ...other, active: other.id === tab })) } } } : {}
+    })
   }
 
   async end(key: string, name: string): Promise<Result> {
