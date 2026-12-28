@@ -139,6 +139,8 @@ function Entries() {
         ref={list}
         role="log"
         aria-label="Conversation"
+        // While its text is selected the keyboard is here, so the keys of the sidebar go on working.
+        tabIndex={-1}
         onScroll={({ currentTarget: at }) => {
           if (isAtEnd(at)) following.current = true
           setAway(!following.current)
@@ -150,7 +152,7 @@ function Entries() {
         onPointerDown={({ currentTarget: at, nativeEvent }) => {
           if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
         }}
-        className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
+        className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 outline-none select-text"
       >
         <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 pt-4 pb-2")}>
           {entries.map((entry) => (

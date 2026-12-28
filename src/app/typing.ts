@@ -35,7 +35,10 @@ export function keepTyping(control: Control): () => void {
     if (target instanceof HTMLElement && (target.matches(FIELD) || target.closest(".terminal-host"))) last = target
   }
   const onMouseDown = ({ target, defaultPrevented }: MouseEvent) => {
-    if (!defaultPrevented) text = target instanceof Element && !target.closest("button, a") ? target.closest(".select-text") : null
+    if (defaultPrevented) return
+    text = target instanceof Element && !target.closest("button, a") ? target.closest(".select-text") : null
+    // In a conversation, what is typed next is the next message.
+    last = text?.closest("[data-tool]")?.querySelector("textarea") ?? last
   }
   const onClick = () => {
     if (isAway() && (getSelection()?.isCollapsed ?? true)) goBack()
