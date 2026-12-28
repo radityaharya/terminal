@@ -17,7 +17,7 @@ use tokio::net::UnixStream;
 use ts_rs::TS;
 
 use crate::guard;
-use crate::share::{CLOSED, Connection, Shares};
+use crate::share::{CLOSED, Connection, DOCKER, Shares, find_here};
 
 const SOCKET: &str = "/var/run/docker.sock";
 const PROJECT: &str = "com.docker.compose.project";
@@ -167,7 +167,10 @@ impl Place {
     async fn why(&self, error: &reqwest::Error) -> String {
         match &self.server {
             _ if error.is_timeout() => "Docker took too long to answer.".into(),
-            None => unreachable(&self.socket),
+            None => {
+                let socket = self.socket.clone();
+                spawn_blocking(move || unreachable(&socket)).await.unwrap_or_else(|error| error.to_string())
+            }
             Some(server) => match server.upgrade() {
                 Some(connection) => connection.why().await,
                 None => CLOSED.into(),
@@ -200,14 +203,10 @@ fn unreachable(socket: &Path) -> String {
         Err(std::io::ErrorKind::PermissionDenied) => {
             "You may not use Docker. Add your user to the docker group, then log in again.".into()
         }
-        Err(std::io::ErrorKind::NotFound) if !installed() => "Docker isn’t installed on this computer.".into(),
+        Err(std::io::ErrorKind::NotFound) if find_here(&DOCKER).is_none() => "Docker isn’t installed on this computer.".into(),
         Err(_) => "Docker isn’t running. Start it, then try again.".into(),
         Ok(_) => "The connection to Docker broke off.".into(),
     }
-}
-
-fn installed() -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join("docker").is_file()))
 }
 
 async fn call(place: &Place, method: Method, path: &str, timeout: Option<Duration>) -> Result<Response, String> {
@@ -407,7 +406,7 @@ fn compose(project: &str, action: DockerAction) -> Result<Vec<String>, String> {
 }
 
 fn run_compose(args: &[String]) -> Result<(), String> {
-    let done = std::process::Command::new("docker")
+    let done = std::process::Command::new(find_here(&DOCKER).as_deref().unwrap_or(DOCKER.name))
         .args(args)
         .current_dir("/")
         .stdin(std::process::Stdio::null())
@@ -435,7 +434,8 @@ pub async fn docker_act(
         let run = move || {
             // The server's own compose, as its files and settings are there too.
             let Some(server) = server else { return run_compose(&args) };
-            let done = server.run_words(&[vec!["docker".into()], args].concat(), ACT_TIMEOUT)?;
+            let docker = server.find(&DOCKER)?.unwrap_or_else(|| DOCKER.name.into());
+            let done = server.run_words(&[vec![docker], args].concat(), ACT_TIMEOUT)?;
             if done.ok { Ok(()) } else { Err(last_line(&done.said)) }
         };
         return spawn_blocking(run).await.map_err(|error| error.to_string())?;
