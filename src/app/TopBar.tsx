@@ -79,11 +79,22 @@ function HiddenPanes() {
 }
 
 function CurrentTitle() {
+  const tab = useApp((state) => state.activeTab)
+  // The sidebar has the field for the name. It may be off, or hidden behind a tool in a small window.
+  const renaming = useApp(
+    ({ renaming, settings, tool }) => renaming !== null && renaming === tab && (!settings.sidebar || (tool !== null && matchMedia("(width < 1000px)").matches)),
+  )
   const title = useApp((state) => {
     if (state.view.type === "settings") return "Settings"
     const tab = state.tabs.find((other) => other.id === state.activeTab)
     return tab ? tabTitle(tab, state) : ""
   })
+  if (renaming && tab)
+    return (
+      <div className="flex w-56 min-w-0">
+        <RenameField tab={tab} title={title} />
+      </div>
+    )
   return (
     <span data-tauri-drag-region dir="auto" title={title} className="truncate px-1 text-label">
       {title}
