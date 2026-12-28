@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils"
 import { sizeOf } from "../docker"
 import { fullest, isFull, isSwapping, memoryParts, percent, rate, share, topOf, usedOf } from "../monitor"
 import type { Room } from "../room"
+import { Sensors } from "./Sensors"
 import { agoOf, awayIn, awayPath, type Figure as Charted, type History, HOUR, linePath, type Reach, SPAN, spanOf, valuesIn } from "./history"
 
 const most = (processes: Process[], by: "cpu" | "memory") => processes.reduce<Process | null>((most, process) => (most && most[by] >= process[by] ? most : process), null)
@@ -98,6 +99,7 @@ export function Figures({ sample, history, range: chosen, onRange, room: { width
             busy {percent(busy)}
           </Part>
         ))}
+      {width !== "compact" && !tight && <Sensors wide={wide} />}
     </div>
   )
 }

@@ -653,6 +653,7 @@ fn main() {
             listing::list_files,
             listing::stop_listing,
             monitor::details::process_details,
+            monitor::sensors::machine_sensors,
             monitor::services::service_list,
             monitor::services::service_report,
             zellij::zellij_state,
