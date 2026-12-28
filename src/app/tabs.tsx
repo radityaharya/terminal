@@ -303,6 +303,7 @@ export function RenameField({ tab, title }: { tab: string; title: string }) {
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
+      dir="auto"
       defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}

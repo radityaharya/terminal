@@ -168,10 +168,11 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const route = useMemo(() => routeOf(settings, pane.profile), [settings, pane.profile])
   const name = profile?.name ?? "the shell"
   const remote = profile?.target.type === "ssh"
+  const connecting = `Connecting to ${pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}`
   if (pane.state === "connecting")
     return (
-      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
-        Connecting to {pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}
+      <p role="status" title={connecting} className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] truncate rounded-sm bg-muted px-3 py-2 text-caption text-muted-foreground">
+        {connecting}
       </p>
     )
   if (pane.state !== "ended") return null

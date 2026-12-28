@@ -85,7 +85,7 @@ function CurrentTitle() {
     return tab ? tabTitle(tab, state) : ""
   })
   return (
-    <span data-tauri-drag-region title={title} className="truncate px-1 text-label">
+    <span data-tauri-drag-region dir="auto" title={title} className="truncate px-1 text-label">
       {title}
     </span>
   )
@@ -205,7 +205,9 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
       ) : (
         <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
           {glyph}
-          <span className="truncate">{title}</span>
+          <span dir="auto" className="truncate">
+            {title}
+          </span>
         </button>
       )}
       <TabEnd tab={tab.id} title={title} index={index} panes={panes} />
