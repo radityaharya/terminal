@@ -7,6 +7,10 @@ const all = (language: string | null, names: string[]) => names.map((name) => [n
 test("common names get their colours, also those the editor doesn't list", () => {
   for (const [language, names] of [
     ["TypeScript", ["app.ts"]],
+    ["HCL", ["main.tf", "a.tfvars", "nomad.hcl"]],
+    ["Nix", ["flake.nix"]],
+    ["GraphQL", ["schema.graphql", "q.gql"]],
+    ["Svelte", ["App.svelte"]],
     ["Python", ["main.py"]],
     ["Rust", ["lib.rs"]],
     ["YAML", ["compose.yml"]],
