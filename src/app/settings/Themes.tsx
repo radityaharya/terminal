@@ -168,11 +168,11 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
         >
           Save
         </Button>
-        {/* In the bar, so it is in view wherever the page is scrolled to. As tall without a text, so that the colours stay where they are. */}
+        {/* In the bar, so it is in view wherever the page is scrolled to. It lies over the space above the first colours, so it needs no room of its own and moves nothing. */}
         <p
           role="status"
           title={problems.map(({ text }) => text).join("\n") || undefined}
-          className={cn("min-h-4 min-w-0 basis-full truncate text-caption", reason ? "text-destructive-text" : "text-muted-foreground")}
+          className={cn("absolute inset-x-0 top-full mt-px truncate bg-background pt-1 text-caption empty:hidden", reason ? "text-destructive-text" : "text-muted-foreground")}
         >
           {reason ?? (others.length > 0 && `${others.length > 1 ? `1 of ${others.length}: ` : ""}${others[0].text}`)}
         </p>
