@@ -1435,6 +1435,20 @@ test("a save of a file that changed on disk can be looked into first", async () 
   expect(disk.wrote.length).toBe(1)
 })
 
+test("a PDF's password follows the file, goes when it closes, and is never stored", async () => {
+  const { control, store, pane, file, fake } = await beside()
+  control.keepPdfPassword(file, "made up")
+  const second = value(control.openFile("/tmp/two.pdf", { from: pane })).file
+  control.keepPdfPassword(second, "also made up")
+  value(control.moveFile(pane, second, "tab"))
+  expect(control.pdfPassword(second)).toBe("also made up")
+  expect(JSON.stringify([store.getState(), fake.saved])).not.toContain("made up")
+  value(await control.closeFile(pane, file))
+  expect(control.pdfPassword(file)).toBeUndefined()
+  control.keepPdfPassword(file, "late")
+  expect(control.pdfPassword(file)).toBeUndefined()
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {
