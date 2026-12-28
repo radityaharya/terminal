@@ -58,7 +58,9 @@ export class Document implements Draft {
 
   /** `text` is on disk now. Says whether more was typed since. */
   saved(text: string): boolean {
-    this.diskBreak = breakOf(text)
+    // What was written was joined by the document's own break, which one line doesn't show.
+    const own = this.state.lineBreak
+    this.diskBreak = text.includes(own) || !/[\r\n]/.test(text) ? own : breakOf(text)
     this.onDisk = Text.of(text.split(this.diskBreak))
     return this.changed()
   }

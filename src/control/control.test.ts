@@ -1512,6 +1512,69 @@ test("a PDF's password follows the file, goes when it closes, and is never store
   expect(control.pdfPassword(file)).toBeUndefined()
 })
 
+test("a file that was gone for a moment is still edited, not merely shown", async () => {
+  const { control, file, backend, draft } = await editing()
+  const real = backend.readFile!
+  backend.readFile = async () => ({ type: "missing" })
+  await control.readFile(file)
+  backend.readFile = real
+  await control.readFile(file)
+  // The editor on screen still shows this text, so it has to be the one that is saved.
+  expect(control.draftOf(file)).toBe(draft)
+})
+
+test("Load that one leaves alone what was typed while it was read", async () => {
+  const { control, file, disk, type, backend } = await editing()
+  type("mine")
+  disk.text = "theirs"
+  disk.version = "v9"
+  const real = backend.readFile!
+  backend.readFile = async (...args) => {
+    type("mine and more")
+    return real(...args)
+  }
+  expect((await control.loadFile(file)).ok).toBe(false)
+  expect(control.draftOf(file)!.text()).toBe("mine and more")
+})
+
+test("closing waits for a save that runs, also after an undo back to what was on disk", async () => {
+  const { control, store, pane, file, type, backend, asked } = await editing()
+  let land!: () => void
+  const real = backend.writeFile!
+  backend.writeFile = async (...args) => {
+    await new Promise<void>((resolve) => (land = resolve))
+    return real(...args)
+  }
+  type("two")
+  const saving = control.saveFile(file)
+  type("one")
+  const closing = control.closeFile(pane, file)
+  await settled()
+  expect(store.getState().panes[pane]?.files?.open.length).toBe(1)
+  land()
+  await saving
+  expect(await asked(false)).toContain("Save changes")
+  expect((await closing).ok).toBe(false)
+})
+
+test("what is typed in another file while closing saves is asked about too", async () => {
+  const { control, store, pane, file, type, backend, asked } = await editing()
+  const second = value(control.openFile("/tmp/two", { from: pane })).file
+  control.keepDraft(second, { text: () => "x", changed: () => true, saved: () => true, load() {}, jump() {} }, { version: "1", encoding: "utf8" })
+  const real = backend.writeFile!
+  backend.writeFile = async (...args) => {
+    control.markUnsaved(second, true)
+    return real(...args)
+  }
+  type("two")
+  const closing = control.closePane(pane)
+  expect(await asked(true)).toContain("Save changes")
+  await settled()
+  expect(await asked(false)).toContain("two")
+  expect((await closing).ok).toBe(false)
+  expect(store.getState().panes[pane].files!.open.map((other) => other.id)).toEqual([file, second])
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {

@@ -68,3 +68,14 @@ test("a load with other line endings keeps the listener, and can be undone", () 
   undo({ state: document.state, dispatch: (change) => (document.state = change.state) })
   expect(document.text()).toBe("x\ry")
 })
+
+test("a file that is saved is not unsaved, whatever became of its line endings", () => {
+  const one = open("a\r\nb")
+  one.dispatch({ changes: { from: 1, to: 3, insert: "" } })
+  expect(one.saved(one.text())).toBe(false)
+  const mixed = open("a\r\nb\r\nc\nd")
+  // Without the odd ending out, every line ends alike.
+  mixed.dispatch({ changes: { from: mixed.state.doc.line(2).to, to: mixed.state.doc.length, insert: "" } })
+  expect(mixed.text()).toBe("a\r\nb\r")
+  expect(mixed.saved(mixed.text())).toBe(false)
+})
