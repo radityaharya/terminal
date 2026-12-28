@@ -1,4 +1,4 @@
-import { ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
 import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -79,6 +79,8 @@ const isSelecting = (list: Element) => {
   return selection?.type === "Range" && list.contains(selection.anchorNode)
 }
 
+const isAtEnd = (list: Element) => list.scrollHeight - list.scrollTop - list.clientHeight < 4
+
 function Entries() {
   const entries = useConversation((state) => state.entries)
   const running = useConversation((state) => state.running)
@@ -86,10 +88,14 @@ function Entries() {
   const content = useRef<HTMLDivElement>(null)
   // Stays at the end while it grows, until the user scrolls up.
   const following = useRef(true)
+  const [away, setAway] = useState(false)
   useLayoutEffect(() => {
     if (!list.current || !content.current) return
     const observer = new ResizeObserver(() => {
-      if (following.current && list.current && !isSelecting(list.current)) list.current.scrollTop = list.current.scrollHeight
+      if (!list.current) return
+      const follows = following.current && !isSelecting(list.current)
+      if (follows) list.current.scrollTop = list.current.scrollHeight
+      setAway(!follows && !isAtEnd(list.current))
     })
     observer.observe(list.current)
     observer.observe(content.current)
@@ -97,50 +103,69 @@ function Entries() {
   }, [])
   // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
   const asked = entries.findLast((entry) => entry.type === "user")?.id
-  useLayoutEffect(() => {
+  const goToEnd = () => {
     following.current = true
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [asked])
+    setAway(false)
+    if (!list.current) return
+    if (isSelecting(list.current)) getSelection()?.removeAllRanges()
+    list.current.scrollTop = list.current.scrollHeight
+  }
+  useLayoutEffect(goToEnd, [asked])
   const last = entries.at(-1)
   const thinking = running && !(last?.type === "step" && (last.state === "waiting" || last.state === "running"))
   return (
-    <div
-      ref={list}
-      role="log"
-      aria-label="Conversation"
-      onScroll={({ currentTarget: at }) => {
-        if (at.scrollHeight - at.scrollTop - at.clientHeight < 4) following.current = true
-      }}
-      // Only the user's own scrolling counts: the list also moves when an entry changes its size.
-      onWheel={({ currentTarget: at, deltaY }) => {
-        if (deltaY < 0 && at.scrollTop > 0) following.current = false
-      }}
-      onPointerDown={({ currentTarget: at, nativeEvent }) => {
-        if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
-      }}
-      className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
-    >
-      <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
-      {entries.map((entry) => (
-        // Entries out of view are neither laid out nor painted.
-        <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
-          <EntryView entry={entry} />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={list}
+        role="log"
+        aria-label="Conversation"
+        onScroll={({ currentTarget: at }) => {
+          if (isAtEnd(at)) following.current = true
+          setAway(!following.current)
+        }}
+        // Only the user's own scrolling counts: the list also moves when an entry changes its size.
+        onWheel={({ currentTarget: at, deltaY }) => {
+          if (deltaY < 0 && at.scrollTop > 0) following.current = false
+        }}
+        onPointerDown={({ currentTarget: at, nativeEvent }) => {
+          if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
+        }}
+        className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
+      >
+        <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
+        {entries.map((entry) => (
+          // Entries out of view are neither laid out nor painted.
+          <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+            <EntryView entry={entry} />
+          </div>
+        ))}
+        {thinking && (
+          <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+            {/* Arriving text shows by itself that something happens. */}
+            {last?.type === "reply" ? (
+              "Writing"
+            ) : (
+              <>
+                <LoaderCircle className="size-3.5 animate-spin" />
+                Working
+              </>
+            )}
+          </p>
+        )}
         </div>
-      ))}
-      {thinking && (
-        <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-          {/* Arriving text shows by itself that something happens. */}
-          {last?.type === "reply" ? (
-            "Writing"
-          ) : (
-            <>
-              <LoaderCircle className="size-3.5 animate-spin" />
-              Working
-            </>
-          )}
-        </p>
-      )}
       </div>
+      {away && (
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Go to the end"
+          title="Go to the end"
+          onClick={(event) => (handOver(event), goToEnd())}
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-card shadow-float hover:bg-muted"
+        >
+          <ArrowDown />
+        </Button>
+      )}
     </div>
   )
 }
