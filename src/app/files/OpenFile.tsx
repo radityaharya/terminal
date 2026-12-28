@@ -10,7 +10,7 @@ import { useApp, useControl } from "../context"
 import { placeIn } from "../filter"
 import { matching, type Named, named, typedPath } from "./match"
 
-const MOST_SHOWN = 200
+const MOST_SHOWN = 100
 
 type Listing = { folder: string | null; loading: boolean; short: Limit | null; unread: boolean; problem: string | null }
 const STARTING: Listing = { folder: null, loading: true, short: null, unread: false, problem: null }
@@ -27,6 +27,7 @@ export function OpenFile() {
   const [selected, setSelected] = useState(0)
   // Typing never waits for the list.
   const sought = useDeferredValue(query)
+  const counted = useDeferredValue(count)
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -58,7 +59,7 @@ export function OpenFile() {
     }
   }, [control, source])
 
-  const found = useMemo(() => matching(names.current, sought, MOST_SHOWN), [sought, count])
+  const found = useMemo(() => matching(names.current, sought, MOST_SHOWN), [sought, counted])
   const typed = typedPath(sought)
   // A path that is typed in full is looked for by itself, also where nothing is listed.
   const asked = typed && (/^[/~]/.test(typed.path) ? typed.path : listing.folder !== null ? `${listing.folder.replace(/\/$/, "")}/${typed.path}` : null)
@@ -117,7 +118,7 @@ export function OpenFile() {
     listing.short === "names" && `Only the first ${count.toLocaleString("en")} files are listed. Type a path to open another.`,
     listing.short === "time" && "Looking stopped after 5 seconds, so some files are missing.",
     listing.unread && "Some folders couldn’t be opened.",
-    found.count > MOST_SHOWN && `${found.count.toLocaleString("en")} match. Type more to narrow them down.`,
+    found.count > MOST_SHOWN && `Showing ${MOST_SHOWN} of ${found.count.toLocaleString("en")}${sought.trim() ? " matches" : ""}.`,
   ].filter(Boolean)
   const nothing =
     source === null ? "There is no terminal here to take a folder from."

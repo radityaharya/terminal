@@ -9,7 +9,7 @@ test("the file's own name comes first, then what is near", () => {
   expect(matching(all, "שלום", 10).shown).toEqual(["notes/שלום.txt"])
   expect(matching(all, "rdme", 10).shown).toEqual(["README.md"])
   expect(matching(all, "nothing", 10)).toEqual({ shown: [], count: 0 })
-  expect(matching(all, "", 2)).toEqual({ shown: ["README.md", "src/app/routes.ts"], count: 6 })
+  expect(matching(all, "", 2)).toEqual({ shown: ["README.md", "two\nlines"], count: 6 })
   expect(matching(all, "s", 2)).toMatchObject({ count: 5, shown: { length: 2 } })
 })
 

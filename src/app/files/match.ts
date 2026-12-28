@@ -26,11 +26,12 @@ function rankOf({ low, name }: Named, words: string[], letters: string): number 
 
 /**
  * The best `most` of those that match, and how many match in all. Every word typed is somewhere in the
- * path, or else its letters are in it in that order. Without any, they stay as they came: the near ones first.
+ * path, or else its letters are in it in that order. Without any, the near ones come first.
  */
 export function matching(all: Named[], query: string, most: number): { shown: string[]; count: number } {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return { shown: all.slice(0, most).map(({ path }) => path), count: all.length }
+  // A server lists them in no order of its own.
+  if (words.length === 0) return { shown: [...all].sort((a, b) => a.depth - b.depth || (a.path < b.path ? -1 : 1)).slice(0, most).map(({ path }) => path), count: all.length }
   const letters = words.join("")
   const ranks: Named[][] = [[], [], [], []]
   for (const each of all) {

@@ -101,7 +101,7 @@ fn walk(folder: &Path, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed))
             unread = true;
             continue;
         };
-        let mut files = Vec::new();
+        let (mut files, mut below) = (Vec::new(), Vec::new());
         for entry in entries.flatten() {
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -115,7 +115,7 @@ fn walk(folder: &Path, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed))
             let name = inside.join(entry.file_name());
             if kind.is_dir() {
                 if !SKIPPED.iter().any(|skipped| entry.file_name() == *skipped) {
-                    folders.push_back(name);
+                    below.push(name);
                 }
             } else if kind.is_file()
                 && let Ok(name) = name.into_os_string().into_string()
@@ -124,6 +124,8 @@ fn walk(folder: &Path, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed))
             }
         }
         files.sort_unstable();
+        below.sort_unstable();
+        folders.extend(below);
         for name in files {
             if !found.add(name) {
                 short = Some(Limit::Names);
