@@ -12,7 +12,7 @@ import { KeyHint } from "./KeyHints"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
+import { keepFocus, placesOf, ProfileGlyph, RenameField, renamingClass, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -178,12 +178,12 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
       <div
         ref={inView}
         className={cn(
-          "group flex h-8 items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
-          current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
+          "group flex h-8 items-center rounded-sm text-label transition-colors",
+          renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-input" : "text-muted-foreground hover:bg-hover",
         )}
       >
         {renaming ? (
-          <RenameField tab={tab.id} title={title} />
+          <RenameField tab={tab.id} title={title} glyph={glyph} />
         ) : (
           <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
             {glyph}
@@ -192,7 +192,7 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
             </span>
           </button>
         )}
-        <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />
+        {!renaming && <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />}
       </div>
       {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} place={places.get(id) ?? ""} tabTitle={title} current={current && tab.activePane === id} />)}
     </div>

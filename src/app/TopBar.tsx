@@ -11,7 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
-import { keepFocus, RenameField, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
+import { keepFocus, RenameField, renamingClass, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 export function TopBar() {
   const control = useControl()
@@ -91,7 +91,7 @@ function CurrentTitle() {
   })
   if (renaming && tab)
     return (
-      <div className="flex w-56 min-w-0">
+      <div className={cn("flex h-8 w-56 min-w-0 rounded-sm text-label", renamingClass)}>
         <RenameField tab={tab} title={title} />
       </div>
     )
@@ -207,12 +207,12 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
       data-tab={tab.id}
       style={width === undefined ? { width: chosen, minWidth: leastTab(chosen) } : { width, flexShrink: 0 }}
       className={cn(
-        "group relative flex h-8 shrink items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
-        current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
+        "group relative flex h-8 shrink items-center rounded-sm text-label transition-colors",
+        renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-input" : "text-muted-foreground hover:bg-hover",
       )}
     >
       {renaming ? (
-        <RenameField tab={tab.id} title={title} />
+        <RenameField tab={tab.id} title={title} glyph={glyph} />
       ) : (
         <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
           {glyph}
@@ -221,7 +221,7 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
           </span>
         </button>
       )}
-      <TabEnd tab={tab.id} title={title} index={index} panes={panes} />
+      {!renaming && <TabEnd tab={tab.id} title={title} index={index} panes={panes} />}
       <Resizer
         part="tabWidth"
         label="Resize tabs"
