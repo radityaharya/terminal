@@ -259,6 +259,21 @@ test("refusals of effort, tools and keys are explained", () => {
   expect(explained({ status: 400, message: "bad reasoning", param: null }, "maple", null).text).toBe("bad reasoning")
 })
 
+test("trying again asks the same once more, in place of the error", async () => {
+  const broken: ChatEvent = { type: "failed", error: { status: null, message: "The connection broke off.", param: null } }
+  const { assistant, requests } = await open([[{ type: "text", text: "Half" }, broken], [broken], say("Whole.")])
+  await assistant.send("hello")
+  const types = () => assistant.store.getState().entries.map(({ type }) => type)
+  expect(types()).toEqual(["user", "reply", "error"])
+  await assistant.retry()
+  expect(types()).toEqual(["user", "error"])
+  await assistant.retry()
+  expect(assistant.store.getState().entries).toMatchObject([{ type: "user", text: "hello" }, { type: "reply", text: "Whole." }])
+  expect(requests[1].messages).toEqual(requests[0].messages)
+  expect(requests[2].messages).toEqual(requests[0].messages)
+  expect((await assistant.retry()).ok).toBe(false)
+})
+
 test("long output keeps both ends", () => {
   const text = `first${"x".repeat(50_000)}last`
   const short = shortened(text)

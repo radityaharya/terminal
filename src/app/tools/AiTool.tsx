@@ -171,7 +171,6 @@ function Entries() {
 }
 
 const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
-  const control = useControl()
   switch (entry.type) {
     case "user":
       return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
@@ -187,22 +186,38 @@ const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
         </p>
       )
     case "error":
-      return (
-        <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
-          <p className="flex items-start gap-2">
-            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-peach" />
-            <span className="min-w-0 wrap-anywhere">{entry.text}</span>
-          </p>
-          {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
+      return <Problem entry={entry} />
+  }
+})
+
+function Problem({ entry }: { entry: Extract<Entry, { type: "error" }> }) {
+  const control = useControl()
+  const assistant = useAssistant()
+  const again = useConversation(({ entries, running }) => entry.again && !running && entries.at(-1)?.id === entry.id)
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
+      <p className="flex items-start gap-2">
+        <span className="mt-1.5 size-2 shrink-0 rounded-full bg-peach" />
+        <span className="min-w-0 wrap-anywhere">{entry.text}</span>
+      </p>
+      {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
+      {(again || entry.fix) && (
+        <div className="flex flex-wrap gap-2">
+          {again && (
+            <Button variant="outline" size="row" onClick={(event) => (handOver(event), void assistant.retry())}>
+              Try again
+            </Button>
+          )}
           {entry.fix && (
             <Button variant="outline" size="row" onClick={() => control.openSettings("ai")}>
               Open settings
             </Button>
           )}
         </div>
-      )
-  }
-})
+      )}
+    </div>
+  )
+}
 
 const MARKDOWN: Components = {
   h1: ({ children }) => <p className="font-medium">{children}</p>,
