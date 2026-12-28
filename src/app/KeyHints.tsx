@@ -53,8 +53,8 @@ function hasButton(action: ActionId, { settings, tabs, tool, asks }: Pick<AppSta
   if (action === "askWhy") return asks
   const left = settings.tabLayout === "left"
   if (left && action === "toggleSidebar") return true
-  // In a small window the sidebar gives way to an open tool.
-  if (left && (!settings.sidebar || (tool && matchMedia("(width < 1000px)").matches))) return false
+  // In a small window the sidebar gives way to an open tool. The top bar has these two then.
+  if (left && (!settings.sidebar || (tool && matchMedia("(width < 1000px)").matches))) return action === "openSwitcher" || action === "openSettings"
   if (number > 0) return number <= tabs.length
   return action === "newTab" || action === "openSwitcher" || action === "openSettings"
 }
