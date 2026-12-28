@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, Download, Import, Pencil, Trash2 } from "lucide-react"
-import { useEffect, useMemo, useRef } from "react"
+import { type RefObject, useEffect, useMemo, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { ColorField, Swatch } from "@/components/ui/color-field"
 import { Input } from "@/components/ui/input"
@@ -15,14 +15,29 @@ import { GroupHeading, NumberRow, Setting, Toolbar, useFontFamilies, WEIGHTS } f
 
 export function Themes() {
   const draft = useApp((state) => state.draft)
-  return draft ? <Editor draft={draft} /> : <List />
+  const edited = useRef<Draft>(null)
+  useEffect(() => {
+    if (draft) edited.current = draft
+  }, [draft])
+  return draft ? <Editor draft={draft} /> : <List edited={edited} />
 }
 
-function List() {
+const focusEdit = (row: Element | null | undefined) => row?.querySelector<HTMLElement>("[data-edit]")?.focus()
+
+function List({ edited }: { edited: RefObject<Draft | null> }) {
+  const list = useRef<HTMLDivElement>(null)
   const control = useControl()
   const defaultTheme = useApp((state) => state.defaultTheme)
   const { themes, theme: used } = useApp((state) => state.settings)
   const dark = useApp(isDark)
+  useEffect(() => {
+    if (!edited.current) return
+    const { theme, before } = edited.current
+    const rowOf = (id: string) => list.current?.querySelector(`[data-row="${CSS.escape(id)}"]`)
+    // A copy that wasn't kept leads back to the built-in theme, and a saved one with a new id is in use.
+    focusEdit(rowOf(theme.id) ?? rowOf(before ? used : DEFAULT_THEME))
+    edited.current = null
+  }, [])
   const report = (result: Result<unknown>) => control.report(result)
   const remove = async (theme: Theme) => {
     const confirmed = await control.ask({
@@ -31,7 +46,11 @@ function List() {
       confirm: "Delete theme",
       safe: true,
     })
-    if (confirmed) report(await control.deleteTheme(theme.id))
+    if (!confirmed) return
+    const at = themes.findIndex((other) => other.id === theme.id) + 1
+    report(await control.deleteTheme(theme.id))
+    const rows = list.current?.children
+    if (rows && document.activeElement === document.body) focusEdit(rows[Math.min(at, rows.length - 1)])
   }
   return (
     <>
@@ -41,13 +60,13 @@ function List() {
           <Import /> Import theme
         </Button>
       </Toolbar>
-      <div data-rows aria-label="Themes">
+      <div ref={list} data-rows aria-label="Themes">
         {[defaultTheme, ...themes].map((theme) => {
           const builtIn = theme.id === DEFAULT_THEME
           const { interface: colors, terminal } = dark ? theme.dark : theme.light
           const edit = builtIn ? `Edit a copy of ${theme.name}` : `Edit ${theme.name}`
           return (
-            <div key={theme.id} data-row className="flex h-10 items-center gap-2 border-b">
+            <div key={theme.id} data-row={theme.id} className="flex h-10 items-center gap-2 border-b">
               <span className="flex shrink-0 gap-1">
                 {[colors.panel, colors.background, colors.brand, terminal.colors[1], terminal.colors[4]].map((color, index) => (
                   <Swatch key={index} color={color} />
@@ -62,11 +81,15 @@ function List() {
                   <Check className="size-3.5" /> In use
                 </span>
               ) : (
-                <Button variant="ghost" size="row" aria-label={`Use ${theme.name}`} onClick={() => void control.chooseTheme(theme.id).then(report)}>
+                <Button variant="ghost" size="row" aria-label={`Use ${theme.name}`} onClick={(event) => {
+                    // This button goes away.
+                    focusEdit(event.currentTarget.closest("[data-row]"))
+                    void control.chooseTheme(theme.id).then(report)
+                  }}>
                   Use
                 </Button>
               )}
-              <Button variant="ghost" size="icon" aria-label={edit} title={edit} onClick={() => control.editTheme(theme.id)}>
+              <Button data-edit variant="ghost" size="icon" aria-label={edit} title={edit} onClick={() => control.editTheme(theme.id)}>
                 <Pencil />
               </Button>
               <Button variant="ghost" size="icon" aria-label={`Export ${theme.name}`} title="Export to a file" onClick={() => void control.exportTheme(theme.id).then(report)}>
@@ -99,12 +122,14 @@ function Editor({ draft: { theme, dark, changed } }: { draft: Draft }) {
 
   useEffect(() => {
     top.current?.parentElement?.parentElement?.scrollTo(0, 0)
+    // The button that opened the editor is gone, so Tab goes on from here.
+    if (document.activeElement === document.body) top.current?.focus({ preventScroll: true })
   }, [])
 
   return (
     <>
       {/* Past the padding above it, where rows would show while they scroll. */}
-      <div ref={top} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2">
+      <div ref={top} tabIndex={-1} className="sticky -top-3 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2 outline-none">
         <Button variant="ghost" size="icon" aria-label="Back to all themes" title="Back, without saving" className="-ml-2" onClick={() => void control.discardDraft()}>
           <ArrowLeft />
         </Button>
