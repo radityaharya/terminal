@@ -32,6 +32,15 @@ const Dot = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", className)} />
 )
 
+/** What `Status` shows, in words. */
+function statusText(panes: Pane[]): string {
+  if (panes.some((pane) => pane.state === "ended")) return "Ended"
+  if (panes.some((pane) => pane.state === "connecting")) return "Connecting"
+  if (panes.some((pane) => pane.attention)) return "New activity"
+  const failed = panes.find((pane) => isFailure(pane.lastCode))
+  return failed ? `The last command failed with code ${failed.lastCode}` : ""
+}
+
 /** The one thing worth knowing about these panes, or nothing. */
 export function Status({ panes }: { panes: Pane[] }) {
   if (panes.some((pane) => pane.state === "ended"))
@@ -45,7 +54,7 @@ export function Status({ panes }: { panes: Pane[] }) {
   const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
-    <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key text-destructive-text">
+    <span title={statusText(panes)} className="font-mono text-key text-destructive-text">
       {failed.lastCode}
     </span>
   )
@@ -196,7 +205,12 @@ export function useTab(tab: Tab) {
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
     glyph: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
     button: {
-      onPointerEnter: titleWhenCut,
+      // The close button takes the place of the status while the pointer is here.
+      onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+        titleWhenCut(event)
+        const { currentTarget } = event
+        currentTarget.title = [currentTarget.title, statusText(paneIds(tab.root).flatMap((id) => panes[id] ?? []))].filter(Boolean).join("\n")
+      },
       "aria-current": current || undefined,
       onClick: () => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
