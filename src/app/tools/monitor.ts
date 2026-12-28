@@ -4,22 +4,18 @@ import { sizeOf } from "./docker"
 export type Sort = "cpu" | "memory"
 export type UsageRow = { key: string; name: string; cpu: number; memory: number; process?: Process }
 
-/** Two minutes at one sample every two seconds. */
-export const KEPT = 60
+/** How far back the charts go, in milliseconds. */
+export const SPAN = 120_000
+/** Two looks further apart than this have something missing between them. */
+const APART = 6000
 
-/** The newest samples of each figure, oldest first. */
-export type History = { cpu: number[]; memory: number[]; network: number[]; disk: number[] }
-export const noHistory: History = { cpu: [], memory: [], network: [], disk: [] }
+/** What was read when, the oldest first. */
+export type History = { at: number; cpu: number; memory: number; network: number; disk: number }[]
 
-export function remember(history: History, sample: SystemSample): History {
-  const add = (values: number[], value: number) => [...values.slice(1 - KEPT), value]
-  return {
-    cpu: add(history.cpu, sample.cpu),
-    memory: add(history.memory, share(sample.memory)),
-    network: add(history.network, sample.received + sample.sent),
-    disk: add(history.disk, sample.diskRead + sample.diskWritten),
-  }
-}
+export const remember = (history: History, sample: SystemSample, at: number): History => [
+  ...history.filter((point) => point.at < at && at - point.at <= SPAN),
+  { at, cpu: sample.cpu, memory: share(sample.memory), network: sample.received + sample.sent, disk: sample.diskRead + sample.diskWritten },
+]
 
 export const share = ({ used, total }: { used: number; total: number }) => (total > 0 ? (used / total) * 100 : 0)
 /** Little room is left on a disk, or so much is swapped out that everything gets slow. */
@@ -38,14 +34,20 @@ export function usedOf({ used, total }: { used: number; total: number }): string
 export const percent = (value: number) => `${value > 0 && value < 9.95 ? value.toFixed(1) : Math.round(value)}%`
 export const rate = (bytes: number) => `${sizeOf(bytes)}/s`
 
-/** A line through the values, the newest at the right edge. `top` is the least that fills the height. */
-export function linePath(values: number[], top: number, width: number, height: number): string {
-  const most = Math.max(top, ...values)
-  const step = width / (KEPT - 1)
-  return values
-    .map((value, index) => {
-      const x = width - (values.length - 1 - index) * step
-      return `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${(height - (value / most) * height).toFixed(1)}`
+/** The top of a chart's scale: a round number that everything fits below. */
+export function topOf(values: number[], least: number): number {
+  const most = Math.max(least, ...values)
+  const unit = 10 ** Math.floor(Math.log10(most))
+  return ([1, 2, 5].find((step) => step * unit >= most) ?? 10) * unit
+}
+
+/** A line through one figure in a box of 100 by 100, the newest at the right edge. It breaks where nothing was read. */
+export function linePath(history: History, figure: Exclude<keyof History[number], "at">, top: number): string {
+  const end = history.at(-1)?.at ?? 0
+  return history
+    .map((point, index) => {
+      const joined = index > 0 && point.at - history[index - 1].at <= APART
+      return `${joined ? "L" : "M"}${(100 - ((end - point.at) / SPAN) * 100).toFixed(1)} ${(100 - (point[figure] / top) * 100).toFixed(1)}`
     })
     .join(" ")
 }

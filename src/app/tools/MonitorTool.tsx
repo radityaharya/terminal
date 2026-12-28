@@ -11,17 +11,16 @@ import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, fullest, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, type History, isFull, isSwapping, linePath, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, waitAfter } from "./retry"
 
 const EVERY = 2000
 const SOON = 500
 const ROW = 36
-const LINE = { width: 64, height: 24 }
 
 /** `containers` is a text when Docker can't tell. */
-type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
+type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: History }
 
 /** Asks for a sample every two seconds while the tool is open. After a failure the last one stays, and it is asked for less often. */
 function useSamples({ machine, lost }: Site, withContainers: boolean) {
@@ -64,7 +63,7 @@ function useSamples({ machine, lost }: Site, withContainers: boolean) {
       setSeen((last) => ({
         sample: sample.value,
         containers: keeps && Array.isArray(last?.containers) ? last.containers : containers,
-        history: remember(last?.history ?? noHistory, sample.value),
+        history: remember(last?.history ?? [], sample.value, Date.now()),
       }))
       callOff = later(look, first ? SOON : EVERY)
     }
@@ -136,7 +135,7 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
           </p>
         ) : (
           <>
-            <Figures {...seen} low={low} />
+            <Figures {...seen} low={low} current={!lost && !problem} />
             <div className={cn("flex shrink-0 border-t border-b", low ? "items-center" : "flex-col")}>
               <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !low && "pt-2")}>
                 {(["processes", "containers"] as const).map((id) => (
@@ -157,20 +156,50 @@ function Monitor({ site, list, setList, sort, setSort }: { site: Site; list: Lis
   )
 }
 
-function Figures({ sample, history, low }: Seen & { low: boolean }) {
+function Figures({ sample, history, low, current }: Seen & { low: boolean; /** What is shown is from now. */ current: boolean }) {
   const { memory, swap, disks } = sample
   const all = disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")
   return (
     <dl className={cn("shrink-0", low ? "grid grid-cols-2 py-1" : "py-2")}>
-      <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} low={low} />
-      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} low={low} />
-      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} low={low} />
-      <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} values={history.disk} top={1_000_000} low={low} />
+      <Figure name="CPU" value={percent(sample.cpu)} low={low} line={LINES.cpu} />
+      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} low={low} line={LINES.memory} />
+      {!low && <Chart history={history} figures={["cpu", "memory"]} top={100} label={percent} current={current} className="h-24" />}
+      <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} low={low} />
+      <Figure name="Disk" value={rate(sample.diskRead + sample.diskWritten)} detail={`${rate(sample.diskRead)} read, ${rate(sample.diskWritten)} written`} low={low} />
       {fullest(disks, true).map(({ mount, space }) => (
         <Fill key={mount} name={mount} space={space} warns={isFull(space)} title={all} />
       ))}
       {isSwapping(swap) && <Fill name="Swap" space={swap} warns />}
     </dl>
+  )
+}
+
+/** Memory is dashed, so that the two are told apart without their colours. */
+const LINES = { cpu: "stroke-foreground", memory: "stroke-brand-text [stroke-dasharray:4_3]" }
+
+/** The last two minutes. Only the lines change with a new sample, and nothing moves in between. */
+function Chart({ history, figures, top, label, current, className }: { history: History; figures: (keyof typeof LINES)[]; top: number; label(value: number): string; current: boolean; className: string }) {
+  return (
+    <div aria-hidden="true" data-chart className="grid grid-cols-[1fr_auto] gap-x-2 px-4 text-caption text-muted-foreground">
+      {/* Half a line of text above and below, so that each number stands at the middle of its line. */}
+      <div className={cn("py-2", className)}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="size-full overflow-visible fill-none [&>*]:[vector-effect:non-scaling-stroke]">
+          <path d="M0 0H100M0 50H100M0 100H100" className="stroke-border" />
+          {figures.map((figure) => (
+            <path key={figure} d={linePath(history, figure, top)} strokeWidth="1.5" className={LINES[figure]} />
+          ))}
+        </svg>
+      </div>
+      <div className="flex flex-col justify-between text-right tabular-nums">
+        <span>{label(top)}</span>
+        <span>{label(top / 2)}</span>
+        <span>0</span>
+      </div>
+      <div className="flex justify-between">
+        <span>2 min ago</span>
+        <span>{current ? "Now" : "Last read"}</span>
+      </div>
+    </div>
   )
 }
 
@@ -187,19 +216,19 @@ const Fill = ({ name, space, warns, title }: { name: string; space: Space; warns
 )
 
 /** In little room only the number stays, and the rest is in its tooltip. */
-function Figure({ name, value, detail, values, top, low }: { name: string; value: string; detail?: string; values: number[]; top: number; low: boolean }) {
+function Figure({ name, value, detail, low, line }: { name: string; value: string; detail?: string; low: boolean; /** Its line in the chart. */ line?: string }) {
   return (
-    <div data-figure={name} title={detail} className={cn("flex items-center px-4", low ? "h-7 gap-2" : "h-10 gap-3")}>
-      <dt className="flex min-w-0 flex-1 flex-col">
-        <span className="text-label">{name}</span>
-        {detail && !low && <span className="truncate text-caption text-muted-foreground">{detail}</span>}
+    <div data-figure={name} title={detail} className="flex h-7 items-center gap-2 px-4">
+      <dt className="flex shrink-0 items-center gap-2 text-label">
+        {line && !low && (
+          <svg aria-hidden="true" viewBox="0 0 16 2" className="h-0.5 w-4">
+            <path d="M0 1H16" strokeWidth="2" className={line} />
+          </svg>
+        )}
+        {name}
       </dt>
-      {!low && (
-        <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible">
-          <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-      )}
-      <dd className={cn("shrink-0 text-right font-mono text-meta", !low && "w-18")}>{value}</dd>
+      <dd className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{!low && detail}</dd>
+      <dd className="shrink-0 font-mono text-meta">{value}</dd>
     </div>
   )
 }

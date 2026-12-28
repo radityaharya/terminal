@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, fullest, isFull, isSwapping, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, fullest, isFull, type History, isSwapping, linePath, percent, remember, SPAN, topOf, type UsageRow, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
 
@@ -23,18 +23,24 @@ test("in little room only nearly full disks are named, or else the fullest", () 
   expect(named(true)).toBe("")
 })
 
-test("history keeps the newest samples only", () => {
+test("history goes back two minutes", () => {
   const sample = { cpu: 1, memory: { used: 1, total: 4 }, received: 2, sent: 3, diskRead: 4, diskWritten: 5 } as SystemSample
-  let history = noHistory
-  for (let n = 0; n < KEPT + 5; n++) history = remember(history, { ...sample, cpu: n })
-  expect([history.cpu.length, history.cpu[0], history.cpu.at(-1)]).toEqual([KEPT, 5, KEPT + 4])
-  expect([history.memory[0], history.network[0], history.disk[0]]).toEqual([25, 5, 9])
+  let history: History = []
+  for (let at = 0; at <= SPAN + 10_000; at += 2000) history = remember(history, sample, at)
+  expect([history[0].at, history.at(-1)?.at]).toEqual([10_000, SPAN + 10_000])
+  expect(history[0]).toMatchObject({ cpu: 1, memory: 25, network: 5, disk: 9 })
+  // A clock that was set back starts again.
+  expect(remember(history, sample, 5)).toHaveLength(1)
 })
 
-test("a line ends at the right edge and never leaves its box", () => {
-  expect(linePath([0, 100], 100, 59, 10)).toBe("M58.0 10.0 L59.0 0.0")
-  expect(linePath([200], 100, 59, 10)).toBe("M59.0 0.0")
-  expect(linePath([], 100, 59, 10)).toBe("")
+test("a line is placed by time and breaks where nothing was read", () => {
+  const point = (at: number, cpu: number) => ({ at, cpu, memory: 0, network: 0, disk: 0 })
+  expect(linePath([point(0, 0), point(60_000, 100), point(63_000, 50)], "cpu", 100)).toBe("M47.5 100.0 M97.5 0.0 L100.0 50.0")
+  expect(linePath([], "cpu", 100)).toBe("")
+})
+
+test("a scale ends at a round number above everything", () => {
+  expect([topOf([], 100), topOf([120, 30], 100), topOf([201], 100), topOf([5001], 100), topOf([5000], 100)]).toEqual([100, 200, 500, 10_000, 5000])
 })
 
 test("a container's share comes from two looks, and a restart counts as none", () => {
