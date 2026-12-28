@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { setSystemTime, expect, test } from "bun:test"
 import { TOOLS } from "@/ai/tools"
 import { filterItems } from "@/app/filter"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
@@ -1841,6 +1841,31 @@ test("asking why a command failed leaves it in sight", async () => {
   value(control.askWhy(pane))
   expect([store.getState().tool, store.getState().toolFull, store.getState().toolExpanded]).toEqual(["ai", false, true])
   expect(store.getState().settings.toolSizes).toEqual({ ai: "full" })
+})
+
+test("a long command that ends behind a full view is noted until it is seen", async () => {
+  const { control, store, fake } = await open()
+  const pane = value(control.openTab()).pane
+  await control.sendText(pane, "")
+  const { hooks } = fake.panes.get(pane)!
+  const run = (milliseconds: number, code: number, command?: string) => {
+    setSystemTime(new Date(0))
+    hooks.session({ type: "commandStarted", command })
+    setSystemTime(new Date(milliseconds))
+    hooks.session({ type: "commandFinished", code })
+    setSystemTime()
+  }
+  run(60_000, 0)
+  control.openTool("docker")
+  control.toggleToolFull()
+  run(9_000, 1)
+  expect(store.getState().ended).toBeNull()
+  run(10_000, 2, "make all")
+  expect(store.getState().ended).toEqual({ pane, command: "make all", code: 2 })
+  run(20_000, 0)
+  expect(store.getState().ended).toEqual({ pane, command: null, code: 0 })
+  value(control.focusPane(pane))
+  expect(store.getState().ended).toBeNull()
 })
 
 test("going to what a wide tool hides gives it its narrow width", async () => {

@@ -26,13 +26,14 @@ pub enum Line {
     Selected,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     Line(Line),
     Connected,
     /// The login to this jump host was accepted; the first is 0.
     Hop(usize),
-    CommandStarted,
+    /// With the command, when the shell named it as the title right before the mark.
+    CommandStarted(Option<String>),
     CommandFinished(Option<i32>),
 }
 
@@ -49,6 +50,8 @@ enum State {
 pub struct Scanner {
     state: State,
     body: Vec<u8>,
+    /// The title that was set last, while nothing has followed it.
+    title: Option<String>,
 }
 
 impl Scanner {
@@ -56,7 +59,11 @@ impl Scanner {
         let mut marks = Vec::new();
         loop {
             if matches!(self.state, State::Text) {
-                let Some(at) = data.iter().position(|&byte| byte == 0x1b) else { break };
+                let next = data.iter().position(|&byte| byte == 0x1b);
+                if next.unwrap_or(data.len()) > 0 {
+                    self.title = None;
+                }
+                let Some(at) = next else { break };
                 data = &data[at + 1..];
                 self.state = State::Escape;
             }
@@ -69,7 +76,12 @@ impl Scanner {
                 }
                 (State::Escape | State::OscEscape, 0x1b) => State::Escape,
                 (State::Osc, 0x07) | (State::OscEscape, b'\\') => {
-                    marks.extend(parse(&self.body));
+                    let title = self.title.take();
+                    match parse(&self.body) {
+                        Some(Mark::CommandStarted(_)) => marks.push(Mark::CommandStarted(title)),
+                        Some(mark) => marks.push(mark),
+                        None => self.title = title_of(&self.body),
+                    }
                     State::Text
                 }
                 (State::Osc, 0x1b) => State::OscEscape,
@@ -81,11 +93,19 @@ impl Scanner {
                     }
                     State::Osc
                 }
-                _ => State::Text,
+                _ => {
+                    self.title = None;
+                    State::Text
+                }
             };
         }
         marks
     }
+}
+
+fn title_of(body: &[u8]) -> Option<String> {
+    let title = body.strip_prefix(b"2;").or_else(|| body.strip_prefix(b"0;"))?;
+    Some(String::from_utf8_lossy(title).into_owned())
 }
 
 fn parse(body: &[u8]) -> Option<Mark> {
@@ -110,7 +130,7 @@ fn parse(body: &[u8]) -> Option<Mark> {
         "133" => {
             let mut parts = rest.split(';');
             match parts.next()? {
-                "C" => Some(Mark::CommandStarted),
+                "C" => Some(Mark::CommandStarted(None)),
                 "D" => Some(Mark::CommandFinished(parts.next().and_then(|code| code.parse().ok()))),
                 _ => None,
             }
@@ -131,8 +151,22 @@ mod tests {
         );
         assert_eq!(
             marks,
-            [Mark::CommandStarted, Mark::CommandFinished(Some(2)), Mark::Hop(1), Mark::Connected]
+            [Mark::CommandStarted(None), Mark::CommandFinished(Some(2)), Mark::Hop(1), Mark::Connected]
         );
+    }
+
+    #[test]
+    fn names_a_command_only_by_a_title_right_before_it_started() {
+        let started = |bytes: &[u8]| Scanner::default().scan(bytes);
+        let named = [Mark::CommandStarted(Some("make all".into()))];
+        assert_eq!(started(b"\x1b]2;make all\x07\x1b]133;C\x07"), named);
+        assert_eq!(started(b"x\x1b]0;make all\x1b\\\x1b]133;C\x07y"), named);
+        for other in [&b"\x1b]2;me@host\x07$ make\r\n\x1b]133;C\x07"[..], b"\x1b]2;me@host\x07\x1b[0m\x1b]133;C\x07", b"\x1b]2;me@host\x07\x1b]133;A\x07\x1b]133;C\x07"] {
+            assert_eq!(started(other), [Mark::CommandStarted(None)]);
+        }
+        let mut scanner = Scanner::default();
+        scanner.scan(b"\x1b]2;make all\x07");
+        assert_eq!(scanner.scan(b"\x1b]133;C\x07"), named);
     }
 
     #[test]
@@ -159,6 +193,6 @@ mod tests {
         scanner.scan(b"\x1b]52;c;");
         scanner.scan(&[b'A'; 100_000]);
         assert!(scanner.body.len() <= LONGEST);
-        assert_eq!(scanner.scan(b"\x18\x1b]133;C\x07"), [Mark::CommandStarted]);
+        assert_eq!(scanner.scan(b"\x18\x1b]133;C\x07"), [Mark::CommandStarted(None)]);
     }
 }

@@ -44,6 +44,8 @@ export type Pane = {
   attention: boolean
 }
 
+export type Ended = { pane: string; command: string | null; code: number | null }
+
 export type Tab = {
   id: string
   name: string | null
@@ -116,6 +118,8 @@ export type AppState = {
   toolExpanded: boolean
   /** The tool covers the terminal, which keeps its size behind it. */
   toolFull: boolean
+  /** The last long command that ended in a terminal the tool covers. */
+  ended: Ended | null
   /** Zellij was seen somewhere since the app started. Until then nothing of it is shown. */
   zellijFound: boolean
   pin: Pin | null
@@ -167,6 +171,7 @@ export const createAppStore = () =>
     tool: null,
     toolExpanded: false,
     toolFull: false,
+    ended: null,
     zellijFound: false,
     pin: null,
     logins: {},

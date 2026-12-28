@@ -3,6 +3,7 @@ import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useLayo
 import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
+import { visible } from "@/ai/diff"
 import { paneIds } from "@/control/layout"
 import { paneToAskAbout, type ToolId } from "@/control/store"
 import { TERMINAL, WIDTHS } from "@/control/widths"
@@ -174,20 +175,40 @@ export function ToolSheet() {
   )
 }
 
-/** A covered terminal that asks for a password would else wait unnoticed. */
+/** A covered terminal that asks for a password would else wait unnoticed, and a long command end unseen. */
 function Waiting() {
   const control = useControl()
   const pane = useApp((state) => {
     const tab = state.tabs.find((other) => other.id === state.activeTab)
     return tab && paneIds(tab.root).find((id) => state.panes[id]?.sudo)
   })
+  const ended = useApp((state) => state.ended)
+  const command = ended?.command ? visible(ended.command) : null
+  const result = ended?.code === 0 ? "worked" : ended?.code == null ? "ended" : `ended with code ${ended.code}`
   return (
-    <div role="status" className={cn("flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption", !pane && "hidden")}>
-      <span className="size-2 shrink-0 rounded-full bg-peach" />
-      <span className="min-w-0 flex-1">The terminal behind this is waiting for a password</span>
-      <Button variant="ghost" size="row" onClick={() => pane && control.focusPane(pane)}>
-        Go to it
-      </Button>
+    <div role="status" className={cn("flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption", !pane && !ended && "hidden")}>
+      {pane ? (
+        <>
+          <span className="size-2 shrink-0 rounded-full bg-peach" />
+          <span className="min-w-0 flex-1">The terminal behind this is waiting for a password</span>
+          <Button variant="ghost" size="row" onClick={() => control.focusPane(pane)}>
+            Go to it
+          </Button>
+        </>
+      ) : (
+        ended && (
+          <>
+            <span className={cn("size-2 shrink-0 rounded-full", ended.code === 0 ? "bg-success" : "bg-peach")} />
+            <Button variant="ghost" size="row" className="min-w-0 shrink justify-start gap-1" title="Go to its terminal" onClick={() => control.focusPane(ended.pane)}>
+              {command ? <bdi className="truncate font-mono">{command}</bdi> : <span>A command</span>}
+              <span className="shrink-0">{result}</span>
+            </Button>
+            <Button variant="ghost" size="mini" aria-label="Dismiss" title="Dismiss" className="ml-auto" onClick={() => control.dismissEnded()}>
+              <X />
+            </Button>
+          </>
+        )
+      )}
     </div>
   )
 }
