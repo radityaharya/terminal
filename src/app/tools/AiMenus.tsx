@@ -4,7 +4,7 @@ import { Tooltip } from "@base-ui/react/tooltip"
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, ChevronDown, Gauge, Search, Star } from "lucide-react"
-import { type KeyboardEvent, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, type ReactElement, type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { AiSettings } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
@@ -201,7 +201,7 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   const [ai, change] = useAi()
   const { data, error, isFetching, refetch } = useModels(true)
   const [query, setQuery] = useState("")
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState<number>()
   const list = useRef<HTMLDivElement>(null)
   const id = useId()
 
@@ -216,8 +216,10 @@ function Models({ search, onDone }: { search: React.RefObject<HTMLInputElement |
   }, [ai, data, query])
   const typed = query.trim()
   const isTyped = (name: string) => name === typed && !ai.favourites.includes(name) && ai.model !== name && !data?.some((model) => model.id === name)
-  const current = Math.min(selected, rows.length - 1)
+  // Starts at the model in use, so Enter alone changes nothing.
+  const current = Math.min(selected ?? Math.max(0, rows.indexOf(ai.model)), rows.length - 1)
   const virtual = useVirtualizer({ count: rows.length, getScrollElement: () => list.current, estimateSize: () => ROW, overscan: 4 })
+  useLayoutEffect(() => virtual.scrollToIndex(current), [])
 
   const choose = (model: string) => {
     change({ model })
