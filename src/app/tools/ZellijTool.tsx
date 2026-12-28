@@ -258,7 +258,7 @@ function NewSession({ group, onDone }: { group: Group; onDone(): void }) {
   const [typed, setTyped] = useState(offered)
   const [asked, setAsked] = useState(false)
   // Left empty, it gets the name the field shows.
-  const name = typed || offered
+  const name = typed.trim() || offered
   const problem = nameProblem(name, taken, onMachine(group))
   const create = () => {
     if (problem) return setAsked(true)
@@ -326,7 +326,8 @@ function Rename({ group, name, onDone }: { group: Group; name: string; onDone(ba
   const [asked, setAsked] = useState(false)
   const finished = useRef(false)
   const taken = group.state?.sessions.map((session) => session.name).filter((other) => other !== name) ?? []
-  const problem = typed === name ? null : nameProblem(typed, taken, onMachine(group))
+  const to = typed === shownName(name) ? name : typed.trim()
+  const problem = to === name ? null : nameProblem(to, taken, onMachine(group))
   const finish = (save: boolean, back: boolean) => {
     if (finished.current) return
     if (save && problem) {
@@ -335,7 +336,7 @@ function Rename({ group, name, onDone }: { group: Group; name: string; onDone(ba
       save = false
     }
     finished.current = true
-    if (save && typed !== name) void control.zellij.rename(group.key, name, typed).then((result) => control.report(result))
+    if (save && to !== name) void control.zellij.rename(group.key, name, to).then((result) => control.report(result))
     onDone(back)
   }
   return (

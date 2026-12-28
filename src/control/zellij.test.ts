@@ -157,6 +157,8 @@ test("what is said below a pane fits how its session was left", () => {
   expect(left(6, null)).toEqual({ text: "“forest” on this computer has ended.", button: "Bring back" })
   expect(left(7)).toEqual({ text: "“forest” on cedar has ended.", button: null })
   expect(left(7, "cedar", true)).toEqual({ text: "Left “forest” on cedar.", button: "Attach" })
+  const closed = (closed: "ended" | "deleted") => leftText({ zellij: { program: "z", name: "forest", create: false, closed }, server: null, exit: { code: 7, signal: null }, error: null }).button
+  expect([closed("ended"), closed("deleted")]).toEqual(["Bring back", null])
   expect(left(3)).toEqual({ text: "“forest” isn’t on cedar any more.", button: null })
   expect(left(1).text).toBe("Zellij ended with code 1.")
 })

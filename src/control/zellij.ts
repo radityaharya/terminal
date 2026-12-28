@@ -67,7 +67,7 @@ export const onMachine = ({ machine, name }: Pick<Site, "machine" | "name">) => 
 export const busyWith = (key: string, name: string) => JSON.stringify([key, name])
 
 /** What a pane is attached to. */
-export type Attached = ZellijAttach & { renamed?: boolean }
+export type Attached = ZellijAttach & { renamed?: boolean; /** Ended or deleted from the app since. */ closed?: "ended" | "deleted" }
 
 export const keyOfPane = ({ server, profile, way }: Pick<Pane, "server" | "profile" | "way">) => (server === null ? HERE_KEY : JSON.stringify([profile, way]))
 
@@ -100,6 +100,8 @@ export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | 
   const code = exit?.code ?? null
   if (error) return { text: error, button: "Attach" }
   if (server !== null && code === SSH_FAILED) return { text: `The connection to ${server} was lost. ${session} may still be running there.`, button: "Reconnect" }
+  // What the app did itself is known, whatever the client said as it left.
+  if (zellij!.closed) return { text: `${session} ${on} has ended.`, button: zellij!.closed === "ended" ? "Bring back" : null }
   // The script asked for the name it started with, which says nothing of a session renamed since.
   if (zellij!.renamed && (code === ENDED || code === GONE)) return { text: `Left ${session} ${on}.`, button: "Attach" }
   switch (code) {
@@ -262,11 +264,15 @@ export class Zellij {
       return failed("refused", "Nothing was ended.")
     const broke = `The connection broke off. “${shownName(name)}” may or may not have been ended.`
     return this.act(group, name, { type: "end", save: saves }, broke, async (outcome) => {
+      if (outcome.type === "done") this.closed(key, name, outcome.kept ? "ended" : "deleted")
       if (outcome.type !== "unsaved") return this.outcome(group, name, outcome)
       const detail = `${outcome.reason || "Zellij didn’t say why."} If you end it anyway, you may not be able to bring it back.`
       if (!(await this.host.ask({ title: `Couldn’t save “${shownName(name)}” ${where}. End it anyway?`, detail, confirm: "End without saving" })))
         return failed("refused", "Nothing was ended.")
-      return this.act(group, name, { type: "end", save: false }, broke, async (outcome) => this.outcome(group, name, outcome))
+      return this.act(group, name, { type: "end", save: false }, broke, async (outcome) => {
+        if (outcome.type === "done") this.closed(key, name, outcome.kept ? "ended" : "deleted")
+        return this.outcome(group, name, outcome)
+      })
     })
   }
 
@@ -278,7 +284,10 @@ export class Zellij {
     const title = `Delete “${shownName(name)}” ${onMachine(group)}?`
     if (!(await this.host.ask({ title, detail: "It can’t be brought back after this.", confirm: "Delete" }))) return failed("refused", "Nothing was deleted.")
     const broke = `The connection broke off. “${shownName(name)}” may or may not have been deleted.`
-    return this.act(group, name, { type: "delete" }, broke, async (outcome) => this.outcome(group, name, outcome))
+    return this.act(group, name, { type: "delete" }, broke, async (outcome) => {
+      if (outcome.type === "done") this.closed(key, name, "deleted")
+      return this.outcome(group, name, outcome)
+    })
   }
 
   async rename(key: string, name: string, to: string): Promise<Result> {
@@ -293,6 +302,12 @@ export class Zellij {
       if (outcome.type === "done") this.renamed(key, name, to)
       return this.outcome(group, to, outcome)
     })
+  }
+
+  private closed(key: string, name: string, closed: "ended" | "deleted") {
+    this.host.app.setState(({ panes }) => ({
+      panes: Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.zellij?.name === name && keyOfPane(pane) === key ? { ...pane, zellij: { ...pane.zellij, closed } } : pane])),
+    }))
   }
 
   /** The panes attached to it go on under the new name. */

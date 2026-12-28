@@ -522,6 +522,13 @@ export class Control {
       this.focusPane(there)
       return done({ pane: there })
     }
+    // A pane this session was left in takes it up again.
+    const left = !split && !session.create && Object.values(this.store.getState().panes).find((pane) => pane.zellij?.name === session.name && pane.state === "ended" && keyOfPane(pane) === group.key)?.id
+    if (left) {
+      this.focusPane(left)
+      void this.restartPane(left)
+      return done({ pane: left })
+    }
     const source = this.focusedPane()
     const tab = source ? this.tabOf(source) : undefined
     const remote = group.machine !== null
@@ -738,7 +745,7 @@ export class Control {
     try {
       // What was renamed during the last attach says nothing about this one.
       const zellij = this.store.getState().panes[id].zellij
-      if (zellij?.renamed) this.patchPane(id, { zellij: { ...zellij, renamed: false } })
+      if (zellij?.renamed || zellij?.closed) this.patchPane(id, { zellij: { ...zellij, renamed: false, closed: undefined } })
       const program = this.store.getState().panes[id]
       // A server has made it only once it lets us in.
       if (!remote) this.made(id)
