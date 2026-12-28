@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { wholeAddress } from "./address"
-import { type AiDraft, saveAi } from "./aiSave"
+import { saveAi } from "./aiSave"
 
 export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
   <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
@@ -17,18 +17,16 @@ export const FieldRow = ({ id, label, detail, children }: { id: string; label: s
   </div>
 )
 
-/** What is typed and not saved yet stays until the app closes. It is never written anywhere. */
-let kept: AiDraft = { address: null, key: "" }
+/** An address that is typed and not saved yet stays until the app closes. A typed key leaves with the page. */
+let kept: string | null = null
 
 export function Ai() {
   const control = useControl()
   const queries = useQueryClient()
   const ai = useApp((state) => state.settings.ai)
-  const [{ address, key }, setDraft] = useState(kept)
-  const change = (next: Partial<AiDraft>) => {
-    kept = { ...kept, ...next }
-    setDraft(kept)
-  }
+  const [address, setDraft] = useState(kept)
+  const setAddress = (next: string | null) => setDraft((kept = next))
+  const [key, setKey] = useState("")
   const [refused, setRefused] = useState(false)
   const keyField = useRef<HTMLInputElement>(null)
   const addressField = useRef<HTMLInputElement>(null)
@@ -69,8 +67,8 @@ export function Ai() {
     )
     if (done.failure) control.report(done.failure)
     // What was typed meanwhile stays.
-    if (done.address && kept.address === address) change({ address: null })
-    if (done.key && kept.key === key) change({ key: "" })
+    if (done.address && kept === address) setAddress(null)
+    if (done.key) setKey((now) => (now === key ? "" : now))
     if (done.address) refresh()
   }
   const removeKey = async () => {
@@ -102,14 +100,14 @@ export function Ai() {
           aria-invalid={refused}
           data-unsaved={address === null || address === ai.baseUrl ? undefined : ""}
           onChange={(event) => {
-            change({ address: event.target.value })
+            setAddress(event.target.value)
             setRefused(false)
           }}
           onKeyDown={(event) => {
             if (isComposing(event.nativeEvent)) return
             if (event.key === "Enter") void save()
             if (event.key !== "Escape") return
-            change({ address: null })
+            setAddress(null)
             setRefused(false)
           }}
           className="font-mono text-meta"
@@ -123,11 +121,11 @@ export function Ai() {
           placeholder={saved.data && !changed ? "Saved" : ""}
           value={key}
           data-unsaved={key === "" ? undefined : ""}
-          onChange={(event) => change({ key: event.target.value })}
+          onChange={(event) => setKey(event.target.value)}
           onKeyDown={(event) => {
             if (isComposing(event.nativeEvent)) return
             if (event.key === "Enter") void save()
-            if (event.key === "Escape") change({ key: "" })
+            if (event.key === "Escape") setKey("")
           }}
         />
         {saved.data && !changed && (
