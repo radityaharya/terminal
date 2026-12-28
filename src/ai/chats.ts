@@ -110,6 +110,8 @@ export class AgentChats {
       const login = logins[pane.machine!]
       return server.profile !== null && login?.profile === server.profile && login.way === server.way
     })
+    // Kept, for when no tab is left to tell.
+    if (same) server.machine = same.machine!
     return same?.machine ?? null
   }
 
