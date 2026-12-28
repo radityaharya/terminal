@@ -31,7 +31,7 @@ function useDocker(machine: Machine) {
   const control = useControl()
   const [attempt, setAttempt] = useState(0)
   const [lost, setLost] = useState<string | null>(null)
-  const { data, error, refetch } = useQuery({
+  const { data, dataUpdatedAt, error, refetch } = useQuery({
     queryKey: ["docker", machine.id],
     enabled: false,
     queryFn: async () => {
@@ -60,7 +60,7 @@ function useDocker(machine: Machine) {
       stop()
     }
   }, [control, machine, refetch, attempt])
-  return { state: data, problem: lost ?? error?.message ?? null, refetch, retry: () => setAttempt(attempt + 1) }
+  return { state: data, looked: dataUpdatedAt, problem: lost ?? error?.message ?? null, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
 const OnMachine = createContext(HERE)
@@ -97,7 +97,7 @@ export default function DockerTool() {
 
 function Docker({ machine }: { machine: Machine }) {
   const control = useControl()
-  const { state, problem, refetch, retry } = useDocker(machine)
+  const { state, looked, problem, refetch, retry } = useDocker(machine)
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
@@ -133,7 +133,7 @@ function Docker({ machine }: { machine: Machine }) {
               </span>
               <ContainerButtons container={container} logs={null} />
             </div>
-            <DockerLogs key={container.id} machine={machine} container={container} />
+            <DockerLogs key={container.id} machine={machine} container={container} looked={looked} />
           </>
         ) : (
           <>

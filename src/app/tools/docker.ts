@@ -75,10 +75,15 @@ export function rowsOf(state: DockerState, kind: Listed, query: string): DockerR
 /** The newest lines of a log. Older ones make room, so a talkative container can't fill the memory. */
 export class LogBook {
   lines: string[] = []
-  /** The number of the first line kept, so a line keeps its place while others leave. */
-  first = 0
 
-  constructor(private readonly limit: number) {}
+  /** `first` is the number of the first line kept, so a line keeps its number while others leave. */
+  constructor(
+    private readonly limit: number,
+    public first = 0,
+  ) {}
+
+  /** The same log read again. Its lines get numbers that no line had before. */
+  again = () => new LogBook(this.limit, this.first + this.lines.length)
 
   add(lines: string[], skipped: number) {
     if (skipped > 0) this.lines.push(`[${skipped.toLocaleString("en")} lines came too fast to show]`)

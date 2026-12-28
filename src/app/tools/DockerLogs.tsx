@@ -12,32 +12,41 @@ export const END = 12
 const KEPT = 10_000
 const TAIL = 1000
 
-/** A container's log as it is written. Only the lines in view exist on the page. */
-export function DockerLogs({ machine, container }: { machine: Machine; container: DockerContainer }) {
+/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. */
+export function DockerLogs({ machine, container, looked }: { machine: Machine; container: DockerContainer; looked: number }) {
   const control = useControl()
   const { id } = container
   const up = isUp(container)
   const book = useRef(new LogBook(KEPT))
   const [version, setVersion] = useState(0)
-  const [ended, setEnded] = useState<string | null>(null)
+  const [ended, setEnded] = useState<{ error: string | null } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState("")
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
 
-  // A container that starts again goes on writing the same log.
+  // A log ends with its container. One that is up at a later look has started again, however short the break was.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new look can tell.
   useEffect(() => {
-    book.current = new LogBook(KEPT)
-    following.current = true
+    if (up && ended) setAttempt(attempt + 1)
+  }, [looked])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt reads the log again.
+  useEffect(() => {
+    let first = true
     setEnded(null)
     return control.followContainer(machine, id, TAIL, (event) => {
-      if (event.type === "ended") setEnded(event.error ?? "The container isn’t running.")
+      if (event.type === "ended") setEnded(event)
       if (event.type !== "lines") return
+      // What was there stays until there is something newer to show.
+      if (first) book.current = book.current.again()
+      first = false
       const gone = book.current.add(event.lines, event.skipped)
       // Someone reading further up keeps the same lines before their eyes.
       if (gone > 0 && !following.current && list.current) list.current.scrollTop -= gone * LINE
       setVersion((version) => version + 1)
     })
-  }, [control, machine, id, up])
+  }, [control, machine, id, attempt])
 
   const wanted = query.trim().toLowerCase()
   // biome-ignore lint/correctness/useExhaustiveDependencies: the version stands for the book's contents.
@@ -55,6 +64,7 @@ export function DockerLogs({ machine, container }: { machine: Machine; container
   }, [version, wanted, lines.length])
 
   const total = book.current.lines.length
+  const over = ended && (ended.error ?? (up ? null : "The container isn’t running."))
   return (
     <>
       <SearchField label="Search the log" value={query} onChange={setQuery}>
@@ -81,9 +91,9 @@ export function DockerLogs({ machine, container }: { machine: Machine; container
           </div>
         </div>
       </div>
-      {(ended || total === 0 || (wanted && lines.length === 0)) && (
+      {(over || total === 0 || (wanted && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
-          {wanted && lines.length === 0 && total > 0 ? "No line matches." : (ended ?? "Nothing was written yet.")}
+          {wanted && lines.length === 0 && total > 0 ? "No line matches." : (over ?? "Nothing was written yet.")}
         </p>
       )}
     </>
