@@ -453,6 +453,15 @@ test("deleting a profile asks in the app too, even in full control", async () =>
   expect(toolAnswers(requests[1])[0].error).toBe("Nothing was removed.")
 })
 
+test("requests name profiles and themes, not their ids", async () => {
+  const { control, assistant, steps } = await open([call(["open_tab", { profile: "box-1" }], ["use_theme", { theme: "dusk" }], ["save_profile", { id: "box-1", name: "Crate" }], ["open_tab", { profile: "gone" }])])
+  const box = { id: "box-1", name: "Box", target: { type: "ssh", host: "box.test", user: "", port: null, identityFiles: [], jumps: [] } }
+  await control.changeSettings({ profiles: [box] as unknown as Settings["profiles"] })
+  assistant.setMode("full")
+  await assistant.send("go")
+  expect(steps().map(({ detail }) => detail)).toEqual(["Box", "Dusk", "profile: Box\nname: Crate", "gone"])
+})
+
 test("Docker tools act on the machine of the pane they name, and say which", async () => {
   const stop = (pane?: string) => call(["act_on_docker", { kind: "container", action: "stop", id: "web", ...(pane && { pane }) }])
   const { control, assistant, docker, requests, pane, steps } = await open([stop("far"), say("ok"), stop(), say("ok"), stop("far"), say("ok"), stop("gone"), say("ok")])

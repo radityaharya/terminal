@@ -247,7 +247,7 @@ export class Assistant {
     if (stamped && !stamped.ok) return answer(stamped)
     if (signal.aborted) return answer(failed("refused", "The user stopped this before it ran."))
     const needsYes = this.store.getState().mode === "ask" && tool.asks(args, this.store.getState().pane)
-    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
+    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args, this.control) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
     const withdrawn = () => {
       this.patch(step, { state: "withdrawn" })
       return answer(failed("changed", "The terminal changed before this ran, so it didn’t run. Look again before you ask again."))
