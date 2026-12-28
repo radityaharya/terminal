@@ -879,9 +879,9 @@ fn whole(home: Option<&str>, folder: Option<&str>, path: &str) -> Option<String>
     Some(format!("/{}", parts.join("/")))
 }
 
-/// The folder of the one shell on this connection, read from /proc by a channel beside it. With more
-/// than one, or another program that stands for another place in front of it, none is known.
-pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { n++; t = \$6 } END { print n + 0, t + 0 }"); echo "@rh $1"; [ "$1" = 1 ] || exit 0; cat /proc/$2/comm; readlink /proc/$2/cwd'"#;
+/// What is in front of each shell on this connection and the folder it is in, read from /proc by a
+/// channel beside them: which of them a name was printed by isn't known.
+pub(crate) const WHERE: &str = r#"exec sh -c 'exec 2>/dev/null; set -- $(cat /proc/[0-9]*/stat | awk -v p="$PPID" "NF > 40 && sub(/.*[)] /, \"\") && \$2 == p && \$5 != 0 { print \$6 }"); echo "@rh $#"; for t; do printf "%s\0%s\0" "$(cat /proc/$t/comm)" "$(readlink /proc/$t/cwd)"; done'"#;
 
 /// Programs whose output names files of another machine or a container.
 const ELSEWHERE: [&str; 8] = ["ssh", "mosh-client", "docker", "podman", "kubectl", "machinectl", "lxc", "chroot"];
@@ -897,20 +897,26 @@ enum Place {
     Elsewhere,
 }
 
+/// Only what holds for every shell is certain.
 fn place(output: &str) -> Place {
-    let mut lines = output.lines().skip_while(|line| !line.starts_with("@rh "));
-    if lines.next() != Some("@rh 1") {
+    let Some((count, shells)) = output.find("@rh ").and_then(|at| output[at + 4..].split_once('\n')) else { return Place::Unknown };
+    let fields: Vec<&str> = shells.split_terminator('\0').collect();
+    if count.parse::<usize>().ok().and_then(|count| count.checked_mul(2)) != Some(fields.len()) {
         return Place::Unknown;
     }
-    let Some(front) = lines.next() else { return Place::Unknown };
+    let mut places = fields.chunks_exact(2).map(|shell| place_of(shell[0], shell[1]));
+    let Some(first) = places.next() else { return Place::Unknown };
+    if places.all(|other| other == first) { first } else { Place::Unknown }
+}
+
+fn place_of(front: &str, folder: &str) -> Place {
     if ELSEWHERE.contains(&front) {
-        return Place::Elsewhere;
+        Place::Elsewhere
+    } else if HIDING.contains(&front) || !folder.starts_with('/') || folder.ends_with(" (deleted)") {
+        Place::Unknown
+    } else {
+        Place::Folder(folder.into())
     }
-    if HIDING.contains(&front) {
-        return Place::Unknown;
-    }
-    let folder = lines.collect::<Vec<_>>().join("\n");
-    if folder.starts_with('/') && !folder.ends_with(" (deleted)") { Place::Folder(folder) } else { Place::Unknown }
 }
 
 /// The same as a folder alone, where it is certain.
@@ -1431,11 +1437,17 @@ while True:
 
     #[test]
     fn a_folder_is_only_taken_when_it_is_certain() {
-        assert_eq!(place("motd\n@rh 1\nzsh\n/srv/a b\n"), Place::Folder("/srv/a b".into()));
-        assert_eq!(place("@rh 2\n"), Place::Unknown);
-        assert_eq!(place("@rh 1\ndocker\n/srv\n"), Place::Elsewhere);
-        assert_eq!(place("@rh 1\nzellij\n/srv\n"), Place::Unknown);
-        assert_eq!(place("@rh 1\nzsh\n"), Place::Unknown);
+        assert_eq!(place("motd\n@rh 1\nzsh\0/srv/a b\0"), Place::Folder("/srv/a b".into()));
+        assert_eq!(place("@rh 2\nzsh\0/srv\0vim\0/srv\0"), Place::Folder("/srv".into()));
+        assert_eq!(place("@rh 2\nzsh\0/srv\0zsh\0/tmp\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0sudo\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0ssh\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nssh\0/srv\0docker\0/tmp\0"), Place::Elsewhere);
+        // One that can't be read, or whose answer was cut off.
+        assert_eq!(place("@rh 2\nzsh\0/srv\0zsh\0\0"), Place::Unknown);
+        assert_eq!(place("@rh 2\nzsh\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 1\nzellij\0/srv\0"), Place::Unknown);
+        assert_eq!(place("@rh 0\n"), Place::Unknown);
         assert_eq!(place(""), Place::Unknown);
         assert_eq!(whole(Some("/home/me"), None, "~/a/./b"), Some("/home/me/a/b".into()));
         assert_eq!(whole(Some("/home/me"), None, "~other/a"), None);
