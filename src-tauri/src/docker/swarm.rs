@@ -549,7 +549,7 @@ pub async fn docker_remove_stack(shares: State<'_, Shares>, machine: Option<Stri
                 }
                 // Docker refusing one thing is told at the end. Not reaching Docker ends it here.
                 if list(&place, "/info").await.is_err() {
-                    return Err("The connection broke off. Part of the stack may have been removed. Look, then try again.".into());
+                    return Err("The connection broke off. Part of the stack may have been removed. Look at what is left.".into());
                 }
                 left.push(StackLeft { name: part.name, reason, kind: kind.into() });
                 break;
