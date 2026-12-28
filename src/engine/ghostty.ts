@@ -266,7 +266,7 @@ class GhosttyPane implements PaneEngine {
     this.running = true
     try {
       const size = this.size()
-      await this.backend.openSession({ pane: this.pane, profile, command, machine: command && machine, cwd, size }, (message) => this.receive(message))
+      await this.backend.openSession({ pane: this.pane, profile, command, machine: command && machine, zellij: null, cwd, size }, (message) => this.receive(message))
       if (this.disposed) await this.backend.closeSession(this.pane)
     } catch (error) {
       this.running = false

@@ -13,6 +13,7 @@ mod sudo;
 mod sync;
 mod tabby;
 mod theme;
+mod zellij;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -66,6 +67,8 @@ struct SessionRequest {
     command: Option<Vec<String>>,
     /// Where the command runs, by its connection. This computer when missing.
     machine: Option<String>,
+    /// Attaches to this session, in place of a command. With a profile, it logs in for that.
+    zellij: Option<zellij::ZellijAttach>,
     cwd: Option<String>,
     size: PaneSize,
 }
@@ -194,9 +197,12 @@ fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Star
 fn open_session(
     state: State<App>,
     shares: State<Shares>,
-    request: SessionRequest,
+    mut request: SessionRequest,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
+    if let Some(session) = &request.zellij {
+        request.command = Some(session.words()?);
+    }
     let (local, place, mut launch) = {
         let profiles = &state.saved.settings().profiles;
         let command = request.command.as_deref().and_then(<[String]>::split_first);
@@ -224,7 +230,11 @@ fn open_session(
             }
             _ => Some(Place::here()),
         };
-        (local && request.machine.is_none(), place, launch::launch(target, profiles, cwd, &state.zsh)?)
+        let mut launch = launch::launch(target, profiles, cwd, &state.zsh)?;
+        if let (Some(words), Some(Target::Ssh { .. })) = (&request.command, target) {
+            launch::and_run(&mut launch, words);
+        }
+        (local && request.machine.is_none(), place, launch)
     };
     // Held by the session, so a connection ends with the last pane that uses it, unless it is kept.
     let mut connection = None;
@@ -590,6 +600,8 @@ fn main() {
             docker::docker_usage,
             monitor::system_sample,
             monitor::end_process,
+            zellij::zellij_state,
+            zellij::zellij_act,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,

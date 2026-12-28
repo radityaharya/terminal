@@ -1,0 +1,480 @@
+//! Zellij's sessions on this computer or on a pane's server. Everything goes through one fixed script for
+//! plain `sh`, so it works the same in both places, and a session's name is never a part of a command.
+
+use std::process::Command;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use ts_rs::TS;
+
+use crate::launch::quote;
+use crate::share::{Output, Shares, blocking, finish};
+
+/// The most a list may hold. Whoever has more sessions has other troubles.
+const MOST: u64 = 256 * 1024;
+const ANSWER: Duration = Duration::from_secs(20);
+const MARK: &str = "@rh ";
+/// The oldest that can bring a session back and end one for good, and the oldest that saves when asked to.
+const OLDEST: (u32, u32) = (0, 39);
+const SAVES: (u32, u32) = (0, 44);
+
+/// Its words are the program, what to do, the session and one more. They come written by `plain`.
+/// The login shell that gets it may be fish or csh, so it is one line without single quotes, double
+/// backslashes or exclamation marks.
+///
+/// `state` says what a session is by its whole name, as Zellij itself also takes the start of one.
+const SCRIPT: &str = concat!(
+    r#"z=$(printf "%b" "$1"); n=$(printf "%b" "$3"); m=$(printf "%b" "$4"); "#,
+    r#"unset ZELLIJ ZELLIJ_SESSION_NAME ZELLIJ_PANE_ID; "#,
+    r#"tell() { printf "%s\n" "@rh $1"; }; say() { tell "$1"; exit; }; "#,
+    r#"failed() { say "failed $(printf "%s" "$1" | tr "\n" " ")"; }; "#,
+    r#"list() { "$z" list-sessions -n 2>/dev/null </dev/null; }; "#,
+    r#"state() { list | { s=none; while IFS= read -r l; do b=${l%" [Created "*}; e=${l##*" [Created "}; "#,
+    r#"if [ "$b" = "$1" ]; then case "$e" in *EXITED*) s=ended;; *) s=running;; esac; fi; done; echo $s; }; }; "#,
+    // A change shows in the list a moment after the command that made it.
+    r#"until_is() { for i in 1 2 3 4 5 6 7 8 9 10; do s=$(state "$1"); case " $2 " in *" $s "*) return 0;; esac; sleep 0.2 2>/dev/null || sleep 1; done; return 1; }; "#,
+    r#"command -v "$z" >/dev/null 2>&1 || say missing; "#,
+    r#"case "$2" in "#,
+    r#"list) v=$("$z" --version 2>/dev/null </dev/null); t=; command -v timeout >/dev/null 2>&1 && t="timeout 5"; "#,
+    r#"if o=$(list); then :; else o=; e=$("$z" list-sessions -n 2>&1 >/dev/null </dev/null); case "$e" in ""|*"No active"*) ;; *) tell "version $v"; failed "$e";; esac; fi; "#,
+    r#"tell "version $v"; [ -z "$o" ] || printf "%s\n" "$o" | while IFS= read -r l; do c=-; b=${l%" [Created "*}; e=${l##*" [Created "}; "#,
+    r#"case "$e" in *EXITED*) ;; *) c=$($t "$z" "--session=$b" action list-clients 2>/dev/null </dev/null) && c=$(printf "%s\n" "$c" | grep -c "^[0-9]") || [ "$c" = 0 ] || c=-;; esac; "#,
+    r#"tell "session $c $l"; done; say end;; "#,
+    r#"attach) [ "$(state "$n")" = none ] && exit 3; exec "$z" attach -c "$n" options --on-force-close detach;; "#,
+    r#"create) [ "$(state "$n")" = none ] || exit 4; exec "$z" attach -c "$n" options --on-force-close detach;; "#,
+    r#"end) [ "$(state "$n")" = running ] || say gone; "#,
+    r#"if [ "$m" = save ]; then o=$("$z" "--session=$n" action save-session 2>&1 </dev/null) || say "unsaved $(printf "%s" "$o" | tr "\n" " ")"; fi; "#,
+    r#"o=$("$z" kill-session -- "$n" 2>&1 </dev/null) || failed "$o"; until_is "$n" "ended none" || failed "$o"; say "done $s";; "#,
+    r#"delete) case "$(state "$n")" in none) say gone;; running) say running;; esac; "#,
+    r#"o=$("$z" delete-session -- "$n" 2>&1 </dev/null) || failed "$o"; until_is "$n" none || failed "$o"; say "done none";; "#,
+    r#"rename) [ "$(state "$n")" = running ] || say gone; [ "$(state "$m")" = none ] || say taken; "#,
+    r#"o=$("$z" "--session=$n" action rename-session -- "$m" 2>&1 </dev/null) || failed "$o"; until_is "$m" running || failed "$o"; say "done running";; "#,
+    r#"esac"#,
+);
+
+/// The sessions of one machine.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ZellijState {
+    /// Where the program is there. Every action is given it back.
+    program: String,
+    version: String,
+    /// Older than what can be managed, so there are no sessions here.
+    too_old: bool,
+    /// It can save a session at once. Older ones only do so by themselves, once a minute.
+    saves: bool,
+    sessions: Vec<ZellijSession>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ZellijSession {
+    name: String,
+    /// It has ended and can be brought back.
+    ended: bool,
+    /// How many look at it. Null when that can't be told.
+    clients: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ZellijAction {
+    /// With `save`, nothing is ended when saving fails.
+    End { save: bool },
+    /// Only one that has ended already.
+    Delete,
+    Rename { to: String },
+}
+
+/// What came of an action.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub enum ZellijOutcome {
+    /// After an end, `kept` says whether it can be brought back.
+    Done { kept: bool },
+    /// There is no such session any more, or it has ended meanwhile.
+    Gone,
+    /// It runs, so it isn't deleted.
+    Running,
+    /// Another session has the new name.
+    Taken,
+    /// It couldn't be saved, so it wasn't ended.
+    Unsaved { reason: String },
+}
+
+/// The session a pane is attached to.
+#[derive(Clone, Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct ZellijAttach {
+    program: String,
+    name: String,
+    /// It is new. Without this it has to be there already.
+    create: bool,
+}
+
+/// A word that every login shell hands on unchanged, whatever is in it. The script's printf turns it back.
+fn plain(word: &str) -> String {
+    let own = |byte: u8| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte);
+    word.bytes().map(|byte| if own(byte) { char::from(byte).to_string() } else { format!("\\0{byte:03o}") }).collect()
+}
+
+fn words(program: &str, what: &str, name: &str, more: &str) -> Vec<String> {
+    ["sh", "-c", SCRIPT, "sh", &plain(program), what, &plain(name), &plain(more)].map(String::from).to_vec()
+}
+
+/// Names that Zellij takes, and that are one line in its list. A leading dash would be read as an option.
+pub fn usable(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.starts_with('-') && !name.contains(['/', '\u{2028}', '\u{2029}']) && !name.contains(char::is_control)
+}
+
+impl ZellijAttach {
+    pub fn words(&self) -> Result<Vec<String>, String> {
+        if !usable(&self.name) {
+            return Err("This session’s name can’t be used.".into());
+        }
+        Ok(words(&self.program, if self.create { "create" } else { "attach" }, &self.name, ""))
+    }
+}
+
+/// The numbers in “zellij 0.46.2”.
+fn version(text: &str) -> Option<(u32, u32)> {
+    let mut numbers = text.trim().strip_prefix("zellij ")?.split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+}
+
+/// None when Zellij isn't there. What a login shell says of its own stands without a mark.
+fn read_list(program: &str, out: &[u8]) -> Result<Option<ZellijState>, String> {
+    let text = String::from_utf8_lossy(out);
+    let mut state = None;
+    let mut before = String::new();
+    let mut complete = false;
+    for line in text.lines() {
+        let Some(line) = line.strip_prefix(MARK) else { continue };
+        let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
+        match (kind, &mut state) {
+            ("missing", _) => return Ok(None),
+            ("version", None) => {
+                let numbers = version(rest).ok_or("Couldn’t read which version of Zellij this is.")?;
+                state = Some(ZellijState {
+                    program: program.into(),
+                    version: rest.trim().trim_start_matches("zellij ").into(),
+                    too_old: numbers < OLDEST,
+                    saves: numbers >= SAVES,
+                    sessions: Vec::new(),
+                });
+            }
+            ("failed", _) => return Err(rest.trim().into()),
+            ("session", Some(state)) => {
+                let (clients, line) = rest.split_once(' ').ok_or(UNREADABLE)?;
+                // A name may hold a line break, so its start can stand on lines before.
+                let Some((name, end)) = line.rsplit_once(" [Created ") else {
+                    before.push_str(line);
+                    before.push('\n');
+                    continue;
+                };
+                let name = std::mem::take(&mut before) + name;
+                let ended = end.contains("EXITED");
+                state.sessions.push(ZellijSession { name, ended, clients: clients.parse().ok() });
+            }
+            ("end", Some(_)) => complete = true,
+            _ => {}
+        }
+    }
+    match state {
+        Some(state) if state.too_old => Ok(Some(ZellijState { sessions: Vec::new(), ..state })),
+        Some(state) if complete && before.is_empty() => Ok(Some(state)),
+        _ => Err(UNREADABLE.into()),
+    }
+}
+
+const UNREADABLE: &str = "Couldn’t read the list of sessions.";
+const MISSING: &str = "Zellij isn’t there any more.";
+
+fn read_outcome(out: &[u8]) -> Result<ZellijOutcome, String> {
+    let text = String::from_utf8_lossy(out);
+    let line = text.lines().rev().find_map(|line| line.strip_prefix(MARK)).ok_or("Zellij didn’t say whether it worked.")?;
+    let (kind, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let rest = rest.trim();
+    match kind {
+        "done" => Ok(ZellijOutcome::Done { kept: rest == "ended" }),
+        "gone" => Ok(ZellijOutcome::Gone),
+        "running" => Ok(ZellijOutcome::Running),
+        "taken" => Ok(ZellijOutcome::Taken),
+        "unsaved" => Ok(ZellijOutcome::Unsaved { reason: rest.into() }),
+        "missing" => Err(MISSING.into()),
+        _ if rest.is_empty() => Err("Zellij couldn’t do it, and didn’t say why.".into()),
+        _ => Err(rest.into()),
+    }
+}
+
+async fn run(shares: &Shares, machine: Option<&str>, words: Vec<String>) -> Result<Output, String> {
+    let server = machine.map(|machine| shares.find(machine)).transpose()?;
+    blocking(move || {
+        if let Some(server) = server {
+            let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
+            return server.run(&line.join(" "), MOST, ANSWER);
+        }
+        let mut command = Command::new(&words[0]);
+        command.args(&words[1..]);
+        finish(command, MOST, ANSWER).map_err(|_| "Zellij took too long to answer.".into())
+    })
+    .await
+}
+
+/// Null when Zellij isn't there.
+#[tauri::command]
+pub async fn zellij_state(shares: State<'_, Shares>, machine: Option<String>) -> Result<Option<ZellijState>, String> {
+    let program = "zellij";
+    let done = run(&shares, machine.as_deref(), words(program, "list", "", "")).await?;
+    read_list(program, &done.out)
+}
+
+#[tauri::command]
+pub async fn zellij_act(
+    shares: State<'_, Shares>,
+    machine: Option<String>,
+    program: String,
+    name: String,
+    action: ZellijAction,
+) -> Result<ZellijOutcome, String> {
+    let words = act(&program, &name, &action)?;
+    read_outcome(&run(&shares, machine.as_deref(), words).await?.out)
+}
+
+fn act(program: &str, name: &str, action: &ZellijAction) -> Result<Vec<String>, String> {
+    // One that starts with a dash can be renamed, which is the way to use it again.
+    let renamed = matches!(action, ZellijAction::Rename { .. });
+    if !usable(name) && !(renamed && usable(name.trim_start_matches('-'))) {
+        return Err("This session’s name can’t be used.".into());
+    }
+    Ok(match action {
+        ZellijAction::End { save } => words(program, "end", name, if *save { "save" } else { "" }),
+        ZellijAction::Delete => words(program, "delete", name, ""),
+        ZellijAction::Rename { to } if usable(to) => words(program, "rename", name, to),
+        ZellijAction::Rename { .. } => return Err("A session can’t have this name.".into()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    use super::*;
+
+    /// Stands in for Zellij: its sessions are lines in a file, and it notes what it was asked.
+    /// It also takes the start of a name where the real one does.
+    const FAKE: &str = r#"#!/bin/sh
+cd "$(dirname "$0")" || exit 9
+[ -z "$ZELLIJ$ZELLIJ_SESSION_NAME" ] || { echo "nested" >&2; exit 101; }
+for word; do printf '<%s>' "$word"; done >> asked; echo >> asked
+case "$1" in
+--version) cat version; exit;;
+list-sessions) [ -s broken ] && { cat broken >&2; exit 1; }; [ -s sessions ] || { echo "No active zellij sessions found." >&2; exit 1; }; cat sessions; exit;;
+--session=*) name=${1#--session=}; grep -qF -- "$name [" sessions || exit 1
+  case "$3" in
+  list-clients) [ -s clients ] || exit 2; cat clients; exit;;
+  save-session) [ -s unsaved ] && { cat unsaved >&2; exit 1; }; touch saved; exit 0;;
+  rename-session) OLD="$name [" NEW="$5 [" awk '{ old = ENVIRON["OLD"]; print index($0, old) == 1 ? ENVIRON["NEW"] substr($0, length(old) + 1) : $0 }' sessions > next; mv next sessions; exit;;
+  esac;;
+kill-session) [ "$2" = -- ] || exit 7; NAME="$3 [" awk -v kept="$(ls saved 2>/dev/null)" 'index($0, ENVIRON["NAME"]) != 1 { print; next } kept { print $0 "(EXITED - attach to resurrect)" }' sessions > next; mv next sessions; exit;;
+delete-session) [ "$2" = -- ] || exit 7; NAME="$3 [" awk 'index($0, ENVIRON["NAME"]) != 1' sessions > next; mv next sessions; exit;;
+esac
+exit 2
+"#;
+
+    /// As 0.46.2 printed it, with names that are hard to read.
+    const SESSIONS: &str = "test [Created 1s ago] (current) [Created 2s ago] \ntest اختبار الاسم [Created 1day 2h 3m 2s ago] \ntest-one [Created 2s ago] \ntest-one-two [Created 1s ago] (EXITED - attach to resurrect)\ntest 'q\\\" $(touch hacked)\\\\ ! [Created 2s ago] \n";
+    const CLIENTS: &str = "CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n7          plugin_4       zellij:configuration\n10         plugin_4       zellij:configuration\n";
+
+    struct Fake {
+        folder: tempfile::TempDir,
+        shell: Vec<String>,
+    }
+
+    impl Fake {
+        fn new(sessions: &str) -> Self {
+            let folder = tempfile::Builder::new().prefix("a folder").tempdir().unwrap();
+            let fake = Self { folder, shell: vec!["/bin/sh".into(), "-c".into()] };
+            fs::write(fake.path("zellij"), FAKE).unwrap();
+            fs::set_permissions(fake.path("zellij"), fs::Permissions::from_mode(0o755)).unwrap();
+            for (name, text) in [("sessions", sessions), ("version", "zellij 0.46.2\n"), ("clients", CLIENTS), ("asked", "")] {
+                fake.set(name, text);
+            }
+            fake
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.folder.path().join(name)
+        }
+
+        fn set(&self, name: &str, text: &str) {
+            fs::write(self.path(name), text).unwrap();
+        }
+
+        fn text(&self, name: &str) -> String {
+            fs::read_to_string(self.path(name)).unwrap()
+        }
+
+        fn program(&self) -> String {
+            self.path("zellij").display().to_string()
+        }
+
+        /// As a server's login shell gets it.
+        fn run(&self, words: &[String]) -> Output {
+            let line: Vec<_> = words.iter().map(|word| quote(word)).collect();
+            let mut command = Command::new(&self.shell[0]);
+            command.args(&self.shell[1..]).arg(line.join(" ")).current_dir(self.folder.path());
+            command.env("ZELLIJ", "0").env("ZELLIJ_SESSION_NAME", "test-one");
+            finish(command, MOST, ANSWER).unwrap()
+        }
+
+        fn list(&self) -> Result<Option<ZellijState>, String> {
+            let program = self.program();
+            read_list(&program, &self.run(&words(&program, "list", "", "")).out)
+        }
+
+        fn act(&self, name: &str, action: ZellijAction) -> Result<ZellijOutcome, String> {
+            read_outcome(&self.run(&act(&self.program(), name, &action)?).out)
+        }
+
+        fn sessions(&self) -> Vec<(String, bool)> {
+            self.list().unwrap().unwrap().sessions.into_iter().map(|session| (session.name, session.ended)).collect()
+        }
+    }
+
+    #[test]
+    fn reads_every_session_whatever_its_name() {
+        let state = Fake::new(SESSIONS).list().unwrap().unwrap();
+        let session = |name: &str, ended, clients| ZellijSession { name: name.into(), ended, clients };
+        assert_eq!(state.version, "0.46.2");
+        assert!(state.saves && !state.too_old);
+        assert_eq!(
+            state.sessions,
+            [
+                session("test [Created 1s ago] (current)", false, Some(2)),
+                session("test اختبار الاسم", false, Some(2)),
+                session("test-one", false, Some(2)),
+                session("test-one-two", true, None),
+                session("test 'q\\\" $(touch hacked)\\\\ !", false, Some(2)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_of_two_lines_is_one_session_that_cannot_be_used() {
+        let fake = Fake::new("test\nline [Created 0s ago] \ntest-one [Created 0s ago] \n");
+        assert_eq!(fake.sessions(), [("test\nline".into(), false), ("test-one".into(), false)]);
+        for name in ["test\nline", "a\u{1b}[31m", "a/b", "", ".", "..", "-x", "a\u{2028}b"] {
+            assert!(!usable(name), "{name:?}");
+            assert!(fake.act(name, ZellijAction::Delete).is_err());
+            assert!(ZellijAttach { program: "zellij".into(), name: name.into(), create: true }.words().is_err());
+        }
+        assert!(usable("test اختبار الاسم") && usable("a b") && usable("...") && usable("a-"));
+    }
+
+    #[test]
+    fn no_sessions_no_zellij_and_trouble_are_told_apart() {
+        let fake = Fake::new("");
+        assert_eq!(fake.sessions(), []);
+        fake.set("broken", "Error occurred: something\nelse");
+        assert_eq!(fake.list().unwrap_err(), "Error occurred: something else");
+        fs::remove_file(fake.path("zellij")).unwrap();
+        assert_eq!(fake.list(), Ok(None));
+        assert!(read_list("zellij", b"Welcome!\n").is_err());
+        assert!(read_list("zellij", b"@rh version zellij 0.46.2\n@rh session 1 a [Created 1s ago] \n").is_err(), "the end is missing");
+        assert!(read_list("zellij", b"@rh version zellij 0.46.2\n@rh session 1 something else\n@rh end\n").is_err());
+    }
+
+    #[test]
+    fn older_versions_do_what_they_can() {
+        let fake = Fake::new(SESSIONS);
+        fake.set("version", "zellij 0.41.2\n");
+        assert!(!fake.list().unwrap().unwrap().saves);
+        // It doesn't know the command that lists who is attached.
+        fake.set("version", "zellij 0.39.2\n");
+        fake.set("clients", "");
+        let state = fake.list().unwrap().unwrap();
+        assert!(!state.too_old && state.sessions.len() == 5 && state.sessions.iter().all(|session| session.clients.is_none()));
+        fake.set("version", "zellij 0.38.2\n");
+        let state = fake.list().unwrap().unwrap();
+        assert!(state.too_old && state.sessions.is_empty());
+        assert_eq!(version("zellij 1.0.0"), Some((1, 0)));
+        assert_eq!(version("something 0.46.2"), None);
+    }
+
+    #[test]
+    fn nobody_attached_is_not_the_same_as_not_known() {
+        let fake = Fake::new("test-one [Created 2s ago] \n");
+        fake.set("clients", "CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n");
+        assert_eq!(fake.list().unwrap().unwrap().sessions[0].clients, Some(0));
+    }
+
+    #[test]
+    fn ends_only_after_saving() {
+        let fake = Fake::new("test-one [Created 2s ago] \ntest-one-two [Created 2s ago] \n");
+        fake.set("unsaved", "No room\nleft");
+        assert_eq!(fake.act("test-one", ZellijAction::End { save: true }), Ok(ZellijOutcome::Unsaved { reason: "No room left".into() }));
+        assert!(!fake.text("asked").contains("kill-session"));
+        assert_eq!(fake.act("test-one", ZellijAction::End { save: false }), Ok(ZellijOutcome::Done { kept: false }));
+        assert_eq!(fake.sessions(), [("test-one-two".into(), false)]);
+        fake.set("unsaved", "");
+        assert_eq!(fake.act("test-one-two", ZellijAction::End { save: true }), Ok(ZellijOutcome::Done { kept: true }));
+        assert_eq!(fake.sessions(), [("test-one-two".into(), true)]);
+        assert_eq!(fake.act("test-one-two", ZellijAction::End { save: true }), Ok(ZellijOutcome::Gone));
+    }
+
+    #[test]
+    fn a_name_is_never_taken_for_the_start_of_another() {
+        let fake = Fake::new("test-cc [Created 2s ago] \ntest-dd [Created 2s ago] (EXITED - attach to resurrect)\n");
+        assert_eq!(fake.act("test-c", ZellijAction::End { save: true }), Ok(ZellijOutcome::Gone));
+        assert_eq!(fake.act("test-d", ZellijAction::Delete), Ok(ZellijOutcome::Gone));
+        assert_eq!(fake.act("test-c", ZellijAction::Rename { to: "x".into() }), Ok(ZellijOutcome::Gone));
+        let attach = |name: &str, create| {
+            fake.set("asked", "");
+            fake.run(&ZellijAttach { program: fake.program(), name: name.into(), create }.words().unwrap());
+            fake.text("asked").contains("<attach>")
+        };
+        assert!(!attach("test-c", false) && attach("test-cc", false) && attach("test-dd", false));
+        assert!(attach("test-c", true) && !attach("test-cc", true) && !attach("test-dd", true));
+    }
+
+    #[test]
+    fn deletes_only_what_has_ended_and_renames_only_to_a_free_name() {
+        let fake = Fake::new("-a [Created 2s ago] \nb [Created 2s ago] \nc [Created 2s ago] (EXITED - attach to resurrect)\n");
+        assert_eq!(fake.act("b", ZellijAction::Delete), Ok(ZellijOutcome::Running));
+        assert_eq!(fake.act("b", ZellijAction::Rename { to: "c".into() }), Ok(ZellijOutcome::Taken));
+        assert_eq!(fake.act("c", ZellijAction::Delete), Ok(ZellijOutcome::Done { kept: false }));
+        assert_eq!(fake.act("-a", ZellijAction::Rename { to: "a اسم".into() }), Ok(ZellijOutcome::Done { kept: false }));
+        assert!(fake.act("b", ZellijAction::Rename { to: "-b".into() }).is_err());
+        assert_eq!(fake.sessions(), [("a اسم".into(), false), ("b".into(), false)]);
+    }
+
+    /// Every shell a server may greet with, where this computer has it.
+    #[test]
+    fn hostile_names_pass_through_any_login_shell() {
+        let name = "it's \"$(touch hacked)\" `touch hacked` \\\\ \\' ! $HOME ; * اسم";
+        for shell in [&["/bin/sh"][..], &["dash"], &["busybox", "sh"], &["bash"], &["zsh"], &["fish"], &["tcsh"]] {
+            if Command::new(shell[0]).args(&shell[1..]).args(["-c", "true"]).output().is_err() {
+                continue;
+            }
+            let mut fake = Fake::new(&format!("{name} [Created 2s ago] \n"));
+            fake.shell = shell.iter().copied().chain(["-c"]).map(String::from).collect();
+            assert_eq!(fake.sessions(), [(name.into(), false)], "{shell:?}");
+            fake.set("asked", "");
+            fake.run(&ZellijAttach { program: fake.program(), name: name.into(), create: false }.words().unwrap());
+            assert!(fake.text("asked").contains(&format!("<attach><-c><{name}><options><--on-force-close><detach>")), "{shell:?}");
+            assert_eq!(fake.act(name, ZellijAction::End { save: true }), Ok(ZellijOutcome::Done { kept: true }), "{shell:?}");
+            assert!(!Path::new(&fake.path("hacked")).exists(), "{shell:?}");
+        }
+        assert!(!SCRIPT.contains(['\'', '\n', '!']) && !SCRIPT.contains("\\\\"));
+        assert_eq!(plain("a b"), "a\\0040b");
+    }
+}

@@ -214,7 +214,11 @@ command: Array<string> | null,
 /**
  * Where the command runs, by its connection. This computer when missing.
  */
-machine: string | null, cwd: string | null, size: PaneSize, };
+machine: string | null, 
+/**
+ * Attaches to this session, in place of a command. With a profile, it logs in for that.
+ */
+zellij: ZellijAttach | null, cwd: string | null, size: PaneSize, };
 
 export type Settings = { appearance: Appearance, 
 /**
@@ -383,3 +387,46 @@ export type Trouble = { code: Code,
  * In words, where the code says too little.
  */
 detail: string | null, };
+
+export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, };
+
+/**
+ * The session a pane is attached to.
+ */
+export type ZellijAttach = { program: string, name: string, 
+/**
+ * It is new. Without this it has to be there already.
+ */
+create: boolean, };
+
+/**
+ * What came of an action.
+ */
+export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, };
+
+export type ZellijSession = { name: string, 
+/**
+ * It has ended and can be brought back.
+ */
+ended: boolean, 
+/**
+ * How many look at it. Null when that can't be told.
+ */
+clients: number | null, };
+
+/**
+ * The sessions of one machine.
+ */
+export type ZellijState = { 
+/**
+ * Where the program is there. Every action is given it back.
+ */
+program: string, version: string, 
+/**
+ * Older than what can be managed, so there are no sessions here.
+ */
+tooOld: boolean, 
+/**
+ * It can save a session at once. Older ones only do so by themselves, once a minute.
+ */
+saves: boolean, sessions: Array<ZellijSession>, };
