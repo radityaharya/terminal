@@ -60,15 +60,23 @@ export function Sync() {
 
 /* Turning it on */
 
+/** Until the app closes. Only what reads as an address, so a token or code in the wrong field is never kept. */
+let keptAddress = ""
+const isBucketAddress = (text: string) => /^https:\/\/[\w.-]+(\/[\w.-]*)?\/?$/.test(text.trim())
+
 function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
   const { busy, error, run, forget } = useWork()
   const [step, setStep] = useState(first)
   const [withCode, setWithCode] = useState(false)
-  const [address, setAddress] = useState("")
+  const [address, setAddress] = useState(keptAddress)
   const [secret, setSecret] = useState("")
   const [preview, setPreview] = useState<SyncPreview | null>(null)
   const [cancelling, setCancelling] = useState(false)
 
+  const typeAddress = (text: string) => {
+    setAddress(text)
+    keptAddress = isBucketAddress(text) ? text : ""
+  }
   const connect = async () => {
     const result = await run((sync) => (withCode ? sync.connectWithCode(secret) : sync.connect(address, secret)))
     if (!result.ok) return
@@ -83,8 +91,10 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
     const result = await run((sync) => sync.confirm())
     if (!result.ok) return
     setPreview(null)
-    if (result.value === "on") onEnd()
-    else setStep(result.value)
+    if (result.value === "on") {
+      keptAddress = ""
+      onEnd()
+    } else setStep(result.value)
   }
   const cancel = () => {
     setCancelling(true)
@@ -138,7 +148,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
       ) : (
         <>
           <FieldRow id="sync-address" label="Bucket address" detail="The S3 API address in the bucket’s settings at Cloudflare">
-            <Input id="sync-address" placeholder="https://<account>.r2.cloudflarestorage.com/<bucket>" value={address} onChange={(event) => setAddress(event.target.value)} className="font-mono text-meta" />
+            <Input id="sync-address" placeholder="https://<account>.r2.cloudflarestorage.com/<bucket>" value={address} onChange={(event) => typeAddress(event.target.value)} className="font-mono text-meta" />
           </FieldRow>
           <FieldRow id="sync-token" label="API token" detail="Needs Object Read & Write for this bucket only. What signs in to the bucket is kept in the system keyring.">
             <Input id="sync-token" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} />
