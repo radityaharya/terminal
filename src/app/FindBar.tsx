@@ -20,6 +20,8 @@ export function FindBar({ pane }: { pane: string }) {
   }
   useEffect(() => {
     if (query) find(query, "previous")
+    // Another tab or pane closes it too, and the marks would stay behind.
+    return () => void control.find(pane, "")
   }, [])
   const status = !query ? "" : result.count === 0 ? "No matches" : `${result.index + 1} of ${result.count}`
 
