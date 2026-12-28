@@ -35,6 +35,7 @@ export default function Diagram({ source }: { source: string }) {
       if (not) {
         drawing.current?.destroy()
         drawing.current = null
+        host.current?.shadowRoot?.replaceChildren()
         leaveRoom(id)
         return setShown({ source, mistake: NOT_DRAWN[not] })
       }
