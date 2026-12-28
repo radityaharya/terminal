@@ -211,6 +211,10 @@ export type Previous = { image: string, wanted: number | null, };
 
 export type Process = { pid: number, 
 /**
+ * The one that started it, or that took it over.
+ */
+parent: number, 
+/**
  * When it started, in ticks since boot. With the pid it names this process and no later one.
  */
 started: number, name: string, cpu: number, memory: number, 

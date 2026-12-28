@@ -3,11 +3,11 @@ import { Button } from "@/components/ui/button"
 import type { Process, Space, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { sizeOf } from "../docker"
-import { fullest, isFull, isSwapping, memoryParts, percent, rate, type Sort, share, topOf, usedOf } from "../monitor"
+import { fullest, isFull, isSwapping, memoryParts, percent, rate, share, topOf, usedOf } from "../monitor"
 import type { Room } from "../room"
 import { agoOf, awayIn, awayPath, type Figure as Charted, type History, HOUR, linePath, type Reach, SPAN, spanOf, valuesIn } from "./history"
 
-const most = (processes: Process[], by: Sort) => processes.reduce<Process | null>((most, process) => (most && most[by] >= process[by] ? most : process), null)
+const most = (processes: Process[], by: "cpu" | "memory") => processes.reduce<Process | null>((most, process) => (most && most[by] >= process[by] ? most : process), null)
 
 type FiguresProps = { sample: SystemSample; history: History; /** How far back the charts go. */ range: Reach; onRange(range: Reach): void; room: Room; /** What is shown is from now. */ current: boolean }
 

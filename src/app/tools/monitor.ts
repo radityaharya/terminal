@@ -1,7 +1,6 @@
 import type { ContainerUsage, Disk, Process, SystemSample } from "@/ipc/bindings"
 import { sizeOf } from "./docker"
 
-export type Sort = "cpu" | "memory"
 export type UsageRow = { key: string; name: string; cpu: number; memory: number; process?: Process }
 
 export const share = ({ used, total }: { used: number; total: number }) => (total > 0 ? (used / total) * 100 : 0)
@@ -55,17 +54,3 @@ export function containerRows(now: ContainerUsage[], before: ContainerUsage[], c
 
 export const processRows = (processes: Process[]): UsageRow[] =>
   processes.map((process) => ({ key: `${process.pid} ${process.started}`, name: process.name, cpu: process.cpu, memory: process.memory, process }))
-
-/** Matching rows, the busiest first. With `keep` the rows already there hold their places. */
-export function arrange(rows: UsageRow[], sort: Sort, query: string, keep: string[] | null, more: (row: UsageRow) => string[] = () => []): UsageRow[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = rows.filter((row) => {
-    const texts = words.length > 0 ? [row.name, ...more(row)].map((text) => text.toLowerCase()) : []
-    return words.every((word) => String(row.process?.pid) === word || texts.some((text) => text.includes(word)))
-  })
-  const other = sort === "cpu" ? "memory" : "cpu"
-  shown.sort((a, b) => b[sort] - a[sort] || b[other] - a[other] || a.key.localeCompare(b.key))
-  if (!keep) return shown
-  const places = new Map(keep.map((key, index) => [key, index]))
-  return shown.sort((a, b) => (places.get(a.key) ?? places.size) - (places.get(b.key) ?? places.size))
-}

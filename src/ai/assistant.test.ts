@@ -446,7 +446,7 @@ test("ending a process asks in the app too, and never touches another one", asyn
   for (const yes of [false, true]) {
     const sending = assistant.send("go")
     await settled()
-    expect(control.store.getState().question?.detail).toContain("birch, process 7")
+    expect(control.store.getState().question?.detail).toContain("\u2068birch\u2069, process 7")
     expect(ended).toEqual([])
     control.store.getState().question?.answer(yes)
     await sending
