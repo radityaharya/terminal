@@ -4,10 +4,11 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, isUseful, keysOf, runAction } from "@/control/actions"
 import { paneIds } from "@/control/layout"
-import { profileOf, tabTitle } from "@/control/store"
+import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { type Findable, filterItems } from "./filter"
+import { describeTab, type Findable, filterItems } from "./filter"
+import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
 
@@ -21,6 +22,7 @@ type Item = Findable & {
 }
 
 const OPENS = "Enter opens it in a tab, Ctrl Enter in a split"
+const OPENS_TAB = "Enter opens it in a tab"
 
 /** Opens tabs and profiles. */
 export function Switcher() {
@@ -28,6 +30,7 @@ export function Switcher() {
   const tabs = useApp((state) => state.tabs)
   const panes = useApp((state) => state.panes)
   const settings = useApp((state) => state.settings)
+  const home = useApp((state) => state.home)
   const tabbyFound = useApp((state) => state.tabbyFound)
 
   const items = useMemo(() => {
@@ -38,8 +41,9 @@ export function Switcher() {
       else if (profile === null) control.openShell()
       else control.openTab({ profile })
     }
+    const opens = tabs.length > 0 ? OPENS : OPENS_TAB
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: OPENS, run: open(null) },
+      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) },
     ]
     if (tabbyFound && settings.profiles.length === 0)
       list.push({
@@ -52,12 +56,13 @@ export function Switcher() {
       })
     for (const [index, tab] of tabs.entries()) {
       const profile = profileOf(settings, panes[tab.activePane]?.profile ?? null)
-      const count = paneIds(tab.root).length
+      const label = tabTitle(tab, { panes, settings })
+      const inside = paneIds(tab.root).flatMap((id) => panes[id] ?? [])
       list.push({
         id: tab.id,
         group: "Open",
-        label: tabTitle(tab, { panes, settings }),
-        detail: count > 1 ? `${count} panes` : undefined,
+        label,
+        detail: describeTab(label, inside.map((pane) => ({ title: paneTitle(pane, settings), server: pane.server, cwd: pane.cwd })), home),
         icon: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
@@ -75,11 +80,11 @@ export function Switcher() {
           label: profile.name,
           detail: describeTarget(profile),
           icon: <ProfileGlyph icon={profile.icon} color={profile.color} />,
-          hint: OPENS,
+          hint: opens,
           run: open(profile.id),
         })
     return list
-  }, [control, tabs, panes, settings, tabbyFound])
+  }, [control, tabs, panes, settings, home, tabbyFound])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
@@ -90,7 +95,7 @@ export function Commands() {
   const defaultTheme = useApp((state) => state.defaultTheme)
   const items = useMemo(
     () => [
-      ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState())).map((id): Item => {
+      ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState()) && canRun(id, control.store.getState())).map((id): Item => {
         const action: Action = ACTIONS[id]
         return {
           id,
@@ -120,25 +125,68 @@ export function Commands() {
   return <Palette label="Commands" placeholder="Search commands" items={items} />
 }
 
+type Selected = { id?: string; index: number; byPointer: boolean }
+const FIRST: Selected = { index: 0, byPointer: false }
+
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
   const [query, setQuery] = useState("")
-  const [selected, setSelected] = useState(0)
+  /** Kept by its id, as tabs come and go while the list is open. */
+  const [selected, setSelected] = useState<Selected>(FIRST)
   const list = useRef<HTMLDivElement>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  /** What had the keyboard before, and in which tab. */
+  const [before] = useState(() => ({ focus: document.activeElement, tab: control.store.getState().activeTab }))
+  const chosen = useRef(false)
   const shown = useMemo(() => filterItems(items, query), [items, query])
-  const current = Math.min(selected, shown.length - 1)
+  const known = shown.findIndex((item) => item.id === selected.id)
+  const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
 
+  // However it closes without a choice, the keyboard goes back to where it was. The terminal takes it by itself.
   useEffect(() => {
-    list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" })
-  }, [current, shown])
+    const field = input.current
+    return () =>
+      queueMicrotask(() => {
+        const { view, activeTab, question } = control.store.getState()
+        const { focus, tab } = before
+        if (chosen.current || field?.isConnected || view.type !== "terminal" || question || activeTab !== tab) return
+        // What opened in the meantime, such as find, keeps it.
+        const now = document.activeElement
+        if (now && now !== document.body && !now.closest(".terminal-host")) return
+        if (focus instanceof HTMLElement && focus !== document.body && !focus.closest(".terminal-host")) focus.focus()
+      })
+  }, [control, before])
 
-  const move = (to: number) => setSelected(Math.min(shown.length - 1, Math.max(0, to)))
+  const run = (item: Item | undefined, split: boolean) => {
+    if (!item) return
+    chosen.current = true
+    item.run(split)
+  }
+
+  // Only after a key: a title that changes or a pointer over the list must not scroll it.
+  useEffect(() => {
+    if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
+  }, [selected])
+
+  const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
+  const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
-    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[event.key]
-    if (step) move(Math.abs(step) === 1 ? (current + step + shown.length) % Math.max(1, shown.length) : current + step)
-    else if (event.key === "Enter" && !event.nativeEvent.isComposing) shown[current]?.run(event.ctrlKey)
+    // These keys choose among the suggestions of an input method first.
+    if (event.nativeEvent.isComposing) return
+    const { key, ctrlKey, shiftKey } = event
+    // With something typed, Home and End move in the text as in any field.
+    const toEnds = !shiftKey && (ctrlKey || query === "")
+    const row = list.current?.querySelector("[role=option]")?.clientHeight ?? 1
+    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / row) - 1)
+    if (key === "ArrowDown") move((current + 1) % Math.max(1, shown.length))
+    else if (key === "ArrowUp") move(current > 0 ? current - 1 : shown.length - 1)
+    else if (key === "PageDown") move(current + page)
+    else if (key === "PageUp") move(current - page)
+    else if (key === "Home" && toEnds) move(0)
+    else if (key === "End" && toEnds) move(shown.length - 1)
+    else if (key === "Enter") run(shown[current], ctrlKey)
     else return
     event.preventDefault()
   }
@@ -151,6 +199,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           aria-label={label}
           initialFocus={input}
           finalFocus={false}
+          // A press on the list or its scrollbar would leave the next letters without a field.
+          onFocus={(event) => event.target !== input.current && input.current?.focus()}
           className="fixed top-[12vh] left-1/2 z-40 flex max-h-[76vh] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
           <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
@@ -171,16 +221,17 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value)
-                setSelected(0)
+                setSelected({ ...FIRST })
               }}
               onKeyDown={onKeyDown}
               className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
             />
           </div>
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto p-2">
+          {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
+          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="min-h-0 scroll-py-2 overflow-y-scroll py-2 pl-2">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
-                {item.group !== shown[index - 1]?.group && item.group !== "New" && (
+                {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
                   <div title={item.group} className="truncate px-3 pt-3 pb-1 text-caption text-muted-foreground">
                     {item.group}
                   </div>
@@ -188,15 +239,18 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 <div
                   id={`${id}-${index}`}
                   role="option"
-                  tabIndex={-1}
                   aria-selected={index === current}
-                  onPointerMove={() => index !== current && setSelected(index)}
-                  onClick={(event) => item.run(event.ctrlKey)}
-                  onKeyDown={onKeyDown}
+                  // The web view also reports a move when the list scrolls under a pointer at rest.
+                  onPointerMove={({ clientX, clientY }) => {
+                    const last = pointer.current
+                    pointer.current = { x: clientX, y: clientY }
+                    if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
+                  }}
+                  onClick={(event) => run(item, event.ctrlKey)}
                   className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover")}
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span className={cn("min-w-0 shrink-0 truncate", item.detail ? "w-[38%]" : "flex-1 shrink")} title={item.label}>
+                  <span className={cn("truncate", item.detail ? "max-w-[65%] min-w-[38%] shrink-0" : "min-w-0 flex-1")} title={item.label}>
                     {item.label}
                   </span>
                   {item.detail && <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>

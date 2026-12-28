@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApp, useControl } from "../context"
+import { wholeAddress } from "./address"
+import { useLeaving } from "./SettingsView"
 
 export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
   <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
@@ -19,7 +21,14 @@ export function Ai() {
   const queries = useQueryClient()
   const ai = useApp((state) => state.settings.ai)
   const [address, setAddress] = useState<string | null>(null)
+  const [refused, setRefused] = useState(false)
   const [key, setKey] = useState("")
+  const keyField = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    // Whoever goes through the pages by keyboard stays among them.
+    if (!ai.baseUrl && !document.activeElement?.closest("nav")) addressField.current?.focus()
+  }, [])
   const saved = useQuery({
     queryKey: ["ai-key", ai.baseUrl],
     enabled: ai.baseUrl !== "",
@@ -29,20 +38,29 @@ export function Ai() {
       return has.value
     },
   })
-  const typed = address?.trim() ?? ai.baseUrl
+  const typed = address === null ? ai.baseUrl : wholeAddress(address)
   const valid = typed === "" || /^https?:\/\/[^\s/@]+(\/\S*)?$/.test(typed)
   const saveAddress = () => {
+    setRefused(!valid)
     if (!valid) return
     setAddress(null)
     if (typed !== ai.baseUrl) void control.changeSettings({ ai: { ...ai, baseUrl: typed } }).then((result) => control.report(result))
   }
+  useLeaving(saveAddress)
   const saveKey = async (next: string) => {
     const result = await control.saveAiKey(next)
     control.report(result)
     if (!result.ok) return
     setKey("")
+    // The button that was pressed can't be used any more. Whoever moved on meanwhile stays there.
+    const { activeElement } = document
+    if (activeElement === document.body || keyField.current?.parentElement?.contains(activeElement)) keyField.current?.focus()
     void queries.invalidateQueries({ queryKey: ["ai-key"] })
     void queries.invalidateQueries({ queryKey: ["models"] })
+  }
+  const removeKey = async () => {
+    const question = { title: "Remove the key for this server?", detail: "It’s deleted from the system keyring and can’t be brought back. The AI sidebar may stop working without it.", confirm: "Remove key", safe: true }
+    if (await control.ask(question)) await saveKey("")
   }
   const keyDetail = !ai.baseUrl
     ? "Set the server address first."
@@ -56,34 +74,49 @@ export function Ai() {
       <FieldRow
         id="ai-address"
         label="Server address"
-        detail={valid ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
+        detail={!refused ? "Any server with an OpenAI-compatible API, usually ending in /v1" : "Start with http:// or https://, and leave out names and keys."}
       >
         <Input
+          ref={addressField}
           id="ai-address"
           placeholder="http://127.0.0.1:11434/v1"
           value={address ?? ai.baseUrl}
-          aria-invalid={!valid}
-          onChange={(event) => setAddress(event.target.value)}
+          aria-invalid={refused}
+          data-unsaved={address === null || address === ai.baseUrl ? undefined : ""}
+          onChange={(event) => {
+            setAddress(event.target.value)
+            setRefused(false)
+          }}
           onBlur={saveAddress}
-          onKeyDown={(event) => event.key === "Enter" && saveAddress()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") saveAddress()
+            if (event.key !== "Escape") return
+            setAddress(null)
+            setRefused(false)
+          }}
           className="font-mono text-meta"
         />
       </FieldRow>
       <FieldRow id="ai-key" label="Key" detail={keyDetail}>
         <Input
+          ref={keyField}
           id="ai-key"
           type="password"
           placeholder={saved.data ? "Saved" : ""}
           value={key}
           disabled={!ai.baseUrl}
+          data-unsaved={key === "" ? undefined : ""}
           onChange={(event) => setKey(event.target.value)}
-          onKeyDown={(event) => event.key === "Enter" && key.trim() && void saveKey(key)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && key.trim()) void saveKey(key)
+            if (event.key === "Escape") setKey("")
+          }}
         />
         <Button variant="outline" disabled={!key.trim() || !ai.baseUrl} onClick={() => void saveKey(key)}>
           Save key
         </Button>
         {saved.data && (
-          <Button variant="outline" onClick={() => void saveKey("")}>
+          <Button variant="outline" onClick={() => void removeKey()}>
             Remove
           </Button>
         )}

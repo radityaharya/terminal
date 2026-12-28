@@ -12,6 +12,12 @@ export function groupProfiles(profiles: Profile[]): [string, Profile[]][] {
   return [...groups]
 }
 
+/** The name for a copy: “web”, “web 2”, “web 3”. */
+export function copyName(name: string, taken: string[]): string {
+  const stem = name.replace(/ \d+$/, "")
+  for (let count = 2; ; count++) if (!taken.includes(`${stem} ${count}`)) return `${stem} ${count}`
+}
+
 export function describeTarget({ target }: Profile): string {
   if (target.type === "local") return [target.program || "Login shell", ...target.args].join(" ")
   return formatAddress(target)
@@ -35,6 +41,55 @@ export function parseAddress(text: string): Extract<Jump, { type: "address" }> |
   if (port !== null && (port < 1 || port > 65535)) return null
   const [user, host] = [match[1] ?? "", match[2] ?? match[3] ?? match[4]]
   return isAddress(user) && isAddress(host) ? { type: "address", user, host, port, identityFiles: [] } : null
+}
+
+type Server = { user: string; host: string; port: number | null; identityFiles: string[]; jumps: Jump[] }
+
+/** Reads `ssh -p 2222 -i key -J gate me@host` or an address alone. Null when it holds anything a profile has no field for. */
+export function parseServer(text: string): Server | null {
+  const [first, ...rest] = text.trim().split(/\s+/)
+  const words = first === "ssh" && rest.length > 0 ? rest : [first, ...rest]
+  const server: Server = { user: "", host: "", port: null, identityFiles: [], jumps: [] }
+  while (words.length > 0) {
+    const word = words.shift() ?? ""
+    if (!word.startsWith("-")) {
+      const address = parseAddress(word)
+      if (!address || server.host) return null
+      server.host = address.host
+      server.user = address.user || server.user
+      server.port ??= address.port
+      continue
+    }
+    const value = word.slice(2) || words.shift()
+    if (!value || /["'\\]/.test(value)) return null
+    if (word[1] === "p") {
+      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) return null
+      server.port = Number(value)
+    } else if (word[1] === "l" && isAddress(value)) server.user ||= value
+    else if (word[1] === "i") server.identityFiles.push(value)
+    else if (word[1] === "J") {
+      for (const part of value.split(",")) {
+        const jump = parseAddress(part)
+        if (!jump) return null
+        server.jumps.push(jump)
+      }
+    } else return null
+  }
+  return server.host ? server : null
+}
+
+export const listed = (text: string) => text.split(",").map((part) => part.trim()).filter(Boolean)
+
+/** A jump host as it is typed. `place` is that of the one being changed, or null for another one. */
+export type TypedJump = { address: string; keys: string; place: number | null }
+
+/** The jump hosts with the typed one among them, or null when it has no usable address. */
+export function withTypedJump(jumps: Jump[], { address, keys, place }: TypedJump): Jump[] | null {
+  if (!address.trim() && !keys.trim()) return jumps
+  const read = parseAddress(address)
+  if (!read) return null
+  const jump = { ...read, identityFiles: listed(keys) }
+  return place === null ? [...jumps, jump] : jumps.with(place, jump)
 }
 
 const count = (amount: number, one: string, many = `${one}s`) => `${amount} ${amount === 1 ? one : many}`

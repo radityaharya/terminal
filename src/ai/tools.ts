@@ -2,7 +2,7 @@ import { isAddress } from "@/app/profiles"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { done, failed, type Result } from "@/control/result"
-import { type Machine, themeOf } from "@/control/store"
+import { type Machine, profileOf, themeOf } from "@/control/store"
 import type { DockerAction, DockerKind, Profile, Settings, Stamp } from "@/ipc/bindings"
 
 export type Arguments = Record<string, unknown>
@@ -30,7 +30,7 @@ export type Tool = {
   /** What it does, for the user. `where` is the name of the pane it names, or of the machine it acts on. */
   label(args: Arguments, where: string): string
   /** The exact command, text or change, shown under the label. */
-  detail?(args: Arguments): string
+  detail?(args: Arguments, control: Control): string
   run(context: ToolContext, args: Arguments): Result<unknown> | Promise<Result<unknown>>
 }
 
@@ -51,6 +51,9 @@ const READ_LINES = 400
 
 const string = (value: unknown) => (typeof value === "string" ? value : "")
 const always = () => true
+/** The user knows these by name. An id that leads nowhere shows as it is. */
+const profileName = (control: Control, id: string) => profileOf(control.store.getState().settings, id)?.name ?? id
+const themeName = (control: Control, id: string) => control.listThemes().find((theme) => theme.id === id)?.name ?? id
 
 /** Settings the model may change. Profiles have their own tools, and its own connection is off limits. */
 const CHOICES: Partial<Record<keyof Settings, readonly string[]>> = {
@@ -238,7 +241,7 @@ export const TOOLS = {
     parameters: { profile: text("A profile's id from list_profiles"), folder: text("The folder a shell starts in"), show: flag("Whether to switch to it. Default: true") },
     asks: always,
     label: () => "Open a tab",
-    detail: (args) => string(args.folder),
+    detail: (args, control) => [profileName(control, string(args.profile)), string(args.folder)].filter(Boolean).join("\n"),
     run: ({ control }, args) => control.openTab({ profile: string(args.profile) || null, cwd: string(args.folder) || null, focus: args.show !== false }),
   },
   split_pane: {
@@ -247,6 +250,7 @@ export const TOOLS = {
     required: ["pane", "direction"],
     asks: always,
     label: (args, where) => `Split ${where} ${args.direction === "down" ? "down" : "right"}`,
+    detail: (args, control) => profileName(control, string(args.profile)),
     run: ({ control }, args) =>
       control.splitPane(string(args.pane), args.direction === "down" ? "column" : "row", args.profile === undefined ? {} : { profile: string(args.profile) || null }),
   },
@@ -324,7 +328,8 @@ export const TOOLS = {
     },
     asks: always,
     label: (args) => (args.id ? "Change a profile" : "Add a profile"),
-    detail: (args) => Object.entries(args).map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n"),
+    detail: (args, control) =>
+      Object.entries(args).map(([key, value]) => (key === "id" ? `profile: ${profileName(control, string(value))}` : `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`)).join("\n"),
     run: async ({ control }, args) => {
       const made = profileFrom(args, control)
       if (!made.ok) return made
@@ -340,7 +345,7 @@ export const TOOLS = {
     required: ["id"],
     asks: always,
     label: () => "Delete a profile",
-    detail: (args) => string(args.id),
+    detail: (args, control) => profileName(control, string(args.id)),
     run: ({ control }, args) => control.deleteProfile(string(args.id)),
   },
   list_docker: {
@@ -461,7 +466,7 @@ export const TOOLS = {
     required: ["theme"],
     asks: always,
     label: () => "Switch the theme",
-    detail: (args) => string(args.theme),
+    detail: (args, control) => themeName(control, string(args.theme)),
     run: ({ control }, args) => control.chooseTheme(string(args.theme)),
   },
   set_shortcut: {

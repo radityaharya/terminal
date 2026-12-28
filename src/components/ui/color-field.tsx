@@ -10,12 +10,13 @@ export const Swatch = ({ color, className }: { color: string; className?: string
 
 /** A colour with its name, and a picker behind it. */
 export function ColorField({ label, value, onChange }: { label: string; value: string; onChange(color: string): void }) {
+  const [open, setOpen] = useState(false)
   return (
     <div className="flex h-10 min-w-0 items-center justify-between gap-2 border-b">
       <span className="min-w-0 truncate text-ui" title={label}>
         {label}
       </span>
-      <Popover.Root>
+      <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           aria-label={`${label}: ${value}`}
           className="flex h-8 shrink-0 items-center gap-2 rounded-sm px-2 font-mono text-meta text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:-outline-offset-2 data-popup-open:bg-muted data-popup-open:text-foreground"
@@ -26,7 +27,7 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
             <Popover.Popup aria-label={label} className="flex w-60 animate-enter flex-col gap-3 rounded-xl bg-card p-3 shadow-float outline-none">
-              <Picker value={value} onChange={onChange} />
+              <Picker value={value} onChange={onChange} onDone={() => setOpen(false)} />
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>
@@ -38,7 +39,7 @@ export function ColorField({ label, value, onChange }: { label: string; value: s
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
 const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }
 
-function Picker({ value, onChange }: { value: string; onChange(color: string): void }) {
+function Picker({ value, onChange, onDone }: { value: string; onChange(color: string): void; onDone(): void }) {
   // Kept beside the colour, because grey and black have no hue of their own to come back to.
   const [picked, setPicked] = useState<Hsv>(() => hsvOf(value))
   const [typed, setTyped] = useState<string | null>(null)
@@ -80,6 +81,12 @@ function Picker({ value, onChange }: { value: string; onChange(color: string): v
           if (isColor(hash(text))) onChange(hash(text).toLowerCase())
         }}
         onBlur={() => setTyped(null)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return
+          // Otherwise the same press opens it again from the button that gets the focus.
+          event.preventDefault()
+          if (typed === null || isColor(hash(typed))) onDone()
+        }}
         className="font-mono text-meta"
       />
     </>

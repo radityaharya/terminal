@@ -10,6 +10,8 @@ import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
+import { contrastSteps } from "./look"
+import { Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
 import { Themes } from "./Themes"
@@ -30,7 +32,9 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   const control = useControl()
   const view = useRef<HTMLDivElement>(null)
   // The view itself takes the focus, so the first Tab shows where it is and a click shows no ring.
-  useEffect(() => view.current?.focus(), [])
+  useEffect(() => {
+    if (!view.current?.contains(document.activeElement)) view.current?.focus()
+  }, [])
   useEffect(() => view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [section])
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.
@@ -39,7 +43,8 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       const inTool = event.target instanceof Element && event.target.closest("[data-tool]")
       // The first Escape only takes back what is being typed there.
       const typing = event.target instanceof Element && event.target.matches("[data-unsaved]")
-      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing) control.showTerminal()
+      const { recording } = control.store.getState()
+      if (event.key === "Escape" && !event.defaultPrevented && !open && !inTool && !typing && !recording) control.showTerminal()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
@@ -62,7 +67,8 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
           </Button>
         </div>
       </header>
-      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7">
+      {/* What has the focus scrolls to below the part that stays at the top. */}
+      <div key={section} className="min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>
@@ -88,11 +94,11 @@ export function Setting({ label, detail, children }: { label: string; detail?: s
   const id = useId()
   return (
     <div className={cn(rowClass, "justify-between gap-5")}>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-40">
         <label htmlFor={id} className="text-ui">
           {label}
         </label>
-        {detail && <p className="text-caption text-muted-foreground">{detail}</p>}
+        {detail && <p className="text-caption wrap-anywhere text-muted-foreground">{detail}</p>}
       </div>
       {children(id)}
     </div>
@@ -119,18 +125,36 @@ function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: s
   )
 }
 
+/** Runs when the page goes away. A field that is removed by a shortcut never loses the focus first. */
+export function useLeaving(run: () => void) {
+  const latest = useRef(run)
+  useEffect(() => {
+    latest.current = run
+  })
+  useEffect(() => () => latest.current(), [])
+}
+
 type NumberProps = { value: number; onChange(value: number): void; label: string; detail?: string; min: number; max: number; step?: number }
 
 export function NumberRow({ value, onChange: change, label, detail, min, max, step = 1 }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const number = Number(draft)
   const valid = draft === null || (draft.trim() !== "" && number >= min && number <= max)
+  const [tried, setTried] = useState(false)
+  const entered = useRef(false)
+  /** A small number may only be the start of a longer one. */
+  const refused = !valid && (tried || number > max)
   const commit = () => {
     if (draft !== null && valid && number !== value) change(number)
     setDraft(null)
   }
+  const finish = () => {
+    if (valid || draft?.trim() === "") commit()
+    else setTried(true)
+  }
+  useLeaving(() => valid && commit())
   return (
-    <Setting label={label} detail={valid ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
+    <Setting label={label} detail={!refused ? detail : `Between ${min.toLocaleString("en")} and ${max.toLocaleString("en")}`}>
       {(id) => (
         <Input
           id={id}
@@ -139,15 +163,25 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
           max={max}
           step={step}
           value={draft ?? value}
-          aria-invalid={!valid}
+          aria-invalid={refused}
           data-unsaved={draft === null ? undefined : ""}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setTried(false)
+          }}
+          onBlur={finish}
+          // As with Tab, a click into the field selects the number, so typing replaces it. Another click places the cursor.
+          onPointerDown={(event) => {
+            entered.current = document.activeElement !== event.currentTarget
+          }}
+          onClick={(event) => entered.current && event.currentTarget.select()}
           onKeyDown={(event) => {
             // A number that can't be used stays there with the reason, to be corrected.
-            if (event.key === "Enter" && valid) commit()
+            if (event.key === "Enter") finish()
             if (event.key === "Escape") setDraft(null)
           }}
+          // On release, so a held key saves once.
+          onKeyUp={(event) => ["ArrowUp", "ArrowDown"].includes(event.key) && valid && commit()}
           className="w-28 shrink-0 text-right font-mono text-meta"
         />
       )}
@@ -177,7 +211,14 @@ function ChoiceSetting<K extends keyof Settings>({ setting, label, detail, optio
   )
 }
 
-export const WEIGHTS = [300, 400, 500, 600, 700, 800].map((value) => ({ value, label: String(value) }))
+export const WEIGHTS = [
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semibold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extra bold" },
+]
 
 /** Comes with the app, so it is there on every computer. */
 const BUNDLED_FONT = "JetBrains Mono"
@@ -194,6 +235,7 @@ function Appearance() {
   const themes = useApp((state) => state.settings.themes)
   const defaultTheme = useApp((state) => state.defaultTheme)
   const theme = useApp(themeOf)
+  const contrast = useApp((state) => state.settings.minimumContrast)
   const font = useApp((state) => state.settings.fontFamily)
   const families = useFontFamilies(font)
   const installed = useInstalledFonts()
@@ -218,6 +260,7 @@ function Appearance() {
         ]}
       />
       <ChoiceSetting setting="theme" label="Theme" options={[defaultTheme, ...themes].map(({ id, name }) => ({ value: id, label: name }))} />
+      <Preview />
       {theme.font ? (
         <Setting label="Font" detail={`${theme.font.family}, size ${theme.font.size}. It belongs to the theme “${theme.name}”.`}>
           {(id) => (
@@ -236,7 +279,7 @@ function Appearance() {
       )}
       <NumberField setting="linePadding" label="Line spacing" detail="Extra pixels in each row" min={0} max={24} />
       <Toggle setting="ligatures" label="Ligatures" detail="Joins symbols such as => when the font can" />
-      <NumberField setting="minimumContrast" label="Minimum contrast" detail="Adjusts text that is hard to read. 1 turns it off." min={1} max={21} step={0.5} />
+      <ChoiceSetting setting="minimumContrast" label="Contrast of faint text" detail="Makes text stand out when its colour is too close to the background" options={contrastSteps(contrast)} />
     </>
   )
 }
@@ -258,7 +301,7 @@ function Terminal() {
       <ChoiceSetting
         setting="rightClick"
         label="Right click"
-        detail="Also in programs that use the mouse, where Shift and a right click goes to the program"
+        detail="In programs that use the mouse too. Hold Shift to give them the click."
         options={[
           { value: "paste", label: "Pastes" },
           { value: "menu", label: "Opens a menu" },
@@ -288,6 +331,7 @@ function TabbyImport() {
         <Button
           variant="outline"
           disabled={!found || busy}
+          focusableWhenDisabled={busy}
           onClick={async () => {
             setBusy(true)
             setSkipped(await importFromTabby(control))

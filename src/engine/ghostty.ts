@@ -377,6 +377,11 @@ class GhosttyPane implements PaneEngine {
     return this.found
   }
 
+  findCount(): FindResult {
+    const now = this.search.count()
+    return now ? { index: now.resultIndex < 0 ? -1 : now.resultCount - 1 - now.resultIndex, count: now.resultCount } : { index: -1, count: 0 }
+  }
+
   endFind() {
     if (this.terminal) this.search.clear()
   }

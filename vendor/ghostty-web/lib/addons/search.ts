@@ -43,6 +43,12 @@ export class SearchAddon implements ITerminalAddon {
     return this.find(needle, 'previous');
   }
 
+  /** The matches by now, without moving to another one. Null when nothing is searched. */
+  count(): ISearchResult | null {
+    const { session } = this;
+    return session && session.host === this.terminal?.searchHost ? session.search.count() : null;
+  }
+
   /** End the search and remove its highlights. */
   clear(): void {
     this.find('', 'next');

@@ -9,11 +9,15 @@ import type { Settings } from "@/ipc/bindings"
 import { useApp, useControl } from "../context"
 import { cn } from "@/lib/utils"
 import { GroupHeading, rowClass, Toolbar } from "./SettingsView"
+import { withoutChange } from "./undo"
 
 const MAX_PRESSES = 4
 
 /** A first key must not be one that types, or typing would stop working. */
 const canStart = (keys: string) => /^(?:.*(?:Ctrl|Alt|Meta)\+.+|(?:Shift\+)?(?:F\d+|Insert|Home|End|PageUp|PageDown))$/.test(keys)
+
+/** The last change here: where it was made, what was looked for then, and the shortcuts on both sides of it. */
+type Change = { place: ActionId | "first"; query: string; before: Settings["shortcuts"]; after: Settings["shortcuts"] }
 
 export function Shortcuts() {
   const control = useControl()
@@ -27,12 +31,47 @@ export function Shortcuts() {
     setRecording(id)
   }
 
-  const save = (shortcuts: Settings["shortcuts"]) => {
+  const [last, setLast] = useState<Change | null>(null)
+  const undone = last && withoutChange(settings.shortcuts, last.before, last.after)
+  const view = useRef<HTMLDivElement>(null)
+
+  const save = (place: Change["place"], shortcuts: Settings["shortcuts"]) => {
     setRecording(null)
+    setLast({ place, query, before: settings.shortcuts, after: shortcuts })
     void control.changeSettings({ shortcuts }).then((result) => control.report(result))
   }
+  /** The button that was pressed goes away, so the one that stays in its place gets the focus. */
+  const focusAdd = (place: Change["place"]) => view.current?.querySelector<HTMLElement>(`[data-place="${place}"] [data-add]`)?.focus()
+  const undo = () => {
+    if (!last || !undone) return
+    focusAdd(last.place)
+    setLast(null)
+    void control.changeSettings({ shortcuts: undone }).then((result) => control.report(result))
+  }
+  const undoLatest = useRef(undo)
+  useEffect(() => {
+    undoLatest.current = undo
+  })
+  useEffect(() => {
+    // On the window, because focus may be nowhere. Fields, tools and questions keep the key.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shortcutOf(event) !== "Ctrl+Z" || event.repeat || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest("input, textarea, [data-tool], [role=dialog], [role=alertdialog]")) return
+      event.preventDefault()
+      undoLatest.current()
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+  const undoButton = (
+    <Button variant="outline" size="row" aria-label="Undo the last shortcut change" title="Undo (Ctrl Z)" className="h-6 px-2" onClick={undo}>
+      Undo
+    </Button>
+  )
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const shown = ACTION_IDS.filter((id) => {
+    // A change may end the match, but its row stays to be undone.
+    if (undone && last.place === id && last.query === query) return true
     const text = `${ACTIONS[id].label} ${keysOf(id, settings).join(" ")}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })
@@ -42,25 +81,40 @@ export function Shortcuts() {
     for (const conflict of conflictsWith(keys, id, settings))
       if (conflict.kind === "same") shortcuts[conflict.action] = keysOf(conflict.action, settings).filter((other) => other !== keys)
     shortcuts[id] = [...new Set([...keysOf(id, settings), keys])]
-    save(shortcuts)
+    save(id, shortcuts)
   }
 
   return (
-    <>
+    <div ref={view}>
       <Toolbar>
-        <Input value={query} aria-label="Find an action" placeholder="Find an action" onChange={(event) => setQuery(event.target.value)} />
+        <Input
+          value={query}
+          aria-label="Find an action"
+          placeholder="Find an action"
+          data-unsaved={query === "" ? undefined : ""}
+          onChange={(event) => {
+            // Rows come back while typing, and none of them may take the keyboard.
+            setRecorded(null)
+            setQuery(event.target.value)
+          }}
+          onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+        />
       </Toolbar>
-      <div data-two-step className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
+      <div data-two-step data-place="first" className={cn(rowClass, "flex-wrap justify-between gap-x-5 gap-y-2")}>
         <div className="min-w-0 flex-1 basis-60">
           <p className="text-ui">Two-step shortcuts</p>
           <p className="text-caption text-muted-foreground">Pick a first key, and common actions get a second one. You can change each below.</p>
         </div>
         {recording === "first" ? (
-          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save(withTwoStepKeys(keys, settings))} />
+          <Recorder presses={1} onCancel={() => setRecording(null)} onSave={(keys) => save("first", withTwoStepKeys(keys, settings))} />
         ) : (
-          <Button variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
-            Pick a first key
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* Kept free, so the text beside it never wraps anew. */}
+            <span className="flex w-16 justify-end">{undone && last.place === "first" && undoButton}</span>
+            <Button data-add variant="outline" autoFocus={recorded === "first"} onClick={() => record("first")}>
+              Pick a first key
+            </Button>
+          </div>
         )}
       </div>
       {shown.map((id, index) => (
@@ -68,51 +122,66 @@ export function Shortcuts() {
           {ACTIONS[id].group !== (shown[index - 1] && ACTIONS[shown[index - 1]].group) && (
             <GroupHeading>{(ACTIONS[id] as Action).group}</GroupHeading>
           )}
-          <div className="group flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
+          <div data-place={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center">
-            {keysOf(id, settings).map((keys) => (
+            {keysOf(id, settings).map((keys, index, all) => (
               <span key={keys} className="group/keys flex items-center">
                 <Kbd keys={keys} />
-                <Button
-                  variant="ghost"
-                  size="mini"
-                  aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
-                  title={`Remove ${keys.replaceAll("+", " ")}`}
-                  className="mx-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
-                  onClick={() => save({ ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })}
-                >
-                  <X />
-                </Button>
+                {/* The word and the button share one place, so pointing here moves nothing. */}
+                <span className="mx-1 grid size-mini place-items-center">
+                  {index < all.length - 1 && (
+                    <span className="col-start-1 row-start-1 text-caption text-muted-foreground transition-opacity group-hover/keys:opacity-0 group-has-focus-visible/keys:opacity-0">or</span>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="mini"
+                    aria-label={`Remove ${keys} from ${ACTIONS[id].label}`}
+                    title={`Remove ${keys.replaceAll("+", " ")}`}
+                    className="col-start-1 row-start-1 opacity-0 group-hover/keys:opacity-100 focus-visible:opacity-100"
+                    onClick={() => {
+                      focusAdd(id)
+                      save(id, { ...settings.shortcuts, [id]: keysOf(id, settings).filter((other) => other !== keys) })
+                    }}
+                  >
+                    <X />
+                  </Button>
+                </span>
               </span>
             ))}
             </span>
-            {settings.shortcuts[id] && (
+            {/* As wide with either button and with none, so the keys keep their room. */}
+            <span className="flex w-16 shrink-0 justify-end">
+            {undone && last.place === id ? (
+              undoButton
+            ) : settings.shortcuts[id] && (
               <Button
                 variant="ghost"
                 size="mini"
                 aria-label={`Reset ${ACTIONS[id].label}`}
                 title="Back to the default"
                 onClick={() => {
+                  focusAdd(id)
                   const { [id]: _, ...shortcuts } = settings.shortcuts
-                  save(shortcuts)
+                  save(id, shortcuts)
                 }}
               >
                 <RotateCcw />
               </Button>
             )}
+            </span>
             {recording === id ? (
               <Recorder action={id} presses={MAX_PRESSES} onCancel={() => setRecording(null)} onSave={(keys) => add(id, keys)} />
             ) : (
-              <Button variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
+              <Button data-add variant="ghost" size="mini" autoFocus={recorded === id} aria-label={`Add a shortcut to ${ACTIONS[id].label}`} title="Add a shortcut" onClick={() => record(id)}>
                 <Plus />
               </Button>
             )}
           </div>
         </div>
       ))}
-      {shown.length === 0 && <p className="py-5 text-center text-ui text-muted-foreground">No action matches “{query}”.</p>}
-    </>
+      {shown.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No action matches “{query}”.</p>}
+    </div>
   )
 }
 
@@ -141,10 +210,11 @@ function Recorder({ action, presses: limit, onSave, onCancel }: RecorderProps) {
       if (!key || event.repeat) return
       if (key === "Escape") onCancel()
       else if (key === "Enter" && presses.length > 0) onSave(keys)
-      else if (presses.length === 0 && !canStart(key)) setRefused(true)
-      else if (presses.length < limit) {
+      else if ((presses.length === 0 || limit === 1) && !canStart(key)) setRefused(true)
+      else if (presses.length < limit || limit === 1) {
         setRefused(false)
-        setPresses([...presses, key])
+        // With room for one press only, another one corrects it.
+        setPresses(limit === 1 ? [key] : [...presses, key])
       }
     }
     window.addEventListener("keydown", onKeyDown, true)

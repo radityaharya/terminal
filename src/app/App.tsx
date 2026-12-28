@@ -1,10 +1,10 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog"
 import { X } from "lucide-react"
-import { useEffect, useLayoutEffect, useState } from "react"
+import { type KeyboardEvent, useEffect, useLayoutEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { backdropClass, DialogBody, DialogFooter, dialogClass, dialogTitleClass } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
-import { isDark, paletteOf, themeOf } from "@/control/store"
+import { isDark, paletteOf, type Question, themeOf } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
@@ -14,6 +14,7 @@ import { loadable } from "./loadable"
 import { Commands, Switcher } from "./Palette"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
+import { keepFocus } from "./tabs"
 import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
 
@@ -21,6 +22,18 @@ const Settings = loadable("Settings", () => import("./settings/SettingsView"))
 /** Views outside the launch are there before anyone opens them. */
 const PRELOAD_DELAY = 1000
 const NOTICE_TIME = 6000
+
+/** At either end of the page the web view hands the focus to the window, and one press lands on nothing. */
+function wrapFocus(event: KeyboardEvent<HTMLElement>) {
+  // Shift+Tab has no name in WebKitGTK, only a code.
+  if (event.code !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>("a[href], button, input, textarea, [tabindex]")].filter(
+    (item) => item.tabIndex >= 0 && !item.matches(":disabled") && item.checkVisibility({ visibilityProperty: true }),
+  )
+  if (event.target !== (event.shiftKey ? all[0] : all.at(-1))) return
+  event.preventDefault()
+  ;(event.shiftKey ? all.at(-1) : all[0])?.focus()
+}
 
 export function App() {
   const loaded = useApp((state) => state.loaded)
@@ -45,7 +58,7 @@ export function App() {
 
   if (!loaded) return null
   return (
-    <div className="flex h-full">
+    <div onKeyDown={wrapFocus} className="flex h-full">
       {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
@@ -104,18 +117,24 @@ function Empty() {
 
 function QuestionDialog() {
   const question = useApp((state) => state.question)
-  if (!question) return null
+  return question && <QuestionView question={question} />
+}
+
+function QuestionView({ question }: { question: Question }) {
+  // Whoever was writing somewhere goes on there. Otherwise the terminal has the keyboard already.
+  const [before] = useState(() => document.activeElement)
+  const finalFocus = () => before instanceof HTMLElement && before !== document.body && before.isConnected && !before.closest(".terminal-host") && before
   return (
     <AlertDialog.Root open onOpenChange={(open) => !open && question.answer(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdropClass} />
         <AlertDialog.Popup
-          finalFocus={false}
+          finalFocus={finalFocus}
           className={dialogClass("w-96")}
         >
           <DialogBody>
-            <AlertDialog.Title className={dialogTitleClass}>{question.title}</AlertDialog.Title>
-            <AlertDialog.Description className="mt-2 text-ui text-muted-foreground">{question.detail}</AlertDialog.Description>
+            <AlertDialog.Title className={cn(dialogTitleClass, "wrap-anywhere")}>{question.title}</AlertDialog.Title>
+            <AlertDialog.Description className="mt-2 text-ui wrap-anywhere text-muted-foreground">{question.detail}</AlertDialog.Description>
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" autoFocus={question.safe} onClick={() => question.answer(false)}>
@@ -147,6 +166,12 @@ function NoticeBar() {
     return () => clearTimeout(timer)
   }, [control, notice])
   if (!notice) return null
+  const dismiss = ({ currentTarget }: { currentTarget: Element }) => {
+    const at = document.activeElement
+    const pane = control.focusedPane()
+    if (pane && (at === currentTarget || at === document.body)) control.focusPane(pane)
+    control.dismissNotice()
+  }
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
@@ -158,7 +183,7 @@ function NoticeBar() {
     >
       {notice.tone === "error" && <span className="size-2 shrink-0 rounded-full bg-peach" />}
       <span className="min-w-0 select-text wrap-break-word">{notice.text}</span>
-      <Button variant="ghost" size="icon" aria-label="Dismiss" onClick={() => control.dismissNotice()}>
+      <Button variant="ghost" size="icon" aria-label="Dismiss" title="Dismiss" onMouseDown={keepFocus} onClick={dismiss}>
         <X />
       </Button>
     </div>

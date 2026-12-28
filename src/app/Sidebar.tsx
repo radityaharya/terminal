@@ -1,17 +1,18 @@
 import { Plus, Search, Settings2 } from "lucide-react"
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import type { ActionId } from "@/control/actions"
 import { paneTitle, profileOf, type Tab } from "@/control/store"
-import type { Profile } from "@/ipc/bindings"
+import type { Direction, Profile } from "@/ipc/bindings"
 import { TERMINAL, WIDTHS } from "@/control/widths"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
+import { type MenuPoint, PointMenu } from "./PointMenu"
 import { groupProfiles } from "./profiles"
 import { Resizer, roomFor, useWidth } from "./Resizer"
-import { keepFocus, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab } from "./tabs"
+import { keepFocus, placesOf, ProfileGlyph, RenameField, Status, TabEnd, TabList, titleWhenCut, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 /** In a small window it `givesWay` to an open tool, so the terminal keeps a useful width. */
 export function Sidebar({ givesWay }: { givesWay: boolean }) {
@@ -53,7 +54,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
         {groups.map(([name, members]) => (
           <section key={name} aria-label={name} className="flex flex-col gap-1">
             <Heading>
-              <span title={name} className="truncate">
+              <span dir="auto" title={name} className="truncate">
                 {name}
               </span>
             </Heading>
@@ -119,19 +120,63 @@ const RowHint = ({ action }: { action: ActionId }) => (
 
 function ProfileRow({ profile }: { profile: Profile }) {
   const control = useControl()
+  const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const pane = useApp((state) => state.tabs.find((tab) => tab.id === state.activeTab)?.activePane)
+  const open = (direction?: Direction) => {
+    if (control.store.getState().view.type !== "terminal") control.showTerminal()
+    if (direction && pane) control.splitPane(pane, direction, { profile: profile.id })
+    else control.openTab({ profile: profile.id })
+  }
   return (
-    <button type="button" onPointerEnter={titleWhenCut} className={row} onClick={() => control.openTab({ profile: profile.id })}>
-      <ProfileGlyph icon={profile.icon} color={profile.color} />
-      <span className="truncate">{profile.name}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onPointerEnter={titleWhenCut}
+        className={row}
+        onClick={() => open()}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          setMenu({ x: event.clientX, y: event.clientY })
+        }}
+      >
+        <ProfileGlyph icon={profile.icon} color={profile.color} />
+        <span dir="auto" className="truncate">
+          {profile.name}
+        </span>
+      </button>
+      <PointMenu
+        point={menu}
+        onClose={() => setMenu(null)}
+        items={[
+          { label: "Open in a new tab", run: () => open() },
+          { label: "Open in a split right", disabled: !pane, run: () => open("row") },
+          { label: "Open in a split down", disabled: !pane, run: () => open("column") },
+          "divider",
+          { label: "Edit", run: () => control.editProfile(profile.id) },
+        ]}
+      />
+    </>
   )
+}
+
+/** Tabs are switched and opened by keys too, so the current one comes into view by itself. */
+function useInView<T extends HTMLElement>(current: boolean) {
+  const row = useRef<T>(null)
+  useLayoutEffect(() => {
+    if (current) row.current?.scrollIntoView({ block: "nearest" })
+  }, [current])
+  return row
 }
 
 function TabRow({ tab, index }: { tab: Tab; index: number }) {
   const { title, current, renaming, ids, panes, glyph, button } = useTab(tab)
+  const inView = useInView<HTMLDivElement>(current)
+  useWhenMoved(index, () => current && inView.current?.scrollIntoView({ block: "nearest" }))
+  const places = useMemo(() => placesOf(tab.root), [tab.root])
   return (
     <div data-tab={tab.id} className="flex flex-col gap-1">
       <div
+        ref={inView}
         className={cn(
           "group flex h-8 items-center rounded-sm text-label text-muted-foreground transition-colors hover:bg-hover",
           current && "bg-muted text-foreground inset-ring inset-ring-input hover:bg-muted",
@@ -142,25 +187,31 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
         ) : (
           <button type="button" {...button} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left">
             {glyph}
-            <span className="truncate">{title}</span>
+            <span dir="auto" className="truncate">
+              {title}
+            </span>
           </button>
         )}
         <TabEnd tab={tab.id} title={title} index={index} panes={ids.length === 1 ? panes : []} />
       </div>
-      {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} current={current && tab.activePane === id} />)}
+      {ids.length > 1 && ids.map((id) => <PaneRow key={id} id={id} place={places.get(id) ?? ""} tabTitle={title} current={current && tab.activePane === id} />)}
     </div>
   )
 }
 
-function PaneRow({ id, current }: { id: string; current: boolean }) {
+/** Named by its place, and by its title where that says more than the tab's own. */
+function PaneRow({ id, place, tabTitle, current }: { id: string; place: string; tabTitle: string; current: boolean }) {
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
   const title = useApp((state) => (state.panes[id] ? paneTitle(state.panes[id], state.settings) : ""))
   const profile = useApp((state) => profileOf(state.settings, state.panes[id]?.profile ?? null))
+  const inView = useInView<HTMLButtonElement>(current)
   if (!pane) return null
   return (
     <button
+      ref={inView}
       type="button"
+      data-pane={id}
       onPointerEnter={titleWhenCut}
       onClick={() => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
@@ -172,7 +223,10 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
       )}
     >
       <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />
-      <span className="flex-1 truncate">{title}</span>
+      <span className="shrink-0">{place}</span>
+      <span dir="auto" className="mr-auto min-w-0 truncate font-normal text-muted-foreground">
+        {title !== tabTitle && title}
+      </span>
       <span className="grid size-mini place-items-center empty:hidden">
         <Status panes={[pane]} />
       </span>

@@ -1,5 +1,5 @@
-import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, Plus, Square, X } from "lucide-react"
-import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
+import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
@@ -12,6 +12,11 @@ import { EmptyState } from "../EmptyState"
 import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
 import { ToolHeader } from "./ToolRail"
 
+/** For a button that goes away or can't be used once it is pressed: the keyboard moves on to the message field. */
+function handOver({ currentTarget }: { currentTarget: Element }) {
+  if (document.activeElement === currentTarget) currentTarget.closest("[data-tool]")?.querySelector("textarea")?.focus()
+}
+
 function useConversation<T>(select: (state: Conversation) => T): T {
   return useStore(useAssistant().store, select)
 }
@@ -21,11 +26,15 @@ export default function AiTool() {
   const pane = useConversation((state) => state.pane)
   const empty = useConversation((state) => state.entries.length === 0)
   const title = useApp((state) => (pane && state.panes[pane] ? paneTitle(state.panes[pane], state.settings) : null))
+  const startOver = (event: MouseEvent) => {
+    handOver(event)
+    assistant.clear()
+  }
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
   return (
     <>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
-        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={() => assistant.clear()}>
+        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={startOver}>
           <Plus />
         </Button>
       </ToolHeader>
@@ -64,6 +73,14 @@ const Welcome = () => (
   </div>
 )
 
+/** Text being selected must not move away under the pointer. */
+const isSelecting = (list: Element) => {
+  const selection = getSelection()
+  return selection?.type === "Range" && list.contains(selection.anchorNode)
+}
+
+const isAtEnd = (list: Element) => list.scrollHeight - list.scrollTop - list.clientHeight < 4
+
 function Entries() {
   const entries = useConversation((state) => state.entries)
   const running = useConversation((state) => state.running)
@@ -71,10 +88,14 @@ function Entries() {
   const content = useRef<HTMLDivElement>(null)
   // Stays at the end while it grows, until the user scrolls up.
   const following = useRef(true)
+  const [away, setAway] = useState(false)
   useLayoutEffect(() => {
     if (!list.current || !content.current) return
     const observer = new ResizeObserver(() => {
-      if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
+      if (!list.current) return
+      const follows = following.current && !isSelecting(list.current)
+      if (follows) list.current.scrollTop = list.current.scrollHeight
+      setAway(!follows && !isAtEnd(list.current))
     })
     observer.observe(list.current)
     observer.observe(content.current)
@@ -82,56 +103,74 @@ function Entries() {
   }, [])
   // Someone who sends a message wants to see it and its answer, wherever they had scrolled to.
   const asked = entries.findLast((entry) => entry.type === "user")?.id
-  useLayoutEffect(() => {
+  const goToEnd = () => {
     following.current = true
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [asked])
+    setAway(false)
+    if (!list.current) return
+    if (isSelecting(list.current)) getSelection()?.removeAllRanges()
+    list.current.scrollTop = list.current.scrollHeight
+  }
+  useLayoutEffect(goToEnd, [asked])
   const last = entries.at(-1)
   const thinking = running && !(last?.type === "step" && (last.state === "waiting" || last.state === "running"))
   return (
-    <div
-      ref={list}
-      role="log"
-      aria-label="Conversation"
-      onScroll={({ currentTarget: at }) => {
-        if (at.scrollHeight - at.scrollTop - at.clientHeight < 4) following.current = true
-      }}
-      // Only the user's own scrolling counts: the list also moves when an entry changes its size.
-      onWheel={({ deltaY }) => {
-        if (deltaY < 0) following.current = false
-      }}
-      onPointerDown={({ currentTarget: at, nativeEvent }) => {
-        if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
-      }}
-      className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
-    >
-      <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
-      {entries.map((entry) => (
-        // Entries out of view are neither laid out nor painted.
-        <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
-          <EntryView entry={entry} />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={list}
+        role="log"
+        aria-label="Conversation"
+        onScroll={({ currentTarget: at }) => {
+          if (isAtEnd(at)) following.current = true
+          setAway(!following.current)
+        }}
+        // Only the user's own scrolling counts: the list also moves when an entry changes its size.
+        onWheel={({ currentTarget: at, deltaY }) => {
+          if (deltaY < 0 && at.scrollTop > 0) following.current = false
+        }}
+        onPointerDown={({ currentTarget: at, nativeEvent }) => {
+          if (nativeEvent.target === at && nativeEvent.offsetX >= at.clientWidth) following.current = false
+        }}
+        className="min-h-0 flex-1 overflow-y-scroll pr-2 pl-4 select-text"
+      >
+        <div ref={content} className={cn(COLUMN, "flex flex-col gap-3 py-4")}>
+        {entries.map((entry) => (
+          // Entries out of view are neither laid out nor painted.
+          <div key={entry.id} className="shrink-0 [contain-intrinsic-size:auto_60px] [content-visibility:auto]">
+            <EntryView entry={entry} />
+          </div>
+        ))}
+        {thinking && (
+          <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
+            {/* Arriving text shows by itself that something happens. */}
+            {last?.type === "reply" ? (
+              "Writing"
+            ) : (
+              <>
+                <LoaderCircle className="size-3.5 animate-spin" />
+                Working
+              </>
+            )}
+          </p>
+        )}
         </div>
-      ))}
-      {thinking && (
-        <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-          {/* Arriving text shows by itself that something happens. */}
-          {last?.type === "reply" ? (
-            "Writing"
-          ) : (
-            <>
-              <LoaderCircle className="size-3.5 animate-spin" />
-              Working
-            </>
-          )}
-        </p>
-      )}
       </div>
+      {away && (
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Go to the end"
+          title="Go to the end"
+          onClick={(event) => (handOver(event), goToEnd())}
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-card shadow-float hover:bg-muted"
+        >
+          <ArrowDown />
+        </Button>
+      )}
     </div>
   )
 }
 
 const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
-  const control = useControl()
   switch (entry.type) {
     case "user":
       return <p className="ml-auto w-fit max-w-[88%] rounded-lg bg-muted px-3 py-2 text-ui wrap-anywhere whitespace-pre-wrap">{entry.text}</p>
@@ -147,25 +186,40 @@ const EntryView = memo(function EntryView({ entry }: { entry: Entry }) {
         </p>
       )
     case "error":
-      return (
-        <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
-          <p className="flex items-start gap-2">
-            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-peach" />
-            <span className="min-w-0 wrap-anywhere">{entry.text}</span>
-          </p>
-          {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
+      return <Problem entry={entry} />
+  }
+})
+
+function Problem({ entry }: { entry: Extract<Entry, { type: "error" }> }) {
+  const control = useControl()
+  const assistant = useAssistant()
+  const again = useConversation(({ entries, running }) => entry.again && !running && entries.at(-1)?.id === entry.id)
+  return (
+    <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border p-3 text-ui">
+      <p className="flex items-start gap-2">
+        <span className="mt-1.5 size-2 shrink-0 rounded-full bg-peach" />
+        <span className="min-w-0 wrap-anywhere">{entry.text}</span>
+      </p>
+      {entry.detail && <p className="text-caption wrap-anywhere text-muted-foreground">The server said: {entry.detail}</p>}
+      {(again || entry.fix) && (
+        <div className="flex flex-wrap gap-2">
+          {again && (
+            <Button variant="outline" size="row" onClick={(event) => (handOver(event), void assistant.retry())}>
+              Try again
+            </Button>
+          )}
           {entry.fix && (
             <Button variant="outline" size="row" onClick={() => control.openSettings("ai")}>
               Open settings
             </Button>
           )}
         </div>
-      )
-  }
-})
+      )}
+    </div>
+  )
+}
 
 const MARKDOWN: Components = {
-  p: ({ children }) => <p className="wrap-anywhere">{children}</p>,
   h1: ({ children }) => <p className="font-medium">{children}</p>,
   h2: ({ children }) => <p className="font-medium">{children}</p>,
   h3: ({ children }) => <p className="font-medium">{children}</p>,
@@ -177,11 +231,11 @@ const MARKDOWN: Components = {
     </ol>
   ),
   code: ({ children }) => <code className="font-mono text-meta">{children}</code>,
-  pre: ({ children }) => <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-meta">{children}</pre>,
+  pre: ({ children }) => <Code>{children}</Code>,
   blockquote: ({ children }) => <blockquote className="border-l pl-3 text-muted-foreground">{children}</blockquote>,
   hr: () => <hr />,
   table: ({ children }) => (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto wrap-normal">
       <table className="text-left">{children}</table>
     </div>
   ),
@@ -193,7 +247,30 @@ const MARKDOWN: Components = {
 }
 const PLUGINS = [remarkGfm]
 
-function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
+function Code({ children }: { children?: ReactNode }) {
+  const control = useControl()
+  const code = useRef<HTMLPreElement>(null)
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    // Without the last line break, which would run a command as soon as it is pasted.
+    const result = await control.copyText(code.current?.textContent?.trimEnd() ?? "")
+    control.report(result)
+    setCopied(result.ok)
+  }
+  const name = copied ? "Copied" : "Copy"
+  return (
+    <div className="flex items-start rounded-lg bg-muted">
+      <pre ref={code} className="min-w-0 flex-1 py-3 pl-3 font-mono text-meta whitespace-pre-wrap">
+        {children}
+      </pre>
+      <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)} className="m-2.25">
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  )
+}
+
+function Link({ href, children }: { href?: string; children?: ReactNode }) {
   const control = useControl()
   return (
     <a
@@ -211,14 +288,14 @@ function Link({ href, children }: { href?: string; children?: React.ReactNode })
 }
 
 const Reply = ({ text }: { text: string }) => (
-  <div className="flex flex-col gap-2 text-ui">
+  <div className="flex flex-col gap-2 text-ui wrap-anywhere">
     <Markdown remarkPlugins={PLUGINS} components={MARKDOWN}>
       {text}
     </Markdown>
   </div>
 )
 
-const STATE: Record<StepState, { word: string; icon: React.ReactNode }> = {
+const STATE: Record<StepState, { word: string; icon: ReactNode }> = {
   waiting: { word: "Waiting for you", icon: null },
   running: { word: "Running", icon: <LoaderCircle className="animate-spin" /> },
   done: { word: "Done", icon: <Check /> },
@@ -232,16 +309,20 @@ function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
   const assistant = useAssistant()
   const [open, setOpen] = useState(false)
   const { label, detail, state, shared } = entry
+  const decide = (yes: boolean) => (event: MouseEvent) => {
+    handOver(event)
+    assistant.decide(yes)
+  }
   if (state === "waiting")
     return (
       <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
         <p className="text-label wrap-anywhere">{label}?</p>
         {detail && <Exact text={detail} />}
         <div className="flex gap-2">
-          <Button variant="brand" size="row" onClick={() => assistant.decide(true)}>
+          <Button variant="brand" size="row" onClick={decide(true)}>
             Allow
           </Button>
-          <Button variant="outline" size="row" onClick={() => assistant.decide(false)}>
+          <Button variant="outline" size="row" onClick={decide(false)}>
             Don’t allow
           </Button>
         </div>
@@ -298,7 +379,7 @@ function Composer() {
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
-      send()
+      if (!event.repeat) send()
     }
     if (event.key === "Escape") {
       if (running) assistant.stop()
@@ -334,11 +415,11 @@ function Composer() {
           <div className="flex shrink-0 grow items-center justify-between gap-1">
             <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
             {running ? (
-              <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={() => assistant.stop()}>
+              <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={(event) => (handOver(event), assistant.stop())}>
                 <Square className="fill-current" />
               </Button>
             ) : (
-              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={send}>
+              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={(event) => (handOver(event), send())}>
                 <ArrowUp />
               </Button>
             )}

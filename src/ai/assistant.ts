@@ -15,7 +15,7 @@ export type StepState = "waiting" | "running" | "done" | "failed" | "refused" | 
 export type Entry =
   | { id: number; type: "user"; text: string }
   | { id: number; type: "reply"; text: string }
-  | { id: number; type: "error"; text: string; detail: string | null; fix: "settings" | null }
+  | { id: number; type: "error"; text: string; detail: string | null; fix: "settings" | null; /** Asking the same again may work. */ again: boolean }
   /** The reply above was cut short by the user. */
   | { id: number; type: "stopped" }
   /** `shared` is what the model got back, word for word. */
@@ -65,13 +65,13 @@ export function explained(error: ChatError, model: string, effort: string | null
   const refused = status === 400 || status === 422 || status === 404
   const about = `${param ?? ""} ${message}`
   if (effort && refused && /reasoning|effort|thinking/i.test(about))
-    return { type: "error", text: `${model} doesn’t accept this effort. Choose another one, or Default.`, detail: message, fix: null }
+    return { type: "error", text: `${model} doesn’t accept this effort. Choose another one, or Default.`, detail: message, fix: null, again: true }
   if (refused && /\btools?\b|function.?call|tool_choice/i.test(about))
-    return { type: "error", text: `${model} can’t use tools, so it can’t work in the app. Choose another model.`, detail: message, fix: null }
-  if (status === 401 || status === 403) return { type: "error", text: "The server refused the key. Check it in Settings.", detail: message, fix: "settings" }
-  if (status === 429) return { type: "error", text: "The server is limiting requests. Wait a little and try again.", detail: message, fix: null }
-  if (status === 404) return { type: "error", text: "The server doesn’t know this address or model. Check both.", detail: message, fix: "settings" }
-  return { type: "error", text: message, detail: null, fix: status === null ? "settings" : null }
+    return { type: "error", text: `${model} can’t use tools, so it can’t work in the app. Choose another model.`, detail: message, fix: null, again: true }
+  if (status === 401 || status === 403) return { type: "error", text: "The server refused the key. Check it in Settings.", detail: message, fix: "settings", again: true }
+  if (status === 429) return { type: "error", text: "The server is limiting requests. Wait a little and try again.", detail: message, fix: null, again: true }
+  if (status === 404) return { type: "error", text: "The server doesn’t know this address or model. Check both.", detail: message, fix: "settings", again: true }
+  return { type: "error", text: message, detail: null, fix: status === null ? "settings" : null, again: true }
 }
 
 /** One conversation. It reaches the app only through the control layer. */
@@ -89,8 +89,10 @@ export class Assistant {
     control.subscribe((event) => {
       if (event.type === "focused" || event.type === "paneClosed") this.follow()
       if (event.type === "helpAsked") {
-        this.store.setState({ pane: event.pane })
-        void this.send(event.text)
+        if (!this.store.getState().running) this.store.setState({ pane: event.pane })
+        void this.send(event.text).then((sent) => {
+          if (!sent.ok && this.store.getState().draft !== event.text) this.control.notify(sent.error.message)
+        })
       }
     })
   }
@@ -110,17 +112,38 @@ export class Assistant {
   /** Sends a message. While that isn't possible, the text stays in the composer. */
   async send(text: string): Promise<Result> {
     const { baseUrl, model, efforts } = this.control.store.getState().settings.ai
-    const { running } = this.store.getState()
+    const { running, draft } = this.store.getState()
     if (!text.trim() || running || !baseUrl || !model) {
       // A question from elsewhere never replaces what is being written.
-      if (text.trim() && !this.store.getState().draft) this.setDraft(text)
+      if (text.trim() && !draft) this.setDraft(text)
       return failed("invalid", running ? "A reply is still running." : !baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message.")
     }
-    const stopping = new AbortController()
-    this.stopping = stopping
-    this.store.setState({ running: true, draft: "", pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
+    this.store.setState({ running: true, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
     this.add({ type: "user", text: text.trim() })
     this.messages.push({ role: "user", content: text.trim() })
+    return this.answerWith(baseUrl, model, efforts)
+  }
+
+  /** Asks for the last answer once more, in place of the error it ended with. */
+  async retry(): Promise<Result> {
+    const { baseUrl, model, efforts } = this.control.store.getState().settings.ai
+    const { entries, running } = this.store.getState()
+    const last = entries.at(-1)
+    if (running || last?.type !== "error" || !last.again || !baseUrl || !model) return failed("invalid", "There is nothing to try again.")
+    let kept = entries.slice(0, -1)
+    const said = this.messages.at(-1)
+    // The part that arrived is written anew.
+    if (said?.role === "assistant") {
+      this.messages.pop()
+      if (said.content) kept = kept.slice(0, -1)
+    }
+    this.store.setState({ running: true, entries: kept })
+    return this.answerWith(baseUrl, model, efforts)
+  }
+
+  private async answerWith(baseUrl: string, model: string, efforts: Record<string, string | undefined>): Promise<Result> {
+    const stopping = new AbortController()
+    this.stopping = stopping
     // Both are read once, so a change applies from the next message.
     await this.converse(baseUrl, model, efforts[model] ?? null, stopping.signal)
     this.stopping = null
@@ -140,10 +163,11 @@ export class Assistant {
     this.answer?.(yes ? "yes" : "no")
   }
 
+  /** What is being written stays for the next conversation. */
   clear() {
     this.stop()
     this.messages = []
-    this.store.setState({ entries: [], draft: "" })
+    this.store.setState({ entries: [] })
   }
 
   private async converse(baseUrl: string, model: string, effort: string | null, signal: AbortSignal) {
@@ -166,14 +190,14 @@ export class Assistant {
       }
       said.push({ role: "assistant", content: text || null, ...(calls.length > 0 && { tool_calls: calls }) })
       if (calls.length === 0) {
-        if (!text) this.add({ type: "error", text: `${model} sent an empty reply. Try again or choose another model.`, detail: null, fix: null })
+        if (!text) this.add({ type: "error", text: `${model} sent an empty reply. Try again or choose another model.`, detail: null, fix: null, again: true })
         return
       }
       // Every call needs an answer, also after a stop, or the next request would be refused.
       for (const call of calls) said.push({ role: "tool", tool_call_id: call.id, content: await this.act(call, signal) })
       if (signal.aborted) return
     }
-    this.add({ type: "error", text: `Stopped after ${MAX_ROUNDS} rounds of actions. Send a message to go on.`, detail: null, fix: null })
+    this.add({ type: "error", text: `Stopped after ${MAX_ROUNDS} rounds of actions. Send a message to go on.`, detail: null, fix: null, again: false })
   }
 
   private reply(request: Parameters<Backend["startAiReply"]>[1], signal: AbortSignal) {
@@ -244,7 +268,7 @@ export class Assistant {
     if (stamped && !stamped.ok) return answer(stamped)
     if (signal.aborted) return answer(failed("refused", "The user stopped this before it ran."))
     const needsYes = this.store.getState().mode === "ask" && tool.asks(args, this.store.getState().pane)
-    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
+    const step = this.add({ type: "step", label: tool.label(args, tool.onMachine ? machine.name : this.nameOf(args)), detail: tool.detail?.(args, this.control) ?? "", state: needsYes ? "waiting" : "running", shared: "" })
     const withdrawn = () => {
       this.patch(step, { state: "withdrawn" })
       return answer(failed("changed", "The terminal changed before this ran, so it didn’t run. Look again before you ask again."))

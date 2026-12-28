@@ -1,11 +1,12 @@
 import { KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
-import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } from "react"
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
-import { paneIds } from "@/control/layout"
+import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
-import type { ProfileIcon } from "@/ipc/bindings"
+import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
@@ -32,6 +33,15 @@ const Dot = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", className)} />
 )
 
+/** What `Status` shows, in words. */
+function statusText(panes: Pane[]): string {
+  if (panes.some((pane) => pane.state === "ended")) return "Ended"
+  if (panes.some((pane) => pane.state === "connecting")) return "Connecting"
+  if (panes.some((pane) => pane.attention)) return "New activity"
+  const failed = panes.find((pane) => isFailure(pane.lastCode))
+  return failed ? `The last command failed with code ${failed.lastCode}` : ""
+}
+
 /** The one thing worth knowing about these panes, or nothing. */
 export function Status({ panes }: { panes: Pane[] }) {
   if (panes.some((pane) => pane.state === "ended"))
@@ -45,26 +55,52 @@ export function Status({ panes }: { panes: Pane[] }) {
   const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
-    <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key text-destructive-text">
+    <span title={statusText(panes)} className="font-mono text-key text-destructive-text">
       {failed.lastCode}
     </span>
   )
 }
+
+/** How often a tab held past the end of a full list moves on by one. */
+const PAST_END_TIME = 250
 
 /** Lets tabs be dragged into another order along one axis, and gives them a menu. */
 export function TabList({ axis, className, children }: { axis: "x" | "y"; className?: string; children: ReactNode }) {
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const drag = useRef<{ tab: string; from: number; moving: boolean } | null>(null)
-  const [menu, setMenu] = useState<(MenuPoint & { tab: string }) | null>(null)
-  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab))
+  const [menu, setMenu] = useState<(MenuPoint & { tab: string; pane?: string }) | null>(null)
+  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab && (!menu.pane || paneIds(tab.root).includes(menu.pane))))
 
   const tabAt = (event: PointerEvent | MouseEvent) =>
     (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab
+  /** The sidebar lists the panes of a tab below it. */
+  const paneAt = (event: MouseEvent) => (event.target as HTMLElement).closest<HTMLElement>("[data-pane]")?.dataset.pane
+  const split = (direction: Direction) => {
+    if (!target) return
+    if (control.store.getState().view.type === "settings") control.showTerminal()
+    control.splitPane(menu?.pane ?? target.activePane, direction)
+  }
   const at = (event: PointerEvent) => (axis === "x" ? event.clientX : event.clientY)
+  const pastEnd = useRef<{ step: number; timer: ReturnType<typeof setInterval> } | null>(null)
+  const moveOn = (step: number) => {
+    if (pastEnd.current?.step === step) return
+    clearInterval(pastEnd.current?.timer)
+    pastEnd.current = step === 0 ? null : { step, timer: setInterval(() => moveBy(step), PAST_END_TIME) }
+  }
+  const moveBy = (step: number) => {
+    const tab = drag.current?.tab
+    const { tabs } = control.store.getState()
+    const index = tabs.findIndex((other) => other.id === tab)
+    if (!tab || index < 0 || !tabs[index + step]) return
+    flushSync(() => control.moveTab(tab, index + step))
+    list.current?.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }
   const stop = () => {
     drag.current = null
+    moveOn(0)
   }
+  useEffect(() => () => clearInterval(pastEnd.current?.timer), [])
 
   const onPointerMove = (event: PointerEvent) => {
     const { current } = drag
@@ -74,10 +110,16 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
       current.moving = true
       list.current.setPointerCapture(event.pointerId)
     }
+    const room = (list.current.parentElement as HTMLElement).getBoundingClientRect()
+    const [start, end] = axis === "x" ? [room.left, room.right] : [room.top, room.bottom]
+    const past = at(event) < start ? -1 : at(event) > end ? 1 : 0
+    moveOn(past)
+    // Past the end it counts as being at the end, because the tabs further on are hidden.
+    const point = Math.min(end, Math.max(start, at(event)))
     const others = [...list.current.querySelectorAll<HTMLElement>("[data-tab]")].filter((item) => item.dataset.tab !== current.tab)
     const index = others.filter((item) => {
       const box = item.getBoundingClientRect()
-      return at(event) > (axis === "x" ? box.left + box.width / 2 : box.top + box.height / 2)
+      return point > (axis === "x" ? box.left + box.width / 2 : box.top + box.height / 2)
     }).length
     if (control.store.getState().tabs[index]?.id !== current.tab) control.moveTab(current.tab, index)
   }
@@ -95,11 +137,17 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         onPointerMove={onPointerMove}
         onPointerUp={stop}
         onPointerCancel={stop}
+        onAuxClick={(event) => {
+          const [tab, pane] = [tabAt(event), paneAt(event)]
+          const between = axis === "y" && (event.target as HTMLElement).dataset.tab
+          if (event.button !== 1 || !tab || between || (event.target as HTMLElement).closest("input")) return
+          void (pane ? control.closePane(pane) : control.closeTab(tab))
+        }}
         onContextMenu={(event) => {
           const tab = tabAt(event)
           if (!tab) return
           event.preventDefault()
-          setMenu({ x: event.clientX, y: event.clientY, tab })
+          setMenu({ x: event.clientX, y: event.clientY, tab, pane: paneAt(event) })
         }}
       >
         {children}
@@ -110,11 +158,13 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         items={
           target
             ? [
-                { label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) },
-                { label: "Split right", action: "splitRight", run: () => control.splitPane(target.activePane, "row") },
-                { label: "Split down", action: "splitDown", run: () => control.splitPane(target.activePane, "column") },
+                ...(menu?.pane ? [] : [{ label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) } as const]),
+                { label: "Split right", action: "splitRight", run: () => split("row") },
+                { label: "Split down", action: "splitDown", run: () => split("column") },
                 "divider",
-                { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
+                menu?.pane
+                  ? { label: "Close pane", action: "closePane", run: () => void control.closePane(menu.pane as string) }
+                  : { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
               ]
             : []
         }
@@ -143,6 +193,39 @@ export function titleWhenCut({ currentTarget }: PointerEvent<HTMLElement>) {
   currentTarget.title = label && label.scrollWidth > label.clientWidth ? (label.textContent ?? "") : ""
 }
 
+/** Where each pane of a split is, in words. Panes often share a folder, and so a name. */
+export function placesOf(root: LayoutNode): Map<string, string> {
+  const side = (start: number, size: number, [first, last]: [string, string]) => {
+    const [atStart, atEnd] = [start < 1e-6, start + size > 1 - 1e-6]
+    if (atStart && atEnd) return ""
+    return atStart ? first : atEnd ? last : "middle"
+  }
+  const words = [...arrange(root).panes].map(([id, { left, top, width, height }]) => {
+    const both = new Set([side(top, height, ["top", "bottom"]), side(left, width, ["left", "right"])])
+    const place = [...both].filter(Boolean).join(" ")
+    return [id, place.charAt(0).toUpperCase() + place.slice(1)] as const
+  })
+  const seen = new Map<string, number>()
+  return new Map(
+    words.map(([id, place]) => {
+      const number = (seen.get(place) ?? 0) + 1
+      seen.set(place, number)
+      return [id, words.filter(([, other]) => other === place).length > 1 ? `${place} ${number}` : place]
+    }),
+  )
+}
+
+/** Follows a tab that is moved to another place. When it only shifts because one before it opened or closed, the list stays still. */
+export function useWhenMoved(place: number, follow: () => void) {
+  const count = useApp((state) => state.tabs.length)
+  const before = useRef(count)
+  useLayoutEffect(() => {
+    const moved = before.current === count
+    before.current = count
+    if (moved) follow()
+  }, [place, count])
+}
+
 /** Everything a tab shows and does, for either layout. */
 export function useTab(tab: Tab) {
   const control = useControl()
@@ -159,16 +242,18 @@ export function useTab(tab: Tab) {
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
     glyph: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
     button: {
-      onPointerEnter: titleWhenCut,
+      // The close button takes the place of the status while the pointer is here.
+      onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+        titleWhenCut(event)
+        const { currentTarget } = event
+        currentTarget.title = [currentTarget.title, statusText(paneIds(tab.root).flatMap((id) => panes[id] ?? []))].filter(Boolean).join("\n")
+      },
       "aria-current": current || undefined,
       onClick: () => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
         control.focusTab(tab.id)
       },
       onDoubleClick: () => control.startRenaming(tab.id),
-      onAuxClick: (event: MouseEvent) => {
-        if (event.button === 1) void control.closeTab(tab.id)
-      },
     },
   }
 }
@@ -203,23 +288,29 @@ export function TabEnd({ tab, title, index, panes }: { tab: string; title: strin
 export function RenameField({ tab, title }: { tab: string; title: string }) {
   const control = useControl()
   const finished = useRef(false)
+  // The title may change while the field is open.
+  const [shown] = useState(title)
   const finish = (name?: string) => {
     if (finished.current) return
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
     control.startRenaming(null)
   }
+  /** A title that was only looked at goes on following the program. */
+  const changed = (name: string) => (name === shown ? undefined : name)
   return (
     <input
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
-      defaultValue={title}
+      dir="auto"
+      defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}
-      onBlur={(event) => finish(event.target.value === title ? undefined : event.target.value)}
+      onBlur={(event) => finish(changed(event.target.value))}
       onKeyDown={(event) => {
-        if (event.key === "Enter") finish(event.currentTarget.value)
+        if (event.nativeEvent.isComposing) return
+        if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}
       className="mx-1 h-mini min-w-0 flex-1 rounded-mini border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"

@@ -79,7 +79,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}) {
         send(text)
         return true
       },
-      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
+      screen: () => `screen of ${id}`, scrollback: () => `old\n% ${sent[id].trim()}\nits output`, find: () => ({ index: 0, count: 1 }), findCount: () => ({ index: 0, count: 1 }), endFind: nothing, scroll: nothing,
       clear: nothing, takesMouse: () => false, takesOver: () => false, apply: nothing, focus: nothing, dispose: nothing,
     }
   }
@@ -222,12 +222,56 @@ test("asking why sends the exit code and leaves reading to a visible step", asyn
   expect(requests).toHaveLength(1)
 })
 
+test("asking why and a new conversation keep what is being written", async () => {
+  const { control, assistant, hooks, pane } = await open([say("Because."), "hang"])
+  const fail = () => {
+    hooks[pane].session({ type: "commandStarted" })
+    hooks[pane].session({ type: "commandFinished", code: 2 })
+  }
+  assistant.setDraft("half a thought")
+  fail()
+  control.askWhy(pane)
+  await settled()
+  expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", running: false })
+  assistant.clear()
+  expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", entries: [] })
+
+  const sending = assistant.send("half a thought")
+  expect(assistant.store.getState().draft).toBe("")
+  assistant.setDraft("another")
+  const other = control.openTab({ focus: false })
+  if (!other.ok) throw new Error()
+  await control.sendText(other.value.pane, "")
+  hooks[other.value.pane].session({ type: "commandFinished", code: 2 })
+  control.askWhy(other.value.pane)
+  await settled()
+  expect(assistant.store.getState()).toMatchObject({ draft: "another", pane })
+  expect(control.store.getState().notice?.text).toBe("A reply is still running.")
+  assistant.stop()
+  await sending
+})
+
 test("refusals of effort, tools and keys are explained", () => {
   const refuse = (status: number, message: string, param: string | null = null) => explained({ status, message, param }, "maple", "max")
   expect(refuse(400, "Unsupported value", "reasoning_effort").text).toContain("effort")
   expect(refuse(400, "This model does not support tools").text).toContain("can’t use tools")
   expect(refuse(401, "bad key").fix).toBe("settings")
   expect(explained({ status: 400, message: "bad reasoning", param: null }, "maple", null).text).toBe("bad reasoning")
+})
+
+test("trying again asks the same once more, in place of the error", async () => {
+  const broken: ChatEvent = { type: "failed", error: { status: null, message: "The connection broke off.", param: null } }
+  const { assistant, requests } = await open([[{ type: "text", text: "Half" }, broken], [broken], say("Whole.")])
+  await assistant.send("hello")
+  const types = () => assistant.store.getState().entries.map(({ type }) => type)
+  expect(types()).toEqual(["user", "reply", "error"])
+  await assistant.retry()
+  expect(types()).toEqual(["user", "error"])
+  await assistant.retry()
+  expect(assistant.store.getState().entries).toMatchObject([{ type: "user", text: "hello" }, { type: "reply", text: "Whole." }])
+  expect(requests[1].messages).toEqual(requests[0].messages)
+  expect(requests[2].messages).toEqual(requests[0].messages)
+  expect((await assistant.retry()).ok).toBe(false)
 })
 
 test("long output keeps both ends", () => {
@@ -422,6 +466,15 @@ test("deleting a profile asks in the app too, even in full control", async () =>
     expect(control.store.getState().settings.profiles).toHaveLength(yes ? 0 : 1)
   }
   expect(toolAnswers(requests[1])[0].error).toBe("Nothing was removed.")
+})
+
+test("requests name profiles and themes, not their ids", async () => {
+  const { control, assistant, steps } = await open([call(["open_tab", { profile: "box-1" }], ["use_theme", { theme: "dusk" }], ["save_profile", { id: "box-1", name: "Crate" }], ["open_tab", { profile: "gone" }])])
+  const box = { id: "box-1", name: "Box", target: { type: "ssh", host: "box.test", user: "", port: null, identityFiles: [], jumps: [] } }
+  await control.changeSettings({ profiles: [box] as unknown as Settings["profiles"] })
+  assistant.setMode("full")
+  await assistant.send("go")
+  expect(steps().map(({ detail }) => detail)).toEqual(["Box", "Dusk", "profile: Box\nname: Crate", "gone"])
 })
 
 test("Docker tools act on the machine of the pane they name, and say which", async () => {

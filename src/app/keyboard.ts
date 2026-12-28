@@ -24,9 +24,18 @@ function selectsAtPrompt(control: Control, target: EventTarget | null, keys: str
   return line === "text" || line === "selected"
 }
 
+/** The search and the list of commands stay open for these. Everything else would happen behind them. */
+const STAYS: ActionId[] = ["openSwitcher", "openCommands", "openSettings", "toggleFullscreen"]
+
 /** Settings cover the terminal, so nothing may happen in it unseen. Tabs come back into view first, and what looks open is what closes. */
 function runInView(control: Control, id: ActionId, giveKey: () => void): boolean {
-  if (control.store.getState().view.type !== "settings") return runAction(control, id, giveKey)
+  const { type } = control.store.getState().view
+  if (type === "terminal") return runAction(control, id, giveKey)
+  if (type !== "settings") {
+    if (STAYS.includes(id)) return runAction(control, id, giveKey)
+    control.showTerminal()
+    return id === "closeTab" || runAction(control, id, giveKey)
+  }
   const { group } = ACTIONS[id] as Action
   if (group === "Tabs") control.showTerminal()
   else if (group !== "App" && !ZOOMS.includes(id)) return false
