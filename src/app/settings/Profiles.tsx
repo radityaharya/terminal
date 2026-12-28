@@ -10,6 +10,7 @@ import { isSame } from "@/control/merge"
 import { profileOf, routeOf } from "@/control/store"
 import type { Jump, Profile, Target } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { filterItems } from "../filter"
 import { freeName } from "@/theme/theme"
 import { useApp, useControl } from "../context"
 import { describeTarget, formatAddress, groupProfiles, isAddress, listed, parseAddress, type TypedJump, withTypedJump } from "../profiles"
@@ -37,11 +38,15 @@ export function Profiles() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
   const { profiles } = settings
+  const [query, setQuery] = useState("")
   const groups = useMemo(() => groupProfiles(profiles), [profiles])
   /** `before` is null for a new one. */
   const [editing, setEditing] = useState<{ profile: Profile; before: Profile | null } | null>(null)
 
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
+
+  const items = profiles.map((profile) => ({ profile, group: profile.group, label: profile.name, detail: addressOf(profile) }))
+  const found = groupProfiles(filterItems(items, query).map(({ profile }) => profile))
 
   const view = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -50,6 +55,7 @@ export function Profiles() {
   const save = async (profile: Profile, before: Profile | null) => {
     const result = await control.saveProfile(profile, before)
     if (!result.ok) return result.error.message
+    if (!editButton(profile.id)) flushSync(() => setQuery(""))
     editButton(profile.id)?.scrollIntoView({ block: "nearest" })
     setEditing(null)
     return null
@@ -69,14 +75,24 @@ export function Profiles() {
   return (
     <div ref={view}>
       <Toolbar>
-        <p className="text-ui text-muted-foreground">
-          {profiles.length === 0 ? "No profiles yet. A profile opens a server or a program in one step." : "Each opens a server or a program in one step."}
-        </p>
+        {profiles.length === 0 ? (
+          <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
+        ) : (
+          <Input
+            aria-label="Find a profile"
+            placeholder="Find a profile"
+            value={query}
+            data-unsaved={query ? "" : undefined}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => event.key === "Escape" && setQuery("")}
+            className="flex-1 basis-60"
+          />
+        )}
         <Button ref={addButton} variant="outline" onClick={add}>
           <Plus /> Add profile
         </Button>
       </Toolbar>
-      {groups.map(([name, members]) => (
+      {found.map(([name, members]) => (
         <section key={name} aria-label={name}>
           <GroupHeading>
             <span title={name} className="block truncate">
@@ -115,6 +131,7 @@ export function Profiles() {
           ))}
         </section>
       ))}
+      {profiles.length > 0 && found.length === 0 && <p className="py-5 text-center text-ui wrap-anywhere text-muted-foreground">No profile matches “{query}”.</p>}
       {editing && (
         <ProfileDialog
           key={editing.profile.id}
