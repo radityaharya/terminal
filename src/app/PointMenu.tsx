@@ -7,6 +7,13 @@ import { useApp } from "./context"
 export type MenuPoint = { x: number; y: number }
 export type MenuItem = "divider" | { label: string; action?: ActionId; disabled?: boolean; run(): void }
 
+/** Opened with a key from its button, a menu starts on its first entry, as one at a trigger does. */
+function startOnFirst(popup: HTMLElement | null) {
+  if (!popup || !document.activeElement?.matches("button:focus-visible")) return
+  // Once the entries are known to the menu.
+  queueMicrotask(() => popup.querySelector<HTMLElement>("[role=menuitem]:not([data-disabled])")?.focus())
+}
+
 /** A menu at a point: the pointer, or with `align` “end” the right edge of a button. */
 export function PointMenu({ point, align = "start", onClose, items }: { point: MenuPoint | null; align?: "start" | "end"; onClose(): void; items: MenuItem[] }) {
   const settings = useApp((state) => state.settings)
@@ -21,7 +28,7 @@ export function PointMenu({ point, align = "start", onClose, items }: { point: M
     <Menu.Root open onOpenChange={(open) => !open && onClose()}>
       <Menu.Portal>
         <Menu.Positioner anchor={anchor} side="bottom" align={align} className="z-50">
-          <Menu.Popup className="min-w-56 animate-enter rounded-xl bg-card p-menu shadow-float outline-none">
+          <Menu.Popup ref={startOnFirst} className="min-w-56 animate-enter rounded-xl bg-card p-menu shadow-float outline-none">
             {items.map((item, index) => {
               if (item === "divider") return <Menu.Separator key={`divider-${index}`} className="mx-2 my-1 h-px bg-border" />
               const keys = item.action && keysOf(item.action, settings)[0]
