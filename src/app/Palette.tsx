@@ -143,9 +143,20 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
-    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[event.key]
-    if (step) move(Math.abs(step) === 1 ? (current + step + shown.length) % Math.max(1, shown.length) : current + step)
-    else if (event.key === "Enter" && !event.nativeEvent.isComposing) shown[current]?.run(event.ctrlKey)
+    // These keys choose among the suggestions of an input method first.
+    if (event.nativeEvent.isComposing) return
+    const { key, ctrlKey, shiftKey } = event
+    // With something typed, Home and End move in the text as in any field.
+    const toEnds = !shiftKey && (ctrlKey || query === "")
+    const row = list.current?.querySelector("[role=option]")?.clientHeight ?? 1
+    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / row) - 1)
+    if (key === "ArrowDown") move((current + 1) % Math.max(1, shown.length))
+    else if (key === "ArrowUp") move(current > 0 ? current - 1 : shown.length - 1)
+    else if (key === "PageDown") move(current + page)
+    else if (key === "PageUp") move(current - page)
+    else if (key === "Home" && toEnds) move(0)
+    else if (key === "End" && toEnds) move(shown.length - 1)
+    else if (key === "Enter") shown[current]?.run(ctrlKey)
     else return
     event.preventDefault()
   }
