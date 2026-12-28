@@ -53,6 +53,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       const keys = shortcutOf(event)
       if (field && keys && ["Ctrl+F", ...keysOf("find", control.store.getState().settings)].includes(keys)) {
         event.preventDefault()
+        field.focus()
         field.select()
       }
       if (event.key !== "Escape" || typing) return
