@@ -422,6 +422,143 @@ pub(super) async fn follow_logs(place: &Place, service: &str, task: Option<&str>
     }
 }
 
+/// A secret or a config by its name and date. Docker sends a config's contents along, which stay here.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct SwarmStored {
+    id: String,
+    name: String,
+    /// As RFC 3339.
+    created: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "bindings.ts")]
+pub struct SwarmVault {
+    secrets: Vec<SwarmStored>,
+    configs: Vec<SwarmStored>,
+}
+
+fn stored(list: &Value) -> Vec<SwarmStored> {
+    let mut found: Vec<SwarmStored> = items(list).map(|item| SwarmStored { id: text(&item["ID"]), name: text(&item["Spec"]["Name"]), created: text(&item["CreatedAt"]) }).collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+#[tauri::command]
+pub async fn docker_vault(shares: State<'_, Shares>, machine: Option<String>) -> Result<SwarmVault, String> {
+    let [secrets, configs] = together(&place(&shares, machine.as_deref()).await?, ["/secrets", "/configs"]).await?;
+    Ok(SwarmVault { secrets: stored(&secrets), configs: stored(&configs) })
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct StackPart {
+    id: String,
+    name: String,
+}
+
+/// What a stack is made of: what bears its label.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct StackParts {
+    services: Vec<StackPart>,
+    secrets: Vec<StackPart>,
+    configs: Vec<StackPart>,
+    networks: Vec<StackPart>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "bindings.ts")]
+pub struct StackLeft {
+    name: String,
+    /// Docker's words for why it is still there.
+    reason: String,
+    /// service, secret, config or network.
+    kind: String,
+}
+
+fn parts_of(stack: &str, services: &Value, secrets: &Value, configs: &Value, networks: &Value) -> StackParts {
+    let within = |list: &Value| {
+        items(list)
+            .filter(|item| item["Spec"]["Labels"][STACK] == stack)
+            .map(|item| StackPart { id: text(&item["ID"]), name: text(&item["Spec"]["Name"]) })
+            .collect()
+    };
+    StackParts {
+        services: within(services),
+        secrets: within(secrets),
+        configs: within(configs),
+        networks: items(networks)
+            .filter(|item| item["Scope"] == "swarm" && item["Labels"][STACK] == stack)
+            .map(|item| StackPart { id: text(&item["Id"]), name: text(&item["Name"]) })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub async fn docker_stack(shares: State<'_, Shares>, machine: Option<String>, stack: String) -> Result<StackParts, String> {
+    let place = place(&shares, machine.as_deref()).await?;
+    let [services, secrets, configs, networks] = together(&place, ["/services", "/secrets", "/configs", "/networks"]).await?;
+    Ok(parts_of(&stack, &services, &secrets, &configs, &networks))
+}
+
+/// How long a network may stay in use by tasks that are still stopping.
+const LETTING_GO: Duration = Duration::from_secs(20);
+
+fn users_of(services: &Value, network: &str) -> Vec<String> {
+    items(services)
+        .filter(|service| items(&service["Spec"]["TaskTemplate"]["Networks"]).any(|joined| joined["Target"] == network))
+        .map(|service| text(&service["Spec"]["Name"]))
+        .collect()
+}
+
+/// Who uses a secret or a config, as Docker names them when it refuses.
+fn used_by(error: &str) -> Option<String> {
+    let (_, users) = error.split_once("is in use by the following service")?;
+    Some(format!("used by {}", users.trim_start_matches('s').trim_start_matches(':').trim().trim_end_matches('.')))
+}
+
+/// Removes what was asked about and nothing else, by ID. Returns what is still there.
+#[tauri::command]
+pub async fn docker_remove_stack(shares: State<'_, Shares>, machine: Option<String>, parts: StackParts) -> Result<Vec<StackLeft>, String> {
+    let place = place(&shares, machine.as_deref()).await?;
+    let StackParts { services, secrets, configs, networks } = parts;
+    let until = Instant::now() + LETTING_GO;
+    let mut left = Vec::new();
+    for (kind, theirs) in [("service", services), ("secret", secrets), ("config", configs), ("network", networks)] {
+        for part in theirs {
+            let path = format!("/{kind}s/{}", checked(&part.id)?);
+            loop {
+                let Err(error) = send_with(&place, Method::DELETE, &path, None, Some(ACT_TIMEOUT)).await else { break };
+                if error.ends_with("not found") {
+                    break;
+                }
+                let mut reason = used_by(&error).unwrap_or_else(|| plain(error.clone()));
+                if kind == "network" && error.contains("in use") {
+                    // A service that stays won't let go of it, and tasks that stop will.
+                    let users = list(&place, "/services").await.map(|services| users_of(&services, &part.id)).unwrap_or_default();
+                    if !users.is_empty() {
+                        reason = format!("used by {}", users.join(", "));
+                    } else if Instant::now() < until {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        continue;
+                    }
+                }
+                // Docker refusing one thing is told at the end. Not reaching Docker ends it here.
+                if list(&place, "/info").await.is_err() {
+                    return Err("The connection broke off. Part of the stack may have been removed. Look, then try again.".into());
+                }
+                left.push(StackLeft { name: part.name, reason, kind: kind.into() });
+                break;
+            }
+        }
+    }
+    Ok(left)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -494,6 +631,28 @@ mod tests {
         assert_eq!(changed(spec.clone(), ServiceChange::Update), Ok(forced));
         assert_eq!(changed(spec.clone(), ServiceChange::Rollback), Ok(spec));
         assert!(changed(json!({ "Mode": { "Global": {} } }), ServiceChange::Scale { replicas: 1 }).is_err());
+    }
+
+    #[test]
+    fn contents_stay_here() {
+        let configs = json!([{ "ID": "c1", "CreatedAt": "2026-01-02T12:00:00Z", "Spec": { "Name": "forest_settings", "Data": "aHVudGVyMg==", "Labels": { "com.docker.stack.namespace": "forest" } } }]);
+        let services = json!([{ "ID": "s1", "Spec": { "Name": "forest_web", "Labels": { "com.docker.stack.namespace": "forest" }, "TaskTemplate": { "ContainerSpec": { "Env": ["PASSWORD=aHVudGVyMg=="] } } } }, { "ID": "s2", "Spec": { "Name": "other" } }]);
+        let networks = json!([{ "Id": "n1", "Name": "forest_default", "Scope": "swarm", "Labels": { "com.docker.stack.namespace": "forest" } }, { "Id": "n2", "Name": "ingress", "Scope": "swarm" }]);
+        let found = parts_of("forest", &services, &json!([]), &configs, &networks);
+        let all = format!("{}{}", serde_json::to_string(&found).unwrap(), serde_json::to_string(&stored(&configs)).unwrap());
+        assert!(!all.contains("aHVudGVyMg"));
+        assert_eq!((found.services.len(), found.secrets.len(), found.configs.len(), found.networks.len()), (1, 0, 1, 1));
+        assert_eq!(stored(&configs)[0].name, "forest_settings");
+    }
+
+    #[test]
+    fn says_who_still_uses_it() {
+        let services = json!([{ "Spec": { "Name": "neighbour", "TaskTemplate": { "Networks": [{ "Target": "n1" }] } } }]);
+        assert_eq!(users_of(&services, "n1"), ["neighbour"]);
+        assert!(users_of(&services, "n2").is_empty());
+        assert_eq!(used_by("rpc error: code = InvalidArgument desc = secret 'key' is in use by the following service: neighbour").as_deref(), Some("used by neighbour"));
+        assert_eq!(used_by("config 'c' is in use by the following services: a, b").as_deref(), Some("used by a, b"));
+        assert_eq!(used_by("no"), None);
     }
 
     #[test]

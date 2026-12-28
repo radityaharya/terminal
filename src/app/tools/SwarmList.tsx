@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { type KeyboardEvent, type MouseEvent, type RefObject, useEffect, useRef } from "react"
-import type { DockerSwarm } from "@/ipc/bindings"
+import type { DockerSwarm, SwarmVault } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { END } from "./DockerLogs"
@@ -69,6 +69,23 @@ export function useSwarm({ machine, server }: Site, on: boolean, listed: boolean
   })
   useLooks(refetch, on, listed && (error || data?.type === "manager" || data?.type === "broken") ? ALL : null, changed)
   return { swarm: data, problem: error?.message ?? null, looked: dataUpdatedAt, refetch }
+}
+
+/** The secrets and configs, read only while their list is in view. */
+export function useVault({ machine, server }: Site, on: boolean, changed: number) {
+  const control = useControl()
+  const { data, error, refetch } = useQuery({
+    queryKey: ["vault", server],
+    enabled: false,
+    networkMode: "always",
+    queryFn: async (): Promise<SwarmVault> => {
+      const vault = await control.dockerVault(machine)
+      if (!vault.ok) throw new Error(vault.error.message)
+      return vault.value
+    },
+  })
+  useLooks(refetch, on, null, changed)
+  return { vault: data, problem: on ? (error?.message ?? null) : null, refetch }
 }
 
 /** The tasks of the opened service, looked at more often. */
@@ -161,7 +178,7 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
           const { opens } = row
           const content = (
             <>
-              <span className={cn("size-2 shrink-0 rounded-full", row.tone === "warn" ? "bg-peach" : row.tone === "good" ? "bg-success" : "border-[1.5px] border-input")} />
+              {row.tone && <span className={cn("size-2 shrink-0 rounded-full", row.tone === "warn" ? "bg-peach" : row.tone === "good" ? "bg-success" : "border-[1.5px] border-input")} />}
               <span className="flex min-w-0 flex-1 flex-col text-left">
                 <span title={row.name} className="truncate text-ui text-foreground">
                   <bdi>{row.name}</bdi>
@@ -186,16 +203,18 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
           const className = "flex min-h-13 w-full items-center gap-3 border-b py-2 pr-4 pl-4"
           return (
             <div key={key} ref={virtual.measureElement} data-index={index} style={{ transform: `translateY(${start}px)` }} onContextMenu={(event) => onMenu(event, row.name, row.key)} className="absolute inset-x-0 top-0">
-              {opens ? (
+              {/* One that only has a menu is a button too, so that the keyboard reaches it. */}
+              {opens || !row.tone ? (
                 <button
                   type="button"
                   data-row={row.key}
                   aria-current={row.key === current || undefined}
                   onClick={() => {
+                    if (!opens) return
                     from.current = { key: row.key, offset: list.current?.scrollTop ?? 0 }
                     onOpen(opens)
                   }}
-                  className={cn(className, "hover:bg-hover focus-visible:ring-inset aria-current:bg-muted")}
+                  className={cn(className, "focus-visible:ring-inset aria-current:bg-muted", opens && "hover:bg-hover")}
                 >
                   {content}
                 </button>

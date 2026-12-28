@@ -351,7 +351,7 @@ fn read_state(containers: &Value, images: &Value, volumes: &Value, networks: &Va
                 id: text(&item["Id"]),
                 name: text(&item["Name"]),
                 driver: text(&item["Driver"]),
-                built_in: matches!(item["Name"].as_str(), Some("bridge" | "host" | "none")),
+                built_in: matches!(item["Name"].as_str(), Some("bridge" | "host" | "none")) || item["Ingress"] == true,
                 project: label(item, PROJECT),
                 used_by: users(&|container| {
                     let joined = container["NetworkSettings"]["Networks"].as_object();
@@ -372,7 +372,26 @@ fn read_state(containers: &Value, images: &Value, volumes: &Value, networks: &Va
 pub async fn docker_state(shares: State<'_, Shares>, machine: Option<String>) -> Result<DockerState, String> {
     let place = &place(&shares, machine.as_deref()).await?;
     let [containers, images, volumes, networks] = together(place, ["/containers/json?all=1", "/images/json", "/volumes", "/networks"]).await?;
-    Ok(read_state(&containers, &images, &volumes, &networks))
+    let mut state = read_state(&containers, &images, &volumes, &networks);
+    // Only a manager tells which services use a network of the swarm, whose containers may all be elsewhere.
+    if items(&networks).any(|network| network["Scope"] == "swarm")
+        && let Ok(services) = list(place, "/services").await
+    {
+        note_services(&mut state, &services);
+    }
+    Ok(state)
+}
+
+fn note_services(state: &mut DockerState, services: &Value) {
+    for network in &mut state.networks {
+        let theirs: Vec<String> = items(services)
+            .filter(|service| items(&service["Spec"]["TaskTemplate"]["Networks"]).any(|joined| joined["Target"] == network.id.as_str()))
+            .map(|service| text(&service["Spec"]["Name"]))
+            .collect();
+        if !theirs.is_empty() {
+            network.used_by = theirs;
+        }
+    }
 }
 
 /// Without the files it only keeps in memory while there is room, as `docker stats` counts.
@@ -852,6 +871,9 @@ mod tests {
         assert_eq!(state.volumes[0].used_by, ["maple"]);
         assert_eq!((state.networks[0].name.as_str(), &state.networks[0].used_by), ("forest", &vec!["maple".to_owned()]));
         assert!(state.networks[1].built_in);
+        let mut state = state;
+        note_services(&mut state, &json!([{ "Spec": { "Name": "web", "TaskTemplate": { "Networks": [{ "Target": "n1" }] } } }]));
+        assert_eq!(state.networks[0].used_by, ["web"]);
     }
 
     #[test]

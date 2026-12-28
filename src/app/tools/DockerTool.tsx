@@ -14,9 +14,9 @@ import { DockerLogs, END } from "./DockerLogs"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
 import { later, MOST, waitAfter } from "./retry"
 import { useRoom } from "./room"
-import { type Leads, type Opened, type SwarmKind, overviewRows, stackServices, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
-import { type Spot, SwarmList, useSwarm, useTasks } from "./SwarmList"
-import { NodeButtons, nodeItems, ServiceButtons, serviceItems, ServiceViews, useChange, useNodeChange } from "./SwarmService"
+import { type Leads, type Opened, type SwarmKind, overviewRows, stackServices, storedRows, swarmRows, tailFor, taskRows, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Spot, SwarmList, useSwarm, useTasks, useVault } from "./SwarmList"
+import { NodeButtons, nodeItems, ServiceButtons, serviceItems, ServiceViews, useChange, useNodeChange, StackButtons, stackItems, useStackRemoval } from "./SwarmService"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
   { kind: "container", name: "Containers", none: "No containers yet", hint: "Containers you start show up here by themselves." },
@@ -29,7 +29,11 @@ const SWARM: { kind: SwarmKind; name: string; none: string; hint: string }[] = [
   { kind: "services", name: "Services", none: "No services yet", hint: "Services you create show up here by themselves." },
   { kind: "stacks", name: "Stacks", none: "No stacks yet", hint: "Stacks you deploy show up here by themselves." },
   { kind: "nodes", name: "Nodes", none: "No nodes", hint: "The machines of the swarm show up here." },
+  { kind: "secrets", name: "Secrets", none: "No secrets yet", hint: "Secrets of the swarm show up here by themselves." },
+  { kind: "configs", name: "Configs", none: "No configs yet", hint: "Configs of the swarm show up here by themselves." },
 ]
+/** The lists that a narrow tool keeps under “More”. */
+const FURTHER = [...KINDS.slice(1), ...SWARM.slice(3)]
 const isSwarm = (kind: Kind | null): kind is SwarmKind => SWARM.some((item) => item.kind === kind)
 /** The list last used on each server, until the app closes. */
 const used = new Map<string, Kind>()
@@ -241,6 +245,12 @@ function Docker(site: Site) {
   const clock = reachable && !swarmProblem && !tasksProblem ? now : null
   const trouble = manager && troubleOf(manager, now)
   const swarmTrouble = swarmProblem ?? tasksProblem ?? (swarm?.type === "broken" ? swarm.error : null)
+  const stored = kind === "secrets" || kind === "configs"
+  const { vault, problem: vaultProblem, refetch: lookAtVault } = useVault(site, reachable && manager !== null && stored, looked)
+  const removeStack = useStackRemoval(machine, lookAtSwarm)
+  const onStack = async (stack: string) => {
+    if (await removeStack(stack)) left(stack)
+  }
   const changeService = useChange(machine, lookAtSwarm)
   const changeNode = useNodeChange(machine, lookAtSwarm)
   /** Something was removed, and with it what may have had the keyboard. */
@@ -271,6 +281,7 @@ function Docker(site: Site) {
     event.preventDefault()
     const service = manager?.services.find((service) => service.id === id)
     const node = manager?.nodes.find((node) => node.id === id)
+    const stack = manager?.services.some((service) => service.stack === id) ? id : undefined
     const copy: MenuItem = { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) }
     const list = event.currentTarget.closest("[data-rows]")
     const rootward = listColumn.current?.contains(event.currentTarget)
@@ -286,7 +297,9 @@ function Docker(site: Site) {
         ? [{ label: "Scale", disabled: service.mode !== "replicated", run: scale }, ...serviceItems(service, (what) => void change(service, what), off), "divider", copy]
         : node && !off
           ? [...nodeItems(node, (what) => void onNode(node, what), off), "divider", copy]
-          : [copy]
+          : stack && !off
+            ? [...stackItems(() => void onStack(stack), off), "divider", copy]
+            : [copy]
     setMenu({ x: event.clientX, y: event.clientY, align: "start", views: true, items })
   }
   const onMoreService = ({ currentTarget }: MouseEvent, items: MenuItem[]) => {
@@ -295,7 +308,7 @@ function Docker(site: Site) {
   }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { left, bottom } = currentTarget.getBoundingClientRect()
-    setMenu({ x: left, y: bottom + 4, align: "start", views: true, items: KINDS.slice(1).map((item) => ({ label: item.name, run: () => choose(item.kind) })) })
+    setMenu({ x: left, y: bottom + 4, align: "start", views: true, items: (manager ? FURTHER : KINDS.slice(1)).map((item) => ({ label: item.name, run: () => choose(item.kind) })) })
   }
   const tab = (value: Kind, name: string) => (
     <Button key={value} variant="ghost" size="row" aria-pressed={value === kind} onClick={() => choose(value)} className={manager ? "px-1.5" : "px-2"}>
@@ -332,7 +345,8 @@ function Docker(site: Site) {
   })
   const rootList = (swarm: NonNullable<typeof manager>) => {
     const { name, none, hint } = SWARM.find((item) => item.kind === kind) ?? SWARM[0]
-    const rows = swarmRows(swarm, kind as SwarmKind, query, now, troubled && kind === "services")
+    if (stored && !vault) return vaultProblem ? <div className="flex-1" /> : <Loading on={machine.name} />
+    const rows = stored ? storedRows(vault![kind], query) : swarmRows(swarm, kind as SwarmKind, query, now, troubled && kind === "services")
     if (rows.length === 0) return query.trim() ? <EmptyState title={`Nothing matches “${query.trim()}”.`} /> : <EmptyState title={troubled ? "Nothing is wrong now" : none} detail={troubled ? undefined : hint} />
     const step = split ? (next: Leads) => next.type !== "task" && show(next, [], true) : undefined
     return <SwarmList key={kind} label={name} rows={rows} {...listProps(0)} focus={false} columns={width === "medium"} current={split ? path[0]?.id : null} onStep={step} />
@@ -399,6 +413,7 @@ function Docker(site: Site) {
             <bdi>{name}</bdi>
           </span>
           {found && <ServiceButtons key={found.id} machine={machine} service={found} off={off} change={change} focus={scaling === found.id} onMore={onMoreService} />}
+          {top.type === "stack" && <StackButtons machine={machine} stack={top.id} off={off} remove={() => void onStack(top.id)} onMore={onMoreService} />}
           {node && <NodeButtons machine={machine} node={node} off={off} change={(what) => void onNode(node, what)} onMore={onMoreService} />}
         </div>
         {about.length > 0 && <p className="shrink-0 border-b px-4 py-2 text-caption wrap-anywhere text-muted-foreground select-text">{about.filter(Boolean).join(" · ")}</p>}
@@ -452,13 +467,13 @@ function Docker(site: Site) {
                   <nav aria-label="Docker lists" className={cn("flex shrink-0 flex-wrap pt-2", manager ? "gap-0.5 px-1" : "gap-1 px-2", deciding && chosen === null && "invisible")}>
                     {manager ? (
                       <>
-                        {SWARM.map((item) => tab(item.kind, item.name))}
+                        {(width === "compact" ? SWARM.slice(0, 3) : SWARM).map((item) => tab(item.kind, item.name))}
                         {tab("container", "Containers")}
                         {width !== "compact" ? (
                           KINDS.slice(1).map((item) => tab(item.kind, item.name))
                         ) : (
                           // Its name stays, so that the row never grows. The field below names the list.
-                          <Button variant="ghost" size="row" aria-haspopup="menu" title={KINDS.slice(1).find((item) => item.kind === kind)?.name} aria-pressed={KINDS.slice(1).some((item) => item.kind === kind)} onClick={onMore} className="gap-1 px-1.5">
+                          <Button variant="ghost" size="row" aria-haspopup="menu" title={FURTHER.find((item) => item.kind === kind)?.name} aria-pressed={FURTHER.some((item) => item.kind === kind)} onClick={onMore} className="gap-1 px-1.5">
                             More
                             <ChevronDown />
                           </Button>
@@ -524,7 +539,7 @@ function Docker(site: Site) {
             ))}
             {lost && state && <Lost text={lost} below />}
             {!lost && problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
-            {reachable && state && swarmTrouble && <Trouble text={swarmTrouble} trying={false} onRetry={() => void lookAtSwarm()} />}
+            {reachable && state && (swarmTrouble ?? vaultProblem) && <Trouble text={(swarmTrouble ?? vaultProblem)!} trying={false} onRetry={() => void (swarmTrouble ? lookAtSwarm() : lookAtVault())} />}
           </div>
           <PointMenu point={stale && !menu?.views ? null : menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
         </Hold>

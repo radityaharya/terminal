@@ -375,6 +375,23 @@ export type SetupStep = "make" | "join" | "on";
 
 export type Space = { used: number, total: number, };
 
+export type StackLeft = { name: string, 
+/**
+ * Docker's words for why it is still there.
+ */
+reason: string, 
+/**
+ * service, secret, config or network.
+ */
+kind: string, };
+
+export type StackPart = { id: string, name: string, };
+
+/**
+ * What a stack is made of: what bears its label.
+ */
+export type StackParts = { services: Array<StackPart>, secrets: Array<StackPart>, configs: Array<StackPart>, networks: Array<StackPart>, };
+
 /**
  * What a pane was when someone looked at it. Input meant for that moment is only
  * written while this still holds.
@@ -465,6 +482,15 @@ parallel: number,
  */
 previous: Previous | null, };
 
+/**
+ * A secret or a config by its name and date. Docker sends a config's contents along, which stay here.
+ */
+export type SwarmStored = { id: string, name: string, 
+/**
+ * As RFC 3339.
+ */
+created: string, };
+
 export type SwarmTask = { id: string, service: string, 
 /**
  * Which replica it is. A service on every node has none.
@@ -482,6 +508,8 @@ at: string,
  * Why it failed or waits, in Docker's words.
  */
 reason: string | null, };
+
+export type SwarmVault = { secrets: Array<SwarmStored>, configs: Array<SwarmStored>, };
 
 /**
  * What the first sync would do, in numbers.
