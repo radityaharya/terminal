@@ -8,6 +8,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { FindBar } from "./FindBar"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { SudoBar } from "./SudoBar"
+import { keepFocus } from "./tabs"
 
 const percent = (value: number) => `${value * 100}%`
 const place = ({ left, top, width, height }: Rect) => ({
@@ -38,17 +39,21 @@ export function Panes({ tab }: { tab: Tab }) {
 
 function DividerHandle({ tab, divider, area }: { tab: string; divider: Divider; area: React.RefObject<HTMLDivElement | null> }) {
   const control = useControl()
+  /** How far from the line it was taken, so that it doesn't jump to the pointer. */
+  const grip = useRef(0)
   const { split, area: rect } = divider
   const row = split.direction === "row"
   const style = row
     ? { left: percent(rect.left + rect.width * split.ratio), top: percent(rect.top), height: percent(rect.height) }
     : { top: percent(rect.top + rect.height * split.ratio), left: percent(rect.left), width: percent(rect.width) }
 
-  const onPointerMove = (event: PointerEvent) => {
-    if (!event.currentTarget.hasPointerCapture(event.pointerId) || !area.current) return
-    const bounds = area.current.getBoundingClientRect()
+  const ratioAt = (event: PointerEvent) => {
+    const bounds = (area.current as HTMLDivElement).getBoundingClientRect()
     const at = row ? (event.clientX - bounds.left) / bounds.width : (event.clientY - bounds.top) / bounds.height
-    control.setSplitRatio(tab, split.id, row ? (at - rect.left) / rect.width : (at - rect.top) / rect.height)
+    return row ? (at - rect.left) / rect.width : (at - rect.top) / rect.height
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) control.setSplitRatio(tab, split.id, ratioAt(event) - grip.current)
   }
 
   return (
@@ -57,7 +62,12 @@ function DividerHandle({ tab, divider, area }: { tab: string; divider: Divider; 
       aria-orientation={row ? "vertical" : "horizontal"}
       aria-label="Resize panes"
       style={style}
-      onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+      onMouseDown={keepFocus}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        grip.current = ratioAt(event) - split.ratio
+      }}
       onPointerMove={onPointerMove}
       onDoubleClick={() => control.setSplitRatio(tab, split.id, 0.5)}
       className={cn(
@@ -99,6 +109,12 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
     <section aria-label="Terminal" style={place(rect)} className="absolute flex flex-col">
       <div
         onContextMenuCapture={onContextMenu}
+        onMouseDown={(event) => {
+          // The space around the text belongs to the terminal as well.
+          if ((event.target as HTMLElement).closest(".terminal-host")) return
+          event.preventDefault()
+          control.focusPane(id)
+        }}
         className={cn("min-h-0 flex-1 px-4 py-3 transition-opacity", dimmed && "opacity-70")}
       >
         <div ref={host} className="size-full" />
@@ -160,10 +176,15 @@ function PaneFooter({ pane }: { pane: Pane }) {
     )
   if (pane.state !== "ended") return null
   return (
-    <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui">
+    <div
+      role="status"
+      // Its text can be selected. A plain click leaves Enter with the terminal, which starts it again.
+      onClick={() => getSelection()?.isCollapsed && control.focusPane(pane.id)}
+      className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-card py-2 pr-2 pl-4 text-ui"
+    >
       <span className="size-2 shrink-0 rounded-full bg-peach" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text">{endedText(pane, remote, name, route)}</span>
-      <Button variant="ghost" size="row" title={closeKeys} onClick={() => void control.closePane(pane.id, { force: true })}>
+      <Button variant="ghost" size="row" title={closeKeys} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))}>
         Close
       </Button>
       <Button size="row" onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>

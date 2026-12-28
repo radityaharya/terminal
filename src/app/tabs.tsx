@@ -3,9 +3,9 @@ import { type MouseEvent, type PointerEvent, type ReactNode, useRef, useState } 
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
-import { paneIds } from "@/control/layout"
+import { arrange, type LayoutNode, paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
-import type { ProfileIcon } from "@/ipc/bindings"
+import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
@@ -32,6 +32,15 @@ const Dot = ({ label, className }: { label: string; className: string }) => (
   <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", className)} />
 )
 
+/** What `Status` shows, in words. */
+function statusText(panes: Pane[]): string {
+  if (panes.some((pane) => pane.state === "ended")) return "Ended"
+  if (panes.some((pane) => pane.state === "connecting")) return "Connecting"
+  if (panes.some((pane) => pane.attention)) return "New activity"
+  const failed = panes.find((pane) => isFailure(pane.lastCode))
+  return failed ? `The last command failed with code ${failed.lastCode}` : ""
+}
+
 /** The one thing worth knowing about these panes, or nothing. */
 export function Status({ panes }: { panes: Pane[] }) {
   if (panes.some((pane) => pane.state === "ended"))
@@ -45,7 +54,7 @@ export function Status({ panes }: { panes: Pane[] }) {
   const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
-    <span title={`The last command failed with code ${failed.lastCode}`} className="font-mono text-key text-destructive-text">
+    <span title={statusText(panes)} className="font-mono text-key text-destructive-text">
       {failed.lastCode}
     </span>
   )
@@ -56,11 +65,18 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const drag = useRef<{ tab: string; from: number; moving: boolean } | null>(null)
-  const [menu, setMenu] = useState<(MenuPoint & { tab: string }) | null>(null)
-  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab))
+  const [menu, setMenu] = useState<(MenuPoint & { tab: string; pane?: string }) | null>(null)
+  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab && (!menu.pane || paneIds(tab.root).includes(menu.pane))))
 
   const tabAt = (event: PointerEvent | MouseEvent) =>
     (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab
+  /** The sidebar lists the panes of a tab below it. */
+  const paneAt = (event: MouseEvent) => (event.target as HTMLElement).closest<HTMLElement>("[data-pane]")?.dataset.pane
+  const split = (direction: Direction) => {
+    if (!target) return
+    if (control.store.getState().view.type === "settings") control.showTerminal()
+    control.splitPane(menu?.pane ?? target.activePane, direction)
+  }
   const at = (event: PointerEvent) => (axis === "x" ? event.clientX : event.clientY)
   const stop = () => {
     drag.current = null
@@ -95,11 +111,17 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         onPointerMove={onPointerMove}
         onPointerUp={stop}
         onPointerCancel={stop}
+        onAuxClick={(event) => {
+          const [tab, pane] = [tabAt(event), paneAt(event)]
+          const between = axis === "y" && (event.target as HTMLElement).dataset.tab
+          if (event.button !== 1 || !tab || between || (event.target as HTMLElement).closest("input")) return
+          void (pane ? control.closePane(pane) : control.closeTab(tab))
+        }}
         onContextMenu={(event) => {
           const tab = tabAt(event)
           if (!tab) return
           event.preventDefault()
-          setMenu({ x: event.clientX, y: event.clientY, tab })
+          setMenu({ x: event.clientX, y: event.clientY, tab, pane: paneAt(event) })
         }}
       >
         {children}
@@ -110,11 +132,13 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         items={
           target
             ? [
-                { label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) },
-                { label: "Split right", action: "splitRight", run: () => control.splitPane(target.activePane, "row") },
-                { label: "Split down", action: "splitDown", run: () => control.splitPane(target.activePane, "column") },
+                ...(menu?.pane ? [] : [{ label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) } as const]),
+                { label: "Split right", action: "splitRight", run: () => split("row") },
+                { label: "Split down", action: "splitDown", run: () => split("column") },
                 "divider",
-                { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
+                menu?.pane
+                  ? { label: "Close pane", action: "closePane", run: () => void control.closePane(menu.pane as string) }
+                  : { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
               ]
             : []
         }
@@ -143,6 +167,28 @@ export function titleWhenCut({ currentTarget }: PointerEvent<HTMLElement>) {
   currentTarget.title = label && label.scrollWidth > label.clientWidth ? (label.textContent ?? "") : ""
 }
 
+/** Where each pane of a split is, in words. Panes often share a folder, and so a name. */
+export function placesOf(root: LayoutNode): Map<string, string> {
+  const side = (start: number, size: number, [first, last]: [string, string]) => {
+    const [atStart, atEnd] = [start < 1e-6, start + size > 1 - 1e-6]
+    if (atStart && atEnd) return ""
+    return atStart ? first : atEnd ? last : "middle"
+  }
+  const words = [...arrange(root).panes].map(([id, { left, top, width, height }]) => {
+    const both = new Set([side(top, height, ["top", "bottom"]), side(left, width, ["left", "right"])])
+    const place = [...both].filter(Boolean).join(" ")
+    return [id, place.charAt(0).toUpperCase() + place.slice(1)] as const
+  })
+  const seen = new Map<string, number>()
+  return new Map(
+    words.map(([id, place]) => {
+      const number = (seen.get(place) ?? 0) + 1
+      seen.set(place, number)
+      return [id, words.filter(([, other]) => other === place).length > 1 ? `${place} ${number}` : place]
+    }),
+  )
+}
+
 /** Everything a tab shows and does, for either layout. */
 export function useTab(tab: Tab) {
   const control = useControl()
@@ -159,16 +205,18 @@ export function useTab(tab: Tab) {
     panes: paneIds(tab.root).flatMap((id) => panes[id] ?? []),
     glyph: <ProfileGlyph icon={profile?.icon ?? "terminal"} color={profile?.color} />,
     button: {
-      onPointerEnter: titleWhenCut,
+      // The close button takes the place of the status while the pointer is here.
+      onPointerEnter: (event: PointerEvent<HTMLElement>) => {
+        titleWhenCut(event)
+        const { currentTarget } = event
+        currentTarget.title = [currentTarget.title, statusText(paneIds(tab.root).flatMap((id) => panes[id] ?? []))].filter(Boolean).join("\n")
+      },
       "aria-current": current || undefined,
       onClick: () => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
         control.focusTab(tab.id)
       },
       onDoubleClick: () => control.startRenaming(tab.id),
-      onAuxClick: (event: MouseEvent) => {
-        if (event.button === 1) void control.closeTab(tab.id)
-      },
     },
   }
 }
@@ -203,23 +251,28 @@ export function TabEnd({ tab, title, index, panes }: { tab: string; title: strin
 export function RenameField({ tab, title }: { tab: string; title: string }) {
   const control = useControl()
   const finished = useRef(false)
+  // The title may change while the field is open.
+  const [shown] = useState(title)
   const finish = (name?: string) => {
     if (finished.current) return
     finished.current = true
     if (name !== undefined) control.renameTab(tab, name)
     control.startRenaming(null)
   }
+  /** A title that was only looked at goes on following the program. */
+  const changed = (name: string) => (name === shown ? undefined : name)
   return (
     <input
       // The user asked to rename, so typing should go here at once.
       autoFocus
       aria-label="Tab name"
-      defaultValue={title}
+      defaultValue={shown}
       spellCheck={false}
       onFocus={(event) => event.target.select()}
-      onBlur={(event) => finish(event.target.value === title ? undefined : event.target.value)}
+      onBlur={(event) => finish(changed(event.target.value))}
       onKeyDown={(event) => {
-        if (event.key === "Enter") finish(event.currentTarget.value)
+        if (event.nativeEvent.isComposing) return
+        if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}
       className="mx-1 h-mini min-w-0 flex-1 rounded-mini border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"

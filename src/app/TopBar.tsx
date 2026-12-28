@@ -101,6 +101,7 @@ function TabStrip() {
   const control = useControl()
   const tabs = useApp((state) => state.tabs)
   const activeTab = useApp((state) => state.activeTab)
+  const place = tabs.findIndex((tab) => tab.id === activeTab)
   const strip = useRef<HTMLDivElement>(null)
   const wheeled = useRef(0)
   const [overflow, setOverflow] = useState<Overflow | null>(null)
@@ -130,7 +131,7 @@ function TabStrip() {
     if (!strip.current || width === undefined) return
     strip.current.scrollLeft = Math.round(strip.current.scrollLeft / (width + TAB_GAP)) * (width + TAB_GAP)
     strip.current.querySelector(`[data-tab="${activeTab}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [width, activeTab])
+  }, [width, activeTab, place])
 
   const move = (by: number, smooth: boolean) => {
     if (!strip.current || width === undefined) return
