@@ -1,10 +1,11 @@
 import { Activity, Container, Maximize2, Minimize2, Sparkles, X } from "lucide-react"
 import type { ComponentType, MouseEvent, ReactNode } from "react"
+import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
 import { paneToAskAbout, type ToolId } from "@/control/store"
 import { TERMINAL, WIDTHS } from "@/control/widths"
-import { useApp, useControl, useKeys } from "../context"
+import { useApp, useAssistant, useControl, useKeys } from "../context"
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
 import { Resizer, roomFor, useWidth } from "../Resizer"
@@ -67,17 +68,22 @@ function RailButton({ id }: { id: ToolId }) {
   const { name, action, icon } = TOOLS[id]
   const open = useApp((state) => state.tool === id)
   const keys = useKeys(action)
+  const asks = useStore(useAssistant().store, (state) => state.entries.some((entry) => entry.type === "step" && entry.state === "waiting"))
+  // With the sidebar away, a request would wait with nothing to show for it.
+  const waiting = id === "ai" && !open && asks
+  const label = waiting ? `${name}, waiting for you` : name
   return (
     <Button
       variant="ghost"
       size="icon"
-      aria-label={name}
+      aria-label={label}
       aria-pressed={open}
-      title={keys ? `${name} (${keys})` : name}
+      title={keys ? `${label} (${keys})` : label}
       onClick={() => control.toggleTool(id)}
       className="relative"
     >
       {icon}
+      {waiting && <span className="absolute top-1 right-1 size-2 rounded-full bg-peach" />}
       <KeyHint action={action} />
     </Button>
   )
