@@ -10,8 +10,10 @@ import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { EmptyState } from "../EmptyState"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
-import { type DockerRow, isUp, type Listed, rowsOf } from "./docker"
+import { type DockerRow, isUp, type Listed, nowOf, rowsOf } from "./docker"
 import { DockerLogs, END } from "./DockerLogs"
+import { Trouble } from "./OnMachine"
+import { later, MOST, waitAfter } from "./retry"
 import { ToolHeader } from "./ToolRail"
 
 const KINDS: { kind: Listed; name: string; none: string; hint: string }[] = [
@@ -25,47 +27,84 @@ const HEADING = 36
 const ROW = 53
 /** A project starting up reports dozens of changes at once. */
 const SETTLE = 200
+/** How long a whole project can still be spared after a slip, in time to read what is about to happen. */
+const GRACE = 5000
 
-/** The lists, looked at again whenever Docker says something changed. Nothing runs once the tool closes. */
+/** The lists, looked at again whenever Docker says something changed. While it can't be reached they stay, and it is tried again. Nothing runs once the tool closes. */
 function useDocker(machine: Machine) {
   const control = useControl()
   const [attempt, setAttempt] = useState(0)
-  const [lost, setLost] = useState<string | null>(null)
-  const { data, dataUpdatedAt, error, refetch } = useQuery({
+  const [problem, setProblem] = useState<string | null>(null)
+  const [trying, setTrying] = useState(false)
+  const failures = useRef(0)
+  const { data, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["docker", machine.id],
     enabled: false,
+    // This computer's Docker is there without a network too.
+    networkMode: "always",
     queryFn: async () => {
       const state = await control.dockerState(machine)
       if (!state.ok) throw new Error(state.error.message)
       return state.value
     },
   })
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt connects again.
   useEffect(() => {
-    setLost(null)
+    const opened = Date.now()
+    let over = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let callOff = () => {}
     let first = true
+    setTrying(failures.current > 0)
+    const end = () => {
+      over = true
+      clearTimeout(timer)
+      stop()
+    }
+    const fail = (message: string) => {
+      if (over) return
+      end()
+      // A connection that opens and breaks off right away counts as failing too.
+      if (Date.now() - opened > MOST) failures.current = 0
+      setTrying(false)
+      setProblem(message)
+      callOff = later(() => setAttempt((attempt) => attempt + 1), waitAfter(++failures.current))
+    }
+    const look = async () => {
+      const { error } = await refetch()
+      if (over) return
+      if (error) return fail(error.message)
+      setTrying(false)
+      setProblem(null)
+    }
     const stop = control.followDocker(machine, (event) => {
-      if (event.type === "ended") setLost(event.error ?? "Docker stopped.")
+      if (event.type === "ended") fail(event.error ?? "Docker stopped.")
       if (event.type !== "changed") return
-      if (first) void refetch()
+      if (first) void look()
       else
         timer ??= setTimeout(() => {
           timer = undefined
-          void refetch()
+          void look()
         }, SETTLE)
       first = false
     })
     return () => {
-      clearTimeout(timer)
-      stop()
+      end()
+      callOff()
     }
   }, [control, machine, refetch, attempt])
-  return { state: data, looked: dataUpdatedAt, problem: lost ?? error?.message ?? null, refetch, retry: () => setAttempt(attempt + 1) }
+  return { state: data, looked: dataUpdatedAt, problem, trying, refetch, retry: () => setAttempt(attempt + 1) }
 }
 
 const OnMachine = createContext(HERE)
 /** When the lists shown were read, and a way to read them again. */
 const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
+type OpenMenu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
+/** Of the tool and not of a row, which may leave or change while its menu is open. */
+const ShowMenu = createContext((_menu: OpenMenu) => {})
+/** Something that begins in a moment unless it is cancelled. */
+type Held = { id: string; text: string; cancelled?: boolean; run(): void }
+const Hold = createContext({ held: null as Held | null, hold: (_held: Held) => {} })
 const heading = (name: string) => (name === HERE.name ? "This computer" : name)
 
 /** Docker on the machine of the pane in use. Another machine starts from the beginning. */
@@ -97,62 +136,100 @@ export default function DockerTool() {
 
 function Docker({ machine }: { machine: Machine }) {
   const control = useControl()
-  const { state, looked, problem, refetch, retry } = useDocker(machine)
+  const { state, looked, problem, trying, refetch, retry } = useDocker(machine)
   const look = useMemo(() => ({ looked, refetch }), [looked, refetch])
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
-  const [open, setOpen] = useState<string | null>(null)
+  /** The container whose log is open, as it was then. */
+  const [open, setOpen] = useState<DockerContainer | null>(null)
+  const [menu, setMenu] = useState<OpenMenu | null>(null)
+  const [held, hold] = useState<Held | null>(null)
+  const holding = useMemo(() => ({ held, hold }), [held])
+  useEffect(() => {
+    if (!held) return
+    const timer = setTimeout(() => hold(null), GRACE)
+    // Closing the tool or choosing the next thing doesn't call it off, only cancelling does.
+    return () => {
+      clearTimeout(timer)
+      if (!held.cancelled) held.run()
+    }
+  }, [held])
+  const cancel = () => {
+    if (held) held.cancelled = true
+    hold(null)
+  }
   /** The row whose log was opened, to come back to. */
   const from = useRef<Place | null>(null)
-  const container = state?.containers.find(({ id }) => id === open)
+  const container = open && state && nowOf(state, open)
+  if (container && container.id !== open.id) setOpen(container)
+  const toList = () => {
+    if (from.current && container) from.current.id = container.id
+    setOpen(null)
+  }
   const running = state?.containers.filter(isUp).length ?? 0
-  const detail = problem ? "Not connected" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
+  const detail = problem ? "Trying again" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return
-    if (container) setOpen(null)
+    if (held) cancel()
+    else if (open) toList()
     else control.showTerminal()
   }
   return (
     <Look value={look}>
-      {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
-      <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-        <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
-        {problem ? (
-          <div role="alert" className="m-auto flex flex-col items-center gap-4 p-5 text-center">
-            <p className="text-ui wrap-anywhere">{problem}</p>
-            <Button onClick={retry}>Try again</Button>
-          </div>
-        ) : container ? (
-          <>
-            <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
-              <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
-                <ArrowLeft />
-              </Button>
-              <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
-                {container.name}
-              </span>
-              <ContainerButtons container={container} logs={null} />
-            </div>
-            <DockerLogs key={container.id} machine={machine} container={container} looked={looked} />
-          </>
-        ) : (
-          <>
-            <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
-              {KINDS.map((item) => (
-                <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
-                  from.current = null
-                  setKind(item.kind)
-                }} className="px-2">
-                  {item.name}
+      <ShowMenu value={setMenu}>
+        <Hold value={holding}>
+          {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
+          <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
+            <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
+            {problem && !state ? (
+              <div role="alert" className="m-auto">
+                <EmptyState title={problem} detail="This tries again by itself.">
+                  <Button onClick={retry}>Try again</Button>
+                </EmptyState>
+              </div>
+            ) : open ? (
+              <>
+                <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
+                  <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={toList}>
+                    <ArrowLeft />
+                  </Button>
+                  <span title={open.name} className="min-w-0 flex-1 truncate px-1 text-label">
+                    {open.name}
+                  </span>
+                  {container && <ContainerButtons container={container} logs={null} onRemoved={() => setOpen((now) => (now?.id === container.id ? null : now))} />}
+                </div>
+                <DockerLogs machine={machine} container={container ?? open} gone={!container} looked={looked} quiet={problem !== null} />
+              </>
+            ) : (
+              <>
+                <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
+                  {KINDS.map((item) => (
+                    <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
+                      from.current = null
+                      setKind(item.kind)
+                    }} className="px-2">
+                      {item.name}
+                    </Button>
+                  ))}
+                </nav>
+                <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
+                {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
+              </>
+            )}
+            {held && (
+              <div role="status" className="flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption">
+                <span className="min-w-0 flex-1 wrap-anywhere">{held.text}</span>
+                <Button variant="ghost" size="row" title="Cancel (Escape)" onClick={cancel}>
+                  Cancel
                 </Button>
-              ))}
-            </nav>
-            <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
-            {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
-          </>
-        )}
-      </div>
+              </div>
+            )}
+            {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
+          </div>
+          <PointMenu point={menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
+        </Hold>
+      </ShowMenu>
     </Look>
   )
 }
@@ -206,7 +283,7 @@ type Place = { id: string; offset: number }
 /** A click in a tool leaves the keyboard in the terminal, and what it opens shouldn't take it either. */
 const typingInTerminal = () => document.activeElement?.closest(".terminal-host") != null
 
-type RowsProps = { state: DockerState; kind: Listed; query: string; from: RefObject<Place | null>; onOpen(id: string): void }
+type RowsProps = { state: DockerState; kind: Listed; query: string; from: RefObject<Place | null>; onOpen(container: DockerContainer): void }
 
 function Rows({ state, kind, query, from, onOpen }: RowsProps) {
   const rows = useMemo(() => rowsOf(state, kind, query), [state, kind, query])
@@ -222,15 +299,17 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
   })
   const back = useRef(typingInTerminal() ? null : (from.current?.id ?? null))
   useEffect(() => {
-    // The row is there only once the list has been measured.
-    const row = back.current && list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(back.current)}"] > button`)
+    if (!back.current) return
+    // The row is there only once the list has been measured. When its container was removed, the first one there stands in.
+    const at = rows.some(({ key }) => key === back.current) ? `="${CSS.escape(back.current)}"` : ""
+    const row = list.current?.querySelector<HTMLElement>(`[data-row${at}] > button:first-child`)
     if (!row) return
     back.current = null
     row.focus({ preventScroll: true })
   })
-  const openRow = (id: string) => {
-    from.current = { id, offset: list.current?.scrollTop ?? 0 }
-    onOpen(id)
+  const openRow = (container: DockerContainer) => {
+    from.current = { id: container.id, offset: list.current?.scrollTop ?? 0 }
+    onOpen(container)
   }
   // Sizes are remembered by place, and a new list has other rows in those places.
   useEffect(() => virtual.measure(), [virtual, rows])
@@ -251,52 +330,57 @@ function Rows({ state, kind, query, from, onOpen }: RowsProps) {
   )
 }
 
-function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
+function Row({ row, onOpen }: { row: DockerRow; onOpen(container: DockerContainer): void }) {
   const control = useControl()
-  if (row.type === "project")
-    return (
-      <div className="flex h-full items-center gap-1 pl-4 text-caption text-muted-foreground">
-        <span title={row.name} className="min-w-0 flex-1 truncate">
-          {row.name}
-        </span>
-        {row.project && <ProjectButtons project={row.project} up={row.up} down={row.down} />}
-      </div>
-    )
-  const text = (
-    <>
-      <span className="flex min-w-0 flex-col text-left">
-        <span title={row.name} className="truncate text-ui text-foreground">
-          {row.name}
-        </span>
-        <span title={row.detail} className="truncate text-caption text-muted-foreground">{row.detail}</span>
+  if (row.type === "project") {
+    const heading = (
+      <span title={row.name} className="min-w-0 flex-1 truncate">
+        {row.name}
       </span>
-    </>
+    )
+    const className = "h-full pl-4 text-caption text-muted-foreground"
+    return row.project ? (
+      <ProjectButtons project={row.project} up={row.up} down={row.down} className={className}>
+        {heading}
+      </ProjectButtons>
+    ) : (
+      <div className={cn("flex items-center", className)}>{heading}</div>
+    )
+  }
+  const text = (
+    <span className="flex min-w-0 flex-col text-left">
+      <span title={row.name} className="truncate text-ui text-foreground">
+        {row.name}
+      </span>
+      <span title={row.detail} className="truncate text-caption text-muted-foreground">{row.detail}</span>
+    </span>
   )
   const { container } = row
-  return (
-    <div data-row={container?.id ?? ""} className="flex h-full items-center gap-1 border-b pl-4 hover:bg-hover">
-      {container ? (
-        <button type="button" title="Show its log" onClick={() => onOpen(container.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
+  const className = "h-full border-b pl-4 hover:bg-hover"
+  if (container)
+    return (
+      <ContainerButtons container={container} logs={() => onOpen(container)} className={className}>
+        <button type="button" title="Show its log" onClick={() => onOpen(container)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
           <Mark container={container} />
           {text}
         </button>
-      ) : (
-        <span className="flex min-w-0 flex-1 items-center">{text}</span>
-      )}
-      {container ? (
-        <ContainerButtons container={container} logs={() => onOpen(container.id)} />
-      ) : row.fixed === "built in" ? null : (
-        <Actions
-          id={row.id}
-          name={row.name}
-          items={(act) => [
-            { label: "Copy name", run: () => void control.copyText(row.name).then((result) => control.report(result)) },
-            "divider",
-            { label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) },
-          ]}
-        />
-      )}
-    </div>
+      </ContainerButtons>
+    )
+  const label = <span className="flex min-w-0 flex-1 items-center">{text}</span>
+  if (row.fixed === "built in") return <div className={cn("flex items-center", className)}>{label}</div>
+  return (
+    <Actions
+      id={row.id}
+      name={row.name}
+      className={className}
+      items={(act) => [
+        { label: "Copy name", run: () => void control.copyText(row.name).then((result) => control.report(result)) },
+        "divider",
+        { label: row.fixed ? "Remove (in use)" : "Remove", disabled: row.fixed !== null, run: () => act(row.kind, "remove", row.id, row.name) },
+      ]}
+    >
+      {label}
+    </Actions>
   )
 }
 
@@ -310,31 +394,37 @@ const Mark = ({ container }: { container: DockerContainer }) => (
   />
 )
 
-type Act = (kind: DockerKind, action: DockerAction, id: string, name: string) => void
+type Act = (kind: DockerKind, action: DockerAction, id: string, name: string, after?: () => void) => void
 
-/** One direct action, and the rest in a menu. While something runs, the first button shows it, and none of them moves. */
-function Actions({ id, name, direct, items }: { id: string; name: string; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
+/** A row with one direct action, and the rest in a menu that a right click opens too. While something runs, the first button shows it, and none of them moves. */
+function Actions({ id, name, className, children, direct, items }: { id: string; name: string; className?: string; children?: ReactNode; direct?: (act: Act, busy: boolean) => ReactNode; items(act: Act): MenuItem[] }) {
   const control = useControl()
   const machine = useContext(OnMachine)
   const { looked, refetch } = useContext(Look)
   const acting = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, id)))
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
-  const busy = acting || looked < settled
-  const [menu, setMenu] = useState<MenuPoint | null>(null)
-  const act: Act = async (kind, action, target, label) => {
+  const { held } = useContext(Hold)
+  const busy = acting || looked < settled || held?.id === id
+  const showMenu = useContext(ShowMenu)
+  const act: Act = async (kind, action, target, label, after) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
     control.report(result)
     if (!result.ok) return
     setSettled(Number.POSITIVE_INFINITY)
     setSettled((await refetch()).dataUpdatedAt)
+    after?.()
   }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { right, bottom } = currentTarget.getBoundingClientRect()
-    setMenu({ x: right, y: bottom + 4 })
+    showMenu({ x: right, y: bottom + 4, align: "end", items: items(act) })
+  }
+  const onContextMenu = ({ clientX, clientY }: MouseEvent) => {
+    if (!busy) showMenu({ x: clientX, y: clientY, align: "start", items: items(act) })
   }
   return (
-    <>
+    <div data-row={id} onContextMenu={onContextMenu} className={cn("flex items-center gap-1", className)}>
+      {children}
       {direct?.(act, busy)}
       <Button
         variant="ghost"
@@ -348,12 +438,11 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
       >
         {busy && !direct ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </Button>
-      <PointMenu point={menu} align="end" onClose={() => setMenu(null)} items={menu ? items(act) : []} />
-    </>
+    </div>
   )
 }
 
-function ContainerButtons({ container, logs }: { container: DockerContainer; logs: (() => void) | null }) {
+function ContainerButtons({ container, logs, onRemoved, className, children }: { container: DockerContainer; logs: (() => void) | null; onRemoved?(): void; className?: string; children?: ReactNode }) {
   const control = useControl()
   const machine = useContext(OnMachine)
   const { id, name } = container
@@ -363,6 +452,7 @@ function ContainerButtons({ container, logs }: { container: DockerContainer; log
     <Actions
       id={id}
       name={name}
+      className={className}
       direct={(act, busy) => (
         <>
           {!logs && up && (
@@ -391,22 +481,38 @@ function ContainerButtons({ container, logs }: { container: DockerContainer; log
         { label: "Copy name", run: () => void control.copyText(name).then((result) => control.report(result)) },
         "divider",
         // Docker removes only what isn't running, and nothing is forced here.
-        { label: up ? "Remove (stop it first)" : "Remove", disabled: up, run: () => act("container", "remove", id, name) },
+        { label: up ? "Remove (stop it first)" : "Remove", disabled: up, run: () => act("container", "remove", id, name, onRemoved) },
       ]}
-    />
+    >
+      {children}
+    </Actions>
   )
 }
 
-const ProjectButtons = ({ project, up, down }: { project: string; up: boolean; down: boolean }) => (
-  <Actions
-    id={project}
-    name={project}
-    items={(act) => [
-      { label: "Start all", disabled: !down, run: () => act("project", "start", project, project) },
-      { label: "Stop all", disabled: !up, run: () => act("project", "stop", project, project) },
-      { label: "Restart all", run: () => act("project", "restart", project, project) },
-      "divider",
-      { label: "Take down", run: () => act("project", "remove", project, project) },
-    ]}
-  />
-)
+function ProjectButtons({ project, up, down, className, children }: { project: string; up: boolean; down: boolean; className: string; children: ReactNode }) {
+  const { hold } = useContext(Hold)
+  return (
+    <Actions
+      id={project}
+      name={project}
+      className={className}
+      items={(act) => [
+        { label: "Start all", disabled: !down, run: () => act("project", "start", project, project) },
+        { label: "Stop all", disabled: !up, run: () => hold({ id: project, text: `Stopping all of ${project} in a moment`, run: () => act("project", "stop", project, project) }) },
+        {
+          label: "Restart all",
+          run: () => {
+            const run = () => act("project", "restart", project, project)
+            // With nothing running there is nothing to interrupt.
+            if (up) hold({ id: project, text: `Restarting all of ${project} in a moment`, run })
+            else run()
+          },
+        },
+        "divider",
+        { label: "Take down", run: () => act("project", "remove", project, project) },
+      ]}
+    >
+      {children}
+    </Actions>
+  )
+}

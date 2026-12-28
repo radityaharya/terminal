@@ -1,12 +1,17 @@
 import { expect, test } from "bun:test"
 import type { SystemSample } from "@/ipc/bindings"
-import { arrange, containerRows, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
+import { arrange, containerRows, isFull, isSwapping, KEPT, linePath, noHistory, percent, remember, type UsageRow, usedOf } from "./monitor"
 
 const row = (key: string, cpu: number, memory: number): UsageRow => ({ key, name: key, cpu, memory })
 
 test("a unit that both sizes share is written once", () => {
   expect(usedOf({ used: 19e9, total: 34e9 })).toBe("19 of 34 GB")
   expect(usedOf({ used: 429e6, total: 34e9 })).toBe("429 MB of 34 GB")
+})
+
+test("a nearly full disk and a heavily used swap are warnings, a missing one is not", () => {
+  expect([isFull({ used: 89, total: 100 }), isFull({ used: 90, total: 100 }), isFull({ used: 0, total: 0 })]).toEqual([false, true, false])
+  expect([isSwapping({ used: 1, total: 8 }), isSwapping({ used: 6, total: 8 }), isSwapping({ used: 0, total: 0 })]).toEqual([false, true, false])
 })
 
 test("history keeps the newest samples only", () => {

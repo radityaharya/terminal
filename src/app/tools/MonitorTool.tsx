@@ -7,13 +7,13 @@ import type { ContainerUsage, Process, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
-import { untilShown } from "../minimise"
 import { type MenuPoint, PointMenu } from "../PointMenu"
 import { sizeOf } from "./docker"
 import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
-import { heading, OnMachine } from "./OnMachine"
+import { arrange, containerRows, isFull, isSwapping, linePath, noHistory, percent, processRows, rate, remember, type Sort, share, type UsageRow, usedOf } from "./monitor"
+import { heading, OnMachine, Trouble } from "./OnMachine"
+import { later, waitAfter } from "./retry"
 import { ToolHeader } from "./ToolRail"
 
 const EVERY = 2000
@@ -24,42 +24,52 @@ const LINE = { width: 64, height: 24 }
 /** `containers` is a text when Docker can't tell. */
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: typeof noHistory }
 
-/** Asks for a sample every two seconds while the tool is open. */
+/** Asks for a sample every two seconds while the tool is open. After a failure the last one stays, and it is asked for less often. */
 function useSamples(machine: Machine, withContainers: boolean) {
   const control = useControl()
   const [seen, setSeen] = useState<Seen | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [trying, setTrying] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const failures = useRef(0)
   useEffect(() => {
     let on = true
-    let timer: ReturnType<typeof setTimeout>
-    let frame = 0
+    let callOff = () => {}
     let before: ContainerUsage[] | null = null
+    let missed = 0
     const look = async () => {
+      setTrying(failures.current > 0)
       const [sample, usage] = await Promise.all([control.systemSample(machine), withContainers ? control.dockerUsage(machine) : null])
       if (!on) return
-      if (!sample.ok) return setProblem(sample.error.message)
+      setTrying(false)
+      setProblem(sample.ok ? null : sample.error.message)
+      if (!sample.ok) {
+        callOff = later(look, waitAfter(++failures.current))
+        return
+      }
+      failures.current = 0
       const now = usage?.ok ? usage.value : null
       // A container's share takes two looks, so the first one shows nothing yet and the second comes sooner.
       const first = now !== null && before === null
       const containers = usage && !usage.ok ? usage.error.message : now && before && containerRows(now, before, sample.value.cores)
-      before = now
-      setSeen((last) => ({ sample: sample.value, containers, history: remember(last?.history ?? noHistory, sample.value) }))
-      // Nothing is read while the window is minimised or the web view draws no frames.
-      timer = setTimeout(async () => {
-        await untilShown()
-        if (on) frame = requestAnimationFrame(() => void look())
-      }, first ? SOON : EVERY)
+      before = now ?? before
+      missed = usage?.ok === false ? missed + 1 : 0
+      // Docker may miss one look without the list leaving.
+      const keeps = missed === 1
+      setSeen((last) => ({
+        sample: sample.value,
+        containers: keeps && Array.isArray(last?.containers) ? last.containers : containers,
+        history: remember(last?.history ?? noHistory, sample.value),
+      }))
+      callOff = later(look, first ? SOON : EVERY)
     }
-    setProblem(null)
     void look()
     return () => {
       on = false
-      clearTimeout(timer)
-      cancelAnimationFrame(frame)
+      callOff()
     }
   }, [control, machine, attempt, withContainers])
-  return { seen, problem, retry: () => setAttempt(attempt + 1) }
+  return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
 type List = "processes" | "containers"
@@ -74,7 +84,7 @@ export default function MonitorTool() {
 function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void }) {
   const control = useControl()
   const [query, setQuery] = useState("")
-  const { seen, problem, retry } = useSamples(machine, list === "containers")
+  const { seen, problem, trying, retry } = useSamples(machine, list === "containers")
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
@@ -82,10 +92,10 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
   return (
     // Keys pressed in a menu or a dialog bubble up to here too, but not as its own.
     <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-      <ToolHeader title="Monitor" detail={`${heading(machine)} · ${problem ? "Stopped" : seen ? `${seen.sample.cores} cores` : "Reading"}`} />
-      {problem ? (
+      <ToolHeader title="Monitor" detail={`${heading(machine)} · ${problem ? "Trying again" : seen ? `${seen.sample.cores} ${seen.sample.cores === 1 ? "core" : "cores"}` : "Reading"}`} />
+      {problem && !seen ? (
         <div role="alert" className="m-auto">
-          <EmptyState title={problem}>
+          <EmptyState title={problem} detail="This tries again by itself.">
             <Button onClick={retry}>Try again</Button>
           </EmptyState>
         </div>
@@ -106,25 +116,28 @@ function Monitor({ machine, list, setList, sort, setSort }: { machine: Machine; 
           </nav>
           <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} />
           <Usage key={list} machine={machine} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+          {problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
         </>
       )}
     </div>
   )
 }
 
-/** In a low window only the numbers stay, so that the list below has room. The rest is in their tooltips. */
+/** In a low window only the numbers and warnings stay, so that the list below has room. The rest is in their tooltips. */
 function Figures({ sample, history }: Seen) {
   const { memory, swap, disks } = sample
   const fullest = [...disks].sort((a, b) => share(b.space) - share(a.space))[0]
+  const swapping = isSwapping(swap)
   return (
-    <dl className="shrink-0 py-2 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
+    <dl className="shrink-0 py-2 [@media(max-height:600px)]:py-1 [@media(max-height:600px)]:grid [@media(max-height:600px)]:grid-cols-2">
       <Figure name="CPU" value={percent(sample.cpu)} values={history.cpu} top={100} />
-      <Figure name="Memory" value={percent(share(memory))} detail={`${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} values={history.memory} top={100} />
+      <Figure name="Memory" value={percent(share(memory))} detail={swapping ? `Swap ${percent(share(swap))} full, ${usedOf(memory)}` : `${usedOf(memory)}${swap.used > 0 ? `, swap ${sizeOf(swap.used)}` : ""}`} warns={swapping} values={history.memory} top={100} />
       <Figure name="Network" value={rate(sample.received + sample.sent)} detail={`${rate(sample.received)} in, ${rate(sample.sent)} out`} values={history.network} top={100_000} />
       <Figure
         name="Disk"
         value={rate(sample.diskRead + sample.diskWritten)}
-        detail={fullest && `${fullest.mount} is ${percent(share(fullest.space))} full`}
+        detail={fullest && `${percent(share(fullest.space))} full on ${fullest.mount}`}
+        warns={fullest && isFull(fullest.space)}
         title={disks.map(({ mount, space }) => `${mount}: ${usedOf(space)}`).join("\n")}
         values={history.disk}
         top={1_000_000}
@@ -133,20 +146,25 @@ function Figures({ sample, history }: Seen) {
   )
 }
 
-function Figure({ name, value, detail, title = detail, values, top }: { name: string; value: string; detail?: string; title?: string; values: number[]; top: number }) {
+function Figure({ name, value, detail, title = detail, warns = false, values, top }: { name: string; value: string; detail?: string; title?: string; /** Its detail is a warning. */ warns?: boolean; values: number[]; top: number }) {
   return (
-    <div data-figure={name} title={title} className="flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:h-8 [@media(max-height:600px)]:gap-2">
+    <div data-figure={name} title={title} className={cn("flex h-10 items-center gap-3 px-4 [@media(max-height:600px)]:gap-2", !warns && "[@media(max-height:600px)]:h-8")}>
       <dt className="flex min-w-0 flex-1 flex-col">
-        <span className="text-label">{name}</span>
-        {detail && <span className="truncate text-caption text-muted-foreground [@media(max-height:600px)]:hidden">{detail}</span>}
+        <span className="flex items-center gap-2 text-label">
+          {name}
+          {warns && <span className="size-2 rounded-full bg-peach" />}
+        </span>
+        {detail && <span className={cn("truncate text-caption", !warns && "text-muted-foreground [@media(max-height:600px)]:hidden")}>{detail}</span>}
       </dt>
       <svg aria-hidden="true" data-chart viewBox={`0 0 ${LINE.width} ${LINE.height}`} className="h-6 w-16 shrink-0 overflow-visible [@media(max-height:600px)]:hidden">
         <path d={linePath(values, top, LINE.width, LINE.height)} fill="none" stroke="currentColor" strokeWidth="1.5" />
       </svg>
-      <dd className="w-18 shrink-0 text-right font-mono text-meta">{value}</dd>
+      <dd className="w-18 shrink-0 text-right font-mono text-meta [@media(max-height:600px)]:w-auto">{value}</dd>
     </div>
   )
 }
+
+type ProcessMenu = MenuPoint & { align: "start" | "end"; process: Process }
 
 function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
   const control = useControl()
@@ -155,7 +173,7 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
   /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
-  const [menu, setMenu] = useState<(MenuPoint & { process: Process }) | null>(null)
+  const [menu, setMenu] = useState<ProcessMenu | null>(null)
   const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
   const held = pointed || focused || menu !== null
   const places = useRef<string[]>([])
@@ -190,7 +208,16 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
         >
           <div style={{ height: virtual.getTotalSize() }} className="relative">
             {virtual.getVirtualItems().map(({ index, key, start }) => (
-              <div key={key} data-row style={{ transform: `translateY(${start}px)` }} className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover">
+              <div
+                key={key}
+                data-row
+                onContextMenu={({ clientX, clientY }) => {
+                  const { process } = shown[index]
+                  if (process?.canEnd) setMenu({ x: clientX, y: clientY, align: "start", process })
+                }}
+                style={{ transform: `translateY(${start}px)` }}
+                className="absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4 hover:bg-hover"
+              >
                 <UsageLine row={shown[index]} onMore={setMenu} />
               </div>
             ))}
@@ -199,7 +226,7 @@ function Usage({ machine, rows: given, sort, onSort, query }: { machine: Machine
       )}
       <PointMenu
         point={menu}
-        align="end"
+        align={menu?.align}
         onClose={() => setMenu(null)}
         items={[
           { label: "End process", run: () => end(false) },
@@ -227,8 +254,8 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
   </span>
 )
 
-/** Only the user's own processes have a menu. */
-function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: MenuPoint & { process: Process }): void }) {
+/** Only the user's own processes have a menu, which a right click opens too. */
+function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: UsageRow; onMore(menu: ProcessMenu): void }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
@@ -244,7 +271,7 @@ function UsageLine({ row: { name, cpu, memory, process }, onMore }: { row: Usage
           title="More"
           onClick={({ currentTarget }) => {
             const { right, bottom } = currentTarget.getBoundingClientRect()
-            onMore({ x: right, y: bottom + 4, process })
+            onMore({ x: right, y: bottom + 4, align: "end", process })
           }}
         >
           <Ellipsis />

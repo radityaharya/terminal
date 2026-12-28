@@ -20,11 +20,11 @@ function isSelected(at: HTMLElement): boolean {
   return selection !== null && !selection.isCollapsed && at.contains(selection.anchorNode)
 }
 
-/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. */
-export function DockerLogs({ machine, container, looked }: { machine: Machine; container: DockerContainer; looked: number }) {
+/** A container's log as it is written. Only the lines in view exist on the page. `looked` is when the container was last looked at. One that is `gone` leaves its log to read. With `quiet`, what is below says why the log stands still. */
+export function DockerLogs({ machine, container, gone, looked, quiet }: { machine: Machine; container: DockerContainer; gone: boolean; looked: number; quiet: boolean }) {
   const control = useControl()
   const { id } = container
-  const up = isUp(container)
+  const up = !gone && isUp(container)
   const book = useRef(new LogBook(KEPT))
   const [version, setVersion] = useState(0)
   const [ended, setEnded] = useState<{ error: string | null } | null>(null)
@@ -35,6 +35,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   matches.current = (line) => line.toLowerCase().includes(wanted)
   const list = useRef<HTMLDivElement>(null)
   const following = useRef(true)
+  /** The height it was last laid out for. */
+  const height = useRef(0)
   const paper = useRef<HTMLDivElement>(null)
   /** Lines go on past the right edge. */
   const [cut, setCut] = useState(false)
@@ -44,8 +46,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   // A log ends with its container. One that is up at a later look has started again, however short the break was.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new look can tell.
   useEffect(() => {
-    if (up && ended) setAttempt(attempt + 1)
-  }, [looked])
+    if (up && ended && !quiet) setAttempt(attempt + 1)
+  }, [looked, quiet])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: every attempt reads the log again.
   useEffect(() => {
@@ -60,9 +62,9 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
       if (first) setEnded(null)
       first = false
       const { lines } = book.current
-      const gone = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
+      const left = lines.slice(0, book.current.add(event.lines, event.skipped)).filter(matches.current).length
       // Someone reading further up or selecting keeps the same lines before their eyes.
-      if (gone > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= gone * LINE
+      if (left > 0 && list.current && (!following.current || isSelected(list.current))) list.current.scrollTop -= left * LINE
       setVersion((version) => version + 1)
     })
   }, [control, machine, id, attempt])
@@ -98,14 +100,20 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
   useLayoutEffect(() => {
     const at = list.current
     if (!at || !paper.current) return
-    const observer = new ResizeObserver(() => look(at))
+    const observer = new ResizeObserver(() => {
+      height.current = at.clientHeight
+      if (following.current && !isSelected(at)) at.scrollTop = at.scrollHeight
+      // More room may bring the end into view.
+      if (!isAway(at)) following.current = true
+      look(at)
+    })
     observer.observe(at)
     observer.observe(paper.current)
     return () => observer.disconnect()
   }, [])
 
   const total = book.current.lines.length
-  const over = ended && (ended.error ?? (up ? null : "The container isn’t running."))
+  const over = gone ? "This container was removed." : ended && (ended.error ?? (up ? null : "The container isn’t running."))
   return (
     <>
       <SearchField label="Search the log" value={query} onChange={setQuery}>
@@ -118,6 +126,8 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
           aria-label={`Log of ${container.name}`}
           tabIndex={0}
           onScroll={({ currentTarget: at }) => {
+            // While the size changes, the end moves away without anyone scrolling.
+            if (at.clientHeight !== height.current) return
             following.current = !isAway(at)
             look(at)
           }}
@@ -142,7 +152,7 @@ export function DockerLogs({ machine, container, looked }: { machine: Machine; c
           </Button>
         )}
       </div>
-      {(over || total === 0 || (wanted && lines.length === 0)) && (
+      {((!quiet && (over || total === 0)) || (wanted && total > 0 && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
           {wanted && lines.length === 0 && total > 0 ? "No line matches." : (over ?? "Nothing was written yet.")}
         </p>

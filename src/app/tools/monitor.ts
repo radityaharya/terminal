@@ -22,6 +22,9 @@ export function remember(history: History, sample: SystemSample): History {
 }
 
 export const share = ({ used, total }: { used: number; total: number }) => (total > 0 ? (used / total) * 100 : 0)
+/** Little room is left on a disk, or so much is swapped out that everything gets slow. */
+export const isFull = (space: { used: number; total: number }) => share(space) >= 90
+export const isSwapping = (swap: { used: number; total: number }) => share(swap) >= 75
 /** Both sizes, with the unit once when they share it. */
 export function usedOf({ used, total }: { used: number; total: number }): string {
   const [[amount, unit], all] = [sizeOf(used).split(" "), sizeOf(total)]
