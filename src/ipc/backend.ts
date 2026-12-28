@@ -38,6 +38,7 @@ import type {
   ZellijAction,
   ZellijOutcome,
   ZellijState,
+  ZellijTab,
 } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
@@ -156,6 +157,7 @@ export interface Backend {
   /** Null when Zellij isn't there. */
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
+  zellijDetail(machine: string | null, program: string, name: string): Promise<ZellijTab[] | null>
   quit(): Promise<void>
   sync: SyncBackend
 }
@@ -237,6 +239,7 @@ export const tauriBackend: Backend = {
   processDetails: (machine, processes) => invoke("process_details", { machine, processes }),
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
+  zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),
   quit: () => invoke("quit"),
   sync: {
     status: () => invoke("sync_status"),

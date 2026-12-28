@@ -5,7 +5,7 @@
 import { createStore } from "zustand/vanilla"
 import { later, waitAfter } from "@/app/tools/retry"
 import type { Backend } from "@/ipc/backend"
-import type { ZellijAction, ZellijAttach, ZellijOutcome, ZellijSession, ZellijState } from "@/ipc/bindings"
+import type { ZellijAction, ZellijAttach, ZellijOutcome, ZellijSession, ZellijState, ZellijTab } from "@/ipc/bindings"
 import { done, failed, messageOf, type Result } from "./result"
 import type { AppState, AppStore, Pane, Question } from "./store"
 
@@ -124,15 +124,22 @@ export function leftText({ zellij, server, exit, error }: Pick<Pane, "zellij" | 
 
 export type ZellijHost = {
   app: AppStore
-  backend: Pick<Backend, "zellijState" | "zellijAct">
+  backend: Pick<Backend, "zellijState" | "zellijAct" | "zellijDetail">
   ask(question: Omit<Question, "answer">): Promise<boolean>
   later?: typeof later
 }
 
-type State = { groups: Group[]; /** Sessions something is being done to, by `busyWith`. */ busy: string[] }
+/** The tabs of a session. What was read stays while another read fails. */
+export type Detail = { tabs: ZellijTab[] | null; problem: string | null }
+
+/** Sessions are named by `busyWith`. `open` rows show their tabs, and `chosen` is the one shown beside a wide list. */
+type State = { groups: Group[]; /** Sessions something is being done to. */ busy: string[]; open: string[]; chosen: string | null; details: Record<string, Detail> }
 
 export class Zellij {
-  readonly store = createStore<State>(() => ({ groups: [], busy: [] }))
+  readonly store = createStore<State>(() => ({ groups: [], busy: [], open: [], chosen: null, details: {} }))
+  /** The sessions whose tabs are on screen. */
+  private wanted: string[] = []
+  private readonly detailing = new Map<string, Promise<void>>()
   private readonly looks = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, () => void>()
   private readonly failures = new Map<string, number>()
@@ -203,6 +210,8 @@ export class Zellij {
     if (!now || now.lost || now.machine !== group.machine) return
     this.patch(key, { ...patch, reading: false })
     if (patch.state) this.host.app.setState({ zellijFound: true })
+    // One after another, and counted in the time, so that many open rows are looked at less often.
+    if (patch.state && this.watchers > 0) for (const id of this.wanted) if ((JSON.parse(id) as [string, string])[0] === key) await this.detail(id)
     this.schedule(key, performance.now() - started)
   }
 
@@ -224,6 +233,45 @@ export class Zellij {
     for (const { key, missing } of this.store.getState().groups) if (!missing) void this.look(key)
   }
 
+  toggle(id: string, on = !this.store.getState().open.includes(id)) {
+    this.store.setState(({ open }) => ({ open: on ? (open.includes(id) ? open : [...open, id]) : open.filter((other) => other !== id) }))
+  }
+
+  choose(id: string) {
+    this.store.setState({ chosen: id })
+  }
+
+  /** Told by the view which tabs it shows. Nothing else is ever read. */
+  want(ids: string[]) {
+    const fresh = ids.filter((id) => !this.wanted.includes(id))
+    this.wanted = ids
+    for (const id of fresh) void this.detail(id)
+  }
+
+  private detail(id: string): Promise<void> {
+    const running = this.detailing.get(id)
+    if (running) return running
+    const read = this.readDetail(id).finally(() => this.detailing.delete(id))
+    this.detailing.set(id, read)
+    return read
+  }
+
+  private async readDetail(id: string) {
+    const [key, name] = JSON.parse(id) as [string, string]
+    const found = this.session(key, name)
+    // Older ones than 0.44, which are those that can't be asked to save, can't say.
+    if (!found || found.group.lost || found.session.ended || !found.group.state!.saves || useOf(name) !== "all") return
+    const { machine, state } = found.group
+    let detail: Detail
+    try {
+      detail = { tabs: await this.host.backend.zellijDetail(machine, state!.program, name), problem: null }
+    } catch (error) {
+      detail = { tabs: this.store.getState().details[id]?.tabs ?? null, problem: messageOf(error) }
+    }
+    const now = this.group(key)
+    if (now && !now.lost && now.machine === machine) this.store.setState(({ details }) => ({ details: { ...details, [id]: detail } }))
+  }
+
   /** While the view is in sight. Returns a function that stops. */
   watch(): () => void {
     this.watchers++
@@ -231,6 +279,7 @@ export class Zellij {
     return () => {
       if (--this.watchers > 0) return
       for (const key of [...this.timers.keys()]) this.stop(key)
+      this.wanted = []
     }
   }
 
