@@ -29,6 +29,8 @@ export type Conversation = {
   pane: string | null
   /** Text waiting in the composer, for when it can't be sent yet. */
   draft: string
+  /** What "New conversation" put away, until the next message. Only ever in memory. */
+  previous: Entry[] | null
 }
 
 type Answer = "yes" | "no" | "withdrawn"
@@ -76,8 +78,9 @@ export function explained(error: ChatError, model: string, effort: string | null
 
 /** One conversation. It reaches the app only through the control layer. */
 export class Assistant {
-  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "" }))
+  readonly store = create<Conversation>()(() => ({ entries: [], running: false, mode: "ask", pane: null, draft: "", previous: null }))
   private messages: Message[] = []
+  private previousMessages: Message[] = []
   private counter = 0
   private stopping: AbortController | null = null
   private answer: ((answer: Answer) => void) | null = null
@@ -118,7 +121,7 @@ export class Assistant {
       if (text.trim() && !draft) this.setDraft(text)
       return failed("invalid", running ? "A reply is still running." : !baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message.")
     }
-    this.store.setState({ running: true, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
+    this.store.setState({ running: true, previous: null, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
     this.add({ type: "user", text: text.trim() })
     this.messages.push({ role: "user", content: text.trim() })
     return this.answerWith(baseUrl, model, efforts)
@@ -166,8 +169,17 @@ export class Assistant {
   /** What is being written stays for the next conversation. */
   clear() {
     this.stop()
+    this.previousMessages = this.messages
     this.messages = []
-    this.store.setState({ entries: [] })
+    this.store.setState(({ entries }) => ({ entries: [], previous: entries }))
+  }
+
+  /** Takes back a new conversation that nothing was said in yet. */
+  bringBack() {
+    const { entries, previous } = this.store.getState()
+    if (!previous || entries.length > 0) return
+    this.messages = this.previousMessages
+    this.store.setState({ entries: previous, previous: null })
   }
 
   private async converse(baseUrl: string, model: string, effort: string | null, signal: AbortSignal) {
@@ -181,6 +193,10 @@ export class Assistant {
         // What was said so far stays part of the conversation; its half-made calls don't.
         if (text) said.push({ role: "assistant", content: text })
         if (said === this.messages) this.add({ type: "stopped" })
+        else if (said === this.previousMessages) {
+          const id = ++this.counter
+          this.store.setState(({ previous }) => ({ previous: previous && [...previous, { type: "stopped", id }] }))
+        }
         return
       }
       if (error) {
@@ -339,7 +355,8 @@ export class Assistant {
   }
 
   private patch(id: number, change: Partial<Extract<Entry, { type: "step" }>> | { text: string }) {
-    this.store.setState(({ entries }) => ({ entries: entries.map((entry) => (entry.id === id ? ({ ...entry, ...change } as Entry) : entry)) }))
+    const patched = (entries: Entry[]) => entries.map((entry) => (entry.id === id ? ({ ...entry, ...change } as Entry) : entry))
+    this.store.setState(({ entries, previous }) => ({ entries: patched(entries), previous: previous && patched(previous) }))
   }
 }
 

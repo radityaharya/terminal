@@ -354,6 +354,33 @@ test("a new conversation starts empty, also while a request waits", async () => 
   expect(assistant.store.getState().entries).toHaveLength(2)
 })
 
+test("a new conversation can be taken back until something is said in it", async () => {
+  const { assistant, requests, steps } = await open([say("Hello."), call(["run_command", { pane: "pane-1", command: "one" }]), say("Again.")])
+  await assistant.send("first")
+  const sending = assistant.send("go")
+  await settled()
+  assistant.clear()
+  await sending
+  expect(assistant.store.getState().entries).toEqual([])
+  assistant.bringBack()
+  expect(assistant.store.getState().previous).toBeNull()
+  expect(steps()).toMatchObject([{ state: "stopped" }])
+  await assistant.send("more")
+  expect((requests[2].messages as { role: string }[]).map(({ role }) => role)).toEqual(["system", "user", "assistant", "user", "assistant", "tool", "user"])
+  assistant.clear()
+  await assistant.send("new")
+  assistant.bringBack()
+  expect(assistant.store.getState().entries).toHaveLength(2)
+
+  const cut = await open(["hang"])
+  const talking = cut.assistant.send("talk")
+  await settled()
+  cut.assistant.clear()
+  await talking
+  cut.assistant.bringBack()
+  expect(cut.assistant.store.getState().entries.map(({ type }) => type)).toEqual(["user", "reply", "stopped"])
+})
+
 test("a request says which pane it means when several have the same title", async () => {
   const { control, assistant, steps } = await open([...asking, call(["run_command", { pane: "pane-1", command: "one" }]), say("ok")])
   assistant.setMode("full")

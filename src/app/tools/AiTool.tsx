@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
+import { ArrowDown, ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, Undo2, X } from "lucide-react"
 import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
@@ -62,16 +62,26 @@ function Connect() {
 /** Lines stay short enough to read when the panel is expanded. */
 const COLUMN = "mx-auto w-full max-w-2xl"
 
-const Welcome = () => (
-  <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
-    <div className={COLUMN}>
-      <p className="text-ui">Ask about your terminal, or say what to do.</p>
-      <p className="mt-1 text-caption text-muted-foreground">
-        It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
-      </p>
+function Welcome() {
+  const assistant = useAssistant()
+  const previous = useConversation((state) => state.previous !== null)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-4">
+      <div className={COLUMN}>
+        {previous && (
+          <Button variant="outline" size="row" onClick={(event) => (handOver(event), assistant.bringBack())} className="mb-4">
+            <Undo2 />
+            Bring back the last conversation
+          </Button>
+        )}
+        <p className="text-ui">Ask about your terminal, or say what to do.</p>
+        <p className="mt-1 text-caption text-muted-foreground">
+          It reads a terminal only when it needs to. Everything it reads or does is listed here, with the exact text that was shared.
+        </p>
+      </div>
     </div>
-  </div>
-)
+  )
+}
 
 /** Text being selected must not move away under the pointer. */
 const isSelecting = (list: Element) => {
