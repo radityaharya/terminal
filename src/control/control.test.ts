@@ -1794,6 +1794,15 @@ test("a tool goes on filling the window when a tab or pane closes behind it", as
   expect(store.getState().toolFull).toBe(true)
 })
 
+test("going to what a wide tool hides gives it its narrow width", async () => {
+  const { control, store } = await open()
+  control.openTool("zellij")
+  control.toggleToolSize()
+  control.toggleToolFull()
+  control.showBesideTool()
+  expect([store.getState().toolFull, store.getState().toolExpanded]).toEqual([false, false])
+})
+
 test("a tool that fills the window makes way for what is gone to", async () => {
   const { control, store } = await open()
   control.openTool("docker")

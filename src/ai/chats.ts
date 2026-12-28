@@ -106,12 +106,11 @@ export class AgentChats {
 
   /** Opens a file of the conversation's machine in a pane, whichever pane is in use. */
   openFile(path: string, line: number) {
-    const { toolExpanded } = this.control.store.getState()
     const opened = this.control.openFile(path, { line, on: this.filesOn() })
     this.control.report(opened)
     if (!opened.ok) return
     // Over the whole window the pane would be hidden.
-    if (toolExpanded) this.control.toggleToolSize()
+    this.control.showBesideTool()
     this.control.showTerminal()
   }
 

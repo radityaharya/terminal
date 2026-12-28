@@ -2082,6 +2082,12 @@ export class Control {
     this.store.setState(({ toolExpanded, toolFull }) => (toolFull ? { toolFull: false } : { toolExpanded: !toolExpanded }))
   }
 
+  /** Before going to something a wide tool would hide, it takes its narrow width again. */
+  showBesideTool() {
+    this.leaveFull()
+    this.store.setState({ toolExpanded: false })
+  }
+
   toggleToolFull() {
     this.wentBehind = false
     this.store.setState(({ tool, toolFull }) => ({ toolFull: tool !== null && !toolFull }))
@@ -2414,7 +2420,7 @@ export class Control {
     // It stays if the command fails, so that the reason can be read.
     this.keptWhenFailed.add(opened.value.pane)
     // Over the whole window the tab would be hidden.
-    if (this.store.getState().toolExpanded) this.toggleToolSize()
+    this.showBesideTool()
     this.showTerminal()
     return done()
   }

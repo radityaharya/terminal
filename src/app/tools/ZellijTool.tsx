@@ -18,7 +18,7 @@ function useGo(group: Group, name: string) {
   const control = useControl()
   if (group.lost) return null
   return (place: ZellijPlace) => {
-    if (control.store.getState().toolExpanded) control.toggleToolSize()
+    control.showBesideTool()
     void control.goZellij({ program: group.state!.program, name, create: false, revive: false }, group, place).then((result) => control.report(result))
   }
 }
@@ -206,7 +206,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
   const attach = (split: boolean) => {
     if (off || use !== "all") return
     // It takes the place of the full view, or it couldn't be seen.
-    if (control.store.getState().toolExpanded) control.toggleToolSize()
+    control.showBesideTool()
     control.report(control.openZellij({ program: group.state!.program, name, create: false, revive: ended }, group, split))
   }
   const action = attached ? "Go to" : ended ? "Bring back" : "Attach"
@@ -366,7 +366,7 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
   const tabs = detail?.tabs ?? []
   const at = picked !== null && picked < tabs.length ? picked : Math.max(0, tabs.findIndex((tab) => tab.active))
   const attach = (split: boolean) => {
-    if (control.store.getState().toolExpanded) control.toggleToolSize()
+    control.showBesideTool()
     control.report(control.openZellij({ program: group.state!.program, name, create: false, revive: ended }, group, split))
   }
   const status = [group.name, statusOf(session, group.lost), !group.lost && age ? `Created ${age.split(" ")[0]} ago` : ""].filter(Boolean).join(" · ")
