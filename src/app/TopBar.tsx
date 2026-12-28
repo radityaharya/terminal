@@ -1,8 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import { ChevronLeft, ChevronRight, Minus, PanelLeft, Plus, Search, Settings2, Square, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Minimize2, Minus, PanelLeft, Plus, Search, Settings2, Square, X } from "lucide-react"
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState, type WheelEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { type ActionId, ACTIONS } from "@/control/actions"
+import { paneIds } from "@/control/layout"
 import { type Tab, tabTitle } from "@/control/store"
 import { chosenFor, leastTab, pageOf, TAB_GAP } from "@/control/widths"
 import { cn } from "@/lib/utils"
@@ -29,6 +30,7 @@ export function TopBar() {
         </>
       )}
       <div data-tauri-drag-region className="h-full min-w-7 flex-1" />
+      <HiddenPanes />
       {layout === "top" && (
         <>
           <BarButton action="openSwitcher" onClick={() => control.openSwitcher()}>
@@ -55,6 +57,23 @@ function BarButton({ action, pressed, onClick, children }: { action: ActionId; p
     <Button variant="ghost" size="icon" aria-label={label} aria-pressed={pressed} title={keys ? `${label} (${keys})` : label} onClick={onClick} className="relative">
       {children}
       <KeyHint action={action} />
+    </Button>
+  )
+}
+
+/** A maximised pane looks like the only one, so this says that there are more. */
+function HiddenPanes() {
+  const control = useControl()
+  const keys = useKeys("maximizePane")
+  const tab = useApp((state) => (state.view.type === "settings" ? undefined : state.tabs.find((other) => other.id === state.activeTab)))
+  if (!tab?.maximized) return null
+  const pane = tab.maximized
+  const count = paneIds(tab.root).length - 1
+  const label = `${count} hidden ${count === 1 ? "pane" : "panes"}`
+  return (
+    <Button variant="ghost" size="row" title={keys ? `Show all panes (${keys})` : "Show all panes"} onClick={() => control.toggleMaximized(pane)}>
+      <Minimize2 />
+      {label}
     </Button>
   )
 }
