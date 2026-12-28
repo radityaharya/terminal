@@ -109,17 +109,23 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
 
   wanted.current = query.trim() || order.by === "user" ? (rows ?? []).flatMap(({ process }) => process ?? []) : virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
 
-  /** The command of one process that was asked for where rows show none. It is let go when it closes. */
+  /** The command of one process that is open where rows show none. It is let go when it closes. */
   const [asked, setAsked] = useState<{ key: string; command: string } | null>(null)
-  const showCommand = (key: string, process: Process | undefined) => {
+  useEffect(() => {
     setAsked(null)
-    setOpen(open === key ? null : key)
-    if (open === key || pids || !process) return
+    const process = rows?.find(({ key }) => key === open)?.process
+    if (pids || open === null || !process) return
+    let on = true
     void control.processDetails(machine, [{ pid: process.pid, started: process.started }]).then((result) => {
+      if (!on) return
       control.report(result)
-      if (result.ok) setAsked({ key, command: result.value[0]?.command || "It has no command line, or has ended." })
+      if (result.ok) setAsked({ key: open, command: result.value[0]?.command || "It has no command line, or has ended." })
     })
-  }
+    return () => {
+      on = false
+    }
+  }, [open, pids])
+  const showCommand = (key: string) => setOpen(open === key ? null : key)
   const toggle = (key: string) =>
     setClosed((closed) => {
       const next = new Set(closed)
@@ -252,7 +258,7 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
                       command={pids ? detail?.command : asked?.key === row.key ? asked.command : open === row.key ? "Reading" : undefined}
                       open={open === row.key}
                       lost={lost}
-                      onOpen={() => showCommand(row.key, row.process)}
+                      onOpen={() => showCommand(row.key)}
                       onToggle={() => toggle(row.key)}
                       onMore={(point) => openMenu(row, point, "end")}
                     />
@@ -268,7 +274,7 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
         align={menu?.align}
         onClose={() => setMenu(null)}
         items={[
-          { label: open !== null && open === menu?.key ? "Hide command" : "Full command", run: () => menu && showCommand(menu.key, menu.process) },
+          { label: open !== null && open === menu?.key ? "Hide command" : "Full command", run: () => menu && showCommand(menu.key) },
           ...(menu?.process.canEnd ? ["divider" as const, { label: "End process", run: () => end(false) }, { label: "Force to end", destructive: true, run: () => end(true) }] : []),
         ]}
       />
