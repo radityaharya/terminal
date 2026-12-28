@@ -170,7 +170,7 @@ function HiddenTabs({ count, side, onClick }: { count: number; side: "before" | 
   return (
     <Button variant="ghost" size="row" disabled={count === 0} aria-label={label} title={label} onClick={onClick} className="min-w-12 gap-1 px-2 font-mono text-key">
       {side === "before" && <ChevronLeft />}
-      {count}
+      {count > 0 && count}
       {side === "after" && <ChevronRight />}
     </Button>
   )
