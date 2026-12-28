@@ -155,6 +155,8 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const rows = typeof given === "string" ? null : given
+  /** Containers have none. */
+  const pids = useRoom().width === "wide" && rows?.[0]?.process !== undefined
   const [pointed, setPointed] = useState(false)
   const [focused, setFocused] = useState(false)
   /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
@@ -178,6 +180,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
     <>
       <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-4 text-caption text-muted-foreground">
         <span className="flex-1">Name</span>
+        {pids && <span className="w-18 text-right">PID</span>}
         <SortButton name="CPU" on={sort === "cpu"} onClick={() => onSort("cpu")} />
         <SortButton name="Memory" on={sort === "memory"} onClick={() => onSort("memory")} />
         <span className="w-8 shrink-0" />
@@ -213,7 +216,7 @@ function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: M
                 style={{ transform: `translateY(${start}px)` }}
                 className={cn("absolute inset-x-0 top-0 flex h-9 items-center gap-1 pl-4", !lost && "hover:bg-hover")}
               >
-                <UsageLine row={shown[index]} lost={lost} onMore={setMenu} />
+                <UsageLine row={shown[index]} pids={pids} lost={lost} onMore={setMenu} />
               </div>
             ))}
           </div>
@@ -251,12 +254,13 @@ const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(
 )
 
 /** Only the user's own processes have a menu, which a right click opens too. */
-function UsageLine({ row: { name, cpu, memory, process }, lost, onMore }: { row: UsageRow; lost: boolean; onMore(menu: ProcessMenu): void }) {
+function UsageLine({ row: { name, cpu, memory, process }, pids, lost, onMore }: { row: UsageRow; pids: boolean; lost: boolean; onMore(menu: ProcessMenu): void }) {
   return (
     <>
       <span title={process ? `${name}, process ${process.pid}` : name} className="min-w-0 flex-1 truncate text-ui">
         {name}
       </span>
+      {pids && <span className="w-18 shrink-0 text-right font-mono text-meta text-muted-foreground">{process?.pid}</span>}
       <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
       <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
       {process?.canEnd ? (
