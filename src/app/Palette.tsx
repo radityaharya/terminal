@@ -3,11 +3,11 @@ import { Import, Plus, Search } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
-import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
+import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, reasonAgainst, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
 import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
-import { type AppState, paneTitle, profileOf, tabTitle } from "@/control/store"
+import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
@@ -126,13 +126,6 @@ const ALSO: Partial<Record<ActionId, string>> = {
   zoomIn: "bigger larger font size",
   zoomOut: "smaller font size",
   resetZoom: "normal font size",
-}
-
-/** Why an action that is listed would do nothing now. */
-function reasonAgainst(id: ActionId, { tabs, activeTab }: AppState): string | undefined {
-  const at = tabs.findIndex((tab) => tab.id === activeTab)
-  if (id === "moveTabLeft" && at === 0) return "This is already the first tab."
-  if (id === "moveTabRight" && at === tabs.length - 1) return "This is already the last tab."
 }
 
 /** The commands last chosen here, the newest first. They last until the app closes. */
