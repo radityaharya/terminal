@@ -1225,7 +1225,10 @@ export class Control {
   /* Views */
 
   /** The editor's draft only shows inside its editor, so the look can change with the view. */
+  private lastSection: SettingsSection = "appearance"
+
   private setView(view: View) {
+    if (view.type === "settings") this.lastSection = view.section
     const state = this.store.getState()
     const { draft } = state
     const before = shownDraft(state)
@@ -1283,7 +1286,7 @@ export class Control {
 
   openSettings(section?: SettingsSection) {
     const { behind } = this.store.getState()
-    this.setView(section || !behind ? { type: "settings", section: section ?? "appearance" } : behind)
+    this.setView(section || !behind ? { type: "settings", section: section ?? this.lastSection } : behind)
   }
 
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
