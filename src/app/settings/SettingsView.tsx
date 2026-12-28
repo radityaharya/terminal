@@ -10,6 +10,7 @@ import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
+import { contrastSteps } from "./look"
 import { Preview } from "./Sample"
 import { Shortcuts } from "./Shortcuts"
 import { Sync } from "./Sync"
@@ -228,6 +229,7 @@ function Appearance() {
   const themes = useApp((state) => state.settings.themes)
   const defaultTheme = useApp((state) => state.defaultTheme)
   const theme = useApp(themeOf)
+  const contrast = useApp((state) => state.settings.minimumContrast)
   const font = useApp((state) => state.settings.fontFamily)
   const families = useFontFamilies(font)
   const installed = useInstalledFonts()
@@ -271,7 +273,7 @@ function Appearance() {
       )}
       <NumberField setting="linePadding" label="Line spacing" detail="Extra pixels in each row" min={0} max={24} />
       <Toggle setting="ligatures" label="Ligatures" detail="Joins symbols such as => when the font can" />
-      <NumberField setting="minimumContrast" label="Minimum contrast" detail="Adjusts text that is hard to read. 1 turns it off." min={1} max={21} step={0.5} />
+      <ChoiceSetting setting="minimumContrast" label="Contrast of faint text" detail="Makes text stand out when its colour is too close to the background" options={contrastSteps(contrast)} />
     </>
   )
 }

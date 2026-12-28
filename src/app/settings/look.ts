@@ -7,3 +7,15 @@ export function previewRows(size: number, padding: number): { height: number; co
   const height = Math.round(size * 1.32) + padding
   return { height, count: Math.max(1, Math.min(MOST, Math.floor(ROOM / height))) }
 }
+
+const CONTRASTS = [
+  { value: 1, label: "Off" },
+  { value: 3, label: "Low" },
+  { value: 4.5, label: "Medium" },
+  { value: 7, label: "High" },
+  { value: 21, label: "Highest" },
+]
+
+/** The steps to choose from. A number saved earlier that is none of them stays, in its place. */
+export const contrastSteps = (saved: number) =>
+  CONTRASTS.some(({ value }) => value === saved) ? CONTRASTS : [...CONTRASTS, { value: saved, label: `Custom (${saved})` }].sort((a, b) => a.value - b.value)
