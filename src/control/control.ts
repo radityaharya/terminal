@@ -1,3 +1,4 @@
+import { visible } from "@/ai/diff"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Scroll } from "@/engine/types"
 import type { Backend, SyncBackend } from "@/ipc/backend"
 import type {
@@ -32,6 +33,11 @@ import type {
   Stamp,
   SwarmTask,
   SyncStatus,
+  Service,
+  Sensors,
+  ServiceList,
+  ServiceReport,
+  ServiceVerb,
   SystemSample,
   Theme,
 } from "@/ipc/bindings"
@@ -45,7 +51,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
-import { type Attached, attachedIn, type Group, keyOfPane, Zellij } from "./zellij"
+import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, TAKE_IT_BACK, Zellij, type ZellijPlace } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -83,6 +89,12 @@ const MAX_FONT = 48
 const RESIZE_STEP = 0.05
 /** A local program that fails sooner than this, before anything was typed, never really started. */
 const QUICK_EXIT = 1000
+/** How often a new attach is looked at before going somewhere in it, for two minutes. */
+const ATTACH_LOOK = 200
+const ATTACH_LOOKS = 600
+/** And how long Zellij then gets to be ready for a key. */
+const ATTACH_SETTLES = 500
+const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
 /** Enter, Ctrl+C, Ctrl+D and Ctrl+U leave an empty line behind. */
 const ENDS_LINE = /[\r\x03\x04\x15]$/
 /** How long opening or closing a pane may take to reach the screen. */
@@ -168,6 +180,8 @@ export class Control {
   /** The bytes of the servers' PDFs that are open, with what they were read from. */
   private readonly pdfs = new Map<string, { version: string; bytes: Promise<Result<ArrayBuffer>> }>()
   private readonly loading = new Map<string, Promise<Result<FileRead>>>()
+  /** What opened a protected PDF. Only here, never in what is stored or shown, and only while the file is open. */
+  private readonly pdfPasswords = new Map<string, string>()
   /** The files that are open in an editor, with what they were on disk when last read or written. */
   private readonly drafts = new Map<string, Held>()
   private readonly fileSaves = new Map<string, Promise<Result>>()
@@ -186,6 +200,9 @@ export class Control {
   private restoring = false
   private quietUntil = 0
   private sessions: Zellij | undefined
+  /** The last place asked for in each pane, so that an earlier one gives up. */
+  private readonly going = new Map<string, number>()
+  private turns = 0
   private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
@@ -219,7 +236,7 @@ export class Control {
   }
 
   get zellij(): Zellij {
-    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question) }))
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question), save: () => this.scheduleSave() }))
   }
 
   /* Reading */
@@ -689,6 +706,14 @@ export class Control {
     return done(read.value.slice(0))
   }
 
+  pdfPassword(file: string): string | undefined {
+    return this.pdfPasswords.get(file)
+  }
+
+  keepPdfPassword(file: string, password: string) {
+    if (this.fileRef(file)) this.pdfPasswords.set(file, password)
+  }
+
   /** A file that an open one refers to, such as a picture in Markdown. */
   async readBeside(file: string, path: string): Promise<Result<FileRead>> {
     const ref = this.fileRef(file)
@@ -708,6 +733,7 @@ export class Control {
     this.texts.delete(id)
     this.drafts.delete(id)
     this.pdfs.delete(id)
+    this.pdfPasswords.delete(id)
     if (server !== null) void this.backend.stopServerReads(id)
   }
 
@@ -742,31 +768,62 @@ export class Control {
   private take(file: string, held: Held, { text, version, encoding }: Extract<FileRead, { type: "text" }>) {
     Object.assign(held, { version, encoding })
     held.draft.load(text)
-    this.patchFile(file, { unsaved: false, stale: undefined })
+    this.patchFile(file, { unsaved: false, stale: undefined, comparing: undefined })
   }
 
-  /** Gives up the changes for what is on disk. Undo brings them back. */
-  async loadFile(file: string): Promise<Result> {
+  /** Shows the unsaved text beside what is on disk. Neither changes until one is chosen. */
+  compareFile(file: string): Result {
+    const pane = Object.values(this.store.getState().panes).find(({ files }) => files?.open.some(({ id }) => id === file))
+    if (!pane || !this.drafts.get(file)?.draft.changed()) return failed("notFound", "There is nothing to compare.")
+    if (this.store.getState().finding === pane.id) this.closeFind()
+    this.patchFile(file, { comparing: true })
+    return this.showFile(pane.id, file)
+  }
+
+  endCompare(file: string) {
+    this.patchFile(file, { comparing: undefined })
+  }
+
+  /** What is on disk now, beside the unsaved text. With `before`, an unchanged server's file isn't sent again. */
+  async diskFile(file: string, before?: Result<FileRead>): Promise<Result<FileRead>> {
+    const ref = this.fileRef(file)
+    if (!ref) return failed("notFound", "There is no such file.")
+    const writes = this.drafts.get(file)?.writes
+    const read = await this.readFrom(ref, false, before)
+    const held = this.drafts.get(file)
+    if (read.ok && held && !this.fileSaves.has(file) && held.writes === writes) this.compare(file, held, read.value)
+    return read
+  }
+
+  /**
+   * Gives up the changes for what is on disk. Undo brings them back. With `seen`, only while
+   * that version is still the one there.
+   */
+  async loadFile(file: string, seen?: string): Promise<Result> {
     const ref = this.fileRef(file)
     const held = this.drafts.get(file)
     if (!ref || !held) return failed("notFound", "There is no such file.")
     const read = await this.readFrom(ref, false)
     if (!read.ok) return read
     if (read.value.type !== "text" || read.value.cut) return this.couldNot(`Couldn’t load ${fileName(ref.path)}. It can’t be edited as it is now.`)
+    if (seen !== undefined && read.value.version !== seen) return failed("refused", "It changed again.")
     this.texts.set(file, read)
     this.take(file, held, read.value)
     return done()
   }
 
-  /** Writes what is in the editor. Nothing that another program wrote is lost without being agreed to. */
-  saveFile(file: string): Promise<Result> {
+  /**
+   * Writes what is in the editor. Nothing that another program wrote is lost without being agreed to.
+   * With `seen`, only that version is written over, and with null only a file that isn't there.
+   */
+  saveFile(file: string, seen?: string | null): Promise<Result> {
     const running = this.fileSaves.get(file)
-    if (running) return running.then((result) => (result.ok ? this.saveFile(file) : result))
+    if (running) return running.then((result) => (result.ok ? this.saveFile(file, seen) : result))
     const held = this.drafts.get(file)
     const ref = this.fileRef(file)
     if (!held || !ref || (!held.draft.changed() && !ref.stale)) return Promise.resolve(done())
     this.patchFile(file, { saving: true })
-    const save = this.write(ref, held).finally(() => {
+    const save = this.write(ref, held, seen).finally(() => {
       this.fileSaves.delete(file)
       this.patchFile(file, { saving: false })
     })
@@ -774,11 +831,11 @@ export class Control {
     return save
   }
 
-  private async write(ref: FileRef, held: Held): Promise<Result> {
+  private async write(ref: FileRef, held: Held, seen?: string | null): Promise<Result> {
     const { id, path } = ref
     const where = ref.server === null ? "this computer" : `\u2068${ref.server}\u2069`
     const name = `\u2068${fileName(path)}\u2069`
-    let expected: string | null = held.version
+    let expected: string | null = seen ?? held.version
     let inPlace = false
     for (;;) {
       const text = held.draft.text()
@@ -792,24 +849,33 @@ export class Control {
           held.writes++
           const before = this.texts.get(id)
           if (before?.ok && before.value.type === "text") this.texts.set(id, done({ ...before.value, text, version: answer.version }))
-          this.patchFile(id, { unsaved: held.draft.saved(text), stale: undefined })
+          this.patchFile(id, { unsaved: held.draft.saved(text), stale: undefined, comparing: undefined })
           return done()
         }
         case "failed":
           return this.couldNot(`Couldn’t save ${name}: ${answer.reason}${inPlace ? "" : " The file is unchanged."}`)
         case "changed": {
+          // Compare says so itself.
+          if (seen !== undefined) return failed("refused", "It changed again.")
           const choice = await this.choose({
             title: `${name} changed on ${where} since you opened it.`,
             detail: "Keeping yours writes over what is there now. Loading that one gives up your changes.",
             confirm: "Keep mine",
             other: "Load that one",
+            look: "Compare",
           })
+          if (choice === "look") this.compareFile(id)
           if (choice === "other") await this.loadFile(id)
           if (choice !== true) return failed("refused", "Nothing was saved.")
           expected = null
           break
         }
         case "gone":
+          if (seen === null) {
+            expected = null
+            break
+          }
+          if (seen !== undefined) return failed("refused", "It changed again.")
           if (!(await this.ask({ title: `${name} is no longer on ${where}.`, detail: "Saving writes it again.", confirm: "Save", plain: true }))) return failed("refused", "Nothing was saved.")
           expected = null
           break
@@ -995,6 +1061,8 @@ export class Control {
     // A pane this session was left in takes it up again.
     const left = !split && !session.create && Object.values(this.store.getState().panes).find((pane) => pane.zellij?.name === session.name && pane.state === "ended" && keyOfPane(pane) === group.key)?.id
     if (left) {
+      // What was asked for now counts, and not how it was left.
+      this.patchPane(left, { zellij: session, exit: null })
       this.focusPane(left)
       void this.restartPane(left)
       return done({ pane: left })
@@ -1010,6 +1078,28 @@ export class Control {
     this.focusPane(pane)
     if (session.create) this.zellij.changed(group.key)
     return done({ pane })
+  }
+
+  /** Goes to a tab or a pane of a session, and attaches to it first when no pane is. */
+  async goZellij(session: Attached, group: Pick<Group, "key" | "name" | "machine" | "profile">, place: ZellijPlace): Promise<Result> {
+    const opened = this.openZellij(session, group)
+    if (!opened.ok) return opened
+    const { pane } = opened.value
+    const turn = ++this.turns
+    this.going.set(pane, turn)
+    // Zellij takes over the screen once it has its session. A new login may wait for a password.
+    let waited = false
+    for (let looks = 0; !this.engines.get(pane)?.takesOver(); looks++) {
+      const state = this.store.getState().panes[pane]?.state
+      if (!state || state === "ended" || looks > ATTACH_LOOKS || this.going.get(pane) !== turn) return done()
+      waited = true
+      await pause(ATTACH_LOOK)
+    }
+    if (waited) await pause(ATTACH_SETTLES)
+    const now = this.store.getState().panes[pane]
+    if (!now || now.state !== "running" || this.going.get(pane) !== turn) return done()
+    this.engine(pane).send(I_AM_HERE)
+    return this.zellij.go(group.key, now.zellij!.name, now.machine, place, () => this.engine(pane).send(TAKE_IT_BACK))
   }
 
   private putBeside(tab: Tab, pane: string, direction: Direction, added: string) {
@@ -1120,6 +1210,8 @@ export class Control {
     return this.start(pane)
   }
 
+  private readonly keptWhenFailed = new Set<string>()
+
   private addPane(profile: string | null, cwd: string | null, command: string[] | null = null, machine = HERE, way: string | null = null): string {
     const id = this.nextId("pane")
     const own = profileOf(this.store.getState().settings, profile)
@@ -1221,7 +1313,11 @@ export class Control {
     try {
       // What was renamed during the last attach says nothing about this one.
       const zellij = this.store.getState().panes[id].zellij
-      if (zellij?.renamed || zellij?.closed) this.patchPane(id, { zellij: { ...zellij, renamed: false, closed: undefined } })
+      // Only a button that says so brings an ended session back.
+      const revive = zellij && revives(zellij, pane.exit)
+      const create = zellij && remakes(zellij, pane.exit)
+      if (zellij && (zellij.renamed || zellij.closed || zellij.revive !== revive || zellij.create !== create))
+        this.patchPane(id, { zellij: { ...zellij, create: !!create, revive: !!revive, renamed: false, closed: undefined } })
       const program = this.store.getState().panes[id]
       // A server has made it only once it lets us in.
       if (!remote) this.made(id)
@@ -1515,7 +1611,7 @@ export class Control {
   /** Starting the pane again only attaches, so that a session is made once. */
   private made(id: string) {
     const zellij = this.store.getState().panes[id]?.zellij
-    if (zellij?.create) this.patchPane(id, { zellij: { ...zellij, create: false } })
+    if (zellij?.create || zellij?.revive) this.patchPane(id, { zellij: { ...zellij, create: false, revive: false } })
   }
 
   private sessionExited(id: string, code: number | null, signal: number | null) {
@@ -1526,14 +1622,17 @@ export class Control {
     this.renewPin()
     this.events.emit({ type: "exited", pane: id, code, signal })
     // Its client has left, so the list is out of date.
-    if (pane.zellij) this.zellij.changed(keyOfPane(pane))
+    if (pane.zellij) {
+      this.zellij.changed(keyOfPane(pane))
+      this.scheduleSave()
+    }
     const lived = Date.now() - (this.startedAt.get(id) ?? 0)
     // ssh uses 255 for its own failures; anything else is the remote shell ending.
     const lost = pane.server !== null && (!pane.connected || code === 255)
     const login = pane.server !== null && pane.command === null
     if (lost && pane.machine) for (const file of this.filesOn(pane.machine)) this.patchFile(file, { offline: true })
     // What became of its session is said below it.
-    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT)
+    const finished = lost || pane.zellij ? false : login ? code !== null : code === 0 || (code !== null && lived > QUICK_EXIT && !this.keptWhenFailed.has(id))
     if (finished) void this.closePane(id, { force: true })
     else this.markUnseen(id)
   }
@@ -2212,6 +2311,52 @@ export class Control {
     return this.attempt(() => this.backend.processDetails(id, processes))
   }
 
+  machineSensors({ id }: Machine, gpus: boolean, temperatures: boolean): Promise<Result<Sensors>> {
+    return this.attempt(() => this.backend.machineSensors(id, gpus, temperatures))
+  }
+
+  /** The failed services, or all of them. Nothing on a machine without systemd. */
+  serviceList({ id }: Machine, all: boolean): Promise<Result<ServiceList | null>> {
+    return this.attempt(() => this.backend.serviceList(id, all))
+  }
+
+  /**
+   * Asks the user first. The user's own services, and all of them as root, are done here; for others a tab opens on the
+   * machine, where sudo asks for its password.
+   */
+  async actOnService(machine: Machine, { name, user }: Pick<Service, "name" | "user">, verb: ServiceVerb, root: boolean): Promise<Result> {
+    const sudo = !user && !root
+    const word = { start: "Start", restart: "Restart", stop: "Stop" }[verb]
+    const detail = [
+      {
+        start: "What it needs is started with it.",
+        restart: "It is away for a moment, and its open connections may break off.",
+        stop: "It stays stopped until it is started again. What depends on it may stop too.",
+      }[verb],
+      verb !== "start" && machine.id !== null && /^sshd?(@.*)?\.service$/.test(name) ? "You are connected through it, and may not get back in." : "",
+      sudo ? `A tab opens on ${machine.name}, where sudo may ask for your password.` : "",
+    ]
+    if (!(await this.ask({ title: `${word} \u2068${name}\u2069 on ${machine.name}?`, detail: detail.filter(Boolean).join(" "), confirm: word }))) return failed("refused", "Nothing was done.")
+    const acted = await this.attempt(() => this.backend.serviceAct(machine.id, name, user, verb))
+    if (!acted.ok) return acted
+    if (acted.value.type === "failed") return failed("failed", `\u2068${name}\u2069 couldn’t be ${{ start: "started", restart: "restarted", stop: "stopped" }[verb]}. ${visible(acted.value.said)}`)
+    if (acted.value.type === "done") return done()
+    // Words of their own, after \`--\`, so that a name is neither an option nor a command.
+    const opened = this.openTab({ command: ["sudo", "systemctl", verb, "--", name], title: `${word} ${name} on ${machine.name}`, machine })
+    if (!opened.ok) return opened
+    // It stays if the command fails, so that the reason can be read.
+    this.keptWhenFailed.add(opened.value.pane)
+    // Over the whole window the tab would be hidden.
+    if (this.store.getState().toolExpanded) this.toggleToolSize()
+    this.showTerminal()
+    return done()
+  }
+
+  /** A service and the end of its log, which may hold secrets: for the screen only. */
+  serviceReport({ id }: Machine, name: string, user: boolean, after: string | null = null): Promise<Result<ServiceReport>> {
+    return this.attempt(() => this.backend.serviceReport(id, name, user, after))
+  }
+
   dockerUsage(machine: Machine): Promise<Result<ContainerUsage[]>> {
     return this.attempt(() => this.backend.dockerUsage(machine.id))
   }
@@ -2219,9 +2364,11 @@ export class Control {
   /** Asks the user first, whoever wants it. Rust refuses other users' processes and this app's own. */
   async endProcess(machine: Machine, { pid, started, name, canEnd }: Pick<Process, "pid" | "started" | "name" | "canEnd">, force = false): Promise<Result> {
     if (!canEnd) return failed("refused", `It belongs to another user or to ${machine.id === null ? "this app" : "this connection"}, so it can’t be ended from here.`)
+    // A name is whatever the process calls itself, and must not turn the words around it.
+    const named = `\u2068${name}\u2069`
     const detail = force
-      ? `${name}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
-      : `${name}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
+      ? `${named}, process ${pid}, is stopped at once. Anything it hasn’t saved is lost.`
+      : `${named}, process ${pid}, is asked to finish. It may lose what it hasn’t saved.`
     if (!(await this.ask({ title: force ? `Force this process on ${machine.name} to end?` : `End this process on ${machine.name}?`, detail, confirm: force ? "Force to end" : "End process" }))) return failed("refused", "Nothing was ended.")
     return this.attempt(() => this.backend.endProcess(machine.id, pid, started, force))
   }
@@ -2235,10 +2382,10 @@ export class Control {
     return this.choose(question).then((answer) => answer === true)
   }
 
-  private choose(question: Omit<Question, "answer">): Promise<boolean | "other"> {
+  private choose(question: Omit<Question, "answer">): Promise<boolean | "other" | "look"> {
     this.store.getState().question?.answer(false)
     return new Promise((resolve) => {
-      const answer = (accepted: boolean | "other") => {
+      const answer = (accepted: boolean | "other" | "look") => {
         this.store.setState({ question: null })
         resolve(accepted)
         this.focusEngine(this.focusedPane())
@@ -2302,7 +2449,7 @@ export class Control {
     return this.attempt(() => this.backend.quit())
   }
 
-  private restorePane({ profile, cwd, way, files }: Extract<SavedPane, { type: "pane" }>): string {
+  private restorePane({ profile, cwd, way, files, zellij }: Extract<SavedPane, { type: "pane" }>): string {
     const { settings } = this.store.getState()
     if (files) {
       const open = files.open.map((file): FileRef => ({ ...file, id: this.nextId("file"), machine: null, unsaved: false }))
@@ -2314,7 +2461,11 @@ export class Control {
       }
       return this.addFilePane({ open, active: Math.min(Math.max(0, files.active), open.length - 1) })
     }
-    return this.addPane(profileOf(settings, profile) ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
+    const own = profileOf(settings, profile)
+    const id = this.addPane(own ? profile : null, cwd, null, HERE, way ?? wayOf(settings, profile))
+    // A server's session is never looked for on this computer, should its profile be gone.
+    if (zellij && (profile === null || own)) this.patchPane(id, { zellij: { ...zellij, create: false, revive: false }, server: own ? own.name : null })
+    return id
   }
 
   private restoreTab(saved: SavedTab): string {
@@ -2337,8 +2488,9 @@ export class Control {
   }
 
   private savedPane(id: string): SavedPane {
-    const { profile, cwd, way, server, files } = this.store.getState().panes[id]
-    if (!files) return { type: "pane", profile, cwd, way }
+    const { profile, cwd, way, server, files, zellij } = this.store.getState().panes[id]
+    const session = zellij && zellij.closed !== "deleted" && !detached(this.store.getState().panes[id]) && (server === null || profile !== null) ? { zellij: { name: zellij.name, program: zellij.program } } : {}
+    if (!files) return { type: "pane", profile, cwd, way, ...session }
     // An older version opens a shell here, which must not be on this computer in a server's folder.
     return { type: "pane", profile, cwd: server !== null && profile === null ? null : cwd, way, files: savedFiles(files) }
   }

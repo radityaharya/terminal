@@ -4,7 +4,7 @@ import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
 import type { ZellijPaneBox, ZellijSession, ZellijTab } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
-import { attachedIn, busyWith, freeName, type Group, keyOfPane, nameProblem, onMachine, shownName, useOf } from "@/control/zellij"
+import { attachedIn, busyWith, freeName, type Group, keyOfPane, nameProblem, onMachine, shownName, type ZellijPlace, useOf } from "@/control/zellij"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
@@ -12,6 +12,16 @@ import { useRoom } from "./room"
 import { ToolHeader } from "./ToolRail"
 
 type Menu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
+
+/** Goes to a tab or pane, attaching first if need be. Null while the server is away. */
+function useGo(group: Group, name: string) {
+  const control = useControl()
+  if (group.lost) return null
+  return (place: ZellijPlace) => {
+    if (control.store.getState().toolExpanded) control.toggleToolSize()
+    void control.goZellij({ program: group.state!.program, name, create: false, revive: false }, group, place).then((result) => control.report(result))
+  }
+}
 
 const count = (number: number) => `${number} ${number === 1 ? "session" : "sessions"}`
 
@@ -197,7 +207,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
     if (off || use !== "all") return
     // It takes the place of the full view, or it couldn't be seen.
     if (control.store.getState().toolExpanded) control.toggleToolSize()
-    control.report(control.openZellij({ program: group.state!.program, name, create: false }, group, split))
+    control.report(control.openZellij({ program: group.state!.program, name, create: false, revive: ended }, group, split))
   }
   const action = attached ? "Go to" : ended ? "Bring back" : "Attach"
   const items: MenuItem[] = [
@@ -275,7 +285,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
         {busy ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </Button>
     </div>
-    {expanded && !ended && <Tabs group={group} id={id} />}
+    {expanded && !ended && <Tabs group={group} name={name} />}
     </>
   )
 }
@@ -285,9 +295,13 @@ const paneLabel = ({ command, title }: ZellijPaneBox) => command.replace(/^\S*\/
 
 const needs = (group: Group) => `Tabs and panes need Zellij 0.44. ${group.machine === null ? "This computer" : group.name} has ${group.state!.version}.`
 
-/** The tabs of an opened row, a line each with what runs in its panes. */
-function Tabs({ group, id }: { group: Group; id: string }) {
+const onePane = (group: Group) => `Going to one pane needs Zellij 0.44.1. ${group.machine === null ? "This computer" : group.name} has ${group.state!.version}.`
+
+/** The tabs of an opened row, a line each with what runs in its panes. One click goes to a tab or a pane. */
+function Tabs({ group, name }: { group: Group; name: string }) {
   const control = useControl()
+  const id = busyWith(group.key, name)
+  const go = useGo(group, name)
   const detail = useStore(control.zellij.store, (state) => state.details[id])
   const line = "py-0.5 pr-3 pl-10 text-caption text-muted-foreground"
   if (!group.state!.saves) return <p className={line}>{needs(group)}</p>
@@ -295,18 +309,42 @@ function Tabs({ group, id }: { group: Group; id: string }) {
   return (
     <ul className="pb-1">
       {detail.tabs?.map((tab, index) => {
-        const panes = tab.panes.map((pane) => `${paneLabel(pane)}${pane.floating ? " (floating)" : ""}${pane.exited ? " (ended)" : ""}`).join(" · ")
+        const label = (pane: ZellijPaneBox) => shownName(`${paneLabel(pane)}${pane.floating ? " (floating)" : ""}${pane.exited ? " (ended)" : ""}`)
+        const named = shownName(tab.name)
+        const press = "max-w-full truncate rounded-xs px-1 text-left hover:bg-hover hover:text-foreground"
         return (
-          <li key={index} className={cn("flex gap-3", line)}>
-            <span dir="auto" title={shownName(tab.name)} className={cn("w-24 shrink-0 truncate text-left", tab.active && "text-foreground")}>
-              {shownName(tab.name)}
+          <li key={index} className="flex items-start gap-2 pr-3 pl-9 text-caption text-muted-foreground">
+            <span className="flex w-25 shrink-0">
+              {go ? (
+                <button type="button" dir="auto" aria-label={`Go to the tab ${named}`} title={`Go to the tab ${named}`} onClick={() => go({ tab: tab.id, pane: null })} className={cn("py-0.5", press, tab.active && "text-foreground")}>
+                  {named}
+                </button>
+              ) : (
+                <span dir="auto" title={named} className="truncate px-1 py-0.5">
+                  {named}
+                </span>
+              )}
             </span>
-            <span dir="auto" title={shownName(panes)} className="min-w-0 flex-1 truncate text-left font-mono">
-              {shownName(panes)}
+            <span className="flex min-w-0 flex-1 flex-wrap font-mono">
+              {tab.panes.map((pane, at) => (
+                <span key={pane.id} className="flex max-w-full items-center">
+                  {at > 0 && <span aria-hidden>·</span>}
+                  {go && group.state!.focuses ? (
+                    <button type="button" dir="auto" aria-label={`Go to ${label(pane)} in the tab ${named}`} title={`Go to ${label(pane)}`} onClick={() => go({ tab: tab.id, pane: pane.id })} className={cn("py-0.5", press)}>
+                      {label(pane)}
+                    </button>
+                  ) : (
+                    <span dir="auto" title={label(pane)} className="truncate px-1 py-0.5">
+                      {label(pane)}
+                    </span>
+                  )}
+                </span>
+              ))}
             </span>
           </li>
         )
       })}
+      {!group.state!.focuses && detail.tabs !== null && <li className={line}>{onePane(group)}</li>}
       {detail.tabs === null && !detail.problem && <li className={line}>It doesn’t run any more.</li>}
       {detail.problem && <li className={cn("wrap-anywhere", line)}>{detail.problem}</li>}
     </ul>
@@ -323,11 +361,13 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
   const [picked, setPicked] = useState<number | null>(null)
   const use = useOf(name)
   const off = busy || group.lost
+  const go = useGo(group, name)
+  const attached = useApp((app) => attachedIn(app.panes, group.key, name) !== undefined)
   const tabs = detail?.tabs ?? []
   const at = picked !== null && picked < tabs.length ? picked : Math.max(0, tabs.findIndex((tab) => tab.active))
   const attach = (split: boolean) => {
     if (control.store.getState().toolExpanded) control.toggleToolSize()
-    control.report(control.openZellij({ program: group.state!.program, name, create: false }, group, split))
+    control.report(control.openZellij({ program: group.state!.program, name, create: false, revive: ended }, group, split))
   }
   const status = [group.name, statusOf(session, group.lost), !group.lost && age ? `Created ${age.split(" ")[0]} ago` : ""].filter(Boolean).join(" · ")
   return (
@@ -340,7 +380,7 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="row" disabled={off || use !== "all"} onClick={() => attach(false)}>
-          {ended ? "Bring back in a tab" : "Attach in a tab"}
+          {attached ? "Go to" : ended ? "Bring back in a tab" : "Attach in a tab"}
         </Button>
         <Button variant="ghost" size="row" disabled={off || use !== "all"} onClick={() => attach(true)}>
           In a split
@@ -372,7 +412,13 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
               </Button>
             ))}
           </div>
-          <Picture tab={tabs[at]} />
+          <Picture tab={tabs[at]} go={go && group.state!.focuses ? (pane) => go({ tab: tabs[at].id, pane }) : null} />
+          {!group.state!.focuses && <p className="text-caption text-muted-foreground">{onePane(group)}</p>}
+          {go && (
+            <Button variant="ghost" size="row" className="self-start" onClick={() => go({ tab: tabs[at].id, pane: null })}>
+              Go to this tab
+            </Button>
+          )}
           {detail?.problem && <p className="text-caption wrap-anywhere text-muted-foreground">{detail.problem}</p>}
         </>
       )}
@@ -381,7 +427,7 @@ function Beside({ group, session }: { group: Group; session: ZellijSession }) {
 }
 
 /** A tab's panes where they are in it. Floating ones lie over the others, so they are named below. */
-function Picture({ tab }: { tab: ZellijTab }) {
+function Picture({ tab, go }: { tab: ZellijTab; go: ((pane: number) => void) | null }) {
   const tiled = tab.panes.filter((pane) => !pane.floating)
   const floating = tab.panes.filter((pane) => pane.floating)
   const left = Math.min(...tiled.map((pane) => pane.x))
@@ -394,19 +440,41 @@ function Picture({ tab }: { tab: ZellijTab }) {
       {tiled.length > 0 && width > 0 && height > 0 && (
         // A cell is about twice as high as it is wide.
         <div className="relative w-full max-w-160" style={{ aspectRatio: `${width} / ${height * 2}` }}>
-          {tiled.map((pane, index) => (
-            <div key={index} className="absolute p-0.5" style={{ left: share(pane.x - left, width), top: share(pane.y - top, height), width: share(pane.width, width), height: share(pane.height, height) }}>
-              <div title={shownName(paneLabel(pane))} className="flex size-full items-center justify-center overflow-hidden rounded-md border bg-card px-1">
-                <span dir="auto" className="truncate font-mono text-caption">
-                  {shownName(paneLabel(pane))}
-                  {pane.exited && " (ended)"}
-                </span>
+          {tiled.map((pane) => {
+            const Box = go ? "button" : "div"
+            return (
+              <div key={pane.id} className="absolute p-0.5" style={{ left: share(pane.x - left, width), top: share(pane.y - top, height), width: share(pane.width, width), height: share(pane.height, height) }}>
+                <Box
+                  {...(go && { type: "button" as const, onClick: () => go(pane.id), "aria-label": `Go to ${shownName(paneLabel(pane))}` })}
+                  title={go ? `Go to ${shownName(paneLabel(pane))}` : shownName(paneLabel(pane))}
+                  className={cn("flex size-full items-center justify-center overflow-hidden rounded-md border bg-card px-1", go && "hover:bg-hover")}
+                >
+                  <span dir="auto" className="truncate font-mono text-caption">
+                    {shownName(paneLabel(pane))}
+                    {pane.exited && " (ended)"}
+                  </span>
+                </Box>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
-      {floating.length > 0 && <p className="pt-1 text-caption wrap-anywhere text-muted-foreground">Floating: {floating.map((pane) => shownName(paneLabel(pane))).join(" · ")}</p>}
+      {floating.length > 0 && (
+        <p className="pt-1 text-caption wrap-anywhere text-muted-foreground">
+          Floating:{" "}
+          {floating.map((pane) =>
+            go ? (
+              <button key={pane.id} type="button" title={`Go to ${shownName(paneLabel(pane))}`} onClick={() => go(pane.id)} className="rounded-xs px-1 hover:bg-hover hover:text-foreground">
+                {shownName(paneLabel(pane))}
+              </button>
+            ) : (
+              <span key={pane.id} className="px-1">
+                {shownName(paneLabel(pane))}
+              </span>
+            ),
+          )}
+        </p>
+      )}
     </div>
   )
 }
@@ -424,7 +492,7 @@ function NewSession({ group, onDone }: { group: Group; onDone(): void }) {
   const create = () => {
     if (problem) return setAsked(true)
     onDone()
-    control.report(control.openZellij({ program: group.state!.program, name, create: true }, group))
+    control.report(control.openZellij({ program: group.state!.program, name, create: true, revive: false }, group))
   }
   return (
     <NameField

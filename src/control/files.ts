@@ -10,6 +10,8 @@ export type FileRef = SavedFile & {
   /** What happened on disk to a file with unsaved changes. */
   stale?: "changed" | "gone"
   saving?: boolean
+  /** The unsaved text and what is on disk are being shown side by side. */
+  comparing?: boolean
   /** For a file with a preview: which of the two is shown, and whether both are where there is room. */
   view?: "edit" | "preview"
   both?: boolean

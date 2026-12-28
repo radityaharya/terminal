@@ -1,29 +1,28 @@
-import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual"
-import { ArrowDown, Ellipsis, LoaderCircle } from "lucide-react"
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ChevronDown, LoaderCircle } from "lucide-react"
+import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
-import type { Machine } from "@/control/store"
-import type { ContainerUsage, Process, ProcessDetail, SystemSample } from "@/ipc/bindings"
+import type { ContainerUsage, Service, SystemSample } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useControl } from "../context"
 import { EmptyState } from "../EmptyState"
 import { type MenuPoint, PointMenu } from "../PointMenu"
-import { sizeOf } from "./docker"
-import { END } from "./DockerLogs"
 import { SearchField } from "./DockerTool"
-import { arrange, containerRows, percent, processRows, type Sort, type UsageRow, upFor } from "./monitor"
+import { containerRows, processRows, type UsageRow, upFor } from "./monitor"
 import { Figures } from "./monitor/Figures"
 import { type History, type Reach, record, SPAN } from "./monitor/history"
 import { useRoom } from "./room"
 import { Lost, MachineHeader, type Site, Trouble, useSite } from "./OnMachine"
-import { useDetails } from "./monitor/details"
+import { ProcessList } from "./monitor/ProcessList"
+import { Services } from "./monitor/ServiceList"
+import { usePoll } from "./monitor/services"
+import { BY_CPU, type Order } from "./monitor/tree"
 import { later, waitAfter } from "./retry"
 
 const EVERY = 2000
 const SOON = 500
-const ROW = 36
-/** With a line for the command below. */
-const TALL = 52
+/** Failed services are looked for this often, and all of them while they are listed. */
+const FAILED_EVERY = 30_000
+const LISTED_EVERY = 10_000
 
 /** `containers` is a text when Docker can't tell. */
 type Seen = { sample: SystemSample; containers: UsageRow[] | string | null; history: History }
@@ -85,21 +84,25 @@ function useSamples({ machine, server, lost }: Site, withContainers: boolean) {
   return { seen, problem, trying, retry: () => setAttempt(attempt + 1) }
 }
 
-type List = "processes" | "containers"
+type List = "processes" | "containers" | "services"
+const NAMES: Record<List, string> = { processes: "Processes", containers: "Containers", services: "Services" }
 
-/** What a machine is doing. Another one has its own charts, but keeps the list, its order and how far back they go. */
+/** What a machine is doing. Another one has its own charts, but keeps the list, how it is arranged and how far back they go. */
 export default function MonitorTool() {
   const [list, setList] = useState<List>("processes")
-  const [sort, setSort] = useState<Sort>("cpu")
+  const [order, setOrder] = useState<Order>(BY_CPU)
+  const [tree, setTree] = useState(false)
   const [range, setRange] = useState<Reach>(SPAN)
   const site = useSite()
-  return <Monitor key={site.server} {...{ site, list, setList, sort, setSort, range, setRange }} />
+  return <Monitor key={site.server} {...{ site, list, setList, order, setOrder, tree, setTree, range, setRange }} />
 }
 
 /** From medium on the cores are among the figures. */
 const about = ({ cores, uptime }: SystemSample, compact: boolean) => (compact || uptime === null ? `${cores} ${cores === 1 ? "core" : "cores"}` : `up ${upFor(uptime)}`)
 
-function Monitor({ site, list, setList, sort, setSort, range, setRange }: { site: Site; list: List; setList(list: List): void; sort: Sort; setSort(sort: Sort): void; range: Reach; setRange(range: Reach): void }) {
+type MonitorProps = { site: Site; list: List; setList(list: List): void; order: Order; setOrder(order: Order): void; tree: boolean; setTree(tree: boolean): void; range: Reach; setRange(range: Reach): void }
+
+function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, setRange }: MonitorProps) {
   const control = useControl()
   const [query, setQuery] = useState("")
   const { machine, lost } = site
@@ -108,6 +111,23 @@ function Monitor({ site, list, setList, sort, setSort, range, setRange }: { site
   /** The lists and the filter share one line. */
   const joined = room.width === "medium" || (room.low && !wide)
   const { seen, problem, trying, retry } = useSamples(site, list === "containers")
+  const failed = usePoll(() => control.serviceList(machine, false), FAILED_EVERY, !lost, "failed")
+  const [service, setService] = useState<Service | null>(null)
+  const all = usePoll(() => control.serviceList(machine, true), LISTED_EVERY, !lost && list === "services" && !service, "all")
+  // Without systemd there are none, and nothing speaks of them.
+  const services = failed.value != null
+  const shownList = list === "services" && !services ? "processes" : list
+  /** While they are listed, that list knows more than the last look for failed ones. */
+  const broken = (shownList === "services" && all.value ? all.value : failed.value)?.services.filter(({ state }) => state === "failed").length ?? 0
+  const lists: List[] = services ? ["processes", "containers", "services"] : ["processes", "containers"]
+  /** A low and narrow tool has no room for all of them beside the filter. */
+  const menu = services && room.low && room.width === "compact"
+  const [choosing, setChoosing] = useState<MenuPoint | null>(null)
+  const choose = (id: List) => {
+    setService(null)
+    setList(id)
+  }
+  const named = (id: List) => (id === "services" && broken > 0 ? `${NAMES[id]}, ${broken} failed` : NAMES[id])
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && !event.defaultPrevented) control.showTerminal()
@@ -137,197 +157,52 @@ function Monitor({ site, list, setList, sort, setSort, range, setRange }: { site
               <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", wide && "border-l")}>
                 <div className={cn("flex shrink-0 border-t border-b", joined ? "items-center" : "flex-col", wide && "border-t-0")}>
                   <nav aria-label="Monitor lists" className={cn("flex shrink-0 gap-1 pl-2", !joined && "pt-2")}>
-                    {(["processes", "containers"] as const).map((id) => (
-                      <Button key={id} variant="ghost" size="row" aria-pressed={id === list} onClick={() => setList(id)} className="px-2">
-                        {id === "processes" ? "Processes" : "Containers"}
+                    {menu ? (
+                      <Button
+                        variant="ghost"
+                        size="row"
+                        aria-haspopup="menu"
+                        onClick={({ currentTarget }) => {
+                          const { left, bottom } = currentTarget.getBoundingClientRect()
+                          setChoosing({ x: left, y: bottom + 4 })
+                        }}
+                        className="gap-1 px-2"
+                      >
+                        {NAMES[shownList]}
+                        {broken > 0 && <span role="img" aria-label={`${broken} services failed`} className="size-2 rounded-full bg-peach" />}
+                        <ChevronDown />
                       </Button>
-                    ))}
+                    ) : (
+                      lists.map((id) => (
+                        <Button key={id} variant="ghost" size="row" aria-pressed={id === shownList} title={id === "services" ? named(id) : undefined} onClick={() => choose(id)} className="gap-1 px-2">
+                          {NAMES[id]}
+                          {id === "services" && broken > 0 && (
+                            <span className="flex items-center gap-1 text-caption">
+                              <span className="size-2 rounded-full bg-peach" />
+                              {broken}
+                              <span className="sr-only">failed</span>
+                            </span>
+                          )}
+                        </Button>
+                      ))
+                    )}
                   </nav>
-                  <SearchField label={`Filter ${list}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />
+                  {/* One open service leaves nothing to filter. */}
+                  {!(shownList === "services" && service) && <SearchField label={`Filter ${shownList}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />}
                 </div>
-                <Usage key={list} machine={machine} lost={lost !== null} rows={list === "processes" ? processRows(seen.sample.processes) : seen.containers} sort={sort} onSort={setSort} query={query} />
+                {shownList === "services" ? (
+                  <Services machine={machine} lost={lost !== null} services={all.value?.services} problem={all.problem} onRetry={all.retry} query={query} open={service} onOpen={setService} troubled={problem !== null} root={failed.value?.root ?? false} onActed={() => (failed.retry(), all.retry())} />
+                ) : (
+                  <ProcessList key={shownList} machine={machine} lost={lost !== null} rows={shownList === "processes" ? processRows(seen.sample.processes) : seen.containers} order={order} onOrder={setOrder} tree={tree} onTree={setTree} query={query} />
+                )}
               </div>
             </div>
+            <PointMenu point={choosing} onClose={() => setChoosing(null)} items={lists.map((id) => ({ label: named(id), run: () => choose(id) }))} />
             {lost && <Lost text={lost} below />}
             {!lost && problem && <Trouble text={problem} trying={trying} onRetry={retry} />}
           </>
         )}
       </div>
-    </div>
-  )
-}
-
-type ProcessMenu = MenuPoint & { align: "start" | "end"; process: Process }
-
-function Usage({ machine, lost, rows: given, sort, onSort, query }: { machine: Machine; lost: boolean; rows: UsageRow[] | string | null; sort: Sort; onSort(sort: Sort): void; query: string }) {
-  const control = useControl()
-  const list = useRef<HTMLDivElement>(null)
-  const rows = typeof given === "string" ? null : given
-  /** Containers have none. */
-  const wide = useRoom().width === "wide"
-  const pids = wide && rows?.[0]?.process !== undefined
-  /** The row whose command is shown in full. */
-  const [open, setOpen] = useState<string | null>(null)
-  const [pointed, setPointed] = useState(false)
-  const [focused, setFocused] = useState(false)
-  /** Of the list and not of a row, which may leave while it is open. The process is the one shown when it opened. */
-  const [menu, setMenu] = useState<ProcessMenu | null>(null)
-  const end = (force: boolean) => menu && void control.endProcess(machine, menu.process, force).then((result) => control.report(result))
-  const held = pointed || focused || menu !== null
-  const places = useRef<string[]>([])
-  /** Whose user and command are read: the rows in view, or all of them while they are searched. */
-  const wanted = useRef<Process[]>([])
-  const details = useDetails(machine, () => wanted.current, pids && !lost, !pids)
-  // Rows hold still while they are used, so a click or a key lands on what was aimed at.
-  const shown = useMemo(() => {
-    const more = ({ process }: UsageRow) => {
-      const detail = pids && process ? details.of(process) : undefined
-      return detail ? [detail.user, detail.command] : []
-    }
-    return arrange(rows ?? [], sort, query, held ? places.current : null, more)
-  }, [rows, sort, query, held, pids, details.read])
-  useEffect(() => {
-    places.current = shown.map(({ key }) => key)
-  }, [shown])
-  /** The row with the focus stays, also when a change of the layout leaves it out of view. */
-  const [inUse, setInUse] = useState<string | null>(null)
-  const used = inUse === null ? -1 : shown.findIndex(({ key }) => key === inUse)
-  const rangeExtractor = useCallback((range: Range) => [...new Set([...defaultRangeExtractor(range), ...(used < 0 ? [] : [used])])].sort((a, b) => a - b), [used])
-  const virtual = useVirtualizer({ count: shown.length, getScrollElement: () => list.current, estimateSize: () => (pids ? TALL : ROW), getItemKey: (index) => shown[index].key, paddingEnd: END, overscan: 6, rangeExtractor })
-
-  wanted.current = query.trim() ? (rows ?? []).flatMap(({ process }) => process ?? []) : virtual.getVirtualItems().flatMap(({ index }) => shown[index]?.process ?? [])
-
-  const note = typeof given === "string" ? given : rows === null ? (lost ? "Containers weren’t read before the connection closed." : "Reading containers") : query.trim() ? `Nothing matches “${query.trim()}”.` : "No container is running."
-  return (
-    <>
-      <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-4 text-caption text-muted-foreground">
-        <span className="flex-1">Name</span>
-        {pids && <span className="w-20">User</span>}
-        {pids && <span className="w-18 text-right">PID</span>}
-        <SortButton name="CPU" on={sort === "cpu"} onClick={() => onSort("cpu")} />
-        <SortButton name="Memory" on={sort === "memory"} onClick={() => onSort("memory")} />
-        <span className="w-8 shrink-0" />
-      </div>
-      {shown.length === 0 ? (
-        <EmptyState title={note} />
-      ) : (
-        <div
-          ref={list}
-          data-rows
-          // Not entering, which goes unnoticed when a menu closes under the mouse.
-          onMouseMove={() => setPointed(true)}
-          onMouseLeave={() => setPointed(false)}
-          onFocus={({ target }) => {
-            setFocused(true)
-            setInUse(target.closest<HTMLElement>("[data-row]")?.dataset.row ?? null)
-          }}
-          onBlur={() => {
-            setFocused(false)
-            setInUse(null)
-          }}
-          className="soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll"
-        >
-          <div style={{ height: virtual.getTotalSize() }} className="relative">
-            {virtual.getVirtualItems().map(({ index, key, start }) => (
-              <div
-                key={key}
-                ref={virtual.measureElement}
-                data-index={index}
-                data-row={key}
-                onContextMenu={({ clientX, clientY }) => {
-                  const { process } = shown[index]
-                  if (process?.canEnd && !lost) setMenu({ x: clientX, y: clientY, align: "start", process })
-                }}
-                style={{ transform: `translateY(${start}px)` }}
-                className={cn("absolute inset-x-0 top-0 pl-4", !lost && "hover:bg-hover")}
-              >
-                <UsageLine row={shown[index]} wide={pids} detail={pids && shown[index].process ? details.of(shown[index].process) : undefined} open={open === key} onOpen={() => setOpen(open === key ? null : String(key))} lost={lost} onMore={setMenu} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      <PointMenu
-        point={lost ? null : menu}
-        align={menu?.align}
-        onClose={() => setMenu(null)}
-        items={[
-          { label: "End process", run: () => end(false) },
-          "divider",
-          { label: "Force to end", destructive: true, run: () => end(true) },
-        ]}
-      />
-    </>
-  )
-}
-
-const SortButton = ({ name, on, onClick }: { name: string; on: boolean; onClick(): void }) => (
-  <span className="flex w-18 justify-end">
-    {/* Its name ends where the numbers do; the room around it reaches past them. */}
-    <Button
-      variant="ghost"
-      size="mini"
-      aria-pressed={on}
-      title={`Sort by ${name === "CPU" ? name : "memory"}`}
-      onClick={onClick}
-      className="-mr-1 w-auto gap-1 px-1 text-caption aria-pressed:bg-transparent aria-pressed:hover:bg-hover"
-    >
-      {on && <ArrowDown />}
-      {name}
-    </Button>
-  </span>
-)
-
-/** Only the user's own processes have a menu, which a right click opens too. */
-function UsageLine({ row: { name, cpu, memory, process }, wide, detail, open, onOpen, lost, onMore }: { row: UsageRow; /** Processes with their user and command. */ wide: boolean; detail?: ProcessDetail; open: boolean; onOpen(): void; lost: boolean; onMore(menu: ProcessMenu): void }) {
-  const title = process ? `${name}, process ${process.pid}` : name
-  const line = (
-    <div className="flex h-9 items-center gap-1">
-      {wide ? (
-        <button type="button" aria-expanded={open} title={title} onClick={onOpen} className="h-full min-w-0 flex-1 truncate rounded-sm text-left text-ui">
-          <bdi>{name}</bdi>
-        </button>
-      ) : (
-        <span title={title} className="min-w-0 flex-1 truncate text-ui">
-          {name}
-        </span>
-      )}
-      {wide && (
-        <span title={detail?.user} className="w-20 shrink-0 truncate text-caption text-muted-foreground">
-          <bdi>{detail?.user}</bdi>
-        </span>
-      )}
-      {wide && <span className="w-18 shrink-0 text-right font-mono text-meta text-muted-foreground">{process?.pid}</span>}
-      <span className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>{percent(cpu)}</span>
-      <span className="w-18 shrink-0 text-right font-mono text-meta">{sizeOf(memory)}</span>
-      {process?.canEnd ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`More for ${process.name}, process ${process.pid}`}
-          title="More"
-          disabled={lost}
-          focusableWhenDisabled
-          onClick={({ currentTarget }) => {
-            const { right, bottom } = currentTarget.getBoundingClientRect()
-            onMore({ x: right, y: bottom + 4, align: "end", process })
-          }}
-        >
-          <Ellipsis />
-        </Button>
-      ) : (
-        <span className="w-8 shrink-0" />
-      )}
-    </div>
-  )
-  if (!wide) return line
-  return (
-    <div className="pb-1">
-      {line}
-      {/* Once open its text can be selected, so a click on it does nothing. */}
-      <p onClick={open ? undefined : onOpen} dir="ltr" className={cn("-mt-1.5 pr-4 font-mono text-key text-muted-foreground", open ? "corner-scrollbar max-h-40 overflow-y-auto wrap-anywhere select-text" : "h-4 truncate")}>
-        <bdi>{detail?.command}</bdi>
-      </p>
     </div>
   )
 }

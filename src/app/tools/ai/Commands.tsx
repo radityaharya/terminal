@@ -10,6 +10,8 @@ export type Command = {
   command: string
   where: string
   running: boolean
+  /** What to say of one that neither runs nor has an exit code. */
+  note?: string
   code: number | null
   output: string
 }
@@ -53,7 +55,7 @@ function goTo(from: Element, id: number) {
   from.closest("[data-tool]")?.querySelector("[role=log]")?.dispatchEvent(new CustomEvent("show-entry", { detail: id }))
 }
 
-function Card({ command: { id, command, where, running, code, output } }: { command: Command }) {
+function Card({ command: { id, command, where, running, note, code, output } }: { command: Command }) {
   const control = useControl()
   const assistant = useAssistant()
   const [copied, setCopied] = useState(false)
@@ -80,7 +82,7 @@ function Card({ command: { id, command, where, running, code, output } }: { comm
         <span dir="auto" title={where} className="truncate">
           {where}
         </span>
-        {running ? <span className="shrink-0">· Running</span> : code !== null && <span className="shrink-0">· <span className={code ? "text-destructive-text" : undefined}>Ended with code {code}</span></span>}
+        {running || note ? <span className="shrink-0">· {running ? "Running" : note}</span> : code !== null && <span className="shrink-0">· <span className={code ? "text-destructive-text" : undefined}>Ended with code {code}</span></span>}
       </p>
       {last && <pre dir="ltr" className="overflow-hidden rounded-sm bg-muted px-2 py-1 font-mono text-meta text-ellipsis whitespace-pre">{visible(last)}</pre>}
       <div className="flex flex-wrap items-center gap-1">

@@ -169,6 +169,16 @@ export type FileSave = { "type": "saved", version: string, } | { "type": "change
 
 export type FoundFolder = { folder: string, home: string, };
 
+export type Gpu = { 
+/**
+ * It sleeps, and nothing else was read.
+ */
+asleep: boolean, 
+/**
+ * Percent of the time it had something to do.
+ */
+busy: number | null, memory: Space | null, };
+
 export type ImportSummary = { added: number, updated: number, unchanged: number, groups: number, shortcuts: number, 
 /**
  * What could not be carried over, in plain words and without private values.
@@ -213,9 +223,18 @@ export type PaneSize = { cols: number, rows: number,
  */
 width: number, height: number, };
 
+/**
+ * Percent of the last ten seconds in which at least one program had to wait for it.
+ */
+export type Pressure = { cpu: number, memory: number, disk: number, };
+
 export type Previous = { image: string, wanted: number | null, };
 
 export type Process = { pid: number, 
+/**
+ * The one that started it, or that took it over.
+ */
+parent: number, 
 /**
  * When it started, in ticks since boot. With the pid it names this process and no later one.
  */
@@ -262,7 +281,20 @@ way: string | null,
 /**
  * Only on a pane that shows files; its other fields are then those of the file in front.
  */
-files?: SavedFiles, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+files?: SavedFiles, 
+/**
+ * Only on a pane that was attached to a Zellij session.
+ */
+zellij?: SavedSession, } | { "type": "split", direction: Direction, ratio: number, first: SavedPane, second: SavedPane, };
+
+/**
+ * The session a pane was attached to, to attach to it again. Never what was in it.
+ */
+export type SavedSession = { name: string, 
+/**
+ * Where Zellij was on that machine.
+ */
+program: string, };
 
 export type SavedTab = { 
 /**
@@ -272,7 +304,62 @@ name: string | null, root: SavedPane, };
 
 export type SavedTabs = { tabs: Array<SavedTab>, active: number, };
 
+/**
+ * What a machine can't tell is left empty.
+ */
+export type Sensors = { 
+/**
+ * Nothing when they weren't asked for.
+ */
+temperatures: Array<Temperature> | null, gpus: Array<Gpu>, pressure: Pressure | null, };
+
+export type Service = { name: string, 
+/**
+ * The user's own, and not the system's.
+ */
+user: boolean, state: ServiceState, description: string, };
+
+export type ServiceActed = { "type": "done" } | { "type": "sudo" } | { "type": "failed", said: string, };
+
 export type ServiceChange = { "type": "scale", replicas: number, } | { "type": "update" } | { "type": "rollback" } | { "type": "remove" };
+
+export type ServiceDetail = { 
+/**
+ * What systemd calls it, and what it says.
+ */
+name: string, value: string, };
+
+export type ServiceList = { 
+/**
+ * Whoever asks is root there, and needs no sudo.
+ */
+root: boolean, services: Array<Service>, };
+
+export type ServiceReport = { 
+/**
+ * As it is now, unless systemd didn't say.
+ */
+state: ServiceState | null, details: Array<ServiceDetail>, 
+/**
+ * Only what came after the cursor that was asked from.
+ */
+log: Array<string>, 
+/**
+ * Where to ask from next, unless nothing was there.
+ */
+cursor: string | null, 
+/**
+ * Lines between the cursor and these were left out.
+ */
+cut: boolean, 
+/**
+ * The user may not read all of it. Only said when asked without a cursor.
+ */
+denied: boolean, };
+
+export type ServiceState = "failed" | "starting" | "running" | "finished" | "stopped";
+
+export type ServiceVerb = "start" | "restart" | "stop";
 
 export type SessionEvent = { "type": "connected", machine: string | null, } | { "type": "hopConnected", index: number, } | { "type": "commandStarted" } | { "type": "commandFinished", code: number | null, } | { "type": "workingDirectory", path: string, } | { "type": "line", line: Line, } | { "type": "sudo", prompt: SudoPrompt | null, } | { "type": "exited", code: number | null, signal: number | null, };
 
@@ -543,6 +630,12 @@ host: string, user: string, port: number | null, identityFiles: Array<string>,
  */
 jumps: Array<Jump>, };
 
+export type Temperature = { name: string, celsius: number, 
+/**
+ * At or above what the sensor itself calls too hot.
+ */
+hot: boolean, };
+
 export type Theme = { id: string, name: string, dark: Palette, light: Palette, 
 /**
  * The terminal's font. Without one, the font in the settings is used.
@@ -560,7 +653,7 @@ export type Trouble = { code: Code,
  */
 detail: string | null, };
 
-export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, };
+export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, } | { "type": "go", tab: number, pane: number | null, };
 
 /**
  * The session a pane is attached to.
@@ -569,17 +662,21 @@ export type ZellijAttach = { program: string, name: string,
 /**
  * It is new. Without this it has to be there already.
  */
-create: boolean, };
+create: boolean, 
+/**
+ * One that has ended is brought back. Without this it is left as it is.
+ */
+revive: boolean, };
 
 /**
  * What came of an action.
  */
-export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, };
+export type ZellijOutcome = { "type": "done", kept: boolean, } | { "type": "gone" } | { "type": "running" } | { "type": "taken" } | { "type": "unsaved", reason: string, } | { "type": "naming" };
 
 /**
  * A pane and where it is in its tab, in cells.
  */
-export type ZellijPaneBox = { 
+export type ZellijPaneBox = { id: number, 
 /**
  * What runs in it, or else empty.
  */
@@ -614,12 +711,16 @@ tooOld: boolean,
 /**
  * It can save a session at once. Older ones only do so by themselves, once a minute.
  */
-saves: boolean, sessions: Array<ZellijSession>, };
+saves: boolean, 
+/**
+ * It can be told to show a pane, and not only a tab.
+ */
+focuses: boolean, sessions: Array<ZellijSession>, };
 
 /**
  * The tabs of a running session, in their order.
  */
-export type ZellijTab = { name: string, 
+export type ZellijTab = { id: number, name: string, 
 /**
  * The one last looked at.
  */

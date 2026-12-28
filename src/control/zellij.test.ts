@@ -4,7 +4,7 @@ import { createAppStore, type Pane, type Question } from "./store"
 import { attachedIn, busyWith, freeName, HERE_KEY, keyOfPane, leftText, nameProblem, shownName, sitesOf, useOf, Zellij } from "./zellij"
 
 const session = (name: string, ended = false) => ({ name, ended, clients: ended ? null : 0, age: "2s" })
-const state = (saves: boolean, ...sessions: ZellijState["sessions"]): ZellijState => ({ program: "/opt/zellij", version: saves ? "0.46.2" : "0.41.2", tooOld: false, saves, sessions })
+const state = (saves: boolean, ...sessions: ZellijState["sessions"]): ZellijState => ({ program: "/opt/zellij", version: saves ? "0.46.2" : "0.41.2", tooOld: false, saves, focuses: saves, sessions })
 const pane = (machine: string, server: string, running = true) => ({ machine, server, state: running ? "running" : "ended" }) as Pane
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -154,7 +154,7 @@ test("a connection that breaks during an action is not said to have failed or wo
 test("tabs are read only for what the view shows, while it is watched", async () => {
   const { zellij, backend } = open({ [HERE_KEY]: state(true, session("forest"), session("old", true), session("meadow")) })
   const asked: string[] = []
-  backend.zellijDetail = async (_machine, _program, name) => (asked.push(name), [{ name: "Tab #1", active: true, panes: [] }])
+  backend.zellijDetail = async (_machine, _program, name) => (asked.push(name), [{ id: 0, name: "Tab #1", active: true, panes: [] }])
   zellij.follow()
   await settled()
   const stop = zellij.watch()
@@ -187,21 +187,21 @@ test("no timer is left once nobody looks", async () => {
 
 test("what is said below a pane fits how its session was left", () => {
   const left = (code: number, server: string | null = "cedar", renamed = false) =>
-    leftText({ zellij: { program: "z", name: "forest", create: false, renamed }, server, exit: { code, signal: null }, error: null })
+    leftText({ zellij: { program: "z", name: "forest", create: false, revive: false, renamed }, server, exit: { code, signal: null }, error: null })
   expect(left(255)).toEqual({ text: "The connection to cedar was lost. “forest” may still be running there.", button: "Reconnect" })
   expect(left(0)).toEqual({ text: "Detached from “forest” on cedar. It is still running.", button: "Attach" })
   expect(left(6, null)).toEqual({ text: "“forest” on this computer has ended.", button: "Bring back" })
   expect(left(7)).toEqual({ text: "“forest” on cedar has ended.", button: null })
   expect(left(7, "cedar", true)).toEqual({ text: "Left “forest” on cedar.", button: "Attach" })
-  const closed = (closed: "ended" | "deleted") => leftText({ zellij: { program: "z", name: "forest", create: false, closed }, server: null, exit: { code: 7, signal: null }, error: null }).button
+  const closed = (closed: "ended" | "deleted") => leftText({ zellij: { program: "z", name: "forest", create: false, revive: false, closed }, server: null, exit: { code: 7, signal: null }, error: null }).button
   expect([closed("ended"), closed("deleted")]).toEqual(["Bring back", null])
-  expect(left(3)).toEqual({ text: "“forest” isn’t on cedar any more.", button: null })
+  expect(left(3)).toEqual({ text: "“forest” isn’t on cedar any more.", button: "Start it anew" })
   expect(left(1).text).toBe("Zellij ended with code 1.")
 })
 
 test("a pane is known by the server and session it is on", () => {
   const on = (id: string, server: string | null, state = "running") =>
-    ({ id, server, profile: server, way: server && "w", state, zellij: { program: "z", name: "forest", create: false } }) as unknown as Pane
+    ({ id, server, profile: server, way: server && "w", state, zellij: { program: "z", name: "forest", create: false, revive: false } }) as unknown as Pane
   const panes = { a: on("a", null, "ended"), b: on("b", "cedar"), c: on("c", "birch") }
   expect(attachedIn(panes, keyOfPane(panes.c), "forest")).toBe("c")
   expect(attachedIn(panes, HERE_KEY, "forest")).toBeUndefined()

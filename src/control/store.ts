@@ -73,9 +73,11 @@ export type Question = {
   confirm: string
   /** A second thing to agree to, beside `confirm`. */
   other?: string
+  /** A way to see more before deciding, which changes nothing. */
+  look?: string
   /** `confirm` loses nothing. */
   plain?: boolean
-  answer(accepted: boolean | "other"): void
+  answer(accepted: boolean | "other" | "look"): void
 }
 
 export type Notice = { id: number; text: string; tone: "plain" | "error"; /** What a new attempt at makes it out of date. */ about?: string }

@@ -3,9 +3,10 @@ import { TOOLS } from "@/ai/tools"
 import { filterItems } from "@/app/filter"
 import type { EngineFactory, PaneHooks } from "@/engine/types"
 import type { Backend } from "@/ipc/backend"
-import type { Profile, SavedTabs, Settings, Startup, FileSave } from "@/ipc/bindings"
+import type { Profile, SavedTabs, Settings, Startup, FileSave, ZellijOutcome } from "@/ipc/bindings"
 import { madeTheme } from "@/theme/made"
 import { ACTION_IDS, isUseful, runAction } from "./actions"
+import { I_AM_HERE, TAKE_IT_BACK } from "./zellij"
 import { Control } from "./control"
 import type { ControlEvent } from "./events"
 import { type Draft, type FileView, searchTerms, shownTabs } from "./files"
@@ -37,11 +38,12 @@ const settings = {
   ai: { baseUrl: "", model: "", efforts: {}, favourites: [] },
 } as unknown as Settings
 
-type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean }
+type FakePane = { hooks: PaneHooks; sent: string; running: boolean; disposed: boolean; command?: string[] | null; takesOver?: boolean; zellij?: { create: boolean; revive: boolean } | null }
 
 async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startError?: string; openedWith?: Startup["openedWith"] } = {}) {
   const panes = new Map<string, FakePane>()
   const saved: { settings: Settings[]; tabs: SavedTabs[] } = { settings: [], tabs: [] }
+  const asked: { zellij: unknown[]; outcome?: ZellijOutcome } = { zellij: [] }
   const fake = { panes, saved, busy: [] as string[], clipboard: "", startError: options.startError, quit: false, filled: [] as number[], passwords: [] as string[], kept: [] as { machine: string | null; ended: () => void }[] }
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
@@ -55,6 +57,12 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     openedWith: options.openedWith ?? null,
   }
   const backend: Partial<Backend> = {
+    zellijState: async () => ({ program: "/opt/zellij", version: "0.46.2", tooOld: false, saves: true, focuses: true, sessions: [{ name: "forest", ended: false, clients: 0, age: "2s" }] }),
+    zellijAct: async (_, __, name, action) => {
+      asked.zellij.push({ name, action })
+      return asked.outcome ?? { type: "done", kept: false }
+    },
+    zellijDetail: async () => null,
     startup: async () => startup,
     busySessions: async (ids) => ids.filter((id) => fake.busy.includes(id)).map((id) => [id, "vim"]),
     saveSettings: async (_, next) => {
@@ -86,8 +94,9 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     return {
       attach: nothing,
       detach: nothing,
-      start: async ({ command }) => {
+      start: async ({ command, zellij }) => {
         pane.command = command
+        pane.zellij = zellij
         if (fake.startError) throw new Error(fake.startError)
         pane.running = true
       },
@@ -124,7 +133,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
   control.subscribe((event) => events.push(event))
   await control.load()
   await settled()
-  return { control, store, events, fake, backend }
+  return { control, store, events, fake, backend, saved, asked }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -138,7 +147,7 @@ const code = (result: Result<unknown>) => (result.ok ? "ok" : result.error.code)
 test("a Zellij session opens in a tab once, closes without a question and keeps the word keys", async () => {
   const { control, fake, store } = await open()
   const group = { key: "here", name: "This computer", machine: null, profile: null }
-  const session = { program: "/opt/zellij", name: "forest", create: true }
+  const session = { program: "/opt/zellij", name: "forest", create: true, revive: false }
   const { pane } = value(control.openZellij(session, group))
   await control.sendText(pane, "")
   // It is made once. Starting it again only attaches.
@@ -158,6 +167,60 @@ test("a Zellij session opens in a tab once, closes without a question and keeps 
   fake.busy.push(pane)
   value(await control.closePane(pane))
   expect(store.getState().question).toBeNull()
+})
+
+test("going to a pane attaches once, types in that pane first and then asks Zellij", async () => {
+  const { control, fake, store, asked } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const session = { program: "/opt/zellij", name: "forest", create: false, revive: false }
+  const { pane } = value(control.openZellij(session, group))
+  value(await control.sendText(pane, ""))
+  Object.assign(fake.panes.get(pane) ?? {}, { takesOver: true })
+  control.zellij.follow()
+  await settled()
+  value(await control.goZellij(session, group, { tab: 4, pane: 7 }))
+  expect(fake.panes.get(pane)?.sent).toBe(I_AM_HERE)
+  expect(asked.zellij).toEqual([{ name: "forest", action: { type: "go", tab: 4, pane: 7 } }])
+  expect(Object.keys(store.getState().panes).length).toBe(2)
+  // Typed into a name, the key is taken back out.
+  asked.outcome = { type: "naming" }
+  expect((await control.goZellij(session, group, { tab: 4, pane: null })).ok).toBe(false)
+  expect(fake.panes.get(pane)?.sent).toBe(I_AM_HERE + I_AM_HERE + TAKE_IT_BACK)
+})
+
+test("a session is attached to again after a restart, unless it was detached from", async () => {
+  const { control, fake, saved } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const session = { program: "/opt/zellij", name: "forest", create: true, revive: false }
+  const { pane } = value(control.openZellij(session, group))
+  value(await control.sendText(pane, ""))
+  const kept = async () => {
+    await control.quit()
+    return JSON.stringify(saved.tabs.at(-1))
+  }
+  expect(await kept()).toContain(`"zellij":{"name":"forest","program":"/opt/zellij"}`)
+  fake.panes.get(pane)?.hooks.session({ type: "exited", code: 0, signal: null })
+  expect(await kept()).not.toContain("forest")
+})
+
+test("only a button that says so brings an ended session back or makes a missing one anew", async () => {
+  const { control, fake, store } = await open()
+  const group = { key: "here", name: "This computer", machine: null, profile: null }
+  const { pane } = value(control.openZellij({ program: "/opt/zellij", name: "forest", create: false, revive: false }, group))
+  value(await control.sendText(pane, ""))
+  const startedWith = async (code: number) => {
+    fake.panes.get(pane)?.hooks.session({ type: "exited", code, signal: null })
+    value(await control.restartPane(pane))
+    const { create, revive } = fake.panes.get(pane)!.zellij!
+    return [create, revive]
+  }
+  expect(await startedWith(0)).toEqual([false, false])
+  expect(await startedWith(255)).toEqual([false, false])
+  // Made or brought back, it is a plain attach again the next time.
+  expect(await startedWith(6)).toEqual([false, true])
+  expect(await startedWith(0)).toEqual([false, false])
+  expect(await startedWith(3)).toEqual([true, false])
+  expect(store.getState().panes[pane].zellij).toMatchObject({ create: false, revive: false })
 })
 
 test("a background pane can be typed into and read without taking the focus", async () => {
@@ -1410,6 +1473,71 @@ test("the file in front always has a tab", () => {
   expect(shownTabs(6, 4, 0)).toEqual([4])
 })
 
+test("Compare writes over, or takes, only the version that was seen", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.text = "theirs"
+  disk.version = "v9"
+  await control.readFile(file)
+  const ref = () => store.getState().panes[control.focusedPane()!].files!.open[0]
+  expect(control.compareFile(file).ok).toBe(true)
+  expect([ref().comparing, ref().stale]).toEqual([true, "changed"])
+
+  // It changed again after v9 was shown: nothing is written or taken, and nothing is asked.
+  disk.answers.push({ type: "changed" })
+  expect((await control.saveFile(file, "v9")).ok).toBe(false)
+  expect([disk.wrote.at(-1), store.getState().question, ref().comparing]).toEqual([["mine", "v9", false], null, true])
+  disk.version = "v10"
+  expect((await control.loadFile(file, "v9")).ok).toBe(false)
+  expect(control.draftOf(file)!.text()).toBe("mine")
+
+  expect((await control.loadFile(file, "v10")).ok).toBe(true)
+  expect([control.draftOf(file)!.text(), ref().comparing, ref().unsaved]).toEqual(["theirs", undefined, false])
+})
+
+test("Compare writes a file that is gone again without asking, but not over one that came back", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, "v1")).ok).toBe(false)
+  expect([store.getState().question, disk.wrote.length]).toEqual([null, 1])
+
+  disk.answers.push({ type: "changed" })
+  expect((await control.saveFile(file, null)).ok).toBe(false)
+  expect(disk.wrote.at(-1)).toEqual(["mine", "v1", false])
+
+  disk.answers.push({ type: "gone" })
+  expect((await control.saveFile(file, null)).ok).toBe(true)
+  expect([store.getState().question, disk.wrote.at(-1)]).toEqual([null, ["mine", null, false]])
+})
+
+test("a save of a file that changed on disk can be looked into first", async () => {
+  const { control, store, file, disk, type } = await editing()
+  type("mine")
+  disk.answers.push({ type: "changed" })
+  const saving = control.saveFile(file)
+  await settled()
+  expect(store.getState().question).toMatchObject({ confirm: "Keep mine", other: "Load that one", look: "Compare" })
+  store.getState().question!.answer("look")
+  expect((await saving).ok).toBe(false)
+  expect(store.getState().panes[control.focusedPane()!].files!.open[0].comparing).toBe(true)
+  expect(disk.wrote.length).toBe(1)
+})
+
+test("a PDF's password follows the file, goes when it closes, and is never stored", async () => {
+  const { control, store, pane, file, fake } = await beside()
+  control.keepPdfPassword(file, "made up")
+  const second = value(control.openFile("/tmp/two.pdf", { from: pane })).file
+  control.keepPdfPassword(second, "also made up")
+  value(control.moveFile(pane, second, "tab"))
+  expect(control.pdfPassword(second)).toBe("also made up")
+  expect(JSON.stringify([store.getState(), fake.saved])).not.toContain("made up")
+  value(await control.closeFile(pane, file))
+  expect(control.pdfPassword(file)).toBeUndefined()
+  control.keepPdfPassword(file, "late")
+  expect(control.pdfPassword(file)).toBeUndefined()
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {
@@ -1563,4 +1691,41 @@ test("a tool that fills the window makes way for what is gone to", async () => {
     leave()
     expect(full()).toBe(false)
   }
+})
+
+test("acting on a service asks first, and leaves sudo to a tab of its own", async () => {
+  const { control, backend, fake } = await open()
+  const acted: string[] = []
+  backend.serviceAct = async (machine, name, user, verb) => (acted.push(`${machine} ${verb} ${name}`), user ? { type: "failed", said: "Job failed." } : { type: "sudo" })
+  const answer = async (yes: boolean) => {
+    await Promise.resolve()
+    const { question } = control.store.getState()
+    question!.answer(yes)
+    return `${question!.title} ${question!.detail}`
+  }
+  const service = { name: "sshd.service", user: false }
+  let done = control.actOnService({ id: "m", name: "cedar" }, service, "stop", false)
+  expect(await answer(false)).toBe("Stop \u2068sshd.service\u2069 on cedar? It stays stopped until it is started again. What depends on it may stop too. You are connected through it, and may not get back in. A tab opens on cedar, where sudo may ask for your password.")
+  expect([(await done).ok, acted]).toEqual([false, []])
+  done = control.actOnService({ id: "m", name: "cedar" }, service, "restart", false)
+  await answer(true)
+  expect((await done).ok).toBe(true)
+  const tab = Object.values(control.store.getState().panes).at(-1)!
+  expect(tab.command).toEqual(["sudo", "systemctl", "restart", "--", "sshd.service"])
+  // A failure is left to be read; success closes it.
+  await control.sendText(tab.id, "")
+  fake.panes.get(tab.id)!.hooks.session({ type: "connected", machine: "m" })
+  const exit = async (code: number) => (fake.panes.get(tab.id)!.hooks.session({ type: "exited", code, signal: null }), await settled())
+  // As if the password had taken a while.
+  const now = Date.now
+  Date.now = () => now() + 5000
+  await exit(1)
+  Date.now = now
+  expect(control.store.getState().panes[tab.id]?.state).toBe("ended")
+  await exit(0)
+  expect(control.store.getState().panes[tab.id]).toBeUndefined()
+  done = control.actOnService({ id: null, name: "this computer" }, { name: "sync.service", user: true }, "start", false)
+  expect(await answer(true)).not.toContain("sudo")
+  expect(await done).toMatchObject({ ok: false, error: { message: "\u2068sync.service\u2069 couldn’t be started. Job failed." } })
+  expect(acted).toEqual(["m restart sshd.service", "null start sync.service"])
 })

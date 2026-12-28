@@ -35,7 +35,7 @@ export function PointMenu({ point, align = "start", onClose, items }: { point: M
               const keys = item.action && keysOf(item.action, settings)[0]
               return (
                 <Menu.Item
-                  key={item.label}
+                  key={`${index} ${item.label}`}
                   disabled={item.disabled}
                   closeOnClick={false}
                   onClick={() => choose(item.run)}

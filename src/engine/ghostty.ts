@@ -295,6 +295,8 @@ class GhosttyPane implements PaneEngine {
     this.input.clear()
     this.ended = false
     this.write(SHOW_CURSOR)
+    // A lost connection leaves Zellij's screen up, which would look like a new attach that is there already.
+    if (zellij && this.terminal?.buffer.active.type === "alternate") this.write("\x1b[?1049l")
     if (this.running) await this.backend.closeSession(this.pane)
     this.running = true
     try {
