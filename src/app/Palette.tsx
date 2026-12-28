@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { Import, Plus, Search } from "lucide-react"
+import { Import, PanelsRightBottom, Plus, Search } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
@@ -7,7 +7,9 @@ import type { Control } from "@/control/control"
 import { searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
+import { onMachine, shownName, useOf } from "@/control/zellij"
 import { cn } from "@/lib/utils"
+import { useStore } from "zustand"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
@@ -35,6 +37,9 @@ export function Switcher() {
   const settings = useApp((state) => state.settings)
   const home = useApp((state) => state.home)
   const tabbyFound = useApp((state) => state.tabbyFound)
+  const zellij = useStore(control.zellij.store, (state) => state.groups)
+  // Sessions come and go outside the app. What was read last is there at once.
+  useEffect(() => control.zellij.lookAll(), [control])
 
   const items = useMemo(() => {
     const open = (profile: string | null) => (split: boolean) => {
@@ -93,8 +98,23 @@ export function Switcher() {
           hint: opens,
           run: open(profile.id),
         })
+    // Last, so that one that is read while the list is open moves no other row.
+    for (const group of zellij)
+      for (const session of group.lost ? [] : (group.state?.sessions ?? [])) {
+        if (useOf(session.name) !== "all" || !group.state) continue
+        const { program } = group.state
+        list.push({
+          id: `zellij ${group.key} ${session.name}`,
+          group: "Zellij sessions",
+          label: shownName(session.name),
+          detail: `${onMachine(group)}${session.ended ? ", ended" : ""}`,
+          icon: <PanelsRightBottom className="size-4" />,
+          hint: opens,
+          run: (split) => void control.openZellij({ program, name: session.name, create: false }, group, split),
+        })
+      }
     return list
-  }, [control, tabs, panes, settings, home, tabbyFound])
+  }, [control, tabs, panes, settings, home, tabbyFound, zellij])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
