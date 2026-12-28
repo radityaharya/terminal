@@ -119,6 +119,10 @@
     background: var(--input) content-box;
   }
 
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   /* Ends before the rounded corner of the panel it is in. */
   .corner-scrollbar::-webkit-scrollbar-track {
     margin-bottom: 12px;

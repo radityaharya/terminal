@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { ArrowLeft, CirclePlay, CircleStop, Ellipsis, LoaderCircle, Search, SquareTerminal } from "lucide-react"
-import { type KeyboardEvent, type MouseEvent, type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject, createContext, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
 import { busyKey, HERE, type Machine, placeOf } from "@/control/store"
@@ -99,6 +99,8 @@ function Docker({ machine }: { machine: Machine }) {
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
+  /** The row whose log was opened, to come back to. */
+  const from = useRef<Place | null>(null)
   const container = state?.containers.find(({ id }) => id === open)
   const running = state?.containers.filter(isUp).length ?? 0
   const detail = problem ? "Not connected" : !state ? "Connecting" : state.containers.length === 0 ? "Nothing running" : `${running} of ${state.containers.length} running`
@@ -120,7 +122,7 @@ function Docker({ machine }: { machine: Machine }) {
       ) : container ? (
         <>
           <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
-            <Button variant="ghost" size="icon" autoFocus aria-label="Back to containers" title="Back to containers (Escape)" onClick={() => setOpen(null)}>
+            <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
               <ArrowLeft />
             </Button>
             <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
@@ -134,13 +136,16 @@ function Docker({ machine }: { machine: Machine }) {
         <>
           <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
             {KINDS.map((item) => (
-              <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => setKind(item.kind)} className="px-2">
+              <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
+                from.current = null
+                setKind(item.kind)
+              }} className="px-2">
                 {item.name}
               </Button>
             ))}
           </nav>
           <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
-          {state ? <Rows key={kind} state={state} kind={kind} query={query} onOpen={setOpen} /> : <Loading on={machine.name} />}
+          {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
         </>
       )}
     </div>
@@ -179,7 +184,14 @@ export function SearchField({ label, value, onChange, children }: { label: strin
   )
 }
 
-function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed; query: string; onOpen(id: string): void }) {
+type Place = { id: string; offset: number }
+
+/** A click in a tool leaves the keyboard in the terminal, and what it opens shouldn't take it either. */
+const typingInTerminal = () => document.activeElement?.closest(".terminal-host") != null
+
+type RowsProps = { state: DockerState; kind: Listed; query: string; from: RefObject<Place | null>; onOpen(id: string): void }
+
+function Rows({ state, kind, query, from, onOpen }: RowsProps) {
   const rows = useMemo(() => rowsOf(state, kind, query), [state, kind, query])
   const list = useRef<HTMLDivElement>(null)
   const virtual = useVirtualizer({
@@ -189,7 +201,20 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
     getItemKey: (index) => rows[index].key,
     paddingEnd: END,
     overscan: 6,
+    initialOffset: () => from.current?.offset ?? 0,
   })
+  const back = useRef(typingInTerminal() ? null : (from.current?.id ?? null))
+  useEffect(() => {
+    // The row is there only once the list has been measured.
+    const row = back.current && list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(back.current)}"] > button`)
+    if (!row) return
+    back.current = null
+    row.focus({ preventScroll: true })
+  })
+  const openRow = (id: string) => {
+    from.current = { id, offset: list.current?.scrollTop ?? 0 }
+    onOpen(id)
+  }
   // Sizes are remembered by place, and a new list has other rows in those places.
   useEffect(() => virtual.measure(), [virtual, rows])
   if (rows.length === 0) {
@@ -201,7 +226,7 @@ function Rows({ state, kind, query, onOpen }: { state: DockerState; kind: Listed
       <div style={{ height: virtual.getTotalSize() }} className="relative">
         {virtual.getVirtualItems().map(({ index, key, start, size }) => (
           <div key={key} style={{ transform: `translateY(${start}px)`, height: size }} className="absolute inset-x-0 top-0">
-            <Row row={rows[index]} onOpen={onOpen} />
+            <Row row={rows[index]} onOpen={openRow} />
           </div>
         ))}
       </div>
@@ -231,7 +256,7 @@ function Row({ row, onOpen }: { row: DockerRow; onOpen(id: string): void }) {
   )
   const { container } = row
   return (
-    <div data-row className="flex h-full items-center gap-1 border-b pl-4 hover:bg-hover">
+    <div data-row={container?.id ?? ""} className="flex h-full items-center gap-1 border-b pl-4 hover:bg-hover">
       {container ? (
         <button type="button" title="Show its log" onClick={() => onOpen(container.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xs">
           <Mark container={container} />
