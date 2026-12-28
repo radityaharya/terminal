@@ -159,6 +159,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             </span>
             <input
               ref={input}
+              // The dialog itself focuses it a few frames later, and until then typing went to the terminal.
+              autoFocus
               role="combobox"
               aria-expanded
               aria-controls={`${id}-list`}
