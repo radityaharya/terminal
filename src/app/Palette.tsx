@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
+import { hideLoneHeadings } from "./headings"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { iconOf, ProfileGlyph } from "./tabs"
@@ -266,6 +267,18 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
     if (!selected.byPointer) list.current?.querySelector("[aria-selected=true]")?.parentElement?.scrollIntoView({ block: "nearest" })
   }, [selected, labelCut, detailCut])
 
+  // After every change of the rows or of the room for them. Scrolling is told by the list.
+  useLayoutEffect(() => {
+    if (list.current) hideLoneHeadings(list.current)
+  })
+  useEffect(() => {
+    const box = list.current
+    if (!box) return
+    const observer = new ResizeObserver(() => hideLoneHeadings(box))
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
   const select = (index: number, byPointer = false) => setSelected({ id: shown[index]?.id, index, byPointer })
   const move = (to: number) => select(Math.max(0, Math.min(shown.length - 1, to)))
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -327,11 +340,11 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           </div>
           {/* It leaves room for the field and one line below, so more lines there grow the window and not into the rows. */}
           {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
-          <div ref={list} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
+          <div ref={list} onScroll={(event) => hideLoneHeadings(event.currentTarget)} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
             {shown.map((item, index) => (
               <div key={item.id} role="presentation">
                 {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
-                  <div dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
+                  <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
                     {item.group}
                   </div>
                 )}
