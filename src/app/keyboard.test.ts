@@ -29,7 +29,7 @@ function press(view: View, code: string, key: string, target?: object) {
       calls.push("showTerminal")
       store.setState({ view: { type: "terminal" } })
     },
-    openTab: note("openTab"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
+    openShell: note("openShell"), cycleTab: note("cycleTab"), reopenTab: note("reopenTab"), closeTab: note("closeTab"), splitPane: note("splitPane"), zoom: note("zoom"), openSwitcher: note("openSwitcher"), report: () => {},
   } as unknown as Control
   const stop = listenForShortcuts(control)
   const event = Object.assign(new Event("keydown", { cancelable: true }), { code, key, ctrlKey: true, shiftKey: key !== "=", altKey: false, metaKey: false })
@@ -42,7 +42,7 @@ function press(view: View, code: string, key: string, target?: object) {
 const settings: View = { type: "settings", section: "appearance" satisfies SettingsSection }
 
 test("shortcuts do nothing unseen in the terminal behind Settings", () => {
-  expect(press(settings, "KeyT", "T")).toEqual(["showTerminal", "openTab"])
+  expect(press(settings, "KeyT", "T")).toEqual(["showTerminal", "openShell"])
   expect(press(settings, "KeyW", "W")).toEqual(["showTerminal"])
   expect(press(settings, "KeyS", "S")).toEqual([])
   expect(press(settings, "Equal", "=")).toEqual(["zoom"])
@@ -59,5 +59,5 @@ test("in a text field, the keys that select and redo belong to the field", () =>
   expect(press({ type: "terminal" }, "ArrowLeft", "ArrowLeft", field)).toEqual([])
   expect(press({ type: "terminal" }, "ArrowRight", "ArrowRight", field)).toEqual([])
   expect(press({ type: "terminal" }, "KeyZ", "Z", field)).toEqual([])
-  expect(press({ type: "terminal" }, "KeyT", "T", field)).toEqual(["openTab"])
+  expect(press({ type: "terminal" }, "KeyT", "T", field)).toEqual(["openShell"])
 })

@@ -3,7 +3,7 @@ import type { Settings } from "@/ipc/bindings"
 import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
 import type { Result } from "./result"
-import type { AppState } from "./store"
+import type { AppState, View } from "./store"
 
 /** False means the key press should go to the program instead. */
 type Outcome = Result<unknown> | Promise<Result<unknown>> | void | false
@@ -48,10 +48,14 @@ const tabNumber = (index: number): Action => ({
   },
 })
 
+/** The keys that open a view close it again. */
+const toggleView = (type: View["type"], open: (control: Control) => void) => (control: Control) =>
+  control.store.getState().view.type === type ? control.showTerminal() : open(control)
+
 const type = (text: string) => pane((control, id) => control.sendText(id, text))
 
 export const ACTIONS = {
-  newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openTab() },
+  newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openShell() },
   closeTab: { label: "Close tab", group: "Tabs", keys: ["Ctrl+Shift+W"], run: tab((control, id) => control.closeTab(id)) },
   reopenTab: { label: "Reopen closed tab", group: "Tabs", keys: ["Ctrl+Shift+Z"], run: (control) => control.reopenTab() },
   renameTab: { label: "Rename tab", group: "Tabs", keys: ["Ctrl+Shift+R"], run: tab((control, id) => control.startRenaming(id)) },
@@ -115,8 +119,8 @@ export const ACTIONS = {
   deletePreviousWord: { label: "Delete previous word", group: "Typing", keys: ["Ctrl+Backspace"], run: type("\x17") },
   deleteNextWord: { label: "Delete next word", group: "Typing", keys: ["Ctrl+Delete"], run: type("\x1bd") },
   deleteLine: { label: "Delete the line", group: "Typing", keys: [], run: type("\x05\x15") },
-  openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: (control) => control.openSwitcher() },
-  openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: (control) => control.openCommands() },
+  openSwitcher: { label: "Search tabs and servers", group: "App", keys: ["Ctrl+Shift+E"], run: toggleView("switcher", (control) => control.openSwitcher()) },
+  openCommands: { label: "Show all commands", group: "App", keys: ["Ctrl+Shift+P"], run: toggleView("commands", (control) => control.openCommands()) },
   toggleAi: { label: "Open or close the AI sidebar", group: "App", keys: ["Ctrl+Shift+I"], run: (control) => control.toggleTool("ai") },
   toggleDocker: { label: "Open or close Docker", group: "App", keys: ["Ctrl+Shift+O"], run: (control) => control.toggleTool("docker") },
   toggleMonitor: { label: "Open or close the monitor", group: "App", keys: ["Ctrl+Shift+M"], run: (control) => control.toggleTool("monitor") },
@@ -124,7 +128,7 @@ export const ACTIONS = {
   toggleToolSize: { label: "Expand or shrink the open tool", group: "App", keys: [], run: (control) => control.toggleToolSize() },
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
-  openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: (control) => control.openSettings() },
+  openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: toggleView("settings", (control) => control.openSettings()) },
   editTheme: { label: "Edit the theme", group: "App", keys: [], run: (control) => control.editTheme(control.store.getState().settings.theme) },
   importTheme: { label: "Import a theme", group: "App", keys: [], run: (control) => control.importTheme() },
   restoreTheme: { label: "Go back to the built-in theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },

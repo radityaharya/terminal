@@ -347,6 +347,43 @@ test("a shell that was typed in closes with its tab, however soon", async () => 
   expect(await ended(false)).toBe(false)
 })
 
+test("a closed tab comes back to its place", async () => {
+  const { control } = await open()
+  for (let n = 0; n < 3; n++) value(control.openTab())
+  const names = ["a", "b", "c", "d"]
+  control.listTabs().forEach(({ id }, index) => control.renameTab(id, names[index]))
+  value(await control.closeTab(control.listTabs()[1].id))
+  value(control.focusTab(control.listTabs()[2].id))
+  value(await control.reopenTab())
+  expect(control.listTabs().map(({ title, active }) => [title, active])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]])
+})
+
+test("a new shell starts in the folder of the pane in use, but not in a server's", async () => {
+  const { control, fake, store } = await open()
+  const first = control.focusedPane() ?? ""
+  await control.sendText(first, "")
+  fake.panes.get(first)?.hooks.session({ type: "workingDirectory", path: "/srv/example" })
+  const { pane } = value(control.openShell())
+  expect(store.getState().panes[pane].cwd).toBe("/srv/example")
+  const server = value(control.openTab({ profile: "server", cwd: "/there" }))
+  expect(control.focusedPane()).toBe(server.pane)
+  const { pane: here } = value(control.openShell())
+  expect(store.getState().panes[here].cwd).toBeNull()
+})
+
+test("Ctrl+D closes a pane only once its program has ended", async () => {
+  const { control, fake } = await open()
+  const { tab, pane } = value(control.openTab({ profile: "server" }))
+  await control.sendText(pane, "")
+  fake.panes.get(pane)?.hooks.close()
+  await settled()
+  expect(control.listTabs().some(({ id }) => id === tab)).toBe(true)
+  fake.panes.get(pane)?.hooks.session({ type: "exited", code: 255, signal: null })
+  fake.panes.get(pane)?.hooks.close()
+  await settled()
+  expect(control.listTabs().some(({ id }) => id === tab)).toBe(false)
+})
+
 test("a finished login closes, a lost one stays with its reason", async () => {
   const { control, fake } = await open()
   const login = async () => {

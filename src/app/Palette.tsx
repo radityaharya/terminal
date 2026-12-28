@@ -57,6 +57,7 @@ export function Switcher() {
       const pane = control.focusedPane()
       control.showTerminal()
       if (split && pane) control.splitPane(pane, "row", { profile })
+      else if (profile === null) control.openShell()
       else control.openTab({ profile })
     }
     const list: Item[] = [

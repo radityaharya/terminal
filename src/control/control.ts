@@ -109,7 +109,8 @@ export class Control {
   private readonly commandStartedAt = new Map<string, number>()
   private readonly unfinished = new Set<string>()
   private readonly samples = new Map<string | null, Promise<Result<SystemSample>>>()
-  private readonly closed: SavedTab[] = []
+  /** With the place each had. */
+  private readonly closed: (SavedTab & { at: number })[] = []
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private lastSaved = ""
   private counter = 0
@@ -203,6 +204,12 @@ export class Control {
     return done({ tab, pane })
   }
 
+  /** A shell in the folder of the pane in use, as a split has it. A server's folder means nothing here. */
+  openShell(): Result<{ tab: string; pane: string }> {
+    const pane = this.store.getState().panes[this.focusedPane() ?? ""]
+    return this.openTab({ cwd: pane && pane.server === null ? pane.cwd : null })
+  }
+
   private insertTab(tab: Omit<Tab, "id" | "maximized">): string {
     const id = this.nextId("tab")
     this.store.setState(({ tabs, activeTab }) => {
@@ -264,7 +271,7 @@ export class Control {
     // It may have closed on its own while the question was open.
     const current = this.tab(id)
     if (!current) return done()
-    this.closed.push(this.savedTab(current))
+    this.closed.push({ ...this.savedTab(current), at: this.store.getState().tabs.indexOf(current) })
     if (this.closed.length > MAX_CLOSED_TABS) this.closed.shift()
     this.dropTab(current)
     return done()
@@ -287,8 +294,9 @@ export class Control {
   async reopenTab(): Promise<Result> {
     const saved = this.closed.pop()
     if (!saved) return failed("notFound", "No tab was closed yet.")
-    this.focusTab(this.restoreTab(saved))
-    return done()
+    const tab = this.restoreTab(saved)
+    this.moveTab(tab, saved.at)
+    return this.focusTab(tab)
   }
 
   private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
@@ -654,6 +662,7 @@ export class Control {
       typed: (text) => this.noteTyping(pane, text),
       fill: () => this.fillPassword(pane),
       restart: () => void this.restartPane(pane),
+      close: () => this.store.getState().panes[pane]?.state === "ended" && void this.closePane(pane, { force: true }),
       failed: (message) => this.notify(message, "error"),
     }
   }

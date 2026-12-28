@@ -299,6 +299,7 @@ class GhosttyPane implements PaneEngine {
   private receiveInput(data: string) {
     if (this.ended) {
       if (data === "\r") this.hooks.restart()
+      if (data === "\x04") this.hooks.close()
       return
     }
     const filled = data === "\r" ? this.hooks.fill() : null

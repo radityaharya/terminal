@@ -25,6 +25,8 @@ export type PaneHooks = {
   fill(): Promise<boolean> | null
   /** Enter was pressed after the program ended. */
   restart(): void
+  /** Ctrl+D was pressed after the program ended. */
+  close(): void
   failed(message: string): void
 }
 
