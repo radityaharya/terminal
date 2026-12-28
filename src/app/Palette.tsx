@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog"
 import { Import, Plus, Search } from "lucide-react"
-import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Kbd } from "@/components/ui/kbd"
 import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, runAction } from "@/control/actions"
 import type { Control } from "@/control/control"
@@ -8,7 +8,7 @@ import { paneIds } from "@/control/layout"
 import { paneTitle, profileOf, tabTitle } from "@/control/store"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
-import { describeTabs, type Findable, filterItems, paneSought, placeIn, withLastUsed } from "./filter"
+import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, withLastUsed } from "./filter"
 import { canRun } from "./KeyHints"
 import { describeTarget, groupProfiles, importFromTabby } from "./profiles"
 import { ProfileGlyph } from "./tabs"
@@ -190,6 +190,21 @@ function findOrigin(tab: string | null): Origin {
   return origin
 }
 
+/** A text with the letters underlined that the search found. */
+function Marked({ text, ranges }: { text: string; ranges: Range[] }) {
+  return (
+    <>
+      {ranges.map(([from, to], index) => (
+        <Fragment key={from}>
+          {text.slice(ranges[index - 1]?.[1] ?? 0, from)}
+          <mark className="bg-transparent underline decoration-muted-foreground underline-offset-2">{text.slice(from, to)}</mark>
+        </Fragment>
+      ))}
+      {text.slice(ranges.at(-1)?.[1] ?? 0)}
+    </>
+  )
+}
+
 function Palette({ label, placeholder, items }: { label: string; placeholder: string; items: Item[] }) {
   const control = useControl()
   const id = useId()
@@ -201,7 +216,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const input = useRef<HTMLInputElement>(null)
   const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
-  const shown = useMemo(() => filterItems(items, query), [items, query])
+  const shown = useMemo(() => filterItems(items, query).map((item) => ({ ...item, marks: marksOf(item, query) })), [items, query])
   const known = shown.findIndex((item) => item.id === selected.id)
   const current = known < 0 ? Math.min(selected.index, shown.length - 1) : known
 
@@ -326,11 +341,11 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                 >
                   {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
                   <span dir="auto" className={cn("truncate text-left", item.detail ? "w-1/2 shrink-0" : "min-w-0 flex-1")} title={item.label}>
-                    {item.label}
+                    <Marked text={item.label} ranges={item.marks.label} />
                   </span>
                   {item.detail && (
                     <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
-                      {item.detail}
+                      <Marked text={item.detail} ranges={item.marks.detail} />
                     </span>
                   )}
                   {item.keys && <Kbd keys={item.keys} />}
@@ -343,10 +358,14 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
               {labelCut && (
                 <p dir="auto" className="line-clamp-6 text-left wrap-anywhere text-foreground">
-                  {shown[current].label}
+                  <Marked text={shown[current].label} ranges={shown[current].marks.label} />
                 </p>
               )}
-              {detailCut && <p className="line-clamp-3 font-mono wrap-anywhere">{shown[current].detail}</p>}
+              {detailCut && (
+                <p className="line-clamp-3 font-mono wrap-anywhere">
+                  <Marked text={shown[current].detail ?? ""} ranges={shown[current].marks.detail} />
+                </p>
+              )}
               {!labelCut && !detailCut && <p>{shown[current].hint}</p>}
             </div>
           )}

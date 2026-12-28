@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { describeTabs, filterItems, paneSought, withLastUsed } from "./filter"
+import { describeTabs, filterItems, marksOf, paneSought, withLastUsed } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -99,4 +99,33 @@ test("the last used commands come first and stay in their group, but a search fi
   expect(list.map(({ id, group }) => [id, group])).toEqual([["last-c", "Last used"], ["last-a", "Last used"], ["a", "Panes"], ["b", "Terminal"], ["c", "Terminal"]])
   expect(filterItems(list, " ")).toEqual(list)
   for (const query of ["find", "fnd", "fidn"]) expect(filterItems(list, query).map(({ id }) => id)).toEqual(["c"])
+})
+
+test("the letters that were found are marked, as they are written in the name", () => {
+  const marked = (label: string, query: string, detail?: string) => {
+    const marks = marksOf({ ...item(label), detail }, query)
+    const cut = (text: string, ranges: [number, number][]) => ranges.map(([from, to]) => text.slice(from, to))
+    return [...cut(label, marks.label), ...cut(detail ?? "", marks.detail)]
+  }
+  expect(marked("media", "ed")).toEqual(["ed"])
+  expect(marked("Split and drag down", "spl d")).toEqual(["Spl", "d"])
+  expect(marked("feed-db", "db")).toEqual(["db"])
+  expect(marked("media", "med", "dev@media.test")).toEqual(["med"])
+  expect(marked("media", "med dev", "dev@media.test")).toEqual(["med", "dev"])
+  expect(marked("media", "servers")).toEqual([])
+  expect(marked("media", "")).toEqual([])
+  // Forgiving: some letters missing, wrong, too many or swapped.
+  expect(marked("meadow", "mdow")).toEqual(["m", "dow"])
+  expect(marked("atlas", "atkas")).toEqual(["at", "as"])
+  expect(marked("atlas", "attlas")).toEqual(["atlas"])
+  expect(marked("atlas", "atlsa")).toEqual(["atlas"])
+  expect(marked("nas at home", "nas hoem")).toEqual(["nas", "home"])
+  // Other scripts.
+  expect(marked("Zu\u0308rich", "zur")).toEqual(["Zu\u0308r"])
+  expect(marked("ﬁle", "f")).toEqual(["ﬁ"])
+  expect(marked("ﾊﾞｯｸｱｯﾌﾟ", "バック")).toEqual(["ﾊﾞｯｸ"])
+  expect(marked("バックアップ", "ﾊﾞｯｸ")).toEqual(["バック"])
+  expect(marked("서울", "서우")).toEqual(["서울"])
+  expect(marked("🚀 launch pad", "🚀lpad")).toEqual(["🚀", "l", "pad"])
+  expect(marked("خادم الاختبار", "خـا")).toEqual(["خادم"])
 })
