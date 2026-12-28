@@ -272,28 +272,30 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
       {servers.length > 0 && (
         <Choice value="" className="w-full" options={[{ value: "", label: "Add a saved server" }, ...servers]} onChange={(server) => server && onChange([...jumps, { type: "profile", id: server }])} />
       )}
-      <div className="flex items-end gap-2">
-        <div className="grid flex-1 grid-cols-2 gap-2">
-          <Field label="Or an address">
-            {(id) => (
-              <Input
-                ref={addressField}
-                id={id}
-                aria-invalid={refused}
-                placeholder="user@host:port"
-                value={typed.address}
-                onChange={(event) => onType({ ...typed, address: event.target.value })}
-                onKeyDown={onEnter}
-              />
-            )}
-          </Field>
-          <Field label="Its key files">
-            {(id) => <Input id={id} placeholder="~/.ssh/id_ed25519" value={typed.keys} onChange={(event) => onType({ ...typed, keys: event.target.value })} onKeyDown={onEnter} />}
-          </Field>
-        </div>
-        <Button variant="outline" disabled={!typed.address.trim()} onClick={saveTyped}>
-          {typed.place === null ? "Add" : "Change"}
-        </Button>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Or an address">
+          {(id) => (
+            <Input
+              ref={addressField}
+              id={id}
+              aria-invalid={refused}
+              placeholder="user@host:port"
+              value={typed.address}
+              onChange={(event) => onType({ ...typed, address: event.target.value })}
+              onKeyDown={onEnter}
+            />
+          )}
+        </Field>
+        <Field label="Its key files">
+          {(id) => (
+            <div className="flex w-full gap-2">
+              <Input id={id} placeholder="~/.ssh/id_ed25519" value={typed.keys} onChange={(event) => onType({ ...typed, keys: event.target.value })} onKeyDown={onEnter} />
+              <Button variant="outline" disabled={!typed.address.trim()} onClick={saveTyped}>
+                {typed.place === null ? "Add" : "Change"}
+              </Button>
+            </div>
+          )}
+        </Field>
       </div>
       {refused && <p className="text-caption text-destructive-text">Write it as host, user@host or user@host:port.</p>}
     </fieldset>
