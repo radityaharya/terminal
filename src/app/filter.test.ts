@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { filterItems } from "./filter"
+import { describeTab, filterItems } from "./filter"
 
 const item = (label: string, group = "Servers") => ({ label, group })
 const items = [item("atlas"), item("nas at home"), item("meadow"), item("media")]
@@ -15,4 +15,41 @@ test("a missing letter still finds a name, but only when nothing matches as type
   expect(found("mdow")).toEqual(["meadow"])
   expect(found("med")).toEqual(["media"])
   expect(found("zzz")).toEqual([])
+})
+
+test("the whole name comes first, then the start of a word, then the rest", () => {
+  const names = (query: string, ...labels: string[]) => filterItems(labels.map((label) => item(label)), query).map(({ label }) => label)
+  expect(names("web", "web-1", "cobweb", "old web", "web")).toEqual(["web", "web-1", "old web", "cobweb"])
+  expect(names("db", "feedbin", "prod-db")).toEqual(["prod-db", "feedbin"])
+  expect(names("split d", "Split and drag", "Split down")).toEqual(["Split down", "Split and drag"])
+})
+
+test("the group with the best match leads", () => {
+  const found = filterItems([item("web-1", "Open"), item("web", "Servers")], "web")
+  expect(found.map(({ group }) => group)).toEqual(["Servers", "Open"])
+})
+
+test("accents don't have to be typed, and may be", () => {
+  const names = [item("Zürich"), item("münster")]
+  expect(filterItems(names, "zurich")).toEqual([names[0]])
+  expect(filterItems(names, "MÜN")).toEqual([names[1]])
+})
+
+test("one wrong, swapped or extra letter still finds a name", () => {
+  for (const typed of ["atlsa", "atkas", "attlas", "tlas"]) expect(found(typed)).toEqual(["atlas"])
+  expect(found("meadwo")).toEqual(["meadow"])
+  expect(found("nas hoem")).toEqual(["nas at home"])
+  expect(found("atxyz")).toEqual([])
+  expect(found("xy")).toEqual([])
+})
+
+test("a tab is told apart by its panes, its server or its folder", () => {
+  const pane = (title: string, cwd: string | null = null, server: string | null = null) => ({ title, cwd, server })
+  expect(describeTab("web", [pane("web"), pane("logs")], "/home/me")).toBe("2 panes: web, logs")
+  expect(describeTab("vim", [pane("vim", "/home/me/notes")], "/home/me")).toBe("~/notes")
+  expect(describeTab("vim", [pane("vim", "/home/meadow")], "/home/me")).toBe("/home/meadow")
+  expect(describeTab("~/notes", [pane("~/notes", "/home/me/notes")], "/home/me")).toBeUndefined()
+  expect(describeTab("vim", [pane("vim", "/srv", "atlas")], "/home/me")).toBe("atlas")
+  expect(describeTab("/usr", [pane("/usr", "/")], "/home/me")).toBe("/")
+  expect(describeTab("atlas", [pane("atlas", null, "atlas")], "/home/me")).toBeUndefined()
 })
