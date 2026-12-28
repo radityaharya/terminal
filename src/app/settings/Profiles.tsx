@@ -42,6 +42,7 @@ export function Profiles() {
   const addressOf = (profile: Profile) => [describeTarget(profile), ...routeOf(settings, profile.id).map((name) => `via ${name}`)].join(" ")
 
   const view = useRef<HTMLDivElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
   const editButton = (id: string) => view.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
 
   const save = async (profile: Profile, before: Profile | null) => {
@@ -50,6 +51,13 @@ export function Profiles() {
     editButton(profile.id)?.scrollIntoView({ block: "nearest" })
     setEditing(null)
     return null
+  }
+  const remove = async (profile: Profile, button: HTMLElement) => {
+    const buttons = () => [...(view.current?.querySelectorAll<HTMLElement>("[data-delete]") ?? [])]
+    const at = buttons().indexOf(button)
+    control.report(await control.deleteProfile(profile.id))
+    const left = buttons()
+    ;(button.isConnected ? button : (left[at] ?? left[at - 1] ?? addButton.current))?.focus()
   }
   const add = () =>
     setEditing({ profile: { id: crypto.randomUUID(), name: "", group: "", color: "", ...NEW_SERVER }, before: null })
@@ -60,7 +68,7 @@ export function Profiles() {
         <p className="text-ui text-muted-foreground">
           {profiles.length === 0 ? "No profiles yet. A profile opens a server or a program in one step." : "Each opens a server or a program in one step."}
         </p>
-        <Button variant="outline" onClick={add}>
+        <Button ref={addButton} variant="outline" onClick={add}>
           <Plus /> Add profile
         </Button>
       </Toolbar>
@@ -83,7 +91,7 @@ export function Profiles() {
               <Button variant="ghost" size="icon" data-edit={profile.id} aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ profile, before: profile })}>
                 <Pencil />
               </Button>
-              <Button variant="ghost" size="icon" aria-label={`Delete ${profile.name}`} onClick={() => void control.deleteProfile(profile.id).then((result) => control.report(result))}>
+              <Button variant="ghost" size="icon" data-delete aria-label={`Delete ${profile.name}`} onClick={(event) => void remove(profile, event.currentTarget)}>
                 <Trash2 />
               </Button>
             </div>
