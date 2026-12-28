@@ -1,13 +1,14 @@
-import { Ellipsis, LoaderCircle, Plus } from "lucide-react"
+import { ChevronDown, ChevronRight, Ellipsis, LoaderCircle, Plus } from "lucide-react"
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "zustand"
 import { Button } from "@/components/ui/button"
-import type { ZellijSession } from "@/ipc/bindings"
+import type { ZellijPaneBox, ZellijSession, ZellijTab } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { attachedIn, busyWith, freeName, type Group, keyOfPane, nameProblem, onMachine, shownName, useOf } from "@/control/zellij"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { type MenuItem, type MenuPoint, PointMenu } from "../PointMenu"
+import { useRoom } from "./room"
 import { ToolHeader } from "./ToolRail"
 
 type Menu = MenuPoint & { align: "start" | "end"; items: MenuItem[] }
@@ -26,6 +27,9 @@ export default function ZellijTool() {
     return pane ? keyOfPane(pane) : null
   })
   const list = useRef<HTMLDivElement>(null)
+  const wide = useRoom().width === "wide"
+  const open = useStore(control.zellij.store, (state) => state.open)
+  const chosen = useStore(control.zellij.store, (state) => state.chosen)
   /** The place of the row that had the keyboard, so that the next one gets it when that row leaves. */
   const place = useRef<number | null>(null)
 
@@ -52,10 +56,16 @@ export default function ZellijTool() {
   const usable = shown.filter((group) => !group.lost && group.state && !group.state.tooOld)
   /** Where New goes: the machine of the pane in use, or else the first that can. */
   const here = usable.find((group) => group.key === inUse) ?? usable[0]
+  const all = shown.flatMap((group) => (group.state?.sessions ?? []).map((session) => ({ group, session, id: busyWith(group.key, session.name) })))
+  /** What stands beside a wide list: the row last used, or else the first. */
+  const beside = wide ? (all.find((row) => row.id === chosen) ?? all[0]) : undefined
+  const wanted = JSON.stringify([...new Set([...open, ...(beside ? [beside.id] : [])])])
+  useEffect(() => control.zellij.want(JSON.parse(wanted) as string[]), [control, wanted])
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return
     if (event.key === "Escape") return control.showTerminal()
+    if (event.ctrlKey || event.altKey || event.metaKey) return
     const all = rows()
     const at = all.indexOf(event.target as HTMLElement)
     if (at < 0) return
@@ -74,6 +84,7 @@ export default function ZellijTool() {
           <Plus />
         </Button>
       </ToolHeader>
+      <div className="flex min-h-0 flex-1">
       <div
         ref={list}
         onFocus={(event) => {
@@ -81,11 +92,13 @@ export default function ZellijTool() {
           place.current = at < 0 ? null : at
         }}
         onBlur={(event) => event.relatedTarget && !list.current?.contains(event.relatedTarget) && (place.current = null)}
-        className="soft-edges corner-scrollbar min-h-0 flex-1 overflow-y-scroll pb-2"
+        className={cn("soft-edges corner-scrollbar min-h-0 overflow-y-scroll pb-2", wide ? "w-90 shrink-0 border-r" : "min-w-0 flex-1")}
       >
         {shown.map((group) => (
           <Machine key={group.key} group={group} showMenu={setMenu} naming={naming === group.key} onName={(on) => setNaming(on ? group.key : null)} />
         ))}
+      </div>
+      {beside && <Beside key={beside.id} group={beside.group} session={beside.session} />}
       </div>
       <PointMenu point={menu} align={menu?.align} onClose={() => setMenu(null)} items={menu?.items ?? []} />
     </div>
@@ -168,7 +181,11 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
   const control = useControl()
   const busy = useStore(control.zellij.store, (state) => state.busy.includes(busyWith(group.key, session.name)))
   const [renaming, setRenaming] = useState(false)
-  const open = useApp((app) => attachedIn(app.panes, group.key, session.name) !== undefined)
+  const attached = useApp((app) => attachedIn(app.panes, group.key, session.name) !== undefined)
+  const id = busyWith(group.key, session.name)
+  const expanded = useStore(control.zellij.store, (state) => state.open.includes(id))
+  const room = useRoom().width
+  const chosen = useStore(control.zellij.store, (state) => state.chosen === id)
   const main = useRef<HTMLButtonElement>(null)
   const { name, ended } = session
   const use = useOf(name)
@@ -178,9 +195,11 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
   const remove = () => void (ended ? control.zellij.delete(group.key, name) : control.zellij.end(group.key, name)).then((result) => control.report(result))
   const attach = (split: boolean) => {
     if (off || use !== "all") return
+    // It takes the place of the full view, or it couldn't be seen.
+    if (control.store.getState().toolExpanded) control.toggleToolSize()
     control.report(control.openZellij({ program: group.state!.program, name, create: false }, group, split))
   }
-  const action = open ? "Go to" : ended ? "Bring back" : "Attach"
+  const action = attached ? "Go to" : ended ? "Bring back" : "Attach"
   const items: MenuItem[] = [
     { label: ended ? "Bring back in a tab" : "Attach in a tab", disabled: use !== "all", run: () => attach(false) },
     { label: ended ? "Bring back in a split" : "Attach in a split", disabled: use !== "all", run: () => attach(true) },
@@ -203,6 +222,7 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
   const onKeyDown = (event: KeyboardEvent) => {
     if (off || event.repeat) return
     if (event.key === "Enter") attach(event.ctrlKey)
+    else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && !ended && !event.ctrlKey && !event.altKey) control.zellij.toggle(id, event.key === "ArrowRight")
     else if (event.key === "F2" && !ended && use !== "none") setRenaming(true)
     else if (event.key === "Delete" && use === "all") remove()
     else return
@@ -222,12 +242,20 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
       />
     )
   return (
-    <div onContextMenu={onContextMenu} className="flex h-12 items-center gap-1 pr-2 hover:bg-hover">
-      <button ref={main} type="button" data-row onClick={(event) => event.currentTarget.focus()} onKeyDown={onKeyDown} onDoubleClick={() => attach(false)} className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-xs pl-4 text-left">
+    <>
+    <div onContextMenu={onContextMenu} className={cn("flex h-12 items-center gap-1 pr-2 pl-1 hover:bg-hover", room === "wide" && chosen && "bg-hover")}>
+      {ended ? (
+        <span className="w-6 shrink-0" />
+      ) : (
+        <Button variant="ghost" size="mini" tabIndex={-1} aria-expanded={expanded} aria-label={`${expanded ? "Close" : "Open"} the tabs of ${shown}`} onClick={() => control.zellij.toggle(id)}>
+          {expanded ? <ChevronDown /> : <ChevronRight />}
+        </Button>
+      )}
+      <button ref={main} type="button" data-row onClick={(event) => event.currentTarget.focus()} onFocus={() => control.zellij.choose(id)} aria-expanded={ended ? undefined : expanded} onKeyDown={onKeyDown} onDoubleClick={() => attach(false)} className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-xs pl-1 text-left">
         <span dir="auto" title={shown} className={cn("w-full truncate text-left text-ui", group.lost && "text-muted-foreground")}>
           {shown}
         </span>
-        <span className="w-full truncate text-caption text-muted-foreground">{use === "all" ? (open && !group.lost ? "Open here" : statusOf(session, group.lost)) : use === "rename" && !ended ? "Rename it to attach" : "Its name can’t be used here"}</span>
+        <span className="w-full truncate text-caption text-muted-foreground">{use === "all" ? [attached && !group.lost ? "Open here" : statusOf(session, group.lost), room !== "compact" && !group.lost && session.age ? `Created ${session.age.split(" ")[0]} ago` : ""].filter(Boolean).join(" · ") : use === "rename" && !ended ? "Rename it to attach" : "Its name can’t be used here"}</span>
       </button>
       {use === "all" && (
         <Button variant="ghost" size="row" disabled={off} onClick={(event) => attach(event.ctrlKey)} className="shrink-0">
@@ -246,6 +274,139 @@ function Session({ group, session, showMenu }: { group: Group; session: ZellijSe
       >
         {busy ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </Button>
+    </div>
+    {expanded && !ended && <Tabs group={group} id={id} />}
+    </>
+  )
+}
+
+/** What a pane runs, without the folders its program is in. */
+const paneLabel = ({ command, title }: ZellijPaneBox) => command.replace(/^\S*\//, "") || title
+
+const needs = (group: Group) => `Tabs and panes need Zellij 0.44. ${group.machine === null ? "This computer" : group.name} has ${group.state!.version}.`
+
+/** The tabs of an opened row, a line each with what runs in its panes. */
+function Tabs({ group, id }: { group: Group; id: string }) {
+  const control = useControl()
+  const detail = useStore(control.zellij.store, (state) => state.details[id])
+  const line = "py-0.5 pr-3 pl-10 text-caption text-muted-foreground"
+  if (!group.state!.saves) return <p className={line}>{needs(group)}</p>
+  if (!detail) return <p className={line}>{group.lost ? "Not read." : "Reading"}</p>
+  return (
+    <ul className="pb-1">
+      {detail.tabs?.map((tab, index) => {
+        const panes = tab.panes.map((pane) => `${paneLabel(pane)}${pane.floating ? " (floating)" : ""}${pane.exited ? " (ended)" : ""}`).join(" · ")
+        return (
+          <li key={index} className={cn("flex gap-3", line)}>
+            <span dir="auto" title={shownName(tab.name)} className={cn("w-24 shrink-0 truncate text-left", tab.active && "text-foreground")}>
+              {shownName(tab.name)}
+            </span>
+            <span dir="auto" title={shownName(panes)} className="min-w-0 flex-1 truncate text-left font-mono">
+              {shownName(panes)}
+            </span>
+          </li>
+        )
+      })}
+      {detail.tabs === null && !detail.problem && <li className={line}>It doesn’t run any more.</li>}
+      {detail.problem && <li className={cn("wrap-anywhere", line)}>{detail.problem}</li>}
+    </ul>
+  )
+}
+
+/** The chosen session, beside a wide list: what can be done with it, and a picture of one of its tabs. */
+function Beside({ group, session }: { group: Group; session: ZellijSession }) {
+  const control = useControl()
+  const { name, ended, age } = session
+  const id = busyWith(group.key, name)
+  const detail = useStore(control.zellij.store, (state) => state.details[id])
+  const busy = useStore(control.zellij.store, (state) => state.busy.includes(id))
+  const [picked, setPicked] = useState<number | null>(null)
+  const use = useOf(name)
+  const off = busy || group.lost
+  const tabs = detail?.tabs ?? []
+  const at = picked !== null && picked < tabs.length ? picked : Math.max(0, tabs.findIndex((tab) => tab.active))
+  const attach = (split: boolean) => {
+    if (control.store.getState().toolExpanded) control.toggleToolSize()
+    control.report(control.openZellij({ program: group.state!.program, name, create: false }, group, split))
+  }
+  const status = [group.name, statusOf(session, group.lost), !group.lost && age ? `Created ${age.split(" ")[0]} ago` : ""].filter(Boolean).join(" · ")
+  return (
+    <section aria-label={`About ${shownName(name)}`} className="corner-scrollbar flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <div>
+        <h3 dir="auto" title={shownName(name)} className="truncate text-left text-ui font-medium">
+          {shownName(name)}
+        </h3>
+        <p className="truncate text-caption text-muted-foreground">{status}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="row" disabled={off || use !== "all"} onClick={() => attach(false)}>
+          {ended ? "Bring back in a tab" : "Attach in a tab"}
+        </Button>
+        <Button variant="ghost" size="row" disabled={off || use !== "all"} onClick={() => attach(true)}>
+          In a split
+        </Button>
+        <Button
+          variant="ghost"
+          size="row"
+          disabled={off || use !== "all"}
+          className="text-destructive-text"
+          onClick={() => void (ended ? control.zellij.delete(group.key, name) : control.zellij.end(group.key, name)).then((result) => control.report(result))}
+        >
+          {ended ? "Delete…" : "End session…"}
+        </Button>
+      </div>
+      {ended ? (
+        <p className="text-caption text-muted-foreground">Its tabs and panes show once it is brought back.</p>
+      ) : !group.state!.saves ? (
+        <p className="text-caption text-muted-foreground">{needs(group)}</p>
+      ) : tabs.length === 0 ? (
+        <p className="text-caption wrap-anywhere text-muted-foreground">{detail?.problem ?? (detail ? "It doesn’t run any more." : "Reading")}</p>
+      ) : (
+        <>
+          <div role="tablist" aria-label="Tabs of the session" className="flex flex-wrap gap-1">
+            {tabs.map((tab, index) => (
+              <Button key={index} role="tab" aria-selected={index === at} variant="ghost" size="row" title={shownName(tab.name)} className={cn("max-w-48", index === at && "bg-hover")} onClick={() => setPicked(index)}>
+                <span dir="auto" className="truncate">
+                  {shownName(tab.name)}
+                </span>
+              </Button>
+            ))}
+          </div>
+          <Picture tab={tabs[at]} />
+          {detail?.problem && <p className="text-caption wrap-anywhere text-muted-foreground">{detail.problem}</p>}
+        </>
+      )}
+    </section>
+  )
+}
+
+/** A tab's panes where they are in it. Floating ones lie over the others, so they are named below. */
+function Picture({ tab }: { tab: ZellijTab }) {
+  const tiled = tab.panes.filter((pane) => !pane.floating)
+  const floating = tab.panes.filter((pane) => pane.floating)
+  const left = Math.min(...tiled.map((pane) => pane.x))
+  const top = Math.min(...tiled.map((pane) => pane.y))
+  const width = Math.max(...tiled.map((pane) => pane.x + pane.width)) - left
+  const height = Math.max(...tiled.map((pane) => pane.y + pane.height)) - top
+  const share = (part: number, whole: number) => `${(100 * part) / whole}%`
+  return (
+    <div>
+      {tiled.length > 0 && width > 0 && height > 0 && (
+        // A cell is about twice as high as it is wide.
+        <div className="relative w-full max-w-160" style={{ aspectRatio: `${width} / ${height * 2}` }}>
+          {tiled.map((pane, index) => (
+            <div key={index} className="absolute p-0.5" style={{ left: share(pane.x - left, width), top: share(pane.y - top, height), width: share(pane.width, width), height: share(pane.height, height) }}>
+              <div title={shownName(paneLabel(pane))} className={cn("flex size-full items-center justify-center overflow-hidden rounded-md border bg-card px-1", pane.focused && "border-ring")}>
+                <span dir="auto" className="truncate font-mono text-caption">
+                  {shownName(paneLabel(pane))}
+                  {pane.exited && " (ended)"}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {floating.length > 0 && <p className="pt-1 text-caption wrap-anywhere text-muted-foreground">Floating: {floating.map((pane) => shownName(paneLabel(pane))).join(" · ")}</p>}
     </div>
   )
 }

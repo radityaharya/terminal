@@ -619,6 +619,7 @@ fn main() {
             monitor::end_process,
             zellij::zellij_state,
             zellij::zellij_act,
+            zellij::zellij_detail,
             ports::open_port,
             share::keep_server,
             docker::follow_docker,
