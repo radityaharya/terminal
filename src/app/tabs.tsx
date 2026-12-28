@@ -5,7 +5,7 @@ import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
 import { paneIds } from "@/control/layout"
 import { type Pane, profileOf, type Tab, tabTitle } from "@/control/store"
-import type { ProfileIcon } from "@/ipc/bindings"
+import type { Direction, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
@@ -56,11 +56,18 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
   const control = useControl()
   const list = useRef<HTMLDivElement>(null)
   const drag = useRef<{ tab: string; from: number; moving: boolean } | null>(null)
-  const [menu, setMenu] = useState<(MenuPoint & { tab: string }) | null>(null)
-  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab))
+  const [menu, setMenu] = useState<(MenuPoint & { tab: string; pane?: string }) | null>(null)
+  const target = useApp((state) => state.tabs.find((tab) => tab.id === menu?.tab && (!menu.pane || paneIds(tab.root).includes(menu.pane))))
 
   const tabAt = (event: PointerEvent | MouseEvent) =>
     (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab
+  /** The sidebar lists the panes of a tab below it. */
+  const paneAt = (event: MouseEvent) => (event.target as HTMLElement).closest<HTMLElement>("[data-pane]")?.dataset.pane
+  const split = (direction: Direction) => {
+    if (!target) return
+    if (control.store.getState().view.type === "settings") control.showTerminal()
+    control.splitPane(menu?.pane ?? target.activePane, direction)
+  }
   const at = (event: PointerEvent) => (axis === "x" ? event.clientX : event.clientY)
   const stop = () => {
     drag.current = null
@@ -95,11 +102,17 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         onPointerMove={onPointerMove}
         onPointerUp={stop}
         onPointerCancel={stop}
+        onAuxClick={(event) => {
+          const [tab, pane] = [tabAt(event), paneAt(event)]
+          const between = axis === "y" && (event.target as HTMLElement).dataset.tab
+          if (event.button !== 1 || !tab || between || (event.target as HTMLElement).closest("input")) return
+          void (pane ? control.closePane(pane) : control.closeTab(tab))
+        }}
         onContextMenu={(event) => {
           const tab = tabAt(event)
           if (!tab) return
           event.preventDefault()
-          setMenu({ x: event.clientX, y: event.clientY, tab })
+          setMenu({ x: event.clientX, y: event.clientY, tab, pane: paneAt(event) })
         }}
       >
         {children}
@@ -110,11 +123,13 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
         items={
           target
             ? [
-                { label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) },
-                { label: "Split right", action: "splitRight", run: () => control.splitPane(target.activePane, "row") },
-                { label: "Split down", action: "splitDown", run: () => control.splitPane(target.activePane, "column") },
+                ...(menu?.pane ? [] : [{ label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) } as const]),
+                { label: "Split right", action: "splitRight", run: () => split("row") },
+                { label: "Split down", action: "splitDown", run: () => split("column") },
                 "divider",
-                { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
+                menu?.pane
+                  ? { label: "Close pane", action: "closePane", run: () => void control.closePane(menu.pane as string) }
+                  : { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
               ]
             : []
         }
@@ -166,9 +181,6 @@ export function useTab(tab: Tab) {
         control.focusTab(tab.id)
       },
       onDoubleClick: () => control.startRenaming(tab.id),
-      onAuxClick: (event: MouseEvent) => {
-        if (event.button === 1) void control.closeTab(tab.id)
-      },
     },
   }
 }

@@ -161,6 +161,7 @@ function PaneRow({ id, current }: { id: string; current: boolean }) {
   return (
     <button
       type="button"
+      data-pane={id}
       onPointerEnter={titleWhenCut}
       onClick={() => {
         if (control.store.getState().view.type !== "terminal") control.showTerminal()
