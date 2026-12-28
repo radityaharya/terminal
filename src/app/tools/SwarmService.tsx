@@ -5,6 +5,7 @@ import type { MenuItem } from "../PointMenu"
 import { busyKey, type Machine } from "@/control/store"
 import type { NodeChange, ServiceChange, SwarmNode, SwarmService } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { visible } from "@/ai/diff"
 import { useApp, useControl } from "../context"
 import { useRoom } from "./room"
 import { type Manager, nodeQuestion, questionFor, stackLeftNote, stackQuestion } from "./swarm"
@@ -64,7 +65,7 @@ export const stackItems = (remove: () => void, off: boolean): MenuItem[] => [{ l
 export function StackButtons({ machine, stack, off, remove, onMore }: { machine: Machine; stack: string; off: boolean; remove(): void; onMore(event: MouseEvent, items: MenuItem[]): void }) {
   const busy = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, `stack ${stack}`)))
   return (
-    <Button variant="ghost" size="icon" aria-label={`More for ${stack}`} title="More" aria-haspopup="menu" disabled={off || busy} focusableWhenDisabled onClick={(event) => onMore(event, stackItems(remove, off))}>
+    <Button variant="ghost" size="icon" aria-label={`More for ${visible(stack)}`} title="More" aria-haspopup="menu" disabled={off || busy} focusableWhenDisabled onClick={(event) => onMore(event, stackItems(remove, off))}>
       <Ellipsis />
     </Button>
   )

@@ -27,7 +27,7 @@ function isSelected(at: HTMLElement): boolean {
 export type LogOf = { id: string; name: string; up: boolean; gone: boolean; service?: { tail: number; task: string | null } }
 
 /** A log as it is written. Only the lines in view exist on the page. `looked` is when its owner was last looked at. With `quiet`, what is below says why the log stands still, and while its server is `lost` nothing is read. */
-export function DockerLogs({ machine, of, looked, quiet, lost, extra }: { machine: Machine; of: LogOf; looked: number; quiet: boolean; lost: boolean; /** Stands beside the search. */ extra?: ReactNode }) {
+export function DockerLogs({ machine, of, looked, quiet, lost, extra, past }: { machine: Machine; of: LogOf; looked: number; quiet: boolean; lost: boolean; /** Stands beside the search. */ extra?: ReactNode; /** Why no more lines will come, in place of what the log itself would say. */ past?: ReactNode }) {
   const control = useControl()
   const { id, up, gone, service } = of
   const what = service ? "service" : "container"
@@ -232,7 +232,8 @@ export function DockerLogs({ machine, of, looked, quiet, lost, extra }: { machin
           </Button>
         )}
       </div>
-      {((!quiet && (over || total === 0)) || (wanted && total > 0 && lines.length === 0)) && (
+      {past}
+      {((!past && !quiet && (over || total === 0)) || (wanted && total > 0 && lines.length === 0)) && (
         <p role="status" className="shrink-0 border-t px-4 py-2 text-caption text-muted-foreground">
           {wanted && lines.length === 0 && total > 0 ? "No line matches." : (over ?? "Nothing was written yet.")}
         </p>

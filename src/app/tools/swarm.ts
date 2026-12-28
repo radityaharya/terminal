@@ -1,3 +1,4 @@
+import { visible } from "@/ai/diff"
 import type { DockerSwarm, NodeChange, ServiceChange, StackLeft, StackParts, SwarmNode, SwarmService, SwarmStored, SwarmTask } from "@/ipc/bindings"
 
 export type Manager = Extract<DockerSwarm, { type: "manager" }>
@@ -98,7 +99,7 @@ function stackRows({ services }: Manager): SwarmRow[] {
     const short = its.filter(isShort).length
     return {
       key: stack,
-      name: stack,
+      name: visible(stack),
       detail: [count(its.length, "service"), short > 0 ? `${short} short` : null].filter(Boolean).join(" · "),
       tone: short > 0 ? "warn" : its.every((service) => service.wanted === 0) ? "rest" : "good",
       opens: { type: "stack", id: stack },
@@ -145,6 +146,22 @@ export function taskRows({ services, nodes }: Manager, tasks: SwarmTask[], of: "
     reason: task.reason ?? undefined,
     opens: of === "service" ? { type: "task", id: task.id } : undefined,
   }))
+}
+
+/** The task that a service's log is narrowed to, and what it was last called. */
+export type Narrowed = { id: string; name: string }
+
+/**
+ * Whether that task's lines are only old ones now, with what to say so and the task that took its place.
+ * Null while it is the one that runs.
+ */
+export function pastTask(tasks: SwarmTask[], rows: SwarmRow[], { id, name }: Narrowed): { said: string; next: string | null } | null {
+  const task = tasks.find((task) => task.id === id)
+  // A job's task is wanted to complete, and is as current as one wanted to run.
+  if (task && task.wanted !== "shutdown" && task.wanted !== "remove") return null
+  const next = rows.find((row) => row.name === name && tasks.some((task) => task.id === row.key && task.wanted === "running"))?.key ?? null
+  if (next) return { said: `${name} was replaced. These are the old task’s lines.`, next }
+  return { said: task ? `${name} has stopped.` : `${name} is gone, and Docker no longer keeps it. These are the lines read before.`, next }
 }
 
 /** More failed tasks than these say nothing new. */
@@ -203,17 +220,18 @@ export function stackQuestion(stack: string, parts: StackParts, machine: string)
   const counted = KINDS.flatMap((kind) => (parts[`${kind}s`].length > 0 ? [count(parts[`${kind}s`].length, kind)] : []))
   const one = KINDS.reduce((sum, kind) => sum + parts[`${kind}s`].length, 0) === 1
   const detail = counted.length === 0 ? "Nothing is left of it." : `${listed(counted)} ${one ? "is" : "are"} deleted. Volumes stay.`
-  return { title: `Remove the stack ${stack} from the swarm of ${machine}?`, detail, confirm: "Remove stack" }
+  return { title: `Remove the stack ${visible(stack)} from the swarm of ${machine}?`, detail, confirm: "Remove stack" }
 }
 
 /** What Docker removed of a stack and what it left, and why. */
 export function stackLeftNote(stack: string, parts: StackParts, left: StackLeft[]): string {
+  const named = visible(stack)
   const gone = KINDS.flatMap((kind) => {
     const number = parts[`${kind}s`].length - left.filter((one) => one.kind === kind).length
     return number > 0 ? [count(number, kind)] : []
   })
   const stays = left.map(({ kind, name, reason }) => `the ${kind} ${name} (${reason.replace(/\.$/, "")})`)
-  return `${gone.length > 0 ? `Removed ${listed(gone)} of ${stack}.` : `Nothing of ${stack} was removed.`} Still there: ${listed(stays)}.`
+  return `${gone.length > 0 ? `Removed ${listed(gone)} of ${named}.` : `Nothing of ${named} was removed.`} Still there: ${listed(stays)}.`
 }
 
 export function stackServices(swarm: Manager, stack: string, now: number): SwarmRow[] {
