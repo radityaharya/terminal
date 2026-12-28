@@ -93,6 +93,8 @@ export type AppState = {
   /** The tool open beside the terminal. */
   tool: ToolId | null
   toolExpanded: boolean
+  /** Zellij was seen somewhere since the app started. Until then nothing of it is shown. */
+  zellijFound: boolean
   pin: Pin | null
   /** Which login each server's connection came from. */
   logins: Record<string, Login>
@@ -141,6 +143,7 @@ export const createAppStore = () =>
     behind: null,
     tool: null,
     toolExpanded: false,
+    zellijFound: false,
     pin: null,
     logins: {},
     resizing: null,

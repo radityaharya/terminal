@@ -10,6 +10,7 @@ import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
+import { Zellij } from "./zellij"
 import { type AppStore, busyKey, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
@@ -129,6 +130,7 @@ export class Control {
   private counter = 0
   private restoring = false
   private quietUntil = 0
+  private sessions: Zellij | undefined
   private room: (() => Room) | undefined
   /** Tabs by when they were last in view, the newest first. */
   private recent: string[] = []
@@ -143,6 +145,10 @@ export class Control {
     private readonly backend: Backend,
     private readonly createEngine: EngineFactory,
   ) {}
+
+  get zellij(): Zellij {
+    return (this.sessions ??= new Zellij({ app: this.store, backend: this.backend, ask: (question) => this.ask(question) }))
+  }
 
   /* Reading */
 

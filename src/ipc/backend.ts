@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
-import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme } from "./bindings"
+import type { ChatEvent, ChatRequest, BucketKey, ContainerUsage, Current, DockerAction, DockerEvent, DockerKind, DockerState, Imported, LocalKey, Model, PaneSize, SavedTabs, SessionEvent, SessionRequest, Settings, SetupCode, SetupStep, Stamp, Startup, SyncPreview, SyncStatus, SystemSample, Theme, ZellijAction, ZellijOutcome, ZellijState } from "./bindings"
 
 export type SessionMessage = { data: Uint8Array } | { event: SessionEvent }
 
@@ -82,6 +82,9 @@ export interface Backend {
   dockerUsage(machine: string | null): Promise<ContainerUsage[]>
   systemSample(machine: string | null): Promise<SystemSample>
   endProcess(machine: string | null, pid: number, started: number, force: boolean): Promise<void>
+  /** Null when Zellij isn't there. */
+  zellijState(machine: string | null): Promise<ZellijState | null>
+  zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
   quit(): Promise<void>
   sync: SyncBackend
 }
@@ -135,6 +138,8 @@ export const tauriBackend: Backend = {
   dockerUsage: (machine) => invoke("docker_usage", { machine }),
   systemSample: (machine) => invoke("system_sample", { machine }),
   endProcess: (machine, pid, started, force) => invoke("end_process", { machine, pid, started, force }),
+  zellijState: (machine) => invoke("zellij_state", { machine }),
+  zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   quit: () => invoke("quit"),
   sync: {
     status: () => invoke("sync_status"),
