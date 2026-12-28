@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
-import { type Manager, overviewRows, nodeQuestion, questionFor, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
+import { type Manager, overviewRows, nodeQuestion, questionFor, stackLeftNote, stackQuestion, storedRows, tailFor, stackServices, swarmRows, taskRows, taskState, timeOf, troubleOf, workerNote } from "./swarm"
 
 const NOW = timeOf("2026-01-02T12:00:00.123456789Z")
 const service = (name: string, more: Partial<SwarmService> = {}): SwarmService => ({ id: name, name, stack: null, image: "birch:1", mode: "replicated", wanted: 2, running: 2, ports: [], update: null, parallel: 1, previous: null, ...more })
@@ -67,6 +67,16 @@ test("what stops something is asked, naming the service and the machine", () => 
   expect(nodeQuestion("activate", node("maple"), two, "web-1")).toBeUndefined()
   expect(tailFor(3)).toBe(334)
   expect(tailFor(100)).toBe(50)
+})
+
+test("removing a stack says what goes, and what Docker left", () => {
+  const part = (name: string) => ({ id: name, name })
+  const parts = { services: [part("web"), part("worker")], secrets: [part("key")], configs: [], networks: [part("forest_default")] }
+  expect(stackQuestion("forest", parts, "web-1")).toEqual({ title: "Remove the stack forest from the swarm of web-1?", detail: "2 services, 1 secret and 1 network are deleted. Volumes stay.", confirm: "Remove stack" })
+  expect(stackLeftNote("forest", parts, [{ kind: "secret", name: "key", reason: "secret 'key' is in use by the following service: other." }])).toBe(
+    "Removed 2 services and 1 network of forest. Still there: the secret key (secret 'key' is in use by the following service: other).",
+  )
+  expect(storedRows([{ id: "s1", name: "forest_key", created: "2026-05-03T12:00:00.123456789Z" }, { id: "s2", name: "other", created: "" }], "forest")).toEqual([{ key: "s1", name: "forest_key", detail: "Created May 3, 2026" }])
 })
 
 test("the overview leads to what needs a look, the newest failure first", () => {

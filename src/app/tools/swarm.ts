@@ -1,7 +1,7 @@
-import type { DockerSwarm, NodeChange, ServiceChange, SwarmNode, SwarmService, SwarmTask } from "@/ipc/bindings"
+import type { DockerSwarm, NodeChange, ServiceChange, StackLeft, StackParts, SwarmNode, SwarmService, SwarmStored, SwarmTask } from "@/ipc/bindings"
 
 export type Manager = Extract<DockerSwarm, { type: "manager" }>
-export type SwarmKind = "services" | "stacks" | "nodes"
+export type SwarmKind = "services" | "stacks" | "nodes" | "secrets" | "configs"
 /** What is open in place of a list. */
 export type Opened = { type: "service" | "node"; id: string } | { type: "stack"; id: string }
 /** A row may also lead to one task's log, which opens nothing of its own. */
@@ -13,8 +13,8 @@ export type SwarmRow = {
   detail: string
   /** Running of wanted. */
   count?: string
-  /** Green, peach, or an empty ring for what rests. */
-  tone: "good" | "warn" | "rest"
+  /** Green, peach, or an empty ring for what rests. None for what neither runs nor rests. */
+  tone?: "good" | "warn" | "rest"
   /** Why a task failed or waits. */
   reason?: string
   opens?: Leads
@@ -184,6 +184,36 @@ export function swarmRows(swarm: Manager, kind: SwarmKind, query: string, now: n
   const rows = kind === "services" ? serviceRows(swarm, services, now) : kind === "stacks" ? stackRows(swarm) : nodeRows(swarm)
   const images = new Map(swarm.services.map(({ id, image }) => [id, image]))
   return rows.filter((row) => matches(row.name, row.detail, images.get(row.key) ?? ""))
+}
+
+/** Secrets or configs, of which only names and dates are known here. */
+export function storedRows(stored: SwarmStored[], query: string): SwarmRow[] {
+  const matches = matching(query)
+  return stored.filter(({ name }) => matches(name)).map(({ id, name, created }) => {
+    const at = timeOf(created)
+    return { key: id, name, detail: Number.isNaN(at) ? "" : `Created ${new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" })}` }
+  })
+}
+
+const KINDS = ["service", "secret", "config", "network"] as const
+
+const listed = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`)
+
+export function stackQuestion(stack: string, parts: StackParts, machine: string): { title: string; detail: string; confirm: string } {
+  const counted = KINDS.flatMap((kind) => (parts[`${kind}s`].length > 0 ? [count(parts[`${kind}s`].length, kind)] : []))
+  const one = KINDS.reduce((sum, kind) => sum + parts[`${kind}s`].length, 0) === 1
+  const detail = counted.length === 0 ? "Nothing is left of it." : `${listed(counted)} ${one ? "is" : "are"} deleted. Volumes stay.`
+  return { title: `Remove the stack ${stack} from the swarm of ${machine}?`, detail, confirm: "Remove stack" }
+}
+
+/** What Docker removed of a stack and what it left, and why. */
+export function stackLeftNote(stack: string, parts: StackParts, left: StackLeft[]): string {
+  const gone = KINDS.flatMap((kind) => {
+    const number = parts[`${kind}s`].length - left.filter((one) => one.kind === kind).length
+    return number > 0 ? [count(number, kind)] : []
+  })
+  const stays = left.map(({ kind, name, reason }) => `the ${kind} ${name} (${reason.replace(/\.$/, "")})`)
+  return `${gone.length > 0 ? `Removed ${listed(gone)} of ${stack}.` : `Nothing of ${stack} was removed.`} Still there: ${listed(stays)}.`
 }
 
 export function stackServices(swarm: Manager, stack: string, now: number): SwarmRow[] {

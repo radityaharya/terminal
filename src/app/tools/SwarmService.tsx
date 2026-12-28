@@ -7,7 +7,7 @@ import type { NodeChange, ServiceChange, SwarmNode, SwarmService } from "@/ipc/b
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "../context"
 import { useRoom } from "./room"
-import { type Manager, nodeQuestion, questionFor } from "./swarm"
+import { type Manager, nodeQuestion, questionFor, stackLeftNote, stackQuestion } from "./swarm"
 
 const MOST = 9999
 const REST = 300
@@ -44,6 +44,34 @@ export function nodeItems(node: SwarmNode, change: (change: NodeChange) => void,
     "divider",
     { label: stays ? `Remove node (${stays})` : "Remove node", disabled: off || stays !== null, destructive: true, run: () => change("remove") },
   ]
+}
+
+export function useStackRemoval(machine: Machine, changed: () => Promise<unknown>) {
+  const control = useControl()
+  return async (stack: string) => {
+    const parts = await control.dockerStack(machine, stack)
+    if (!parts.ok) {
+      control.report(parts)
+      return false
+    }
+    const result = await control.dockerRemoveStack(machine, stack, parts.value, stackQuestion(stack, parts.value, machine.name))
+    if (!result.ok && result.error.code === "refused") return false
+    control.report(result)
+    if (result.ok && result.value.length > 0) control.notify(stackLeftNote(stack, parts.value, result.value), "error")
+    await changed()
+    return result.ok
+  }
+}
+
+export const stackItems = (remove: () => void, off: boolean): MenuItem[] => [{ label: "Remove stack", disabled: off, destructive: true, run: remove }]
+
+export function StackButtons({ machine, stack, off, remove, onMore }: { machine: Machine; stack: string; off: boolean; remove(): void; onMore(event: MouseEvent, items: MenuItem[]): void }) {
+  const busy = useApp((state) => state.dockerBusy.includes(busyKey(machine.id, `stack ${stack}`)))
+  return (
+    <Button variant="ghost" size="icon" aria-label={`More for ${stack}`} title="More" aria-haspopup="menu" disabled={off || busy} focusableWhenDisabled onClick={(event) => onMore(event, stackItems(remove, off))}>
+      <Ellipsis />
+    </Button>
+  )
 }
 
 /** What can be done to a service besides scaling it. */

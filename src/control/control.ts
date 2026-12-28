@@ -23,6 +23,9 @@ import type {
   SavedTab,
   SavedTabs,
   NodeChange,
+  StackLeft,
+  StackParts,
+  SwarmVault,
   ServiceChange,
   SessionEvent,
   Settings,
@@ -2076,7 +2079,20 @@ export class Control {
     return this.changeSwarm(machine, node, question, () => this.backend.dockerNode(machine.id, node, change))
   }
 
-  private async changeSwarm(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<void>): Promise<Result> {
+  dockerVault(machine: Machine): Promise<Result<SwarmVault>> {
+    return this.attempt(() => this.backend.dockerVault(machine.id))
+  }
+
+  dockerStack(machine: Machine, stack: string): Promise<Result<StackParts>> {
+    return this.attempt(() => this.backend.dockerStack(machine.id, stack))
+  }
+
+  /** Removes these parts and no others. Returns those that are still there. */
+  dockerRemoveStack(machine: Machine, stack: string, parts: StackParts, question: Omit<Question, "answer">): Promise<Result<StackLeft[]>> {
+    return this.changeSwarm(machine, `stack ${stack}`, question, () => this.backend.dockerRemoveStack(machine.id, parts))
+  }
+
+  private async changeSwarm<T>(machine: Machine, id: string, question: Omit<Question, "answer"> | undefined, run: () => Promise<T>): Promise<Result<T>> {
     if (question && !(await this.ask(question))) return failed("refused", "Nothing was changed.")
     const key = busyKey(machine.id, id)
     if (this.store.getState().dockerBusy.includes(key)) return failed("invalid", "Something is already being done to it.")
