@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { history, undo } from "@codemirror/commands"
+import { EditorState } from "@codemirror/state"
 import { Document, indentOf } from "./document"
 import { endingOf } from "./ending"
 
@@ -48,4 +49,22 @@ test("loading what is on disk now keeps the cursor with its text", () => {
 
 test("a step of indenting is the file's own", () => {
   expect([indentOf("a\n\tb"), indentOf("a:\n    b\n        c"), indentOf(" * a\n  b"), indentOf("a")]).toEqual(["\t", "    ", "  ", "  "])
+})
+
+test("a load with other line endings keeps the listener, and can be undone", () => {
+  const document = open("a\nb")
+  type(document, 1, " mine")
+  const extensions = document.state.facet(EditorState.allowMultipleSelections)
+  document.load("a mine\r\nb")
+  expect([document.text(), document.changed()]).toEqual(["a mine\r\nb", false])
+  expect(document.state.facet(EditorState.allowMultipleSelections)).toBe(extensions)
+  // Only the ending differed, and undoing it is a change that can be saved.
+  undo({ state: document.state, dispatch: (change) => (document.state = change.state) })
+  expect([document.text(), document.changed()]).toEqual(["a mine\nb", true])
+  document.load("x\ry")
+  expect(document.text()).toBe("x\ry")
+  document.load("p\r\nq\nr")
+  expect([document.text(), document.changed()]).toEqual(["p\r\nq\nr", false])
+  undo({ state: document.state, dispatch: (change) => (document.state = change.state) })
+  expect(document.text()).toBe("x\ry")
 })

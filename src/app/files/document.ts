@@ -1,4 +1,5 @@
-import { type ChangeSpec, EditorSelection, EditorState, type Extension, type Text, type TransactionSpec } from "@codemirror/state"
+import { invertedEffects, isolateHistory } from "@codemirror/commands"
+import { type ChangeSpec, Compartment, EditorSelection, EditorState, type Extension, Text, type TransactionSpec } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 import type { Draft } from "@/control/files"
 import { endingOf } from "./ending"
@@ -11,6 +12,14 @@ export function indentOf(text: string): string {
   return " ".repeat(widths.length ? Math.min(8, ...widths) : 2)
 }
 
+const separator = new Compartment()
+const separated = (ending: string) => EditorState.lineSeparator.of(ending)
+/** Undoing a load from disk brings back the line ending as well as the lines. */
+const endingUndone = invertedEffects.of(({ startState, state }) => (startState.lineBreak === state.lineBreak ? [] : [separator.reconfigure(separated(startState.lineBreak))]))
+
+/** Mixed endings stay as they are, as part of the lines. */
+const breakOf = (text: string) => endingOf(text) ?? "\n"
+
 /** A file's text as it is being edited. It outlives the views that show it, with its undo history. */
 export class Document implements Draft {
   state!: EditorState
@@ -19,24 +28,19 @@ export class Document implements Draft {
   scroll?: ReturnType<EditorView["scrollSnapshot"]>
   /** The cursor is to be brought into view by the next view. */
   reveal = true
-  /** Mixed endings stay as they are, as part of the lines. */
-  ending!: ReturnType<typeof endingOf>
-  private onDisk!: Text
+  private onDisk: Text
+  private diskBreak: string
 
   constructor(
     text: string,
-    private readonly extensions: (document: Document) => Extension,
+    extensions: (document: Document) => Extension,
     line = 1,
     column = 1,
   ) {
-    this.open(text)
-    this.jump(line, column)
-  }
-
-  private open(text: string) {
-    this.ending = endingOf(text)
-    this.state = EditorState.create({ doc: text, extensions: [EditorState.lineSeparator.of(this.ending ?? "\n"), this.extensions(this)] })
+    this.diskBreak = breakOf(text)
+    this.state = EditorState.create({ doc: text, extensions: [separator.of(separated(this.diskBreak)), endingUndone, extensions(this)] })
     this.onDisk = this.state.doc
+    this.jump(line, column)
   }
 
   dispatch(spec: TransactionSpec) {
@@ -49,25 +53,20 @@ export class Document implements Draft {
   }
 
   changed(): boolean {
-    return !this.state.doc.eq(this.onDisk)
+    return this.state.lineBreak !== this.diskBreak || !this.state.doc.eq(this.onDisk)
   }
 
   /** `text` is on disk now. Says whether more was typed since. */
   saved(text: string): boolean {
-    this.onDisk = this.state.toText(text)
+    this.diskBreak = breakOf(text)
+    this.onDisk = Text.of(text.split(this.diskBreak))
     return this.changed()
   }
 
   /** Takes what is on disk now. The cursor stays where the text around it did. */
   load(text: string) {
-    if (endingOf(text) !== this.ending) {
-      const at = this.state.selection.main.head
-      this.open(text)
-      this.state = this.state.update({ selection: { anchor: Math.min(at, this.state.doc.length) } }).state
-      this.view?.setState(this.state)
-      return
-    }
-    const next = this.state.toText(text)
+    this.diskBreak = breakOf(text)
+    const next = Text.of(text.split(this.diskBreak))
     const [before, after] = [this.state.doc.toString(), next.toString()]
     let start = 0
     while (start < before.length && before[start] === after[start]) start++
@@ -75,7 +74,7 @@ export class Document implements Draft {
     while (end < Math.min(before.length, after.length) - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
     const change: ChangeSpec = { from: start, to: before.length - end, insert: next.slice(start, after.length - end) }
     this.onDisk = next
-    this.dispatch({ changes: change })
+    this.dispatch({ changes: change, annotations: isolateHistory.of("full"), effects: this.state.lineBreak === this.diskBreak ? [] : separator.reconfigure(separated(this.diskBreak)) })
   }
 
   /** Puts the cursor at a place counted from 1, and brings it into view. */
