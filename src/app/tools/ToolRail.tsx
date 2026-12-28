@@ -183,7 +183,8 @@ function Waiting() {
     return tab && paneIds(tab.root).find((id) => state.panes[id]?.sudo)
   })
   const ended = useApp((state) => state.ended)
-  const command = ended?.command ? visible(ended.command) : null
+  // The shell names no more than this much of a command.
+  const command = ended?.command ? visible(ended.command) + ([...ended.command].length >= 120 ? "…" : "") : null
   const result = ended?.code === 0 ? "worked" : ended?.code == null ? "ended" : `ended with code ${ended.code}`
   return (
     <div role="status" className={cn("flex shrink-0 items-center gap-2 border-t py-2 pr-2 pl-4 text-caption", !pane && !ended && "hidden")}>
