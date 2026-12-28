@@ -285,7 +285,10 @@ export function TabEnd({ tab, title, index, panes }: { tab: string; title: strin
   )
 }
 
-export function RenameField({ tab, title }: { tab: string; title: string }) {
+/** What holds the field looks like one itself, so there is a single border. */
+export const renamingClass = "bg-card text-foreground inset-ring inset-ring-ring"
+
+export function RenameField({ tab, title, glyph }: { tab: string; title: string; glyph?: ReactNode }) {
   const control = useControl()
   const finished = useRef(false)
   // The title may change while the field is open.
@@ -298,7 +301,7 @@ export function RenameField({ tab, title }: { tab: string; title: string }) {
   }
   /** A title that was only looked at goes on following the program. */
   const changed = (name: string) => (name === shown ? undefined : name)
-  return (
+  const field = (
     <input
       // The user asked to rename, so typing should go here at once.
       autoFocus
@@ -313,7 +316,13 @@ export function RenameField({ tab, title }: { tab: string; title: string }) {
         if (event.key === "Enter") finish(changed(event.currentTarget.value))
         if (event.key === "Escape") finish()
       }}
-      className="mx-1 h-mini min-w-0 flex-1 rounded-mini border border-ring bg-card px-2 text-foreground outline-none ring-3 ring-brand-halo select-text"
+      className="h-full min-w-0 flex-1 bg-transparent outline-none select-text"
     />
+  )
+  return (
+    <div className="flex h-full min-w-0 flex-1 items-center gap-2 px-2">
+      {glyph}
+      {field}
+    </div>
   )
 }

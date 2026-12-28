@@ -31,14 +31,21 @@ export function Panes({ tab }: { tab: Tab }) {
     () => arrange(tab.maximized ? { type: "pane", id: tab.maximized } : tab.root),
     [tab.root, tab.maximized],
   )
+  const active = panes.size > 1 && panes.get(tab.activePane)
   return (
-    <div ref={area} className="relative min-h-0 flex-1">
+    <div ref={area} className="group/panes relative min-h-0 flex-1">
       {[...panes].map(([id, rect]) => (
         <PaneView key={id} id={id} rect={rect} dimmed={panes.size > 1 && tab.activePane !== id} />
       ))}
       {dividers.map((divider) => (
         <DividerHandle key={divider.split.id} tab={tab.id} divider={divider} area={area} />
       ))}
+      {active && (
+        // Quieter while the keyboard is somewhere else, such as in a tool.
+        <div style={{ ...place(active), height: undefined }} className="pointer-events-none absolute z-10 px-4">
+          <div className="h-0.5 rounded-full bg-input group-focus-within/panes:bg-ring" />
+        </div>
+      )}
     </div>
   )
 }
@@ -159,9 +166,13 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   )
 }
 
-function endedText(pane: Pane, remote: boolean, name: string, route: string[]): string {
+/** The signal of Ctrl+C, which Cancel sends too. */
+const INTERRUPT = 2
+
+export function endedText(pane: Pane, remote: boolean, name: string, route: string[]): string {
   if (pane.error) return pane.error
   if (remote && pane.connected) return `The connection to ${name} closed.`
+  if (remote && pane.exit?.signal === INTERRUPT) return `Connecting to ${name} was cancelled.`
   // ssh has already printed its reason in the pane.
   if (remote && pane.hops < route.length) return `Couldn’t get through jump host ${pane.hops + 1} of ${route.length}, ${route[pane.hops]}.`
   if (remote && route.length > 0) return `Got through ${route.join(" and ")}, but couldn’t connect to ${name}.`
@@ -181,9 +192,16 @@ function PaneFooter({ pane }: { pane: Pane }) {
   const connecting = `Connecting to ${pane.hops < route.length ? `${route[pane.hops]}, on the way to ${name}` : name}`
   if (pane.state === "connecting")
     return (
-      <p role="status" className="absolute right-4 bottom-3 max-w-[calc(100%-32px)] rounded-sm bg-muted px-3 py-2 text-caption wrap-anywhere text-muted-foreground @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:overflow-y-auto @max-[12rem]:px-2">
-        {connecting}
-      </p>
+      <div
+        role="status"
+        onMouseDown={keepFocus}
+        className="absolute right-4 bottom-3 flex max-w-[calc(100%-32px)] items-center gap-1 rounded-sm bg-muted py-1 pr-1 pl-3 text-caption text-muted-foreground @max-[12rem]:right-1 @max-[12rem]:bottom-1 @max-[12rem]:max-h-[calc(100%-8px)] @max-[12rem]:max-w-[calc(100%-8px)] @max-[12rem]:flex-wrap @max-[12rem]:overflow-y-auto @max-[12rem]:pt-2 @max-[12rem]:pb-0 @max-[12rem]:pl-2"
+      >
+        <span className="wrap-anywhere @max-[12rem]:basis-full">{connecting}</span>
+        <div className="sticky bottom-0 ml-auto shrink-0 bg-muted @max-[12rem]:pb-1">
+          <FooterButton variant="ghost" label="Cancel" icon={X} onClick={() => void control.sendKeys(pane.id, ["Ctrl+C"]).then(() => control.focusPane(pane.id))} />
+        </div>
+      </div>
     )
   if (pane.state !== "ended") return null
   const start = pane.exit === null && pane.error ? (remote ? "Connect" : "Start") : remote ? "Reconnect" : "Restart"
@@ -196,7 +214,7 @@ function PaneFooter({ pane }: { pane: Pane }) {
     >
       <span className="size-2 shrink-0 rounded-full bg-peach @max-[12rem]:hidden" />
       <span className="min-w-32 flex-1 wrap-anywhere select-text @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-1">{endedText(pane, remote, name, route)}</span>
-      <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:gap-1 @max-[12rem]:pb-1">
+      <div className="sticky bottom-0 ml-auto flex max-w-full flex-wrap justify-end gap-2 bg-card pb-2 @max-xs:w-full @max-[12rem]:gap-1 @max-[12rem]:pb-1 @max-[7.5rem]:[&>button]:size-mini @max-[7.5rem]:[&>button]:rounded-mini @max-[5.5rem]:flex-col @max-[5.5rem]:items-end">
         <FooterButton variant="ghost" label="Close" keys={closeKeys} icon={X} onClick={(event) => (event.stopPropagation(), void control.closePane(pane.id, { force: true }))} />
         {remote && !pane.connected && profile && <FooterButton variant="ghost" label="Edit server" icon={Pencil} onClick={() => control.editProfile(profile.id)} />}
         <FooterButton label={start} keys="Enter" icon={RotateCw} onClick={() => void control.restartPane(pane.id).then(() => control.focusPane(pane.id))}>
