@@ -156,6 +156,12 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_marks_that_fish_sends_by_itself() {
+        let marks = Scanner::default().scan(b"\x1b]133;C;cmdline_url=cat%20a\x1b\\out\x1b]133;D;1\x1b\\");
+        assert_eq!(marks, [Mark::CommandStarted(None), Mark::CommandFinished(Some(1))]);
+    }
+
+    #[test]
     fn names_a_command_only_by_a_title_right_before_it_started() {
         let started = |bytes: &[u8]| Scanner::default().scan(bytes);
         let named = [Mark::CommandStarted(Some("make all".into()))];

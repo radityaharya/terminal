@@ -1,0 +1,41 @@
+# Read by bash inside Terminal in place of your .bashrc, which it runs first.
+# It reports when each command starts and ends.
+
+# `||` keeps a `set -e` of yours from closing the shell because your file ended in a failed test.
+if [[ -r ~/.bashrc ]]; then
+  . ~/.bashrc || :
+fi
+
+# A DEBUG trap of yours would see what is run for the marks, so such a shell stays plain.
+if [[ -z $(trap -p DEBUG) ]]; then
+  # oh-my-posh has the marks in its code whether it sends them or not, and says which.
+  _terminal_functions=($(compgen -A function))
+
+  # Older bash runs one prompt command only, and a shell that sends the marks already needs none.
+  # An exported PS0 would take them into other shells, and an exported PROMPT_COMMAND would no
+  # longer reach them as a list.
+  if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )) && shopt -q promptvars &&
+    [[ ${_omp_ftcs_marks-0} != 1 && ( -z ${PS0-} || ${PS0@a} != *x* ) && ( ! -v PROMPT_COMMAND || ${PROMPT_COMMAND@a} != *x* ) ]] &&
+    [[ "${PS0-}${PS1-}${PROMPT_COMMAND[*]-}$(declare -f "${_terminal_functions[@]/#_omp_*/}" 2>/dev/null)" != *']133;'* ]]; then
+    _terminal_armed=0 _terminal_ran=0
+    _terminal_c=('' $'\e]133;C\a')
+    # The start is only sent if a prompt has promised to send the end.
+    _terminal_start='${_terminal_c[_terminal_armed]-}${_terminal_none[_terminal_ran=_terminal_armed, _terminal_armed=0]-}'
+
+    # `$?` and `PIPESTATUS` are as they were after it.
+    _terminal_prompt() {
+      local code=$?
+      (( _terminal_ran )) && builtin printf '\e]133;D;%d\a' "$code"
+      _terminal_ran=0 _terminal_armed=0
+      # A prompt made after this file was read may bring marks of its own.
+      [[ ${PS0-}${PS1-} == *']133;'* ]] && return
+      [[ ${PS0-} == *_terminal_c* ]] || PS0=${PS0-}$_terminal_start
+      _terminal_armed=1
+    }
+
+    # After yours. Adding to a PROMPT_COMMAND that is one line makes it the first of two.
+    [[ -v PROMPT_COMMAND ]] || PROMPT_COMMAND=
+    PROMPT_COMMAND+=(_terminal_prompt)
+  fi
+  unset _terminal_functions
+fi
