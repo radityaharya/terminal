@@ -160,6 +160,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
       } else if (finding) control.closeFind()
       else control.backToTerminal(id)
     } else if (letter === "s") save()
+    else if (letter === "w" && file) void control.closeFile(id, file.id).then((result) => control.report(result))
     else if (letter === "f") control.openFind(id)
     else if (letter === "h" && editable) {
       setReplacing(true)
@@ -334,6 +335,7 @@ export function FilePane({ id, style, dimmed }: { id: string; style: CSSProperti
           { label: "Select all", disabled: !shown, run: () => editor.current?.selectAll() },
           { label: "Find", action: "find", disabled: !shown, run: () => control.openFind(id) },
           { label: "Go to line", disabled: !shown, run: () => setGoing(true) },
+          ...(file && open.length > 1 ? [{ label: "Close this file", run: () => void control.closeFile(id, file.id) }] : []),
           ...(editable ? [{ label: "Save", disabled: !file?.unsaved, run: save }] : []),
           "divider",
           ...placeItems(control, id, tab),

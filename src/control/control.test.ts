@@ -1338,3 +1338,15 @@ test("closing asks Save, Don't save or Cancel, and a save that fails keeps the p
   expect(disk.text).toBe("two")
   expect(store.getState().panes[pane]).toBeUndefined()
 })
+
+test("closing one file of several asks about its changes only, and the last one takes the pane", async () => {
+  const { control, store, terminal, pane, file, type, asked } = await editing()
+  const other = value(control.openFile("/srv/example/other.md", { from: terminal })).file
+  type("two")
+  value(await control.closeFile(pane, other))
+  expect(store.getState().question).toBeNull()
+  const closing = control.closeFile(pane, file)
+  await asked("other")
+  value(await closing)
+  expect(store.getState().panes[pane]).toBeUndefined()
+})

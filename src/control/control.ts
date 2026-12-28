@@ -414,8 +414,8 @@ export class Control {
   }
 
   /** Whether no file has unsaved changes, or the user saves them or lets them go. */
-  private async mayLose(panes: string[]): Promise<boolean> {
-    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved) ?? [])
+  private async mayLose(panes: string[], only?: string): Promise<boolean> {
+    const unsaved = panes.flatMap((id) => this.store.getState().panes[id]?.files?.open.filter((file) => file.unsaved && (only === undefined || file.id === only)) ?? [])
     if (unsaved.length === 0) return true
     const names = unsaved.map(({ path, server }) => `\u2068${fileName(path)}\u2069 on ${server ?? "this computer"}`)
     const one = unsaved.length === 1
@@ -466,6 +466,23 @@ export class Control {
     }
     if (focus) this.focusPane(pane)
     return done({ pane, file: file.id })
+  }
+
+  /** Closes one file of a pane, and with the last one the pane. */
+  async closeFile(pane: string, file: string): Promise<Result> {
+    const open = () => this.store.getState().panes[pane]?.files?.open ?? []
+    if (!open().some(({ id }) => id === file)) return failed("notFound", "There is no such file.")
+    if (open().length === 1) return this.closePane(pane)
+    if (!(await this.mayLose([pane], file))) return failed("refused", "The file was kept open.")
+    // The list may have changed while the question was open.
+    const files = this.store.getState().panes[pane]?.files
+    const at = open().findIndex(({ id }) => id === file)
+    if (!files || at < 0) return done()
+    const left = files.open.filter(({ id }) => id !== file)
+    this.texts.delete(file)
+    this.drafts.delete(file)
+    this.showFiles(pane, { open: left, active: Math.min(files.active > at ? files.active - 1 : files.active, left.length - 1) })
+    return done()
   }
 
   /** Brings one of a pane's files to the front, and the pane with it. */
