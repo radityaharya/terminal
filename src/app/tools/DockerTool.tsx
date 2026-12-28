@@ -97,6 +97,9 @@ function useDocker(machine: Machine) {
 const OnMachine = createContext(HERE)
 /** When the lists shown were read, and a way to read them again. */
 const Look = createContext({ looked: 0, refetch: async () => ({ dataUpdatedAt: 0 }) })
+type OpenMenu = MenuPoint & { items: MenuItem[] }
+/** Of the tool and not of a row, which may leave or change while its menu is open. */
+const ShowMenu = createContext((_menu: OpenMenu) => {})
 const heading = (name: string) => (name === HERE.name ? "This computer" : name)
 
 /** Docker on the machine of the pane in use. Another machine starts from the beginning. */
@@ -133,6 +136,7 @@ function Docker({ machine }: { machine: Machine }) {
   const [kind, setKind] = useState<Listed>("container")
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState<string | null>(null)
+  const [menu, setMenu] = useState<OpenMenu | null>(null)
   /** The row whose log was opened, to come back to. */
   const from = useRef<Place | null>(null)
   const container = state?.containers.find(({ id }) => id === open)
@@ -146,46 +150,49 @@ function Docker({ machine }: { machine: Machine }) {
   }
   return (
     <Look value={look}>
-      {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
-      <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
-        <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
-        {problem && !state ? (
-          <div role="alert" className="m-auto">
-            <EmptyState title={problem} detail="This tries again by itself.">
-              <Button onClick={retry}>Try again</Button>
-            </EmptyState>
-          </div>
-        ) : container ? (
-          <>
-            <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
-              <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
-                <ArrowLeft />
-              </Button>
-              <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
-                {container.name}
-              </span>
-              <ContainerButtons container={container} logs={null} />
+      <ShowMenu value={setMenu}>
+        {/* Keys pressed in a menu or a dialog bubble up to here too, but not as its own. */}
+        <div className="contents" onKeyDown={(event) => event.currentTarget.contains(event.target as Node) && onKeyDown(event)}>
+          <ToolHeader title="Docker" detail={`${heading(machine.name)} · ${detail}`} />
+          {problem && !state ? (
+            <div role="alert" className="m-auto">
+              <EmptyState title={problem} detail="This tries again by itself.">
+                <Button onClick={retry}>Try again</Button>
+              </EmptyState>
             </div>
-            <DockerLogs key={container.id} machine={machine} container={container} looked={looked} quiet={problem !== null} />
-          </>
-        ) : (
-          <>
-            <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
-              {KINDS.map((item) => (
-                <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
-                  from.current = null
-                  setKind(item.kind)
-                }} className="px-2">
-                  {item.name}
+          ) : container ? (
+            <>
+              <div className="flex h-bar shrink-0 items-center gap-1 border-b px-2">
+                <Button variant="ghost" size="icon" autoFocus={!typingInTerminal()} aria-label="Back to containers" title="Back to containers" onClick={() => setOpen(null)}>
+                  <ArrowLeft />
                 </Button>
-              ))}
-            </nav>
-            <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
-            {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
-          </>
-        )}
-        {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
-      </div>
+                <span title={container.name} className="min-w-0 flex-1 truncate px-1 text-label">
+                  {container.name}
+                </span>
+                <ContainerButtons container={container} logs={null} />
+              </div>
+              <DockerLogs key={container.id} machine={machine} container={container} looked={looked} quiet={problem !== null} />
+            </>
+          ) : (
+            <>
+              <nav aria-label="Docker lists" className="flex shrink-0 gap-1 px-2 pt-2">
+                {KINDS.map((item) => (
+                  <Button key={item.kind} variant="ghost" size="row" aria-pressed={item.kind === kind} onClick={() => {
+                    from.current = null
+                    setKind(item.kind)
+                  }} className="px-2">
+                    {item.name}
+                  </Button>
+                ))}
+              </nav>
+              <SearchField label={`Filter ${kind}s`} value={query} onChange={setQuery} />
+              {state ? <Rows key={kind} state={state} kind={kind} query={query} from={from} onOpen={setOpen} /> : <Loading on={machine.name} />}
+            </>
+          )}
+          {problem && state && <Trouble text={problem} trying={trying} onRetry={retry} />}
+        </div>
+        <PointMenu point={menu} align="end" onClose={() => setMenu(null)} items={menu?.items ?? []} />
+      </ShowMenu>
     </Look>
   )
 }
@@ -354,7 +361,7 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
   /** Docker is done, but the list shows how it was until it was read at this time. */
   const [settled, setSettled] = useState(0)
   const busy = acting || looked < settled
-  const [menu, setMenu] = useState<MenuPoint | null>(null)
+  const showMenu = useContext(ShowMenu)
   const act: Act = async (kind, action, target, label) => {
     const result = await control.dockerAct(machine, kind, action, target, label)
     control.report(result)
@@ -364,7 +371,7 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
   }
   const onMore = ({ currentTarget }: MouseEvent) => {
     const { right, bottom } = currentTarget.getBoundingClientRect()
-    setMenu({ x: right, y: bottom + 4 })
+    showMenu({ x: right, y: bottom + 4, items: items(act) })
   }
   return (
     <>
@@ -381,7 +388,6 @@ function Actions({ id, name, direct, items }: { id: string; name: string; direct
       >
         {busy && !direct ? <LoaderCircle className="animate-spin" /> : <Ellipsis />}
       </Button>
-      <PointMenu point={menu} align="end" onClose={() => setMenu(null)} items={menu ? items(act) : []} />
     </>
   )
 }
