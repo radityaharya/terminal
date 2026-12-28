@@ -89,6 +89,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   const control = useControl()
   const pane = useApp((state) => state.panes[id])
   const finding = useApp((state) => state.finding === id)
+  const tab = useApp((state) => state.tabs.find((other) => other.activePane === id))
   const host = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<MenuPoint | null>(null)
 
@@ -141,6 +142,9 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           "divider",
           { label: "Split right", action: "splitRight", run: () => control.splitPane(id, "row") },
           { label: "Split down", action: "splitDown", run: () => control.splitPane(id, "column") },
+          ...(tab?.root.type === "split"
+            ? [{ label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const]
+            : []),
           "divider",
           { label: "Close", action: "closePane", run: () => void control.closePane(id) },
         ]}
