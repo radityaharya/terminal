@@ -817,7 +817,10 @@ export class Control {
     const panes = Object.values(this.store.getState().panes)
     const holder = panes.find(({ files }) => files?.open.some(({ id }) => id === file))
     if (!ref || !holder) return failed("notFound", "There is no such file.")
-    const ended = panes.find(({ kind, profile, state }) => kind === "terminal" && profile !== null && profile === ref.profile && state === "ended")
+    const over = panes.filter(({ kind, profile, state }) => kind === "terminal" && profile !== null && profile === ref.profile && state === "ended")
+    // One beside the file rather than one in another tab.
+    const beside = this.store.getState().tabs.map(({ root }) => paneIds(root)).find((ids) => ids.includes(holder.id)) ?? []
+    const ended = over.find(({ id }) => beside.includes(id)) ?? over[0]
     if (ended) {
       void this.restartPane(ended.id)
       return this.focusPane(ended.id)

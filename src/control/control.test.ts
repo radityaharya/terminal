@@ -1322,6 +1322,23 @@ test("a server's PDF is fetched once over its own connection, and dropped with i
   expect(asked.at(-1)).toEqual(["stop", file])
 })
 
+test("Reconnect starts the ended terminal beside the file, not one in another tab", async () => {
+  const { control, store, fake } = await open()
+  const login = async () => {
+    const { pane } = value(control.openTab({ profile: "server" }))
+    value(await control.sendText(pane, ""))
+    fake.panes.get(pane)!.hooks.session({ type: "connected", machine: `machine-${pane}` })
+    return pane
+  }
+  const other = await login()
+  const own = await login()
+  const { file } = value(control.openFile("/etc/hosts", { from: own }))
+  for (const pane of [other, own]) fake.panes.get(pane)!.hooks.session({ type: "exited", code: 255, signal: null })
+  value(control.reconnectFile(file))
+  await settled()
+  expect([control.focusedPane(), store.getState().panes[other].state]).toEqual([own, "ended"])
+})
+
 test("Settings open on the page that was shown last", async () => {
   const { control, store } = await open()
   const section = () => {
