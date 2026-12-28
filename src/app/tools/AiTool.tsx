@@ -1,5 +1,5 @@
-import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, Plus, Square, X } from "lucide-react"
-import { type KeyboardEvent, memo, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { ArrowUp, Check, ChevronRight, CircleSlash, Copy, LoaderCircle, Plus, Square, X } from "lucide-react"
+import { type KeyboardEvent, memo, type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
@@ -191,7 +191,7 @@ const MARKDOWN: Components = {
     </ol>
   ),
   code: ({ children }) => <code className="font-mono text-meta">{children}</code>,
-  pre: ({ children }) => <pre className="rounded-lg bg-muted p-3 font-mono text-meta whitespace-pre-wrap">{children}</pre>,
+  pre: ({ children }) => <Code>{children}</Code>,
   blockquote: ({ children }) => <blockquote className="border-l pl-3 text-muted-foreground">{children}</blockquote>,
   hr: () => <hr />,
   table: ({ children }) => (
@@ -207,7 +207,30 @@ const MARKDOWN: Components = {
 }
 const PLUGINS = [remarkGfm]
 
-function Link({ href, children }: { href?: string; children?: React.ReactNode }) {
+function Code({ children }: { children?: ReactNode }) {
+  const control = useControl()
+  const code = useRef<HTMLPreElement>(null)
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    // Without the last line break, which would run a command as soon as it is pasted.
+    const result = await control.copyText(code.current?.textContent?.trimEnd() ?? "")
+    control.report(result)
+    setCopied(result.ok)
+  }
+  const name = copied ? "Copied" : "Copy"
+  return (
+    <div className="flex items-start rounded-lg bg-muted">
+      <pre ref={code} className="min-w-0 flex-1 py-3 pl-3 font-mono text-meta whitespace-pre-wrap">
+        {children}
+      </pre>
+      <Button variant="ghost" size="mini" aria-label={name} title={name} onClick={copy} onMouseLeave={() => setCopied(false)} onBlur={() => setCopied(false)} className="m-2.25">
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  )
+}
+
+function Link({ href, children }: { href?: string; children?: ReactNode }) {
   const control = useControl()
   return (
     <a
@@ -232,7 +255,7 @@ const Reply = ({ text }: { text: string }) => (
   </div>
 )
 
-const STATE: Record<StepState, { word: string; icon: React.ReactNode }> = {
+const STATE: Record<StepState, { word: string; icon: ReactNode }> = {
   waiting: { word: "Waiting for you", icon: null },
   running: { word: "Running", icon: <LoaderCircle className="animate-spin" /> },
   done: { word: "Done", icon: <Check /> },
