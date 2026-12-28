@@ -592,7 +592,11 @@ export class Control {
       if (clear) this.clearSelection(pane)
       return this.copyText(selection.value)
     }
-    if (!this.hasSelection(pane)) return failed("invalid", "Nothing is selected.")
+    if (!this.hasSelection(pane)) {
+      const reason = "Nothing is selected."
+      this.notify(reason, "plain", "top")
+      return failed("invalid", reason)
+    }
     // The shell knows what it is, and answers by writing to the clipboard.
     return this.withEngine(pane, (engine) => engine.send(clear ? TAKE_LINE : COPY_LINE))
   }

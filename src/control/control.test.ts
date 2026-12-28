@@ -186,11 +186,13 @@ test("splits share the tab, and closing one releases only its own terminal", asy
 })
 
 test("what is selected at the prompt is copied by the shell, and Ctrl+C interrupts only without it", async () => {
-  const { control, fake } = await open()
+  const { control, fake, store } = await open()
   const { pane } = value(control.openTab())
   await control.sendText(pane, "")
   const { hooks } = fake.panes.get(pane)!
   expect(control.hasSelection(pane)).toBe(false)
+  expect(code(await control.copySelection(pane))).toBe("invalid")
+  expect(store.getState().notice?.text).toBe("Nothing is selected.")
   hooks.session({ type: "line", line: "selected" })
   expect(control.hasSelection(pane)).toBe(true)
   value(await control.copySelection(pane))
