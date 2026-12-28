@@ -1,5 +1,5 @@
 import { ArrowUp, Check, ChevronRight, CircleSlash, LoaderCircle, Plus, Square, X } from "lucide-react"
-import { type KeyboardEvent, memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type KeyboardEvent, memo, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { useStore } from "zustand"
@@ -12,6 +12,11 @@ import { EmptyState } from "../EmptyState"
 import { EffortMenu, ModelMenu, SmallChoice } from "./AiMenus"
 import { ToolHeader } from "./ToolRail"
 
+/** For a button that goes away or can't be used once it is pressed: the keyboard moves on to the message field. */
+function handOver({ currentTarget }: { currentTarget: Element }) {
+  if (document.activeElement === currentTarget) currentTarget.closest("[data-tool]")?.querySelector("textarea")?.focus()
+}
+
 function useConversation<T>(select: (state: Conversation) => T): T {
   return useStore(useAssistant().store, select)
 }
@@ -21,11 +26,15 @@ export default function AiTool() {
   const pane = useConversation((state) => state.pane)
   const empty = useConversation((state) => state.entries.length === 0)
   const title = useApp((state) => (pane && state.panes[pane] ? paneTitle(state.panes[pane], state.settings) : null))
+  const startOver = (event: MouseEvent) => {
+    handOver(event)
+    assistant.clear()
+  }
   const connected = useApp((state) => state.settings.ai.baseUrl !== "")
   return (
     <>
       <ToolHeader title="AI" detail={title ? `Working in ${title}` : "No terminal open"}>
-        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={() => assistant.clear()}>
+        <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" disabled={empty} onClick={startOver}>
           <Plus />
         </Button>
       </ToolHeader>
@@ -231,16 +240,20 @@ function Step({ entry }: { entry: Extract<Entry, { type: "step" }> }) {
   const assistant = useAssistant()
   const [open, setOpen] = useState(false)
   const { label, detail, state, shared } = entry
+  const decide = (yes: boolean) => (event: MouseEvent) => {
+    handOver(event)
+    assistant.decide(yes)
+  }
   if (state === "waiting")
     return (
       <div role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
         <p className="text-label wrap-anywhere">{label}?</p>
         {detail && <Exact text={detail} />}
         <div className="flex gap-2">
-          <Button variant="brand" size="row" onClick={() => assistant.decide(true)}>
+          <Button variant="brand" size="row" onClick={decide(true)}>
             Allow
           </Button>
-          <Button variant="outline" size="row" onClick={() => assistant.decide(false)}>
+          <Button variant="outline" size="row" onClick={decide(false)}>
             Don’t allow
           </Button>
         </div>
@@ -297,7 +310,7 @@ function Composer() {
     if (event.nativeEvent.isComposing) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
-      send()
+      if (!event.repeat) send()
     }
     if (event.key === "Escape") {
       if (running) assistant.stop()
@@ -333,11 +346,11 @@ function Composer() {
           <div className="flex shrink-0 grow items-center justify-between gap-1">
             <SmallChoice label="Mode" value={mode} options={MODES} attention={mode === "full"} onChange={(next) => assistant.setMode(next)} />
             {running ? (
-              <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={() => assistant.stop()}>
+              <Button size="icon" aria-label="Stop" title="Stop (Escape)" onClick={(event) => (handOver(event), assistant.stop())}>
                 <Square className="fill-current" />
               </Button>
             ) : (
-              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={send}>
+              <Button size="icon" aria-label="Send" title="Send (Enter)" disabled={!draft.trim() || !model} onClick={(event) => (handOver(event), send())}>
                 <ArrowUp />
               </Button>
             )}
