@@ -222,6 +222,35 @@ test("asking why sends the exit code and leaves reading to a visible step", asyn
   expect(requests).toHaveLength(1)
 })
 
+test("asking why and a new conversation keep what is being written", async () => {
+  const { control, assistant, hooks, pane } = await open([say("Because."), "hang"])
+  const fail = () => {
+    hooks[pane].session({ type: "commandStarted" })
+    hooks[pane].session({ type: "commandFinished", code: 2 })
+  }
+  assistant.setDraft("half a thought")
+  fail()
+  control.askWhy(pane)
+  await settled()
+  expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", running: false })
+  assistant.clear()
+  expect(assistant.store.getState()).toMatchObject({ draft: "half a thought", entries: [] })
+
+  const sending = assistant.send("half a thought")
+  expect(assistant.store.getState().draft).toBe("")
+  assistant.setDraft("another")
+  const other = control.openTab({ focus: false })
+  if (!other.ok) throw new Error()
+  await control.sendText(other.value.pane, "")
+  hooks[other.value.pane].session({ type: "commandFinished", code: 2 })
+  control.askWhy(other.value.pane)
+  await settled()
+  expect(assistant.store.getState()).toMatchObject({ draft: "another", pane })
+  expect(control.store.getState().notice?.text).toBe("A reply is still running.")
+  assistant.stop()
+  await sending
+})
+
 test("refusals of effort, tools and keys are explained", () => {
   const refuse = (status: number, message: string, param: string | null = null) => explained({ status, message, param }, "maple", "max")
   expect(refuse(400, "Unsupported value", "reasoning_effort").text).toContain("effort")

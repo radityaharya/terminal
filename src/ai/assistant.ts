@@ -89,8 +89,10 @@ export class Assistant {
     control.subscribe((event) => {
       if (event.type === "focused" || event.type === "paneClosed") this.follow()
       if (event.type === "helpAsked") {
-        this.store.setState({ pane: event.pane })
-        void this.send(event.text)
+        if (!this.store.getState().running) this.store.setState({ pane: event.pane })
+        void this.send(event.text).then((sent) => {
+          if (!sent.ok && this.store.getState().draft !== event.text) this.control.notify(sent.error.message)
+        })
       }
     })
   }
@@ -110,15 +112,15 @@ export class Assistant {
   /** Sends a message. While that isn't possible, the text stays in the composer. */
   async send(text: string): Promise<Result> {
     const { baseUrl, model, efforts } = this.control.store.getState().settings.ai
-    const { running } = this.store.getState()
+    const { running, draft } = this.store.getState()
     if (!text.trim() || running || !baseUrl || !model) {
       // A question from elsewhere never replaces what is being written.
-      if (text.trim() && !this.store.getState().draft) this.setDraft(text)
+      if (text.trim() && !draft) this.setDraft(text)
       return failed("invalid", running ? "A reply is still running." : !baseUrl ? "No server is set up." : !model ? "Choose a model first." : "There is no message.")
     }
     const stopping = new AbortController()
     this.stopping = stopping
-    this.store.setState({ running: true, draft: "", pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
+    this.store.setState({ running: true, draft: draft === text ? "" : draft, pane: this.store.getState().pane ?? this.control.focusedPane() ?? null })
     this.add({ type: "user", text: text.trim() })
     this.messages.push({ role: "user", content: text.trim() })
     // Both are read once, so a change applies from the next message.
@@ -140,10 +142,11 @@ export class Assistant {
     this.answer?.(yes ? "yes" : "no")
   }
 
+  /** What is being written stays for the next conversation. */
   clear() {
     this.stop()
     this.messages = []
-    this.store.setState({ entries: [], draft: "" })
+    this.store.setState({ entries: [] })
   }
 
   private async converse(baseUrl: string, model: string, effort: string | null, signal: AbortSignal) {
