@@ -47,8 +47,10 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
       const { recording, draft } = control.store.getState()
       if (event.key !== "Escape" || event.defaultPrevented || open || inTool || typing || recording) return
       // From a theme being edited it leads back to the list.
-      if (section === "themes" && draft) void control.discardDraft()
-      else control.showTerminal()
+      if (section !== "themes" || !draft) return control.showTerminal()
+      // The question about unsaved changes opens at once, and the same press would close it.
+      event.stopPropagation()
+      void control.discardDraft()
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
