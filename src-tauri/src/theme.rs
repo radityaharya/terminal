@@ -149,8 +149,8 @@ impl Theme {
             terminal: terminal(
                 ["#f3f1ea", "#12110e", "#c9f25d", "#12110e", "#3a382f"],
                 [
-                    "#2a2822", "#ff8a5c", "#6fd08f", "#f5c460", "#9fe3e8", "#c7b8ff", "#9fe3e8",
-                    "#b9b4a7", "#6b665a", "#ffb38a", "#c9f25d", "#fbd98f", "#bdedf0", "#ddd3ff",
+                    "#2a2822", "#ff8a5c", "#6fd08f", "#f5c460", "#78abfa", "#c7b8ff", "#9fe3e8",
+                    "#b9b4a7", "#6b665a", "#ffb38a", "#c9f25d", "#fbd98f", "#9ec5ff", "#ddd3ff",
                     "#bdedf0", "#f3f1ea",
                 ],
             ),
@@ -164,8 +164,8 @@ impl Theme {
             terminal: terminal(
                 ["#16140f", "#fbfaf7", "#486100", "#fbfaf7", "#e2ded4"],
                 [
-                    "#16140f", "#b23a0c", "#2f7a45", "#8a5a00", "#1c7f88", "#7059c4", "#1c7f88",
-                    "#8f897b", "#5e5a51", "#c2410c", "#486100", "#8a5a00", "#1c7f88", "#7059c4",
+                    "#16140f", "#9c3009", "#2f7a45", "#7a4f00", "#1d4fa8", "#5a43ad", "#125f67",
+                    "#8f897b", "#5e5a51", "#c2410c", "#486100", "#966300", "#2b6cd9", "#7a61cf",
                     "#1c7f88", "#5e5a51",
                 ],
             ),
@@ -518,6 +518,18 @@ mod tests {
         assert!(design.is_valid());
         readable("dark", &design.dark).unwrap();
         readable("light", &design.light).unwrap();
+    }
+
+    #[test]
+    fn the_default_terminal_colours_differ_and_can_be_read() {
+        let Theme { dark, light, .. } = Theme::default_theme();
+        for ColorScheme { background, colors, .. } in [dark.terminal, light.terminal] {
+            let hues: Vec<_> = colors[1..7].iter().chain(&colors[9..15]).collect();
+            for (index, color) in hues.iter().enumerate() {
+                assert!(!hues[..index].contains(color), "{color} is there twice");
+                assert!(contrast(color, &background) >= 4.5, "{color} on {background}");
+            }
+        }
     }
 
     #[test]
