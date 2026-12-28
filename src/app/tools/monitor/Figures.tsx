@@ -16,7 +16,7 @@ export function Figures({ sample, history, room: { width, low }, current }: Figu
   const wide = width === "wide"
   const medium = width === "medium"
   const tight = low && !wide
-  const fills = fullest(disks, width === "compact" || tight).map(({ mount, space }) => ({ name: mount, space, warns: isFull(space), title: all, half: medium && !low }))
+  const fills = fullest(disks, width === "compact" || tight).map(({ mount, space }) => ({ name: mount, space, warns: isFull(space), title: all, half: medium && !low && !isFull(space) }))
   if (isSwapping(swap)) fills.push({ name: "Swap", space: swap, warns: true, title: usedOf(swap), half: false })
   // A wide column scrolls, so what warns stands near its top.
   const first = wide ? fills.filter(({ warns }) => warns) : []
