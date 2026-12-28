@@ -30,7 +30,7 @@ function useWork() {
     if (!result.ok) setError(result.error.message)
     return result
   }
-  return { busy, error, run }
+  return { busy, error, run, forget: () => setError(null) }
 }
 
 const Problem = ({ children }: { children: ReactNode }) =>
@@ -56,7 +56,7 @@ export function Sync() {
 /* Turning it on */
 
 function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
-  const { busy, error, run } = useWork()
+  const { busy, error, run, forget } = useWork()
   const [step, setStep] = useState(first)
   const [withCode, setWithCode] = useState(false)
   const [address, setAddress] = useState("")
@@ -148,6 +148,7 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
         <Button
           variant="ghost"
           onClick={() => {
+            forget()
             setSecret("")
             setWithCode(!withCode)
           }}
@@ -261,11 +262,15 @@ const REMEDIES: Partial<Record<Code, "join" | Open>> = { refused: "token", vault
 
 function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): void }) {
   const control = useControl()
-  const { busy, error, run } = useWork()
+  const { busy, error, run, forget } = useWork()
   const [open, setOpen] = useState<Open | null>(null)
   const { trouble, syncing, lastSync } = status
   const remedy = trouble && REMEDIES[trouble.code]
-  const close = () => setOpen(null)
+  const show = (id: Open | null) => {
+    forget()
+    setOpen(id)
+  }
+  const close = () => show(null)
 
   const joinAgain = async () => {
     const result = await run((sync) => sync.connectAgain())
@@ -292,7 +297,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
     close()
     control.notify("The passphrase was changed. New devices need the new one.")
   }
-  const toggle = (id: Open) => setOpen(open === id ? null : id)
+  const toggle = (id: Open) => show(open === id ? null : id)
 
   return (
     <>
@@ -309,7 +314,7 @@ function On({ status, onJoin }: { status: SyncStatus; onJoin(step: SetupStep): v
             {trouble?.code === "vault_gone" ? "Set up again" : "Enter passphrase"}
           </Button>
         ) : remedy ? (
-          <Button onClick={() => setOpen(remedy)}>Replace token</Button>
+          <Button onClick={() => show(remedy)}>Replace token</Button>
         ) : (
           <Button variant="outline" disabled={syncing} onClick={() => void run((sync) => sync.now())}>
             Sync now
