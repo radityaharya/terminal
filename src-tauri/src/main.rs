@@ -565,6 +565,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
         // and the first one would stay in its height.
         .visible(false)
         .build()?;
+    main.with_webview(|web_view| desktop::ignore_pinch(&web_view.inner()))?;
     main.show()?;
     let handle = app.handle().clone();
     main.on_window_event(move |event| {

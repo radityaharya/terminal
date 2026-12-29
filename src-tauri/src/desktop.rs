@@ -81,6 +81,17 @@ pub fn keep_caret_still() {
     }
 }
 
+/// A pinch on the touchpad would enlarge the whole window like a web page.
+pub fn ignore_pinch(web_view: &impl IsA<gtk::Widget>) {
+    web_view.connect_event(|_, event| {
+        if event.event_type() == gdk::EventType::TouchpadPinch {
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+}
+
 /// Runs on GTK's thread and waits for the answer without blocking it.
 pub async fn on_main<T: Send + 'static>(
     app: &AppHandle,
