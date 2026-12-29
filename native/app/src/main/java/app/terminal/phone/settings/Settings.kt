@@ -5,18 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.terminal.phone.servers.Servers
 import org.json.JSONObject
-import uniffi.terminal_core.Store
+import uniffi.terminal_core.Profiles
 
 /** The desktop's settings, in the same shape, so that sync carries them between the two. */
 object Settings {
-    private lateinit var library: Store
+    private lateinit var library: Profiles
     private lateinit var servers: Servers
     var now by mutableStateOf(JSONObject())
         private set
     lateinit var defaultTheme: JSONObject
         private set
 
-    fun load(library: Store, servers: Servers) {
+    fun load(library: Profiles, servers: Servers) {
         this.library = library
         this.servers = servers
         defaultTheme = JSONObject(library.defaultTheme())

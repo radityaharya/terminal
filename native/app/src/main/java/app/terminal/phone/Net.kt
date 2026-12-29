@@ -11,7 +11,7 @@ import app.terminal.phone.settings.Settings
 import app.terminal.phone.sync.SyncState
 import android.content.Context
 import uniffi.terminal_core.Changes
-import uniffi.terminal_core.Store
+import uniffi.terminal_core.Profiles
 import uniffi.terminal_core.Connection
 import uniffi.terminal_core.Core
 import uniffi.terminal_core.Login
@@ -37,7 +37,7 @@ object Net {
     lateinit var servers: Servers
         private set
     private lateinit var core: Core
-    lateinit var library: Store
+    lateinit var library: Profiles
         private set
 
     fun start(context: Context) {
@@ -54,7 +54,7 @@ object Net {
                 main.post { SyncState.show(json) }
             }
         }
-        library = Store(home.path, Keystore(context), changes)
+        library = Profiles(home.path, Keystore(context), changes)
         Settings.load(library, servers)
         SyncState.show(library.syncStatus())
     }

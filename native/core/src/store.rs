@@ -63,13 +63,13 @@ pub struct Picture {
 }
 
 #[derive(uniffi::Object)]
-pub struct Store {
+pub struct Profiles {
     saved: Arc<Saved>,
     sync: Arc<Service>,
 }
 
 #[uniffi::export]
-impl Store {
+impl Profiles {
     /// `home` is the app's own folder, the same as the core's.
     #[uniffi::constructor]
     pub fn new(home: String, vault: Box<dyn Vault>, changes: Box<dyn Changes>) -> Result<Arc<Self>, CoreError> {
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn a_profile_is_saved_and_its_jump_hosts_come_with_it() {
         let folder = tempfile::tempdir().unwrap();
-        let open = || Store::new(folder.path().display().to_string(), Box::new(Memory::default()), Box::new(Quiet)).unwrap();
+        let open = || Profiles::new(folder.path().display().to_string(), Box::new(Memory::default()), Box::new(Quiet)).unwrap();
         let library = open();
         let before = library.settings();
         let mut after: Value = serde_json::from_str(&before).unwrap();
