@@ -7,6 +7,7 @@ import { fileLinks } from "./fileLinks"
 import { InputQueue } from "./input"
 import { isShiftEnter, NEW_LINE } from "./newline"
 import { type Screen, watchPrinted } from "./printed"
+import { scrollByTouch } from "./touch"
 import type { EngineFactory, FindResult, Look, PaneEngine, PaneHooks, Program, Scroll } from "./types"
 
 /** Rust pauses a program when too much output is unparsed; small amounts need no reply. */
@@ -120,6 +121,7 @@ class GhosttyPane implements PaneEngine {
   private copies = 0
   private toldOfShift = false
   private cancelOpen?: () => void
+  private stopFling: () => void = () => {}
   private clickTime?: Promise<number>
   /** zsh has said that its prompt is open. */
   private atPrompt = false
@@ -138,6 +140,7 @@ class GhosttyPane implements PaneEngine {
     this.frame.append(this.host, this.track)
     this.frame.addEventListener("mousedown", this.onButton, true)
     this.frame.addEventListener("mouseup", this.onButton, true)
+    this.stopFling = scrollByTouch(this.host, () => this.terminal?.renderer?.getMetrics().height ?? 20)
     this.ready = this.open()
     this.ready.catch(() => {})
   }
@@ -503,6 +506,7 @@ class GhosttyPane implements PaneEngine {
   dispose() {
     this.disposed = true
     this.cancelOpen?.()
+    this.stopFling()
     this.detach()
     if (this.running) this.backend.closeSession(this.pane).catch(() => {})
     this.terminal?.dispose()

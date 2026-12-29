@@ -8,7 +8,7 @@ Measured in Chromium (the engine of Android's web view) with a fake Rust side an
 
 | # | Offence | Evidence (before) | Status |
 |---|---|---|---|
-| 1 | A swipe can't scroll history, and opens the keyboard instead | swipe of 450px: top rows unchanged, focus moved to the terminal's textarea | open |
+| 1 | A swipe can't scroll history, and opens the keyboard instead | swipe of 450px: top rows unchanged, focus moved to the terminal's textarea | fixed: scrolls with momentum, tap still types, full-screen programs get arrows |
 | 2 | Status bar drawn over the app's buttons | screenshot from a phone: clock over "+", battery over "×" | fixed, NOT CHECKED (REQUIRES PHYSICAL DEVICE) |
 | 3 | Two fingers zoom the whole app | scale 5.00 | fixed: 1.00; web view zoom off too |
 | 4 | Settings goes blank on current Chromium | `destroy is not a function` | fixed |
