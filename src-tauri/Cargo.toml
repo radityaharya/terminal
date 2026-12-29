@@ -18,12 +18,13 @@ keyring-core = "=1.1.1"
 nix = { version = "=0.32.0", features = ["event", "fs", "ioctl", "poll", "process", "signal", "term", "user"] }
 qrcode = { version = "=0.15.0", default-features = false }
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "rustls", "system-proxy"] }
+russh = "=0.67.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = "=3.2.0"
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 tauri = { version = "=2.13.1", features = [] }
 tempfile = "=3.27.0"
-tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "net", "sync", "time"] }
+tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 ts-rs = "=12.0.1"
 unicode-normalization = "=0.1.26"
 zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-rust"] }

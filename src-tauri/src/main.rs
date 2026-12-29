@@ -15,6 +15,7 @@ mod sftp;
 mod share;
 mod single;
 mod snapshot;
+mod ssh;
 mod sudo;
 mod sync;
 mod tabby;
