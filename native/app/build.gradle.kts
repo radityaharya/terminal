@@ -49,6 +49,8 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only a stub in tests on this computer.
+    testImplementation("org.json:json:20250517")
     testImplementation("org.robolectric:robolectric:4.19-beta-1")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.84.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.84.0")

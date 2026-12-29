@@ -42,6 +42,7 @@ import app.terminal.phone.ai.AiScreen
 import app.terminal.phone.docker.DockerScreen
 import app.terminal.phone.files.FilesScreen
 import app.terminal.phone.monitor.MonitorScreen
+import app.terminal.phone.opencode.OpenCodeScreen
 import app.terminal.phone.ports.PortsScreen
 import app.terminal.phone.servers.EditServer
 import app.terminal.phone.servers.Saved
@@ -86,6 +87,7 @@ private val features: Map<String, @Composable (Saved, Nav) -> Unit> = mapOf(
     "zellij" to { server, nav -> ZellijScreen(server, nav) },
     "ports" to { server, nav -> PortsScreen(server, nav) },
     "ai" to { server, nav -> AiScreen(server, nav) },
+    "opencode" to { server, nav -> OpenCodeScreen(server, nav) },
 )
 
 @Composable

@@ -14,6 +14,7 @@ import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Container
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.Layers
+import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Network
 import com.composables.icons.lucide.Pencil
@@ -38,6 +39,7 @@ fun ServerHub(server: Saved, nav: Nav) {
             ListRow("Zellij", "Sessions and panes", Lucide.Layers, onClick = { nav.feature(server.id, "zellij") })
             ListRow("Ports", "Open a server’s web page here", Lucide.Network, onClick = { nav.feature(server.id, "ports") })
             ListRow("AI", "Ask about this server", Lucide.Sparkles, onClick = { nav.feature(server.id, "ai") })
+            ListRow("OpenCode", "A coding agent on this server", Lucide.Bot, onClick = { nav.feature(server.id, "opencode") })
         }
     }
 }

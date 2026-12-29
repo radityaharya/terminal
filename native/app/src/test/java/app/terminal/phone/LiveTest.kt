@@ -102,5 +102,13 @@ class LiveTest {
         tap("Ports")
         Thread.sleep(2_000)
         shot("35-ports")
+        back()
+        // With the real program. Nothing is asked of any model. One older than the app was made for,
+        // which is what the public package still is, is turned away.
+        tap("OpenCode")
+        await("/home/tester")
+        tap("Start there")
+        await("is too old")
+        shot("36-opencode")
     }
 }

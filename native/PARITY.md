@@ -24,7 +24,7 @@ Every screen and feature of the desktop app needs an equivalent here. The look f
 | Zellij | List, attach, panes, resurrect | shown without Zellij; the rest built |
 | Ports | Open a server's port on the phone | screen shown; forwarding tested in Rust only |
 | AI | OpenAI-compatible chat that runs commands you allow | built |
-| AI | OpenCode | in progress |
+| AI | OpenCode: chat, tool calls, diffs, permissions, earlier sessions, models | shown; needs OpenCode 2.6 like the desktop |
 | Sync | Setup by QR or address, passphrase, status, keys, start over | setup screen shown; no bucket was used |
 | Settings | Appearance, font, size, cursor, scrollback, themes and their editor, About | shown |
 
@@ -32,6 +32,7 @@ Every screen and feature of the desktop app needs an equivalent here. The look f
 
 - Line spacing and ligatures: the terminal widget has no setting for them.
 - Updates: releases carry no native APK yet, so there is nothing to check against.
+- OpenCode: undo and the per-turn change cards, which the desktop does with file snapshots of its own.
 - Docker: CPU and memory per container. Monitor: full command lines and older journal pages.
 - Left out on purpose, because a phone has nothing for them: local shells, window splits and widths,
   keyboard shortcuts, right-click behaviour, Tabby import (profiles arrive through sync).
