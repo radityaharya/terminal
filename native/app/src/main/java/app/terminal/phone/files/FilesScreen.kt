@@ -53,6 +53,7 @@ import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.File
 import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
 import kotlinx.coroutines.Dispatchers
@@ -68,9 +69,10 @@ import uniffi.terminal_core.Opened
 /** Folders on the server: browse, open text to edit, look at pictures, find, create, rename, delete. */
 @Composable
 fun FilesScreen(server: Saved, nav: Nav) {
-    Screen("Files", onBack = nav::back, scroll = false) {
+    var full by remember { mutableStateOf(false) }
+    Screen("Files", onBack = nav::back, scroll = false, header = !full) {
         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Connected(server) { connection -> Browser(connection, server) }
+            Connected(server) { connection -> Browser(connection, server) { full = it } }
         }
     }
 }
@@ -79,7 +81,7 @@ fun FilesScreen(server: Saved, nav: Nav) {
 internal data class Document(val path: String, val name: String, val text: String, val version: String)
 
 @Composable
-private fun Browser(connection: Connection, server: Saved) {
+private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     var home by remember(server.id) { mutableStateOf<String?>(null) }
     var folder by remember(server.id) { mutableStateOf("") }
@@ -96,6 +98,11 @@ private fun Browser(connection: Connection, server: Saved) {
     var renaming by remember(server.id) { mutableStateOf<FileEntry?>(null) }
     var deleting by remember(server.id) { mutableStateOf<FileEntry?>(null) }
     var creating by remember(server.id) { mutableStateOf(false) }
+    var makingFolder by remember(server.id) { mutableStateOf(false) }
+    var copying by remember(server.id) { mutableStateOf<Pair<FileEntry, Boolean>?>(null) }
+    var comparing by remember(server.id) { mutableStateOf<FileEntry?>(null) }
+    var compared by remember(server.id) { mutableStateOf<Comparison?>(null) }
+    var pdf by remember(server.id) { mutableStateOf<Pair<String, ByteArray>?>(null) }
 
     fun load(at: String) {
         folder = at
@@ -138,8 +145,32 @@ private fun Browser(connection: Connection, server: Saved) {
         }
     }
 
+    /** Runs a change to the folder, says why it didn't happen, and reads the folder again. */
+    fun change(taken: String, what: () -> Boolean) {
+        scope.launch {
+            try {
+                if (withContext(Dispatchers.IO) { what() }) load(folder) else message = taken
+            } catch (failed: Exception) {
+                message = failed.message ?: "The server didn’t do that."
+            }
+        }
+    }
+
     fun open(entry: FileEntry) {
         if (entry.folder) return load(entry.path)
+        if (entry.name.endsWith(".pdf", ignoreCase = true)) {
+            scope.launch {
+                opening = true
+                try {
+                    pdf = entry.name to withContext(Dispatchers.IO) { connection.readDocument(entry.path) }
+                } catch (failed: Exception) {
+                    message = failed.message ?: "Couldn’t open ${entry.name}."
+                } finally {
+                    opening = false
+                }
+            }
+            return
+        }
         scope.launch {
             opening = true
             try {
@@ -180,7 +211,13 @@ private fun Browser(connection: Connection, server: Saved) {
 
     val current = document
     val viewing = picture
+    val paper = pdf
+    val difference = compared
+    val covered = current != null || viewing != null || paper != null || difference != null
+    LaunchedEffect(covered) { onFull(covered) }
     when {
+        paper != null -> PdfScreen(paper.first, paper.second, onClose = { pdf = null })
+        difference != null -> CompareScreen(difference, onClose = { compared = null })
         current != null -> Editor(
             connection = connection,
             document = current,
@@ -214,6 +251,7 @@ private fun Browser(connection: Connection, server: Saved) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
                     IconAction(Lucide.Search, "Find by name", { searchOpen = !searchOpen })
                     IconAction(Lucide.FilePlus, "New file", { creating = true })
+                    IconAction(Lucide.FolderPlus, "New folder", { makingFolder = true })
                 }
                 if (searchOpen) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -268,6 +306,18 @@ private fun Browser(connection: Connection, server: Saved) {
             ActionButton("Rename", {
                 menuFor = null
                 renaming = entry
+            }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+            ActionButton("Copy to…", {
+                menuFor = null
+                copying = entry to false
+            }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+            ActionButton("Move to…", {
+                menuFor = null
+                copying = entry to true
+            }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+            if (!entry.folder) ActionButton("Compare with…", {
+                menuFor = null
+                comparing = entry
             }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
             ActionButton("Delete", {
                 menuFor = null
@@ -346,11 +396,53 @@ private fun Browser(connection: Connection, server: Saved) {
         }
     }
 
+    if (makingFolder) PathSheet("New folder in $folder", "Folder name", "", "Create folder", ::nameProblem, { makingFolder = false }) { name ->
+        change("Something with that name is already there.") { connection.createFolder(childPath(folder, name)) }
+    }
+
+    copying?.let { (entry, move) ->
+        PathSheet(if (move) "Move ${entry.name}" else "Copy ${entry.name}", "To this path", entry.path, if (move) "Move" else "Copy", { pathProblem(it) }, { copying = null }) { to ->
+            change("Something is already at that path.") { if (move) connection.renameFile(entry.path, to) else connection.copyFile(entry.path, to) }
+        }
+    }
+
+    comparing?.let { entry ->
+        PathSheet("Compare ${entry.name}", "With the file at", entry.path, "Compare", { pathProblem(it) }, { comparing = null }) { other ->
+            scope.launch {
+                try {
+                    val (old, new) = withContext(Dispatchers.IO) { listOf(entry.path, other).map { connection.openFile(it) } }
+                    if (old is Opened.Text && new is Opened.Text) compared = Comparison(entry.path, other, old.text, new.text)
+                    else message = "Only two text files can be compared."
+                } catch (failed: Exception) {
+                    message = failed.message ?: "Couldn’t read them."
+                }
+            }
+        }
+    }
+
     message?.let { text ->
         Sheet(onDismiss = { message = null }) {
             Text(text, style = Type.body, color = colors.foreground)
             ActionButton("OK", { message = null }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
         }
+    }
+}
+
+private fun pathProblem(path: String) = if (path.startsWith("/")) null else "Give the whole path, from /."
+
+@Composable
+private fun PathSheet(title: String, label: String, start: String, action: String, problem: (String) -> String?, onDismiss: () -> Unit, run: (String) -> Unit) {
+    var text by remember { mutableStateOf(start) }
+    val wrong = problem(text)
+    Sheet(onDismiss = onDismiss) {
+        Text(title, style = Type.headline, color = colors.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Field(text, { text = it }, label)
+        wrong?.let { Text(it, style = Type.small, color = colors.destructive) }
+        ActionButton(action, {
+            onDismiss()
+            run(text.trim())
+        }, Modifier.fillMaxWidth(), enabled = wrong == null && text.trim() != start)
+        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 

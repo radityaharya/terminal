@@ -1,5 +1,7 @@
 package app.terminal.phone.servers
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import app.terminal.phone.Nav
 import app.terminal.phone.terminal.Sessions
@@ -22,7 +24,7 @@ import com.composables.icons.lucide.SquareTerminal
 @Composable
 fun ServerHub(server: Saved, nav: Nav) {
     Screen(server.title, onBack = nav::back, actions = { IconAction(Lucide.Pencil, "Edit", { nav.editServer(server.id) }) }) {
-        ActionButton("New terminal", { nav.newTerminal(server.id) })
+        ActionButton("New terminal", { nav.newTerminal(server.id) }, Modifier.fillMaxWidth())
         val open = Sessions.of(server.id)
         if (open.isNotEmpty()) Group("Open terminals") {
             open.forEachIndexed { index, session ->

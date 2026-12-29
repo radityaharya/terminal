@@ -5,6 +5,7 @@
 use crate::{Connection, CoreError, Output, failed, quote};
 
 /// The most a file can be to be read or saved here.
+const DOCUMENT: usize = 20 * 1024 * 1024;
 const LIMIT: u64 = 2 * 1024 * 1024;
 /// The most names a search gives back.
 const MOST: usize = 500;
@@ -56,6 +57,17 @@ pub enum SaveOutcome {
     Changed,
     /// No longer there.
     Gone,
+}
+
+impl Connection {
+    fn made(&self, command: String) -> Result<bool, CoreError> {
+        let out = self.run(command, None)?;
+        match out.code {
+            Some(0) => Ok(true),
+            Some(EXISTS) => Ok(false),
+            _ => Err(failed(failure(&out))),
+        }
+    }
 }
 
 #[uniffi::export]
@@ -149,12 +161,32 @@ impl Connection {
     /// Makes an empty file. `false` when something already has that name.
     pub fn create_file(&self, path: String) -> Result<bool, CoreError> {
         let command = format!("f={}; if [ -e \"$f\" ] || [ -L \"$f\" ]; then exit {EXISTS}; fi; : > \"$f\"", quote(&path));
-        let out = self.run(command, None)?;
-        match out.code {
-            Some(0) => Ok(true),
-            Some(EXISTS) => Ok(false),
-            _ => Err(failed(failure(&out))),
+        self.made(command)
+    }
+
+    /// Makes a folder. `false` when something already has that name.
+    pub fn create_folder(&self, path: String) -> Result<bool, CoreError> {
+        let command = format!("f={}; if [ -e \"$f\" ] || [ -L \"$f\" ]; then exit {EXISTS}; fi; mkdir -- \"$f\"", quote(&path));
+        self.made(command)
+    }
+
+    /// Copies a file or a whole folder. `false` when `to` already exists, and nothing is copied.
+    pub fn copy_file(&self, from: String, to: String) -> Result<bool, CoreError> {
+        let command = format!("f={}; t={}; if [ -e \"$t\" ] || [ -L \"$t\" ]; then exit {EXISTS}; fi; cp -R -- \"$f\" \"$t\"", quote(&from), quote(&to));
+        self.made(command)
+    }
+
+    /// The bytes of a regular file of at most 20 MiB, for showing a PDF.
+    pub fn read_document(&self, path: String) -> Result<Vec<u8>, CoreError> {
+        let out = self.run(format!("f={}; [ -f \"$f\" ] || exit {GONE}; head -c {} -- \"$f\"", quote(&path), DOCUMENT + 1), None)?;
+        if out.code == Some(GONE) {
+            return Err(failed("That file is no longer there."));
         }
+        ok(&out)?;
+        if out.stdout.len() > DOCUMENT {
+            return Err(failed("Files over 20 MiB can’t be opened here."));
+        }
+        Ok(out.stdout)
     }
 
     /// Moves `from` to `to`. `false` when `to` already exists, and nothing is moved.

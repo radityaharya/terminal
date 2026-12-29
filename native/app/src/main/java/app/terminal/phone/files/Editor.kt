@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Confirm
+import app.terminal.phone.ui.IconAction
+import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.Pencil
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Lucide
@@ -47,6 +50,10 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
     var changedOnServer by remember(document) { mutableStateOf(false) }
     var askLeave by remember(document) { mutableStateOf(false) }
     val dirty = text != saved
+    val markdown = document.name.endsWith(".md", ignoreCase = true) || document.name.endsWith(".markdown", ignoreCase = true)
+    var preview by remember(document) { mutableStateOf(markdown) }
+    val look = colors
+    val highlight = remember(document.name, look) { highlighting(document.name, look) }
 
     fun save() {
         val sent = text
@@ -81,13 +88,15 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
     val line = status ?: if (dirty) "Unsaved changes" else "No unsaved changes"
     Column(Modifier.fillMaxSize()) {
         SubBar(title = document.name, onBack = ::close) {
+            if (markdown) IconAction(if (preview) Lucide.Pencil else Lucide.Eye, if (preview) "Edit" else "Preview", { preview = !preview })
             IconButton(onClick = ::save, enabled = dirty && !saving) {
                 Icon(Lucide.Save, "Save", Modifier.size(20.dp), tint = if (dirty && !saving) colors.foreground else colors.mutedForeground)
             }
         }
         Text(line, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), style = Type.small, color = colors.mutedForeground)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 8.dp)) {
-            BasicTextField(
+            if (preview) Markdown(text) else BasicTextField(
+                visualTransformation = highlight,
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier.fillMaxWidth(),

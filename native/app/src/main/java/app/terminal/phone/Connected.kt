@@ -7,6 +7,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import app.terminal.phone.ui.LocalBare
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
@@ -34,7 +39,7 @@ fun Connected(server: Saved, content: @Composable (Connection) -> Unit) {
     }
     val ready = connection
     when {
-        error != null -> Notice(error!!, retry = { attempt++ })
+        error != null -> Box(if (LocalBare.current) Modifier.padding(16.dp) else Modifier) { Notice(error!!, retry = { attempt++ }) }
         ready == null -> Loading("Connecting to ${server.title}…")
         else -> content(ready)
     }

@@ -20,9 +20,12 @@ data class Saved(
     /** Ids of the profiles to go through, nearest first. */
     val jumps: List<String> = emptyList(),
 ) {
-    val title get() = name.ifBlank { host }
-    val address get() = (if (user.isEmpty()) host else "$user@$host") + if (port == 0 || port == 22) "" else ":$port"
+    val title get() = name.ifBlank { host }.plain()
+    val address get() = ((if (user.isEmpty()) host else "$user@$host") + if (port == 0 || port == 22) "" else ":$port").plain()
 }
+
+/** Without the hidden characters that turn text around, so a name can't pass itself off as another. */
+private fun String.plain() = replace(Regex("[\\p{Cc}\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONArray.strings() = (0 until length()).map { getString(it) }

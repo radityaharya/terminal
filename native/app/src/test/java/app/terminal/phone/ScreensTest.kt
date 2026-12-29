@@ -1,0 +1,86 @@
+package app.terminal.phone
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import app.terminal.phone.servers.Saved
+import app.terminal.phone.settings.Settings
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Walks the screens with made-up, awkward data and draws each into build/screens. It runs the real
+ * core, so a binding or a settings shape that is wrong fails here. It can't draw the terminal.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w393dp-h852dp-420dpi")
+class ScreensTest {
+    @get:Rule
+    val app = createAndroidComposeRule<MainActivity>()
+
+    private fun shot(name: String) {
+        app.waitForIdle()
+        app.onRoot().captureRoboImage("build/screens/$name.png")
+    }
+
+    private fun tap(text: String) {
+        app.onAllNodesWithText(text).onLast().performClick()
+        app.waitForIdle()
+    }
+
+    private fun back() {
+        app.onAllNodesWithContentDescription("Back").onFirst().performClick()
+        app.waitForIdle()
+    }
+
+    @Test
+    fun every_screen_opens() {
+        shot("01-no-servers")
+        app.runOnUiThread {
+            val net = Net.servers
+            net.put(Saved(name = "build-01", host = "build-01.invalid", user = "tester", group = "Lab"), "")
+            net.put(Saved(name = "a-server-with-a-very-long-name-that-has-to-be-cut-off-somewhere-" + "x".repeat(60), host = "h".repeat(90) + ".invalid", port = 65535, user = "u".repeat(32), group = "Lab"), "")
+            net.put(Saved(name = "مخدم 🚀 ‮gnp.exe", host = "192.0.2.10", user = "root"), "")
+        }
+        shot("02-servers")
+        tap("build-01")
+        shot("03-server")
+        // Nothing answers at this address, so these show what a failed login looks like.
+        for ((index, tool) in listOf("Files", "Docker", "Monitor", "Zellij", "Ports", "AI").withIndex()) {
+            tap(tool)
+            app.mainClock.advanceTimeBy(2_000)
+            Thread.sleep(1_500)
+            shot("1$index-${tool.lowercase()}")
+            back()
+        }
+        app.onAllNodesWithContentDescription("Edit").onFirst().performClick()
+        shot("20-edit")
+        back()
+        back()
+        tap("Settings")
+        shot("04-settings")
+        tap("Themes")
+        shot("05-themes")
+        back()
+        tap("Sync")
+        shot("06-sync")
+        back()
+        tap("Sessions")
+        shot("07-sessions")
+        app.runOnUiThread { Settings.set("appearance", "light") }
+        shot("08-light")
+        tap("Servers")
+        shot("09-servers-light")
+    }
+}

@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -81,7 +82,7 @@ fun ThemesScreen(nav: Nav) {
                     onClick = { Settings.set("theme", id) },
                     onLongClick = { chosen = theme },
                     trailing = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             val look = theme.getJSONObject("dark").getJSONObject("interface")
                             for (name in listOf("background", "brand", "foreground")) {
                                 Box(Modifier.size(14.dp).clip(CircleShape).background(Color(android.graphics.Color.parseColor(look.getString(name)))))

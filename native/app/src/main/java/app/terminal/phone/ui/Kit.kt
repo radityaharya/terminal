@@ -33,6 +33,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,16 +53,21 @@ import com.composables.icons.lucide.Lucide
  * in a scrolling column with 16dp padding and 12dp gaps. Pass `scroll = false` for a LazyColumn or
  * anything that fills the page itself; the content then gets no padding.
  */
+/** Whether the screen leaves its content to set its own margins. */
+val LocalBare = compositionLocalOf { false }
+
 @Composable
 fun Screen(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     scroll: Boolean = true,
+    /** False while the content shows a title bar of its own. */
+    header: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (header) Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconAction(Lucide.ArrowLeft, "Back", onBack)
             Text(title, Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp), style = if (onBack == null) Type.title else Type.headline, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
@@ -68,7 +75,9 @@ fun Screen(
         if (scroll) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
         } else {
-            Column(Modifier.fillMaxSize(), content = content)
+            Column(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalBare provides true) { content() }
+            }
         }
     }
 }

@@ -19,6 +19,14 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
     buildFeatures { compose = true }
+    // The screen tests run on this computer, with the core built for it: `cargo build` in core first.
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all {
+            it.systemProperty("jna.library.path", rootProject.file("core/target/debug").path)
+            it.systemProperty("roborazzi.test.record", "true")
+        }
+    }
     // The bindings that build-core.sh writes.
     sourceSets["main"].kotlin.directories.add("src/main/uniffi")
 }
@@ -36,4 +44,14 @@ dependencies {
     // What the bindings call Rust with.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+
+    testImplementation(compose)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.19-beta-1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.84.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.84.0")
+    // JNA for this computer; the one above has only Android's libraries.
+    testImplementation("net.java.dev.jna:jna:5.19.1")
 }
