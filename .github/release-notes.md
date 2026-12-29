@@ -1,12 +1,10 @@
-The largest update so far.
+- **Updates:** Terminal now looks for new releases on GitHub and can install them. You can turn this off under Settings, Terminal.
+- **Tabs:** the right-click menu can close the other tabs, those on one side or all of them, duplicate a tab, copy its folder path and start an ended terminal again.
+- **Splits:** a pane can move to a tab of its own, and its program goes on running.
+- **Reopening** goes back through the last 50 closed tabs and panes, up from 20.
+- **Fixed:** a pinch on the touchpad no longer enlarges the whole window.
 
-- **Files:** click a file name in the terminal to open it beside it, then edit and save. Works on servers too. Also previews Markdown with diagrams, pictures and PDFs.
-- **OpenCode:** use it in the AI sidebar, here or on a server, with undo for its changes.
-- **Docker Swarm:** services, stacks, nodes, secrets, configs and networks, with one log for all replicas.
-- **Zellij:** see, attach to and manage sessions here and on servers.
-- **Monitor:** history, temperatures, a process tree and systemd services.
-- **Servers:** fills in your sudo password when you press Enter, and opens a server's `localhost` links in your browser.
-- **Side views** can be widened or fill the window, and Docker and the monitor can stay pinned to one server.
+0.3.0 can't update itself, so install this version by hand once.
 
 Your settings and sync keep working. Unsaved changes in a file are lost if the app crashes; the other limits are in the [README](https://github.com/radityaharya/terminal#status).
 
