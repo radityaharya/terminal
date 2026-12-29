@@ -191,7 +191,7 @@ pub fn wildcard(pattern: &str, text: &str) -> bool {
 
 /// The files an `Include` names. Only the last part of a path may hold wildcards.
 fn files(pattern: &str, folder: &Path) -> Vec<PathBuf> {
-    let mut path = crate::config::expand_home(pattern);
+    let mut path = crate::expand_home(pattern);
     if path.is_relative() {
         path = folder.join(path);
     }

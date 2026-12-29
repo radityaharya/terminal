@@ -56,12 +56,6 @@ pub struct Output {
     pub said: String,
 }
 
-impl From<Command> for Exec {
-    fn from(command: Command) -> Self {
-        Self::Local(command)
-    }
-}
-
 /// Runs a program to its end, but no longer than `time`. One that says more than `most` bytes is
 /// ended there. Whoever holds its pipes after that isn't waited for.
 pub fn finish(command: impl Into<Exec>, most: u64, time: Duration) -> Result<Output, String> {

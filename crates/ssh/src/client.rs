@@ -14,7 +14,7 @@ use tokio::process::{Child, Command};
 
 use super::config::{self, Options, Proxy, Strict};
 use super::{Env, Front, Hop, auth, known};
-use crate::config::expand_home;
+use crate::expand_home;
 use crate::guard;
 
 /// Jump hosts that name each other in the ssh config would never end.
@@ -249,6 +249,8 @@ pub struct Client {
     /// The jump hosts carry the connection, so they live as long.
     _jumps: Vec<Handle<Handler>>,
     _proxy: Option<Child>,
+    /// Where it logged in, which is where its streams are carried.
+    pub(super) runtime: tokio::runtime::Handle,
 }
 
 impl Client {
@@ -353,7 +355,7 @@ pub async fn connect(jumps: &[Hop], target: &Hop, env: &Env, front: Arc<dyn Fron
         through.push(handle);
     }
     let handle = through.pop().ok_or_else(|| Error("There is no server to connect to.".into()))?;
-    Ok(Client { handle, _jumps: through, _proxy: running })
+    Ok(Client { handle, _jumps: through, _proxy: running, runtime: tokio::runtime::Handle::current() })
 }
 
 #[cfg(test)]

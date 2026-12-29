@@ -1,10 +1,9 @@
 //! What the app saves: settings with profiles, and the window with its tabs.
 
-use std::sync::OnceLock;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
@@ -501,26 +500,7 @@ impl Saved {
     }
 }
 
-static HOME: OnceLock<PathBuf> = OnceLock::new();
-
-/// Android gives an app no home of its own, so its data folder stands in.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub fn set_home(folder: PathBuf) {
-    let _ = HOME.set(folder);
-}
-
-pub fn home() -> PathBuf {
-    HOME.get().cloned().or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("/"))
-}
-
-pub fn expand_home(path: &str) -> PathBuf {
-    match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            home().join(rest.trim_start_matches('/'))
-        }
-        _ => Path::new(path).to_path_buf(),
-    }
-}
+pub use terminal_ssh::{expand_home, home};
 
 #[cfg(test)]
 mod tests {

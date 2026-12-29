@@ -5,7 +5,6 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
 
 use russh::ChannelMsg;
-use tauri::async_runtime::spawn;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe;
 use tokio::sync::oneshot;
@@ -50,6 +49,12 @@ impl Ending {
     fn tell(&self, status: Status) {
         guard(&self.status).get_or_insert(status);
         self.told.notify_all();
+    }
+}
+
+impl From<std::process::Command> for Exec {
+    fn from(command: std::process::Command) -> Self {
+        Self::Local(command)
     }
 }
 
@@ -116,7 +121,7 @@ fn remote(client: Arc<Client>, ask: Ask, input: bool, errors: bool) -> io::Resul
     let ending = Arc::new(Ending::default());
     let (kill, killed) = oneshot::channel::<()>();
     let end = ending.clone();
-    spawn(async move {
+    client.runtime.clone().spawn(async move {
         let carried = async {
             let mut to_us = pipe::Sender::from_owned_fd(to_us.into()).ok()?;
             let mut say = errors.then(|| pipe::Sender::from_owned_fd(say.into()).ok()).flatten();

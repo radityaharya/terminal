@@ -2,18 +2,40 @@
 //! the agent and `known_hosts` are read as OpenSSH reads them.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 mod auth;
 mod client;
 pub mod config;
 mod exec;
 pub mod known;
-pub mod terminal;
 
 pub use client::{Client, Error, Found, connect, look_up};
-pub use exec::{Child, Exec, LOST};
+pub use exec::{Child, Exec, LOST, Status};
+
+static HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// Android has no home folder for an app to find, so it is told one.
+pub fn set_home(folder: PathBuf) {
+    let _ = HOME.set(folder);
+}
+
+pub fn home() -> PathBuf {
+    HOME.get().cloned().or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+pub fn expand_home(path: &str) -> PathBuf {
+    match path.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => home().join(rest.trim_start_matches('/')),
+        _ => Path::new(path).to_path_buf(),
+    }
+}
+
+fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// A server as a profile names it.
 #[derive(Clone, Debug, Default)]
@@ -37,7 +59,7 @@ pub struct Env {
 
 impl Env {
     pub fn of_this_user() -> Self {
-        let folder = crate::config::home().join(".ssh");
+        let folder = home().join(".ssh");
         Self {
             config: folder.join("config"),
             folder,
@@ -57,6 +79,3 @@ pub trait Front: Send + Sync {
     /// The jump host with this number let the login in.
     fn hop_connected(&self, _index: usize) {}
 }
-
-#[cfg(test)]
-pub(crate) mod tests;

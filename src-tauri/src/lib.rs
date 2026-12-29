@@ -558,7 +558,7 @@ fn remember_window(app: &AppHandle, store: &Store) {
 
 fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "android")]
-    config::set_home(app.path().app_data_dir()?);
+    ssh::set_home(app.path().app_data_dir()?);
     let directory = app.path().app_config_dir()?;
     let store = Store::new(directory)?;
     let shells = launch::install_shell_integration(&app.path().app_data_dir()?)?;
