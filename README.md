@@ -83,7 +83,19 @@ Terminal asks GitHub for a newer release every few hours and offers to install i
 
 Terminal has its own SSH client, built on [russh](https://github.com/Eugeny/russh), so servers don't need OpenSSH on this computer. From `~/.ssh/config` it reads `Host`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, the known-hosts files, `StrictHostKeyChecking`, the keep-alive settings and `ConnectTimeout`. It uses your keys and agent, and checks and adds to `~/.ssh/known_hosts`.
 
-It does not do what else the config can ask for: `Match` blocks other than `Match all`, shared connections (`ControlMaster`), GSSAPI, host certificates, forwardings and agent forwarding. FIDO keys work only through an agent. Sync still asks OpenSSH where a profile leads.
+It does not do what else the config can ask for: `Match` blocks other than `Match all`, shared connections (`ControlMaster`), GSSAPI, host certificates, forwardings and agent forwarding. FIDO keys work only through an agent.
+
+## Android
+
+The Android app is for reaching servers: it opens no shell on the phone itself. A row above the keyboard has Esc, Tab, Ctrl shortcuts and the arrows. Private keys reach the phone through sync; without one, sign in with a password. It can't yet import or export themes, choose folders from a picker or update itself.
+
+It is early: it builds, but it has not been tried on a device. With the Android SDK and NDK installed, and `ANDROID_HOME` and `NDK_HOME` set:
+
+```sh
+rustup target add aarch64-linux-android
+bunx tauri android init
+bunx tauri android build --apk --target aarch64
+```
 
 ## Sync
 

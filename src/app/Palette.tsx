@@ -45,6 +45,7 @@ export function Switcher() {
   const settings = useApp((state) => state.settings)
   const home = useApp((state) => state.home)
   const tabbyFound = useApp((state) => state.tabbyFound)
+  const localShells = useApp((state) => state.localShells)
   const zellij = useStore(control.zellij.store, (state) => state.groups)
   // Sessions come and go outside the app. What was read last is there at once.
   useEffect(() => control.zellij.lookAll(), [control])
@@ -59,7 +60,7 @@ export function Switcher() {
     }
     const opens = tabs.length > 0 ? OPENS : OPENS_TAB
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) },
+      ...(localShells ? [{ id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) }] : []),
     ]
     if (tabs.length > 0)
       list.push({
@@ -152,7 +153,7 @@ export function Switcher() {
         })
       }
     return list
-  }, [control, tabs, activeTab, panes, settings, home, tabbyFound, zellij])
+  }, [control, tabs, activeTab, panes, settings, home, tabbyFound, localShells, zellij])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }

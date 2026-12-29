@@ -27,7 +27,6 @@
     "linux": {
       "deb": {
         "section": "x11",
-        "recommends": ["openssh-client"],
         "desktopTemplate": "terminal.desktop",
         "files": {
           "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",
@@ -37,7 +36,6 @@
         }
       },
       "rpm": {
-        "recommends": ["openssh-clients"],
         "desktopTemplate": "terminal.desktop",
         "files": {
           "/usr/share/icons/hicolor/512x512/apps/app.terminal.png": "icons/icon.png",

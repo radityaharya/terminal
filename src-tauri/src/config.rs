@@ -1,5 +1,6 @@
 //! What the app saves: settings with profiles, and the window with its tabs.
 
+use std::sync::OnceLock;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
@@ -395,6 +396,7 @@ impl Store {
         self.read(WINDOW).value
     }
 
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn save_window(&self, window: &Window) -> io::Result<()> {
         self.write(WINDOW, window)
     }
@@ -499,8 +501,16 @@ impl Saved {
     }
 }
 
+static HOME: OnceLock<PathBuf> = OnceLock::new();
+
+/// Android gives an app no home of its own, so its data folder stands in.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn set_home(folder: PathBuf) {
+    let _ = HOME.set(folder);
+}
+
 pub fn home() -> PathBuf {
-    std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+    HOME.get().cloned().or_else(std::env::home_dir).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 pub fn expand_home(path: &str) -> PathBuf {

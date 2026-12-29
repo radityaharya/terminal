@@ -2,19 +2,24 @@
 //! perhaps a font. A theme file is data only. Every value is checked here, and one that
 //! isn't a plain colour, name, font or number refuses the whole file.
 
+#[cfg(not(target_os = "android"))]
 use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::rc::Rc;
 
+#[cfg(not(target_os = "android"))]
 use gtk::prelude::*;
+#[cfg(not(target_os = "android"))]
 use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, WebviewWindow};
 use ts_rs::TS;
 
+#[cfg(not(target_os = "android"))]
 use crate::desktop::on_main;
 
 pub const DEFAULT_THEME: &str = "default";
@@ -408,7 +413,13 @@ fn write(path: &Path, theme: &Theme) -> Result<(), String> {
     fs::write(path, format!("{file:#}\n")).map_err(|error| format!("Couldn’t export the theme: {error}"))
 }
 
+#[cfg(target_os = "android")]
+async fn choose(_: &AppHandle, _: WebviewWindow, _: Option<String>) -> Result<Option<PathBuf>, String> {
+    Err("Theme files can’t be picked on Android yet.".into())
+}
+
 /// Asks for a file. None means the user changed their mind.
+#[cfg(not(target_os = "android"))]
 async fn choose(
     app: &AppHandle,
     window: WebviewWindow,

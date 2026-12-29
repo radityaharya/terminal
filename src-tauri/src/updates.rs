@@ -107,7 +107,7 @@ fn address() -> String {
 }
 
 fn client() -> Result<Client, String> {
-    Client::builder()
+    crate::web::client()
         .https_only(address() == LATEST)
         .user_agent(concat!("terminal/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(CONNECT_TIMEOUT)
@@ -175,6 +175,10 @@ fn way(program: &Path) -> Option<Way> {
 /// The newer release, or null when this is the newest.
 #[tauri::command]
 pub async fn check_update(updates: State<'_, Updates>) -> Result<Option<Update>, String> {
+    // A store updates an app on Android.
+    if cfg!(target_os = "android") {
+        return Ok(None);
+    }
     let answer = body(get(&address()).await?, MAX_ANSWER, |_| {}).await?;
     let release: Release = serde_json::from_slice(&answer).map_err(|_| "GitHub’s answer couldn’t be read.")?;
     if !is_newer(&release.tag_name) {

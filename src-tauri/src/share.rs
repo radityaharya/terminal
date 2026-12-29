@@ -337,7 +337,7 @@ pub async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String>
 }
 
 async fn answers(socket: &Path) -> bool {
-    let Ok(client) = reqwest::Client::builder().unix_socket(socket).timeout(ANSWER).build() else { return false };
+    let Ok(client) = crate::web::client().unix_socket(socket).timeout(ANSWER).build() else { return false };
     client.get("http://docker/_ping").send().await.is_ok()
 }
 
@@ -433,7 +433,12 @@ pub fn keep_server(shares: State<Shares>, machine: Option<String>, ended: Channe
 
 impl Shares {
     pub fn new() -> Self {
-        let base = runtime_base(std::env::var_os("XDG_RUNTIME_DIR"));
+        Self::inside(std::env::var_os("XDG_RUNTIME_DIR"))
+    }
+
+    /// With its sockets in a folder of their own below `runtime`.
+    pub fn inside(runtime: Option<OsString>) -> Self {
+        let base = runtime_base(runtime);
         let made = own_folder(&base).inspect_err(|error| eprintln!("Sockets can’t be made: {error}"));
         let folder = made.ok().inspect(|made| {
             let own = made.0.clone();

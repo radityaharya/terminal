@@ -2,7 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use aws_lc_rs::digest;
@@ -201,6 +201,7 @@ pub fn save(folder: &Path, wish: &str, key: &Arrived) -> io::Result<PathBuf> {
 mod tests {
     use super::super::format::tests::vectors;
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
 
     fn made(folder: &Path, name: &str, passphrase: &str) -> KeyFile {

@@ -169,7 +169,7 @@ fn date(seconds: u64) -> String {
 }
 
 fn client() -> Result<Client, Code> {
-    Client::builder()
+    crate::web::client()
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)

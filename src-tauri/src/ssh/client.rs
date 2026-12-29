@@ -107,6 +107,10 @@ fn resolve(hop: &Hop, env: &Env, report: Option<usize>) -> Result<Resolved, Erro
 }
 
 fn local_user() -> Option<String> {
+    // Android names each app's user itself, which no server knows.
+    if cfg!(target_os = "android") {
+        return None;
+    }
     let user = nix::unistd::User::from_uid(nix::unistd::Uid::current()).ok().flatten();
     user.map(|user| user.name)
 }
@@ -276,7 +280,7 @@ fn proxy(command: &str, server: &Resolved, front: &Arc<dyn Front>) -> Result<(Ch
         .replace("%p", &server.port.to_string())
         .replace("%r", &server.user)
         .replace('\0', "%");
-    let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()).unwrap_or_else(|| if cfg!(target_os = "android") { "/system/bin/sh".into() } else { "/bin/sh".into() });
     let mut child = Command::new(shell)
         .arg("-c")
         .arg(format!("exec {command}"))

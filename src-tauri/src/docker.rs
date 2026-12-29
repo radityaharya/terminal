@@ -208,7 +208,7 @@ fn client(socket: &Path) -> Result<Client, String> {
     clients.retain(|socket, _| socket.exists());
     // A server's own command takes one of the few sessions that ssh allows for every connection kept.
     let kept = if carried(socket) { 1 } else { 4 };
-    let client = Client::builder().unix_socket(socket).pool_idle_timeout(IDLE).pool_max_idle_per_host(kept).build().map_err(|error| error.to_string())?;
+    let client = crate::web::client().unix_socket(socket).pool_idle_timeout(IDLE).pool_max_idle_per_host(kept).build().map_err(|error| error.to_string())?;
     clients.insert(socket.to_owned(), client.clone());
     Ok(client)
 }

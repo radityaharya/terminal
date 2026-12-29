@@ -10,6 +10,7 @@ import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
 import { EmptyState } from "./EmptyState"
 import { KeyHintBar } from "./KeyHints"
+import { TouchKeys } from "./TouchKeys"
 import { loadable } from "./loadable"
 import { placeOfNotice } from "./noticePlace"
 import { Commands, Switcher } from "./Palette"
@@ -86,6 +87,7 @@ export function App() {
             ) : (
               <Empty />
             )}
+            {!page && tab && <TouchKeys />}
             <KeyHintBar />
           </div>
           <ToolSheet />
@@ -106,6 +108,7 @@ function Empty() {
   const control = useControl()
   const newTab = useKeys("newTab")
   const reopen = useKeys("reopenTab")
+  const localShells = useApp((state) => state.localShells)
   return (
     <EmptyState
       large
@@ -118,10 +121,16 @@ function Empty() {
         )
       }
     >
-      <Button autoFocus title={newTab} onClick={() => control.openTab()}>
-        New shell
-      </Button>
-      <Button variant="outline" onClick={() => control.openSwitcher()}>
+      {localShells ? (
+        <Button autoFocus title={newTab} onClick={() => control.openTab()}>
+          New shell
+        </Button>
+      ) : (
+        <Button variant="outline" onClick={() => control.openSettings("profiles")}>
+          Add a server
+        </Button>
+      )}
+      <Button variant={localShells ? "outline" : "default"} onClick={() => control.openSwitcher()}>
         Open a server
       </Button>
     </EmptyState>

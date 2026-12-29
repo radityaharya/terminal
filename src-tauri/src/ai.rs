@@ -13,7 +13,7 @@ use tauri::State;
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
 use tauri::ipc::Channel;
 use ts_rs::TS;
-use zbus_secret_service_keyring_store::Store as Keyring;
+use crate::keyring::Keyring;
 
 use crate::guard;
 use crate::sync::service::Service;
@@ -170,7 +170,7 @@ pub async fn save_ai_key(sync: State<'_, Arc<Service>>, base_url: String, key: S
 }
 
 fn client() -> Result<Client, String> {
-    Client::builder()
+    crate::web::client()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(SILENCE_TIMEOUT)
         // A redirect could carry the conversation to a server nobody chose.

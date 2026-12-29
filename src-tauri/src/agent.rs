@@ -214,6 +214,8 @@ struct Started {
 fn spawn_local(mut command: Command) -> io::Result<Started> {
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
     // SAFETY: only an async-signal-safe call runs between fork and exec.
+    // Not on Android, whose system call filter ends a program for one it does not list.
+    #[cfg(not(target_os = "android"))]
     unsafe {
         command.pre_exec(|| {
             // Libraries in this process may have opened descriptors without CLOEXEC.

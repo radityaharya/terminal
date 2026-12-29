@@ -338,6 +338,10 @@ export class Control {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
     if (command && (profile !== null || !command[0])) return failed("invalid", "Give either a profile or a command.")
+    if (!this.store.getState().localShells && profile === null && machine.id === null) {
+      this.openSwitcher()
+      return failed("refused", "Choose a saved server. Nothing runs on this device itself.")
+    }
     const pane = this.addPane(profile, cwd, command, machine)
     if (title) this.patchPane(pane, { title })
     const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
@@ -2616,7 +2620,7 @@ export class Control {
       const ids = tabs.map((tab) => this.restoreTab(tab))
       this.restoring = false
       this.focusTab(ids[Math.min(active, ids.length - 1)])
-    } else if (!startup.openedWith) {
+    } else if (!startup.openedWith && startup.localShells) {
       this.openTab()
     }
     if (startup.openedWith) this.openFromOutside(startup.openedWith)

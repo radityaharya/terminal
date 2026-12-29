@@ -57,6 +57,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     tabbyFound: false,
     home: "/home/someone",
     systemDark: true,
+    localShells: true,
     openedWith: options.openedWith ?? null,
   }
   const backend: Partial<Backend> = {

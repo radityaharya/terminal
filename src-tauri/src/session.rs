@@ -399,6 +399,8 @@ fn start(launch: &Launch, slave: OwnedFd) -> io::Result<Child> {
             Errno::result(libc::setsid())?;
             Errno::result(libc::ioctl(0, libc::TIOCSCTTY, 0))?;
             // Libraries in this process may have opened descriptors without CLOEXEC.
+            // Not on Android, whose system call filter ends a program for one it does not list.
+            #[cfg(not(target_os = "android"))]
             libc::syscall(
                 libc::SYS_close_range,
                 3,

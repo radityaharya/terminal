@@ -6,6 +6,11 @@ rust-version = "1.101"
 license = "MIT"
 publish = false
 
+# Tauri loads this as a library on Android.
+[lib]
+name = "terminal_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
 
@@ -13,7 +18,6 @@ tauri-build = { version = "=2.8.1", features = [] }
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 aws-lc-rs = { version = "=1.20.0", default-features = false }
 base64 = "=0.23.1"
-gtk = "=0.19.0"
 keyring-core = "=1.1.1"
 nix = { version = "=0.32.0", features = ["event", "fs", "ioctl", "poll", "process", "signal", "term", "user"] }
 qrcode = { version = "=0.15.0", default-features = false }
@@ -27,8 +31,17 @@ tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 ts-rs = "=12.0.1"
 unicode-normalization = "=0.1.26"
-zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-rust"] }
 zeroize = { version = "=1.9.2", features = ["serde"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.19.0"
+zbus-secret-service-keyring-store = { version = "=2.0.0", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-native-keyring-store = "=2.0.0"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+webpki-root-certs = "=1.0.12"
 
 # Backtraces keep their line numbers, and builds are faster and smaller.
 [profile.dev]

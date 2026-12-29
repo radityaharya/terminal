@@ -262,7 +262,7 @@ async fn fetched(url: &str) -> Result<FileRead, String> {
         return Err("Only pictures from the web can be loaded.".into());
     }
     let failed = |error: reqwest::Error| if error.is_timeout() { "It took too long.".into() } else { "It couldn’t be reached.".to_string() };
-    let client = reqwest::Client::builder().timeout(PATIENCE).build().map_err(failed)?;
+    let client = crate::web::client().timeout(PATIENCE).build().map_err(failed)?;
     let mut response = client.get(url).send().await.map_err(failed)?;
     if !response.status().is_success() {
         return Err(format!("The server answered {}.", response.status()));
