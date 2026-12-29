@@ -12,7 +12,7 @@ const worksInFields = (id: ActionId) => {
 }
 
 /** These open, close or toggle something, so holding their keys does it once. Moving, scrolling and typing go on. */
-const ONCE: ActionId[] = ["newTab", "closeTab", "reopenTab", "renameTab", "lastTab", "splitRight", "splitDown", "closePane", "maximizePane", "restartPane", "find"]
+const ONCE: ActionId[] = ["newTab", "closeTab", "closeOtherTabs", "closeTabsLeft", "closeTabsRight", "closeAllTabs", "duplicateTab", "movePaneToTab", "reopenTab", "renameTab", "lastTab", "splitRight", "splitDown", "closePane", "maximizePane", "restartPane", "find"]
 const runsOnce = (id: ActionId) => ONCE.includes(id) || (ACTIONS[id] as Action).group === "App"
 
 /** Every text field selects by word and redoes with these, so there they are never a shortcut. */

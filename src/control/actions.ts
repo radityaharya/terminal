@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window"
 import type { Direction, Settings } from "@/ipc/bindings"
 import { DEFAULT_THEME } from "@/theme/theme"
 import type { Control } from "./control"
-import { isDivided } from "./layout"
+import { isDivided, paneIds, tabsBeside } from "./layout"
 import type { Result } from "./result"
 import { type AppState, toolPlace, type View } from "./store"
 
@@ -65,6 +65,11 @@ const word = (text: string) => terminal((control, id) => (control.store.getState
 export const ACTIONS = {
   newTab: { label: "New tab", group: "Tabs", keys: ["Ctrl+Shift+T"], run: (control) => control.openShell() },
   closeTab: { label: "Close tab", group: "Tabs", keys: ["Ctrl+Shift+W"], run: tab((control, id) => control.closeTab(id)) },
+  closeOtherTabs: { label: "Close the other tabs", group: "Tabs", keys: [], run: (control) => control.closeTabs("others") },
+  closeTabsLeft: { label: "Close all tabs to the left", group: "Tabs", keys: [], run: (control) => control.closeTabs("left") },
+  closeTabsRight: { label: "Close all tabs to the right", group: "Tabs", keys: [], run: (control) => control.closeTabs("right") },
+  closeAllTabs: { label: "Close all tabs", group: "Tabs", keys: [], run: (control) => control.closeTabs("all") },
+  duplicateTab: { label: "Duplicate tab", group: "Tabs", keys: [], run: tab((control, id) => control.duplicateTab(id)) },
   reopenTab: { label: "Reopen closed tab or pane", group: "Tabs", keys: ["Ctrl+Shift+Z"], run: (control) => control.reopenTab() },
   renameTab: { label: "Rename tab", group: "Tabs", keys: ["Ctrl+Shift+R"], run: tab((control, id) => control.startRenaming(id)) },
   nextTab: { label: "Next tab", group: "Tabs", keys: ["Ctrl+Tab", "Ctrl+Shift+Right"], run: (control) => control.cycleTab(1) },
@@ -85,6 +90,7 @@ export const ACTIONS = {
   splitRight: { label: "Split right", group: "Panes", keys: ["Ctrl+Shift+S"], run: pane((control, id) => control.splitPane(id, "row")) },
   splitDown: { label: "Split down", group: "Panes", keys: ["Ctrl+Shift+D"], run: pane((control, id) => control.splitPane(id, "column")) },
   closePane: { label: "Close pane", group: "Panes", keys: [], run: pane((control, id) => control.closePane(id)) },
+  movePaneToTab: { label: "Move pane to a new tab", group: "Panes", keys: [], run: pane((control, id) => control.movePaneToTab(id)) },
   maximizePane: { label: "Maximise or restore pane", group: "Panes", keys: ["Ctrl+Alt+Enter"], run: pane((control, id) => control.toggleMaximized(id)) },
   focusLeft: { label: "Focus pane on the left", group: "Panes", keys: ["Ctrl+Alt+Left"], run: pane((control, id) => control.focusNeighbour(id, "left")) },
   focusRight: { label: "Focus pane on the right", group: "Panes", keys: ["Ctrl+Alt+Right"], run: pane((control, id) => control.focusNeighbour(id, "right")) },
@@ -209,8 +215,9 @@ export function isUseful(id: ActionId, state: AppState): boolean {
   if (KEY_ONLY.includes(id) || /^tab\d+$/.test(id)) return false
   const tab = tabs.find((other) => other.id === activeTab)
   if (TERMINAL_ONLY.includes(id) && panes[tab?.activePane ?? ""]?.kind === "file") return false
-  if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight"].includes(id)) return tabs.length > 1
-  if (id === "maximizePane" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
+  if (["nextTab", "previousTab", "lastTab", "moveTabLeft", "moveTabRight", "closeOtherTabs", "closeTabsLeft", "closeTabsRight", "closeAllTabs"].includes(id)) return tabs.length > 1
+  if (id === "duplicateTab") return tab !== undefined && paneIds(tab.root).some((pane) => panes[pane]?.kind === "terminal")
+  if (id === "maximizePane" || id === "movePaneToTab" || /^focus|(en|row)Pane$/.test(id)) return tab?.root.type === "split"
   if (id === "restartPane") return tab !== undefined && panes[tab.activePane]?.state === "ended"
   if (id === "toggleToolSize" || id === "toggleToolFull") return tool !== null
   if (id === "toggleZellij") return state.zellijFound
@@ -226,6 +233,8 @@ export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom, settings }:
   const tab = tabs[at]
   if (id === "moveTabLeft" && at === 0) return "This is already the first tab."
   if (id === "moveTabRight" && at === tabs.length - 1) return "This is already the last tab."
+  if (id === "closeTabsLeft" && tabsBeside(tabs, "left", activeTab).length === 0) return "No tab is to the left of this one."
+  if (id === "closeTabsRight" && tabsBeside(tabs, "right", activeTab).length === 0) return "No tab is to the right of this one."
   if (id === "resetZoom" && zoom === 0) return "The text is at its normal size."
   if (id === "restoreTheme" && settings.theme === DEFAULT_THEME) return "The built-in theme is already in use."
   const direction = RESIZES[id]

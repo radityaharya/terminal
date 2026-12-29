@@ -45,7 +45,7 @@ import { DEFAULT_THEME, freeName, plainName, problemsOf, sameLook } from "@/them
 import { ACTION_IDS, keysOf } from "./actions"
 import { Events, type Listener, type PaneState } from "./events"
 import { countFrom1, type FileRef, type Files, type FilesOn, type FileView, type Draft, fileName, folderOf, frontFile, isClosed, sameFile, savedFiles } from "./files"
-import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf } from "./layout"
+import { arrange, growPane, heirOf, type LayoutNode, neighbour, paneIds, putBack, removePane, type Room, type Side, setRatio, splitPane, type Spot, spotOf, type TabsBeside, tabsBeside } from "./layout"
 import { done, failed, messageOf, type Result } from "./result"
 import { atPort, ownPort } from "./links"
 import { isSame, withEdits } from "./merge"
@@ -82,7 +82,7 @@ export type OpenOptions = { profile?: string | null; cwd?: string | null; focus?
 export type OpenTabOptions = OpenOptions & { command?: string[] | null; title?: string; machine?: Machine }
 
 const MAX_SCROLLBACK_READ = 5000
-const MAX_CLOSED = 20
+const MAX_CLOSED = 50
 const SAVE_DELAY = 400
 const MIN_FONT = 6
 const MAX_FONT = 48
@@ -426,9 +426,72 @@ export class Control {
     // It may have closed on its own while the question was open.
     const current = this.tab(id)
     if (!current) return done()
-    this.remember({ ...this.savedTab(current), at: this.store.getState().tabs.indexOf(current), had: current.root, tab: current.id })
-    this.dropTab(current)
+    this.closeNow(current)
     return done()
+  }
+
+  /** Closes several tabs and asks at most once. `near` is the tab they are counted from. */
+  async closeTabs(which: TabsBeside, near = this.store.getState().activeTab): Promise<Result> {
+    const ids = tabsBeside(this.store.getState().tabs, which, near)
+    if (ids.length === 0) return done()
+    const open = () => ids.flatMap((id) => this.tab(id) ?? [])
+    if (!(await this.mayClose(open().flatMap((tab) => paneIds(tab.root)), ids.length === 1 ? "tab" : ids.length))) return failed("refused", "The tabs were kept open.")
+    const { activeTab } = this.store.getState()
+    // A tab that was only restored connects once it is in view, so none of those that go may come into view.
+    if (near && !ids.includes(near) && this.tab(near) && ids.includes(activeTab ?? "")) this.behindTool(() => this.focusTab(near))
+    const now = this.store.getState().activeTab
+    // The one in view goes last, and the others from the right, so that they come back from the left.
+    for (const tab of open().reverse().sort((a, b) => Number(a.id === now) - Number(b.id === now))) this.closeNow(tab)
+    return done()
+  }
+
+  private closeNow(tab: Tab) {
+    this.remember({ ...this.savedTab(tab), at: this.store.getState().tabs.indexOf(tab), had: tab.root, tab: tab.id })
+    this.dropTab(tab)
+  }
+
+  /** Whether something closed can be brought back. */
+  canReopen(): boolean {
+    return this.closed.length > 0
+  }
+
+  /** Opens the same terminals again in a new tab beside it. Files stay where they are, as each is open only once. */
+  duplicateTab(id: string): Result {
+    const { tabs, panes } = this.store.getState()
+    const tab = tabs.find((other) => other.id === id)
+    if (!tab) return failed("notFound", "There is no such tab.")
+    const copies = new Map<string, string>()
+    const copy = (node: LayoutNode): LayoutNode | null => {
+      if (node.type === "split") {
+        const [first, second] = [copy(node.first), copy(node.second)]
+        return first && second ? { ...node, id: this.nextId("split"), first, second } : (first ?? second)
+      }
+      const { kind, profile, cwd, command, machine, server, zellij } = panes[node.id]
+      if (kind === "file") return null
+      const added = this.addPane(profile, cwd, command, command ? { id: machine, name: server ?? HERE.name } : HERE)
+      if (zellij) this.patchPane(added, { zellij: { ...zellij, create: false, revive: false }, server, machine })
+      copies.set(node.id, added)
+      return { type: "pane", id: added }
+    }
+    const root = copy(tab.root)
+    if (!root) return failed("invalid", "There is no terminal in this tab.")
+    const added = this.insertTab({ name: tab.name, root, activePane: copies.get(tab.activePane) ?? paneIds(root)[0] })
+    this.moveTab(added, tabs.indexOf(tab) + 1)
+    for (const pane of paneIds(root)) this.events.emit({ type: "paneOpened", pane, tab: added })
+    return this.focusTab(added)
+  }
+
+  /** Takes a pane out of its split into a tab of its own. Its program goes on. */
+  movePaneToTab(pane: string): Result {
+    const tab = this.tabOf(pane)
+    if (!tab) return failed("notFound", "There is no such pane.")
+    const root = removePane(tab.root, pane)
+    if (!root) return done()
+    const activePane = tab.activePane === pane ? (heirOf(tab.root, pane) ?? paneIds(root)[0]) : tab.activePane
+    this.patchTab(tab.id, { root, activePane, maximized: null })
+    const added = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
+    this.moveTab(added, this.store.getState().tabs.findIndex((other) => other.id === tab.id) + 1)
+    return this.focusTab(added)
   }
 
   private remember(closed: Closed) {
@@ -496,7 +559,7 @@ export class Control {
     }
   }
 
-  private async mayClose(panes: string[], what: "tab" | "pane" | "window"): Promise<boolean> {
+  private async mayClose(panes: string[], what: "tab" | "pane" | "window" | number): Promise<boolean> {
     if (!(await this.mayLose(panes))) return false
     // A login that is still being tried has nothing to lose.
     // Closing leaves a Zellij session running, so there is nothing to ask about.
@@ -505,7 +568,8 @@ export class Control {
     if (busy.length === 0) return true
     const program = busy[0][1] || "A program"
     const detail = busy.length === 1 ? `${program} is still running. Closing stops it.` : `${busy.length} programs are still running. Closing stops them.`
-    const answer = this.ask({ title: `Close this ${what}?`, detail, confirm: `Close ${what}` })
+    const several = typeof what === "number"
+    const answer = this.ask({ title: several ? `Close ${what} tabs?` : `Close this ${what}?`, detail, confirm: several ? "Close tabs" : `Close ${what}` })
     const { question } = this.store.getState()
     // Nothing is left to ask about once the programs have ended on their own.
     const left = new Set(busy.map(([pane]) => pane))

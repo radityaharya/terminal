@@ -456,6 +456,70 @@ test("a closed tab comes back to its place", async () => {
   expect(control.listTabs().map(({ title, active }) => [title, active])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]])
 })
 
+test("several tabs close at once, without starting any of them", async () => {
+  const saved = (cwd: string) => ({ name: null, root: { type: "pane" as const, profile: null, cwd, way: null } })
+  const five = () => open({ tabs: { tabs: ["/a", "/b", "/c", "/d", "/e"].map(saved), active: 4 } })
+  const titles = (control: Control) => control.listTabs().map((tab) => tab.title).join("")
+  for (const [which, left, active] of [["left", "cde", "e"], ["right", "abc", "c"], ["others", "c", "c"], ["all", "", undefined]] as const) {
+    const { control, fake } = await five()
+    await settled()
+    const started = [...fake.panes.values()].filter((pane) => pane.running).length
+    value(await control.closeTabs(which, control.listTabs()[2].id))
+    await settled()
+    expect(titles(control)).toBe(left)
+    expect(control.listTabs().find((tab) => tab.active)?.title).toBe(active)
+    expect([...fake.panes.values()].filter((pane) => pane.running).length - started).toBeLessThanOrEqual(active === "c" ? 1 : 0)
+    while (control.canReopen()) value(await control.reopenTab())
+    expect(titles(control)).toBe("abcde")
+  }
+})
+
+test("closing several busy tabs asks once, and no keeps them all", async () => {
+  const { control, store, fake } = await open()
+  for (let n = 0; n < 2; n++) value(control.openTab())
+  const panes = control.listTabs().map((tab) => tab.panes[0].id)
+  for (const pane of panes) await control.sendText(pane, "")
+  fake.busy = panes.slice(0, 2)
+  const refused = control.closeTabs("all")
+  await settled()
+  expect(store.getState().question).toMatchObject({ title: "Close 3 tabs?", detail: "2 programs are still running. Closing stops them.", confirm: "Close tabs" })
+  store.getState().question?.answer(false)
+  expect(code(await refused)).toBe("refused")
+  expect(control.listTabs()).toHaveLength(3)
+  const accepted = control.closeTabs("all")
+  await settled()
+  store.getState().question?.answer(true)
+  value(await accepted)
+  expect(control.listTabs()).toHaveLength(0)
+})
+
+test("a tab is duplicated beside it with its name, splits and folders", async () => {
+  const { control, fake } = await open()
+  const pane = control.focusedPane() ?? ""
+  await control.sendText(pane, "")
+  fake.panes.get(pane)?.hooks.session({ type: "workingDirectory", path: "/srv/example" })
+  value(control.splitPane(pane, "row"))
+  const [first] = control.listTabs()
+  value(control.renameTab(first.id, "work"))
+  value(control.openTab())
+  value(control.duplicateTab(first.id))
+  const tabs = control.listTabs()
+  expect(tabs.map((tab) => [tab.title, tab.panes.length, tab.active])).toEqual([["work", 2, false], ["work", 2, true], [tabs[2].title, 1, false]])
+  expect(tabs[1].panes.map((each) => each.workingDirectory)).toEqual(["/srv/example", "/srv/example"])
+  expect(new Set(tabs.flatMap((tab) => tab.panes.map((each) => each.id))).size).toBe(5)
+})
+
+test("a pane moves to a tab of its own and goes on running", async () => {
+  const { control, fake } = await open()
+  const first = control.focusedPane() ?? ""
+  const { pane } = value(control.splitPane(first, "row"))
+  await control.sendText(pane, "")
+  value(control.movePaneToTab(pane))
+  expect(control.listTabs().map((tab) => tab.panes.map((each) => each.id))).toEqual([[first], [pane]])
+  expect(control.focusedPane()).toBe(pane)
+  expect(fake.panes.get(pane)).toMatchObject({ running: true, disposed: false })
+})
+
 test("closed panes and tabs come back in turn, each to its old spot", async () => {
   const { control, fake, store } = await open()
   const first = control.focusedPane() ?? ""

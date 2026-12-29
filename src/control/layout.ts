@@ -25,6 +25,15 @@ export const LEAST: Room = { width: 120, height: 136 }
 const MIN_RATIO = 0.08
 const WHOLE: Rect = { left: 0, top: 0, width: 1, height: 1 }
 
+export type TabsBeside = "left" | "right" | "others" | "all"
+
+/** The tabs on one side of a tab, all but that one, or all. */
+export function tabsBeside(tabs: { id: string }[], which: TabsBeside, near: string | null): string[] {
+  const at = tabs.findIndex((tab) => tab.id === near)
+  if (which !== "all" && at < 0) return []
+  return tabs.filter((_, index) => which === "all" || (which === "left" ? index < at : which === "right" ? index > at : index !== at)).map((tab) => tab.id)
+}
+
 export function paneIds(node: LayoutNode): string[] {
   return node.type === "pane" ? [node.id] : [...paneIds(node.first), ...paneIds(node.second)]
 }

@@ -4,14 +4,14 @@ import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
-import { arrange, type LayoutNode, paneIds } from "@/control/layout"
+import { arrange, type LayoutNode, paneIds, type TabsBeside, tabsBeside } from "@/control/layout"
 import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
 import type { Direction, Profile, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
 import { isComposing } from "./composing"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
-import { type MenuPoint, PointMenu } from "./PointMenu"
+import { type MenuItem, type MenuPoint, PointMenu } from "./PointMenu"
 
 /** What the tab strip and the sidebar share. They only differ in how tabs are laid out. */
 
@@ -84,6 +84,44 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
     if (!target) return
     if (control.store.getState().view.type === "settings") control.showTerminal()
     control.splitPane(menu?.pane ?? target.activePane, direction)
+  }
+  const tabs = useApp((state) => state.tabs)
+  const panes = useApp((state) => state.panes)
+  const onScreen = () => control.store.getState().view.type !== "terminal" && control.showTerminal()
+
+  const itemsFor = (tab: Tab, pane?: string): MenuItem[] => {
+    const used = panes[pane ?? tab.activePane]
+    const close = (label: string, action: ActionId, which: TabsBeside): MenuItem => ({ label, action, disabled: tabsBeside(tabs, which, tab.id).length === 0, run: () => void control.closeTabs(which, tab.id) })
+    const again: MenuItem[] = used?.kind === "terminal" && used.state === "ended" ? [{ label: used.server === null ? "Restart" : "Reconnect", action: "restartPane", run: () => void control.restartPane(used.id).then((result) => control.report(result)) }] : []
+    const splits: MenuItem[] = [
+      { label: "Split right", action: "splitRight", run: () => split("row") },
+      { label: "Split down", action: "splitDown", run: () => split("column") },
+    ]
+    const folder: MenuItem[] = used?.cwd ? [{ label: "Copy folder path", run: () => void control.copyText(used.cwd as string).then((result) => control.report(result)) }] : []
+    if (pane)
+      return [
+        ...again,
+        ...splits,
+        { label: "Move to a new tab", action: "movePaneToTab", disabled: tab.root.type === "pane", run: () => (onScreen(), control.report(control.movePaneToTab(pane))) },
+        ...folder,
+        "divider",
+        { label: "Close pane", action: "closePane", run: () => void control.closePane(pane) },
+      ]
+    return [
+      { label: "Rename", action: "renameTab", run: () => control.startRenaming(tab.id) },
+      { label: "Duplicate", action: "duplicateTab", disabled: paneIds(tab.root).every((id) => panes[id]?.kind === "file"), run: () => (onScreen(), control.report(control.duplicateTab(tab.id))) },
+      ...again,
+      ...splits,
+      ...folder,
+      "divider",
+      { label: "Close", action: "closeTab", run: () => void control.closeTab(tab.id) },
+      close("Close others", "closeOtherTabs", "others"),
+      close(axis === "x" ? "Close all to the left" : "Close all above", "closeTabsLeft", "left"),
+      close(axis === "x" ? "Close all to the right" : "Close all below", "closeTabsRight", "right"),
+      close("Close all", "closeAllTabs", "all"),
+      "divider",
+      { label: "Reopen closed tab", action: "reopenTab", disabled: !control.canReopen(), run: () => (onScreen(), void control.reopenTab()) },
+    ]
   }
   const at = (event: PointerEvent) => (axis === "x" ? event.clientX : event.clientY)
   const pastEnd = useRef<{ step: number; timer: ReturnType<typeof setInterval> } | null>(null)
@@ -173,19 +211,7 @@ export function TabList({ axis, className, children }: { axis: "x" | "y"; classN
       <PointMenu
         point={target ? menu : null}
         onClose={() => setMenu(null)}
-        items={
-          target
-            ? [
-                ...(menu?.pane ? [] : [{ label: "Rename", action: "renameTab", run: () => control.startRenaming(target.id) } as const]),
-                { label: "Split right", action: "splitRight", run: () => split("row") },
-                { label: "Split down", action: "splitDown", run: () => split("column") },
-                "divider",
-                menu?.pane
-                  ? { label: "Close pane", action: "closePane", run: () => void control.closePane(menu.pane as string) }
-                  : { label: "Close", action: "closeTab", run: () => void control.closeTab(target.id) },
-              ]
-            : []
-        }
+        items={target ? itemsFor(target, menu?.pane) : []}
       />
     </>
   )

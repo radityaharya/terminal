@@ -10,7 +10,7 @@ test("the list of commands offers only what can do something", () => {
     const state = { ...createAppStore().getState(), tabs, activeTab }
     return ACTION_IDS.filter((id) => isUseful(id, state))
   }
-  const needs: ActionId[] = ["nextTab", "moveTabLeft", "maximizePane", "focusLeft", "focusNextPane", "widenPane", "narrowPane", "heightenPane", "shortenPane"]
+  const needs: ActionId[] = ["nextTab", "moveTabLeft", "closeOtherTabs", "closeTabsLeft", "closeTabsRight", "closeAllTabs", "movePaneToTab", "maximizePane", "focusLeft", "focusNextPane", "widenPane", "narrowPane", "heightenPane", "shortenPane"]
   const alone = offered([single], "a")
   const many = offered([single, split], "b")
   expect(alone.filter((id) => needs.includes(id))).toEqual([])

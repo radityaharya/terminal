@@ -32,7 +32,10 @@ export const placeItems = (control: Control, id: string, tab: Tab | undefined) =
     { label: "Split right", action: "splitRight", run: () => control.splitPane(id, "row") },
     { label: "Split down", action: "splitDown", run: () => control.splitPane(id, "column") },
     ...(tab?.root.type === "split"
-      ? [{ label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const]
+      ? [
+          { label: tab.maximized ? "Show all panes" : "Maximise", action: "maximizePane", run: () => control.toggleMaximized(id) } as const,
+          { label: "Move to a new tab", action: "movePaneToTab", run: () => control.movePaneToTab(id) } as const,
+        ]
       : []),
     "divider",
     { label: "Close", action: "closePane", run: () => void control.closePane(id) },
