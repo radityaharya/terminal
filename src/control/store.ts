@@ -64,7 +64,7 @@ export type Pin = Login & {
   kept: boolean
 }
 
-export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync"
+export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync" | "about"
 export type ToolId = "ai" | "docker" | "monitor" | "zellij"
 export type SettingsPage = Extract<View, { type: "settings" }>
 export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "files" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
@@ -141,6 +141,8 @@ export type AppState = {
   question: Question | null
   notice: Notice | null
   update: Newer | null
+  /** The last look for a newer release. */
+  looked: { busy: boolean; at: number | null; error: string | null }
   /** Keys of a shortcut that is waiting for the next one. */
   pressed: string[] | null
   /** Settings are listening for a new shortcut, so shortcuts are off. */
@@ -188,6 +190,7 @@ export const createAppStore = () =>
     question: null,
     notice: null,
     update: null,
+    looked: { busy: false, at: null, error: null },
     pressed: null,
     recording: false,
   }))

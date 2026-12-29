@@ -11,6 +11,7 @@ import { type SettingsSection, themeOf } from "@/control/store"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { importFromTabby } from "../profiles"
+import { About } from "./About"
 import { Ai } from "./Ai"
 import { Profiles } from "./Profiles"
 import { contrastSteps } from "./look"
@@ -30,6 +31,7 @@ const SECTIONS: Record<SettingsSection, string> = {
   shortcuts: "Shortcuts",
   ai: "AI",
   sync: "Sync",
+  about: "About",
 }
 
 /** Where the page shown last was scrolled to, until the app closes. */
@@ -74,7 +76,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [control, section])
-  const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync }[section]
+  const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync, about: About }[section]
   return (
     <div ref={view} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
       <header className="shrink-0 border-b pr-7 pl-5">
@@ -141,7 +143,7 @@ function useSetting<K extends keyof Settings>(key: K) {
 
 type KeysOf<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings]
 
-function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: string; detail?: string }) {
+export function Toggle({ setting, label, detail }: { setting: KeysOf<boolean>; label: string; detail?: string }) {
   const [value, change] = useSetting(setting)
   return (
     <Setting label={label} detail={detail}>
@@ -342,35 +344,7 @@ function Terminal() {
       <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane, up to 200,000" min={0} max={200000} step={1000} />
       <Toggle setting="restoreTabs" label="Restore tabs" detail="Opens your tabs and splits again at the next start" />
       <TabbyImport />
-      <Updates />
     </>
-  )
-}
-
-function Updates() {
-  const control = useControl()
-  const [on, change] = useSetting("checkUpdates")
-  const [busy, setBusy] = useState(false)
-  return (
-    <Setting label="Look for updates" detail="Asks GitHub for a newer version every few hours. Nothing is installed until you say so.">
-      {(id) => (
-        <div className="flex shrink-0 items-center gap-4">
-          <Button
-            variant="outline"
-            disabled={busy}
-            focusableWhenDisabled
-            onClick={async () => {
-              setBusy(true)
-              control.report(await control.checkUpdates(true))
-              setBusy(false)
-            }}
-          >
-            Check now
-          </Button>
-          <Switch id={id} checked={on} onCheckedChange={change} />
-        </div>
-      )}
-    </Setting>
   )
 }
 

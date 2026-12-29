@@ -1,3 +1,4 @@
+mod about;
 mod agent;
 mod ai;
 mod config;
@@ -722,6 +723,8 @@ fn main() {
             sync::commands::sync_local_keys,
             sync::commands::sync_bucket_keys,
             sync::commands::sync_save_key,
+            about::about,
+            about::open_settings_folder,
             updates::check_update,
             updates::install_update,
         ]);

@@ -1,4 +1,4 @@
-/** Writes the licence texts of what the build puts into the app, for the packages to carry. */
+/** Writes the licence texts of what the build puts into the app, for the packages to carry and the app to show. */
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -91,11 +91,15 @@ function joined(parts: Part[]): string {
 
 export function notices(to: string): Plugin {
   let root = ""
+  let page = ""
   const found = new Set<string>()
   return {
     name: "notices",
     apply: "build",
-    configResolved: (config) => void (root = config.root),
+    configResolved: (config) => {
+      root = config.root
+      page = join(root, config.build.outDir)
+    },
     generateBundle(_, bundle) {
       for (const chunk of Object.values(bundle))
         if (chunk.type === "chunk")
@@ -114,7 +118,9 @@ export function notices(to: string): Plugin {
       const all = joined([...packages, inside, ...fonts, ...crates(join(root, "src-tauri"))])
       const target = join(root, to)
       mkdirSync(dirname(target), { recursive: true })
-      writeFileSync(target, `Terminal is under the MIT licence. It contains the following, under their own terms.\n\n${all}\n`)
+      const text = `Terminal is under the MIT licence. It contains the following, under their own terms.\n\n${all}\n`
+      writeFileSync(target, text)
+      writeFileSync(join(page, "notices.txt"), text)
     },
   }
 }

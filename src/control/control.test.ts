@@ -464,9 +464,7 @@ test("a new release shows its card once, installs when told and restarts", async
   const release = { version: "9.9.9", page: "https://example.test/", installable: true }
   backend.checkUpdate = async () => null
   value(await control.checkUpdates())
-  expect([now(), store.getState().notice]).toEqual([null, null])
-  value(await control.checkUpdates(true))
-  expect(store.getState().notice?.text).toBe("You have the newest version.")
+  expect([now(), store.getState().looked]).toEqual([null, { busy: false, at: expect.any(Number), error: null }])
   backend.checkUpdate = async () => release
   value(await control.checkUpdates())
   expect(now()).toMatchObject({ version: "9.9.9", step: "found", open: true })
@@ -503,11 +501,12 @@ test("looking for updates by itself can be turned off and stays quiet about fail
     throw "Couldn’t reach GitHub to look for updates."
   }
   value(await control.checkUpdates())
-  expect(store.getState().notice).toBeNull()
+  expect(store.getState().looked).toEqual({ busy: false, at: null, error: null })
   value(await control.changeSettings({ checkUpdates: false }))
   value(await control.checkUpdates())
   expect(looks).toBe(1)
   expect(code(await control.checkUpdates(true))).toBe("failed")
+  expect(store.getState().looked.error).toBe("Couldn’t reach GitHub to look for updates.")
 })
 
 test("several tabs close at once, without starting any of them", async () => {

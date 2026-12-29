@@ -1,15 +1,18 @@
 import { Download, RotateCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import type { Newer } from "@/control/store"
+import { type Newer, settingsPage } from "@/control/store"
 import { useApp, useControl } from "./context"
 import { keepFocus } from "./tabs"
 
-const percent = ({ share }: Newer) => `${Math.round(share * 100)}%`
+export const percent = ({ share }: Newer) => `${Math.round(share * 100)}%`
+
+/** The page “About” has all of this itself. */
+const useShown = () => useApp((state) => (settingsPage(state)?.section === "about" ? null : state.update))
 
 /** Stands for the card while that is put away. */
 export function UpdateButton() {
   const control = useControl()
-  const update = useApp((state) => state.update)
+  const update = useShown()
   if (!update || update.open) return null
   const ready = update.step === "ready"
   return (
@@ -23,7 +26,7 @@ export function UpdateButton() {
 /** It comes up by itself, so it leaves the keyboard where it is. */
 export function UpdateCard() {
   const control = useControl()
-  const update = useApp((state) => state.update)
+  const update = useShown()
   const restores = useApp((state) => state.settings.restoreTabs)
   if (!update?.open) return null
   const { step, version, installable, page } = update

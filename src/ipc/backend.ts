@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import type {
+  About,
   Listed,
   AgentEvent,
   BucketKey,
@@ -197,6 +198,8 @@ export interface Backend {
   zellijDetail(machine: string | null, program: string, name: string): Promise<ZellijTab[] | null>
   /** With `again` it then opens anew. */
   quit(again: boolean): Promise<void>
+  about(): Promise<About>
+  openSettingsFolder(): Promise<void>
   /** The newer release, or null when this is the newest. */
   checkUpdate(): Promise<Update | null>
   /** Tells how much has arrived, from 0 to 1. False when the user gave no password for it. */
@@ -301,6 +304,8 @@ export const tauriBackend: Backend = {
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),
   quit: (again) => invoke("quit", { again }),
+  about: () => invoke("about"),
+  openSettingsFolder: () => invoke("open_settings_folder"),
   checkUpdate: () => invoke("check_update"),
   installUpdate: (receive) => {
     const progress = new Channel<number>()

@@ -77,7 +77,7 @@ scripts/install
 
 This installs to `~/.local`. Run `scripts/uninstall` to remove it.
 
-Terminal asks GitHub for a newer release every few hours and offers to install it. Turn this off under Settings, Terminal.
+Terminal asks GitHub for a newer release every few hours and offers to install it. Turn this off under Settings, About.
 
 ## Sync
 

@@ -159,7 +159,7 @@ export function Switcher() {
 
 /** Goes to where a command shows what it does: the settings page below stays for those that don't need the terminal, as with their keys. */
 function leaveFor(control: Control, id: ActionId) {
-  if (id === "openSettings" || id === "openSwitcher" || id === "findFile") return
+  if (["openSettings", "openAbout", "checkUpdates"].includes(id) || id === "openSwitcher" || id === "findFile") return
   // At once, as in `runInView`.
   flushSync(() => ((ACTIONS[id] as Action).group === "App" || /zoom/i.test(id) ? control.closeSearch() : control.showTerminal()))
 }
@@ -179,6 +179,7 @@ const ALSO: Partial<Record<ActionId, string>> = {
   togglePin: "keep stay server follow",
   openSettings: "preferences options configuration",
   checkUpdates: "upgrade new version release",
+  openAbout: "version licence license credits report bug",
   findFile: "find search path edit",
   editTheme: "colors colours",
   zoomIn: "bigger larger font size",

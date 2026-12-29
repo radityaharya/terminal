@@ -2629,26 +2629,26 @@ export class Control {
     return done()
   }
 
-  /** Looks for a newer release. Only when `asked` does it say that there is none, or why it couldn’t look. */
+  /** Looks for a newer release. By itself it says nothing of a failure; the page “About” tells the rest. */
   async checkUpdates(asked = false): Promise<Result> {
-    const { settings, update } = this.store.getState()
-    if (update && update.step !== "found") {
-      this.showUpdate(true)
-      return done()
-    }
-    if (!asked && !settings.checkUpdates) return done()
+    const { settings, update, looked } = this.store.getState()
+    if ((update && update.step !== "found") || looked.busy || (!asked && !settings.checkUpdates)) return done()
+    this.store.setState({ looked: { ...looked, busy: true, error: null } })
     const found = await this.attempt(() => this.backend.checkUpdate())
-    if (!found.ok) return asked ? found : done()
-    const now = this.store.getState()
-    if (now.update && now.update.step !== "found") return done()
-    if (!found.value) {
-      this.store.setState({ update: null })
-      if (asked) this.notify("You have the newest version.")
-      return done()
+    if (!found.ok) {
+      this.store.setState({ looked: { ...looked, busy: false, error: asked ? found.error.message : null } })
+      return asked ? found : done()
     }
-    const open = asked || now.settings.updateSeen !== found.value.version
-    this.store.setState({ update: { ...found.value, step: "found", share: 0, open } })
+    this.store.setState({ looked: { busy: false, at: Date.now(), error: null } })
+    const open = this.store.getState().settings.updateSeen !== found.value?.version
+    this.store.setState({ update: found.value && { ...found.value, step: "found", share: 0, open } })
     return done()
+  }
+
+  readonly about = () => this.backend.about()
+
+  openSettingsFolder(): Promise<Result> {
+    return this.attempt(() => this.backend.openSettingsFolder())
   }
 
   /** Put away, the card doesn’t come back by itself for this version. */
