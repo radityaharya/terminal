@@ -42,6 +42,7 @@ jobs:
         run: |
           bunx tauri android init --ci --skip-targets-install
           bunx tauri icon src-tauri/icons/icon.svg
+          cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app/terminal/
       # A debug build, because it needs no signing key to install.
       - run: bunx tauri android build --debug --apk --target aarch64
       - name: Name the APK

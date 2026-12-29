@@ -94,6 +94,7 @@ It is early: it builds, but it has not been tried on a device. With the Android 
 ```sh
 rustup target add aarch64-linux-android
 bunx tauri android init
+cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app/terminal/
 bunx tauri android build --apk --target aarch64
 ```
 
