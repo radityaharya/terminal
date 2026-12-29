@@ -474,7 +474,9 @@ function ShownCode() {
     void run((sync) => sync.setupCode()).then((result) => result.ok && setCode(result.value))
   }, [control])
   const view = useRef<HTMLDivElement>(null)
-  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [code])
+  useEffect(() => {
+    view.current?.scrollIntoView({ block: "nearest" })
+  }, [code])
   if (!code) return <Problem>{error}</Problem>
   return (
     <div ref={view} className="flex flex-wrap items-start gap-5 pb-4">
