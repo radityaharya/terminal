@@ -1,0 +1,287 @@
+//! Settings, profiles and sync, with the desktop's own code. Settings and what sync reports go
+//! to Kotlin as the JSON the desktop's interface gets, so there is one shape for both.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde::Serialize;
+use terminal_sync::config::{Jump as Via, Saved, Settings, Store, Target, route};
+use terminal_sync::sync::bucket::Bucket;
+use terminal_sync::sync::format::made_passphrase;
+use terminal_sync::sync::rebase;
+use terminal_sync::sync::secrets::Secrets;
+use terminal_sync::sync::service::{News, Parts, Service, Trouble};
+use terminal_sync::theme::Theme;
+use zeroize::Zeroizing;
+
+use crate::{CoreError, Jump, Server, failed};
+
+/// Where secrets are kept, which is Android's Keystore.
+#[uniffi::export(callback_interface)]
+pub trait Vault: Send + Sync {
+    /// `None` when there is nothing by that name.
+    fn get(&self, service: String, name: String) -> Option<String>;
+    /// `None` removes it. False when it couldn't be done.
+    fn set(&self, service: String, name: String, secret: Option<String>) -> bool;
+}
+
+/// Told when sync changed something. Called from the core's threads.
+#[uniffi::export(callback_interface)]
+pub trait Changes: Send + Sync {
+    fn settings(&self, json: String);
+    fn sync_status(&self, json: String);
+}
+
+struct Keep(Box<dyn Vault>);
+
+impl Secrets for Keep {
+    fn get(&self, service: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
+        Ok(self.0.get(service.into(), name.into()).map(Zeroizing::new))
+    }
+
+    fn set(&self, service: &str, name: &str, secret: Option<&str>) -> Result<(), String> {
+        match self.0.set(service.into(), name.into(), secret.map(str::to_owned)) {
+            true => Ok(()),
+            false => Err("Android couldn’t keep a secret.".into()),
+        }
+    }
+}
+
+fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+/// The code and what else there is to say, for Kotlin to put into words.
+fn trouble(trouble: Trouble) -> CoreError {
+    failed(json(&trouble))
+}
+
+#[derive(uniffi::Record)]
+pub struct Picture {
+    pub width: u32,
+    pub squares: Vec<u8>,
+}
+
+#[derive(uniffi::Object)]
+pub struct Library {
+    saved: Arc<Saved>,
+    sync: Arc<Service>,
+}
+
+#[uniffi::export]
+impl Library {
+    /// `home` is the app's own folder, the same as the core's.
+    #[uniffi::constructor]
+    pub fn new(home: String, vault: Box<dyn Vault>, changes: Box<dyn Changes>) -> Result<Arc<Self>, CoreError> {
+        let home = PathBuf::from(home);
+        let saved = Arc::new(Saved::new(Store::new(home.join("settings")).map_err(failed)?));
+        let (_, loaded) = saved.load();
+        let sync = Arc::new(Service::new(Parts {
+            saved: saved.clone(),
+            secrets: Box::new(Keep(vault)),
+            connect: Box::new(|credentials| Ok(Arc::new(Bucket::new(credentials)?))),
+            prefix: "v1/".into(),
+            home,
+            tell: Box::new(move |news| match news {
+                News::Status(status) => changes.sync_status(json(&status)),
+                News::Settings(current) => changes.settings(json(&current.settings)),
+            }),
+        }));
+        let runner = sync.clone();
+        let intact = loaded.set_aside.is_none();
+        std::thread::spawn(move || {
+            if runner.begin(intact) {
+                runner.recover();
+            }
+            runner.keep_going();
+        });
+        Ok(Arc::new(Self { saved, sync }))
+    }
+
+    pub fn settings(&self) -> String {
+        json(&self.saved.settings())
+    }
+
+    /// What changed from `before` to `after` is laid over the settings as they now are, which
+    /// sync may have moved on. Returns them.
+    pub fn save_settings(&self, before: String, after: String) -> Result<String, CoreError> {
+        let before: Settings = serde_json::from_str(&before).map_err(failed)?;
+        let after: Settings = serde_json::from_str(&after).map_err(failed)?;
+        let old = self.saved.settings();
+        let current = self.saved.update(|now| Ok::<_, std::io::Error>(rebase(now, &before, &after))).map_err(failed)?;
+        self.sync.changed(&old, &current.settings);
+        Ok(json(&current.settings))
+    }
+
+    /// What it takes to log in to a saved ssh profile, its jump hosts first.
+    pub fn server(&self, profile: String) -> Result<Server, CoreError> {
+        let settings = self.saved.settings();
+        let found = settings.profiles.iter().find(|other| other.id == profile).ok_or_else(|| failed("That server was deleted."))?;
+        let Target::Ssh { host, user, port, identity_files, jumps } = &found.target else { return Err(failed("That profile isn’t a server.")) };
+        let jumps: &[Via] = jumps;
+        let way = route(jumps, &settings.profiles, Some(&found.target)).map_err(failed)?;
+        let jumps = way.iter().map(|hop| Jump { host: hop.host.into(), user: hop.user.into(), port: hop.port, identity_files: hop.identity_files.to_vec() }).collect();
+        Ok(Server { host: host.clone(), user: user.clone(), port: *port, identity_files: identity_files.clone(), jumps })
+    }
+
+    pub fn default_theme(&self) -> String {
+        json(&Theme::default_theme())
+    }
+
+    /// The theme in the text of a theme file, without an id yet.
+    pub fn read_theme(&self, file: String) -> Result<String, CoreError> {
+        Theme::from_file(file.as_bytes()).map(|theme| json(&theme)).map_err(failed)
+    }
+
+    /// The text of a theme file for `theme`.
+    pub fn theme_file(&self, theme: String) -> Result<String, CoreError> {
+        let theme: Theme = serde_json::from_str(&theme).map_err(failed)?;
+        Ok(format!("{:#}\n", theme.to_file()))
+    }
+
+    pub fn sync_status(&self) -> String {
+        json(&self.sync.status())
+    }
+
+    pub fn sync_now(&self) {
+        self.sync.sync_soon();
+    }
+
+    /// The app came to the front.
+    pub fn focused(&self) {
+        self.sync.focused();
+    }
+
+    /// Returns `"make"`, `"join"` or `"on"`: what comes next.
+    pub fn sync_connect(&self, address: String, token: String) -> Result<String, CoreError> {
+        self.sync.connect(&address, &token).map(|step| json(&step)).map_err(trouble)
+    }
+
+    pub fn sync_connect_with_code(&self, code: String) -> Result<String, CoreError> {
+        self.sync.connect_with_code(&code).map(|step| json(&step)).map_err(trouble)
+    }
+
+    pub fn sync_connect_again(&self) -> Result<String, CoreError> {
+        self.sync.connect_again().map(|step| json(&step)).map_err(trouble)
+    }
+
+    pub fn sync_made_passphrase(&self) -> String {
+        made_passphrase()
+    }
+
+    /// What joining would do, before it is confirmed.
+    pub fn sync_unlock(&self, passphrase: String) -> Result<String, CoreError> {
+        self.sync.unlock(&passphrase).map(|preview| json(&preview)).map_err(trouble)
+    }
+
+    pub fn sync_confirm(&self) -> Result<String, CoreError> {
+        self.sync.confirm().map(|step| json(&step)).map_err(trouble)
+    }
+
+    pub fn sync_cancel(&self) {
+        self.sync.cancel_setup();
+    }
+
+    pub fn sync_replace_token(&self, token: String) -> Result<(), CoreError> {
+        self.sync.replace_token(&token).map_err(trouble)
+    }
+
+    pub fn sync_change_passphrase(&self, passphrase: String) -> Result<(), CoreError> {
+        self.sync.change_passphrase(&passphrase).map_err(trouble)
+    }
+
+    /// What another device reads, as a QR code or typed. It holds the bucket's secret.
+    pub fn sync_setup_code(&self) -> Result<String, CoreError> {
+        self.sync.setup_code().map(|code| code.to_string()).map_err(trouble)
+    }
+
+    /// The setup code as a QR picture: its width, and a byte per square, 1 for dark.
+    pub fn sync_setup_picture(&self) -> Result<Picture, CoreError> {
+        let code = self.sync.setup_code().map_err(trouble)?;
+        let drawn = qrcode::QrCode::with_error_correction_level(code.as_bytes(), qrcode::EcLevel::M).map_err(failed)?;
+        let squares = drawn.to_colors().into_iter().map(|square| u8::from(square == qrcode::Color::Dark)).collect();
+        Ok(Picture { width: drawn.width() as u32, squares })
+    }
+
+    pub fn sync_turn_off(&self) -> Result<(), CoreError> {
+        self.sync.turn_off().map_err(trouble)
+    }
+
+    pub fn sync_start_over(&self, passphrase: String) -> Result<(), CoreError> {
+        self.sync.start_over(&passphrase).map_err(trouble)
+    }
+
+    pub fn sync_choose_keys(&self, on: bool) -> Result<(), CoreError> {
+        self.sync.choose_keys(on).map_err(trouble)
+    }
+
+    pub fn sync_choose_key(&self, fingerprint: String, on: bool) -> Result<(), CoreError> {
+        self.sync.choose_key(&fingerprint, on).map_err(trouble)
+    }
+
+    pub fn sync_local_keys(&self) -> String {
+        json(&self.sync.local_keys())
+    }
+
+    pub fn sync_bucket_keys(&self) -> Result<String, CoreError> {
+        self.sync.bucket_keys().map(|keys| json(&keys)).map_err(trouble)
+    }
+
+    /// Writes a key from the bucket into `~/.ssh` and says where.
+    pub fn sync_save_key(&self, fingerprint: String) -> Result<String, CoreError> {
+        self.sync.save_key(&fingerprint).map_err(trouble)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use serde_json::Value;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Memory(Mutex<HashMap<String, String>>);
+
+    impl Vault for Memory {
+        fn get(&self, service: String, name: String) -> Option<String> {
+            self.0.lock().unwrap().get(&format!("{service} {name}")).cloned()
+        }
+
+        fn set(&self, service: String, name: String, secret: Option<String>) -> bool {
+            let mut all = self.0.lock().unwrap();
+            let name = format!("{service} {name}");
+            match secret {
+                Some(secret) => drop(all.insert(name, secret)),
+                None => drop(all.remove(&name)),
+            }
+            true
+        }
+    }
+
+    struct Quiet;
+
+    impl Changes for Quiet {
+        fn settings(&self, _: String) {}
+        fn sync_status(&self, _: String) {}
+    }
+
+    #[test]
+    fn a_profile_is_saved_and_its_jump_hosts_come_with_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let open = || Library::new(folder.path().display().to_string(), Box::new(Memory::default()), Box::new(Quiet)).unwrap();
+        let library = open();
+        let before = library.settings();
+        let mut after: Value = serde_json::from_str(&before).unwrap();
+        let profile = |id: &str, host: &str, jumps: Value| {
+            serde_json::json!({ "id": id, "name": id, "group": "", "icon": "server", "color": "", "fixedTitle": false,
+                "target": { "type": "ssh", "host": host, "user": "me", "port": null, "identityFiles": [], "jumps": jumps } })
+        };
+        after["profiles"] = serde_json::json!([profile("gate", "gate.test", serde_json::json!([])), profile("web", "web.test", serde_json::json!([{ "type": "profile", "id": "gate" }]))]);
+        library.save_settings(before, after.to_string()).unwrap();
+        let server = open().server("web".into()).unwrap();
+        assert_eq!((server.host.as_str(), server.jumps.len(), server.jumps[0].host.as_str()), ("web.test", 1, "gate.test"));
+    }
+}

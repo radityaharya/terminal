@@ -1,0 +1,122 @@
+package app.terminal.phone.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import app.terminal.phone.Nav
+import app.terminal.phone.Net
+import app.terminal.phone.ui.ActionButton
+import app.terminal.phone.ui.ButtonKind
+import app.terminal.phone.ui.Confirm
+import app.terminal.phone.ui.Group
+import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Sheet
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private fun own() = Settings.themes.drop(1)
+
+private fun save(themes: List<JSONObject>, chosen: String) = Settings.change {
+    it.put("themes", JSONArray(themes))
+    it.put("theme", chosen)
+}
+
+/** Pick, import, export and delete themes. Their colours are edited on a computer. */
+@Composable
+fun ThemesScreen(nav: Nav) {
+    val context = LocalContext.current
+    var chosen by remember { mutableStateOf<JSONObject?>(null) }
+    var deleting by remember { mutableStateOf<JSONObject?>(null) }
+    var exporting by remember { mutableStateOf<JSONObject?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        error = try {
+            // A real theme file has about 3 KB.
+            val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readNBytes(65_537) }
+            require(bytes.size <= 65_536) { "The file is too large for a theme." }
+            val theme = JSONObject(Net.library.readTheme(String(bytes))).put("id", UUID.randomUUID().toString())
+            save(own() + theme, theme.getString("id"))
+            null
+        } catch (failed: Exception) {
+            failed.message ?: "Couldn’t read the file."
+        }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val theme = exporting
+        if (uri == null || theme == null) return@rememberLauncherForActivityResult
+        error = try {
+            context.contentResolver.openOutputStream(uri)!!.use { it.write(Net.library.themeFile(theme.toString()).toByteArray()) }
+            null
+        } catch (failed: Exception) {
+            failed.message ?: "Couldn’t write the file."
+        }
+    }
+    Screen("Themes", onBack = nav::back) {
+        error?.let { Notice(it) }
+        Group {
+            Settings.themes.forEachIndexed { index, theme ->
+                val id = theme.getString("id")
+                ListRow(
+                    theme.getString("name"), if (index == 0) "Built in" else null, divider = index > 0,
+                    onClick = { Settings.set("theme", id) },
+                    onLongClick = { chosen = theme },
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val look = theme.getJSONObject("dark").getJSONObject("interface")
+                            for (name in listOf("background", "brand", "foreground")) {
+                                Box(Modifier.size(14.dp).clip(CircleShape).background(Color(android.graphics.Color.parseColor(look.getString(name)))))
+                            }
+                            RadioButton(id == Settings.theme.getString("id"), { Settings.set("theme", id) })
+                        }
+                    },
+                )
+            }
+        }
+        ActionButton("Import a theme file", { import.launch(arrayOf("application/json", "application/octet-stream")) }, kind = ButtonKind.Secondary)
+        ActionButton("Export the theme in use", {
+            exporting = Settings.theme
+            export.launch("${Settings.theme.getString("name").lowercase().replace(Regex("[^\\p{L}\\p{N}_-]"), "-").trim('-')}.json")
+        }, kind = ButtonKind.Outline)
+    }
+    chosen?.let { theme ->
+        Sheet({ chosen = null }) {
+            Group(theme.getString("name")) {
+                ListRow("Export", divider = false, onClick = {
+                    chosen = null
+                    exporting = theme
+                    export.launch("theme.json")
+                })
+                if (theme.getString("id") != "default") ListRow("Delete", onClick = {
+                    chosen = null
+                    deleting = theme
+                })
+            }
+        }
+    }
+    deleting?.let { theme ->
+        Confirm("Delete ${theme.getString("name")}?", "It goes from every device that syncs.", "Delete", { deleting = null }) {
+            val id = theme.getString("id")
+            save(own().filter { it.getString("id") != id }, Settings.theme.getString("id").takeIf { it != id } ?: "default")
+        }
+    }
+}
