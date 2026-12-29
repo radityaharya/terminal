@@ -46,7 +46,7 @@ import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.SettingsIcon
+import com.composables.icons.lucide.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

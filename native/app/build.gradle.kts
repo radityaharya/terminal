@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "app.terminal.phone"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
     defaultConfig {
         // Its own id, so that it installs beside the web view app.
         applicationId = "app.terminal.phone"
