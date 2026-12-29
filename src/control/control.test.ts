@@ -31,6 +31,8 @@ const settings = {
   fontSize: 13,
   copyOnSelect: true,
   restoreTabs: true,
+  checkUpdates: true,
+  updateSeen: "",
   tabLayout: "top",
   sidebar: true,
   shortcuts: {},
@@ -454,6 +456,58 @@ test("a closed tab comes back to its place", async () => {
   value(control.focusTab(control.listTabs()[2].id))
   value(await control.reopenTab())
   expect(control.listTabs().map(({ title, active }) => [title, active])).toEqual([["a", false], ["b", true], ["c", false], ["d", false]])
+})
+
+test("a new release shows its card once, installs when told and restarts", async () => {
+  const { control, store, backend, fake, saved } = await open()
+  const now = () => store.getState().update
+  const release = { version: "9.9.9", page: "https://example.test/", installable: true }
+  backend.checkUpdate = async () => null
+  value(await control.checkUpdates())
+  expect([now(), store.getState().notice]).toEqual([null, null])
+  value(await control.checkUpdates(true))
+  expect(store.getState().notice?.text).toBe("You have the newest version.")
+  backend.checkUpdate = async () => release
+  value(await control.checkUpdates())
+  expect(now()).toMatchObject({ version: "9.9.9", step: "found", open: true })
+  control.showUpdate(false)
+  await settled()
+  expect(saved.settings.at(-1)?.updateSeen).toBe("9.9.9")
+  value(await control.checkUpdates())
+  expect(now()?.open).toBe(false)
+  // No password given, then a failure, then it works.
+  backend.installUpdate = async () => false
+  value(await control.installUpdate())
+  expect(now()?.step).toBe("found")
+  backend.installUpdate = async () => Promise.reject("It broke.")
+  expect(code(await control.installUpdate())).toBe("failed")
+  expect(now()?.step).toBe("found")
+  backend.installUpdate = async (progress) => {
+    progress(0.5)
+    expect(now()).toMatchObject({ step: "installing", share: 0.5 })
+    return true
+  }
+  value(await control.installUpdate())
+  expect(now()).toMatchObject({ step: "ready", open: true })
+  value(await control.checkUpdates())
+  expect(now()?.step).toBe("ready")
+  value(await control.quit(true))
+  expect(fake.quit).toBe(true)
+})
+
+test("looking for updates by itself can be turned off and stays quiet about failures", async () => {
+  const { control, store, backend } = await open()
+  let looks = 0
+  backend.checkUpdate = async () => {
+    looks++
+    throw "Couldn’t reach GitHub to look for updates."
+  }
+  value(await control.checkUpdates())
+  expect(store.getState().notice).toBeNull()
+  value(await control.changeSettings({ checkUpdates: false }))
+  value(await control.checkUpdates())
+  expect(looks).toBe(1)
+  expect(code(await control.checkUpdates(true))).toBe("failed")
 })
 
 test("several tabs close at once, without starting any of them", async () => {

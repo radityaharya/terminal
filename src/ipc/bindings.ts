@@ -397,7 +397,15 @@ themes: Array<Theme>, fontFamily: string, fontSize: number, fontWeight: number, 
 /**
  * Extra pixels in each row.
  */
-linePadding: number, ligatures: boolean, minimumContrast: number, cursorStyle: CursorStyle, cursorBlink: boolean, copyOnSelect: boolean, rightClick: RightClick, scrollbackLines: number, restoreTabs: boolean, tabLayout: TabLayout, 
+linePadding: number, ligatures: boolean, minimumContrast: number, cursorStyle: CursorStyle, cursorBlink: boolean, copyOnSelect: boolean, rightClick: RightClick, scrollbackLines: number, restoreTabs: boolean, 
+/**
+ * Whether to look for a newer release. Of this computer alone, as is the next one.
+ */
+checkUpdates: boolean, 
+/**
+ * The version whose card the user has put away.
+ */
+updateSeen: string, tabLayout: TabLayout, 
 /**
  * Whether the sidebar shows when tabs are on the left.
  */
@@ -662,6 +670,16 @@ export type Trouble = { code: Code,
  * In words, where the code says too little.
  */
 detail: string | null, };
+
+export type Update = { version: string, 
+/**
+ * Where the release is described.
+ */
+page: string, 
+/**
+ * Whether this copy can be replaced by the app itself.
+ */
+installable: boolean, };
 
 export type ZellijAction = { "type": "end", save: boolean, } | { "type": "delete" } | { "type": "rename", to: string, } | { "type": "go", tab: number, pane: number | null, };
 

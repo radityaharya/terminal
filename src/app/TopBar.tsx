@@ -11,6 +11,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
 import { minimise } from "./minimise"
 import { Resizer, type Taken, useWidth } from "./Resizer"
+import { UpdateButton } from "./Update"
 import { keepFocus, RenameField, renamingClass, TabEnd, TabList, useNewTabTitle, useTab, useWhenMoved } from "./tabs"
 
 export function TopBar() {
@@ -33,6 +34,7 @@ export function TopBar() {
       )}
       <div data-tauri-drag-region className="h-full min-w-7 flex-1" />
       <HiddenPanes />
+      <UpdateButton />
       {/* The sidebar has these too, unless it is off or gives way to a tool in a small window. */}
       {(layout === "top" || !sidebar || toolOpen) && (
         <div className={cn("flex gap-1", layout === "left" && sidebar && "min-[1000px]:hidden")}>

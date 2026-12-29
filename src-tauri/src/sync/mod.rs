@@ -5,7 +5,7 @@ mod bucket;
 pub mod commands;
 mod engine;
 mod engine_keys;
-mod format;
+pub(crate) mod format;
 mod keys;
 mod records;
 pub mod secrets;

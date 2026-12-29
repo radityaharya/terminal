@@ -178,6 +178,7 @@ const ALSO: Partial<Record<ActionId, string>> = {
   toggleDocker: "containers",
   togglePin: "keep stay server follow",
   openSettings: "preferences options configuration",
+  checkUpdates: "upgrade new version release",
   findFile: "find search path edit",
   editTheme: "colors colours",
   zoomIn: "bigger larger font size",

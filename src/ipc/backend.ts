@@ -47,6 +47,7 @@ import type {
   ServiceVerb,
   SystemSample,
   Theme,
+  Update,
   ZellijAction,
   ZellijOutcome,
   ZellijState,
@@ -194,7 +195,12 @@ export interface Backend {
   zellijState(machine: string | null): Promise<ZellijState | null>
   zellijAct(machine: string | null, program: string, name: string, action: ZellijAction): Promise<ZellijOutcome>
   zellijDetail(machine: string | null, program: string, name: string): Promise<ZellijTab[] | null>
-  quit(): Promise<void>
+  /** With `again` it then opens anew. */
+  quit(again: boolean): Promise<void>
+  /** The newer release, or null when this is the newest. */
+  checkUpdate(): Promise<Update | null>
+  /** Tells how much has arrived, from 0 to 1. False when the user gave no password for it. */
+  installUpdate(progress: (share: number) => void): Promise<boolean>
   sync: SyncBackend
 }
 
@@ -294,7 +300,13 @@ export const tauriBackend: Backend = {
   zellijState: (machine) => invoke("zellij_state", { machine }),
   zellijAct: (machine, program, name, action) => invoke("zellij_act", { machine, program, name, action }),
   zellijDetail: (machine, program, name) => invoke("zellij_detail", { machine, program, name }),
-  quit: () => invoke("quit"),
+  quit: (again) => invoke("quit", { again }),
+  checkUpdate: () => invoke("check_update"),
+  installUpdate: (receive) => {
+    const progress = new Channel<number>()
+    progress.onmessage = receive
+    return invoke("install_update", { progress })
+  },
   sync: {
     status: () => invoke("sync_status"),
     now: () => invoke("sync_now"),

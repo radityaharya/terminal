@@ -50,6 +50,12 @@ createRoot(document.getElementById("root") as HTMLElement).render(
   </StrictMode>,
 )
 
+/** A new release is no hurry, and the start has more to do. */
+const FIRST_LOOK = 5_000
+const NEXT_LOOK = 6 * 60 * 60 * 1000
+setTimeout(() => void control.checkUpdates(), FIRST_LOOK)
+setInterval(() => void control.checkUpdates(), NEXT_LOOK)
+
 control.load().catch((error) => {
   document.body.textContent = `Terminal couldn’t load: ${error}`
 })

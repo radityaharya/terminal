@@ -342,7 +342,35 @@ function Terminal() {
       <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane, up to 200,000" min={0} max={200000} step={1000} />
       <Toggle setting="restoreTabs" label="Restore tabs" detail="Opens your tabs and splits again at the next start" />
       <TabbyImport />
+      <Updates />
     </>
+  )
+}
+
+function Updates() {
+  const control = useControl()
+  const [on, change] = useSetting("checkUpdates")
+  const [busy, setBusy] = useState(false)
+  return (
+    <Setting label="Look for updates" detail="Asks GitHub for a newer version every few hours. Nothing is installed until you say so.">
+      {(id) => (
+        <div className="flex shrink-0 items-center gap-4">
+          <Button
+            variant="outline"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={async () => {
+              setBusy(true)
+              control.report(await control.checkUpdates(true))
+              setBusy(false)
+            }}
+          >
+            Check now
+          </Button>
+          <Switch id={id} checked={on} onCheckedChange={change} />
+        </div>
+      )}
+    </Setting>
   )
 }
 

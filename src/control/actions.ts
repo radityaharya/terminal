@@ -155,6 +155,7 @@ export const ACTIONS = {
   toggleSidebar: { label: "Show or hide the sidebar", group: "App", keys: [], run: (control) => control.toggleSidebar() },
   toggleTabLayout: { label: "Move tabs to the top or left", group: "App", keys: [], run: (control) => control.toggleTabLayout() },
   openSettings: { label: "Settings", group: "App", keys: ["Ctrl+,"], run: toggleView("settings", (control) => control.openSettings()) },
+  checkUpdates: { label: "Check for updates", group: "App", keys: [], run: (control) => control.checkUpdates(true) },
   editTheme: { label: "Edit the theme", group: "App", keys: [], run: (control) => control.editTheme(control.store.getState().settings.theme) },
   importTheme: { label: "Import a theme", group: "App", keys: [], run: (control) => control.importTheme() },
   restoreTheme: { label: "Go back to the built-in theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },

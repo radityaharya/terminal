@@ -147,6 +147,10 @@ pub struct Settings {
     pub right_click: RightClick,
     pub scrollback_lines: u32,
     pub restore_tabs: bool,
+    /// Whether to look for a newer release. Of this computer alone, as is the next one.
+    pub check_updates: bool,
+    /// The version whose card the user has put away.
+    pub update_seen: String,
     pub tab_layout: TabLayout,
     /// Whether the sidebar shows when tabs are on the left.
     pub sidebar: bool,
@@ -199,6 +203,8 @@ impl Default for Settings {
             right_click: RightClick::Paste,
             scrollback_lines: 50_000,
             restore_tabs: true,
+            check_updates: true,
+            update_seen: String::new(),
             tab_layout: TabLayout::Top,
             sidebar: true,
             tab_width: 192,

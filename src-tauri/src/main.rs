@@ -18,6 +18,7 @@ mod sudo;
 mod sync;
 mod tabby;
 mod theme;
+mod updates;
 mod zellij;
 
 use std::collections::HashMap;
@@ -498,14 +499,17 @@ fn import_tabby(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) ->
     Ok(Imported { current, summary: summary.ok_or("Nothing was imported.")? })
 }
 
-/// Closes for real, after the interface has asked about running programs.
+/// Closes for real, after the interface has asked about running programs. With `again` it then opens anew.
 #[tauri::command]
-fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>, snapshots: State<snapshot::Snapshots>) {
+fn quit(app: AppHandle, state: State<App>, shares: State<Shares>, agents: State<agent::Agents>, snapshots: State<snapshot::Snapshots>, updates: State<updates::Updates>, again: bool) {
     remember_window(&app, &state.saved.store);
     state.sessions().clear();
     agents.end();
     snapshots.end();
     shares.end();
+    if again && let Err(error) = updates.start_again() {
+        eprintln!("Couldn’t start again: {error}");
+    }
     app.exit(0);
 }
 
@@ -536,6 +540,7 @@ fn setup(app: &mut tauri::App, opened_with: Option<CommandLine>) -> Result<(), B
     app.manage(agent::Agents::default());
     app.manage(snapshot::Snapshots::new(app.path().app_data_dir()?.join("undo")));
     app.manage(ai::Replies::default());
+    app.manage(updates::Updates::new());
     app.manage(docker::Follows::default());
     app.manage(Shares::new());
     app.manage(monitor::Monitor::default());
@@ -717,6 +722,8 @@ fn main() {
             sync::commands::sync_local_keys,
             sync::commands::sync_bucket_keys,
             sync::commands::sync_save_key,
+            updates::check_update,
+            updates::install_update,
         ]);
     if let Err(error) = builder.run(context) {
         eprintln!("Terminal couldn’t start: {error}");

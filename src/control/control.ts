@@ -52,7 +52,7 @@ import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
 import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, TAKE_IT_BACK, Zellij, type ZellijPlace } from "./zellij"
-import { type AppStore, busyKey, type Ended, HERE, initialState, isDark, type Machine, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
+import { type AppStore, busyKey, type Ended, HERE, initialState, isDark, type Machine, type Newer, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
 import type { Resizing } from "./widths"
 
 /** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
@@ -2629,7 +2629,46 @@ export class Control {
     return done()
   }
 
-  async quit(): Promise<Result> {
+  /** Looks for a newer release. Only when `asked` does it say that there is none, or why it couldn’t look. */
+  async checkUpdates(asked = false): Promise<Result> {
+    const { settings, update } = this.store.getState()
+    if (update && update.step !== "found") {
+      this.showUpdate(true)
+      return done()
+    }
+    if (!asked && !settings.checkUpdates) return done()
+    const found = await this.attempt(() => this.backend.checkUpdate())
+    if (!found.ok) return asked ? found : done()
+    const now = this.store.getState()
+    if (now.update && now.update.step !== "found") return done()
+    if (!found.value) {
+      this.store.setState({ update: null })
+      if (asked) this.notify("You have the newest version.")
+      return done()
+    }
+    const open = asked || now.settings.updateSeen !== found.value.version
+    this.store.setState({ update: { ...found.value, step: "found", share: 0, open } })
+    return done()
+  }
+
+  /** Put away, the card doesn’t come back by itself for this version. */
+  showUpdate(open: boolean) {
+    const { update, settings } = this.store.getState()
+    if (!update) return
+    this.store.setState({ update: { ...update, open } })
+    if (!open && settings.updateSeen !== update.version) void this.changeSettings({ updateSeen: update.version })
+  }
+
+  async installUpdate(): Promise<Result> {
+    const patch = (change: Partial<Newer>) => this.store.setState(({ update }) => ({ update: update && { ...update, ...change } }))
+    if (this.store.getState().update?.step !== "found") return done()
+    patch({ step: "installing", share: 0 })
+    const installed = await this.attempt(() => this.backend.installUpdate((share) => patch({ share })))
+    patch(installed.ok && installed.value ? { step: "ready", open: true } : { step: "found" })
+    return installed.ok ? done() : installed
+  }
+
+  async quit(again = false): Promise<Result> {
     if (this.agent?.running() && !(await this.ask({ title: "Close this window?", detail: "The agent is still working. Closing stops it.", confirm: "Close window" })))
       return failed("refused", "The window was kept open.")
     if (!(await this.mayDiscard())) return failed("refused", "The window was kept open.")
@@ -2637,7 +2676,7 @@ export class Control {
     if (!(await this.mayClose(Object.keys(panes), "window"))) return failed("refused", "The window was kept open.")
     await this.saving
     await this.saveNow()
-    return this.attempt(() => this.backend.quit())
+    return this.attempt(() => this.backend.quit(again))
   }
 
   private restorePane({ profile, cwd, way, files, zellij }: Extract<SavedPane, { type: "pane" }>): string {

@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import type { Line, Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme } from "@/ipc/bindings"
+import type { Line, Palette, Profile, Settings, Startup, SudoPrompt, SyncStatus, Theme, Update } from "@/ipc/bindings"
 import type { PaneState } from "./events"
 import { fileName, type Files, frontFile } from "./files"
 import type { LayoutNode } from "./layout"
@@ -92,6 +92,9 @@ export type Notice = {
   about?: string
 }
 
+/** A newer release. `open` is its card, which otherwise waits as a button in the bar. */
+export type Newer = Update & { step: "found" | "installing" | "ready"; share: number; open: boolean }
+
 /** A theme being edited. The app shows it while its editor is open. */
 /** `before` is the theme as it was opened, and null for a new one. */
 export type Draft = { theme: Theme; before: Theme | null; dark: boolean; changed: boolean }
@@ -137,6 +140,7 @@ export type AppState = {
   renaming: string | null
   question: Question | null
   notice: Notice | null
+  update: Newer | null
   /** Keys of a shortcut that is waiting for the next one. */
   pressed: string[] | null
   /** Settings are listening for a new shortcut, so shortcuts are off. */
@@ -183,6 +187,7 @@ export const createAppStore = () =>
     renaming: null,
     question: null,
     notice: null,
+    update: null,
     pressed: null,
     recording: false,
   }))

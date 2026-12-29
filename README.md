@@ -77,6 +77,8 @@ scripts/install
 
 This installs to `~/.local`. Run `scripts/uninstall` to remove it.
 
+Terminal asks GitHub for a newer release every few hours and offers to install it. Turn this off under Settings, Terminal.
+
 ## Sync
 
 Settings, Sync keeps profiles, settings, themes and shortcuts the same on your computers. They are encrypted before they leave your computer and stored in your own [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket. You need its address and an API token with Object Read & Write. SSH and AI keys only sync if you turn that on.

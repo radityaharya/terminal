@@ -19,6 +19,7 @@ import { Sidebar } from "./Sidebar"
 import { keepFocus } from "./tabs"
 import { preloadTools, ToolRail, ToolSheet } from "./tools/ToolRail"
 import { TopBar } from "./TopBar"
+import { UpdateCard } from "./Update"
 import { keepTyping } from "./typing"
 
 const Settings = loadable("Settings", () => import("./settings/SettingsView"))
@@ -96,6 +97,7 @@ export function App() {
       {view.type === "files" && <OpenFile />}
       <QuestionDialog />
       <NoticeBar />
+      <UpdateCard />
     </div>
   )
 }
