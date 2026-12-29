@@ -2147,6 +2147,10 @@ export class Control {
     this.setView(section || !behind ? { type: "settings", section: section ?? this.lastSection } : behind)
   }
 
+  openSettingsIndex() {
+    this.setView({ type: "settings", section: this.lastSection, index: true })
+  }
+
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
   editProfile(profile: string) {
     this.setView({ type: "settings", section: "profiles", editing: { profile, back: this.store.getState().view.type !== "settings" } })

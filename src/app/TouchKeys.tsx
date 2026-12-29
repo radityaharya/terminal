@@ -3,6 +3,8 @@ import { type ReactNode, useState } from "react"
 import { toggleLatch, useLatch } from "@/engine/latch"
 import { cn } from "@/lib/utils"
 import { useApp, useControl } from "./context"
+import { MenuButton, TabsButton, useSideways } from "./PhoneBar"
+import { buzz } from "./phone/buzz"
 
 type Key = { label: ReactNode; name: string } & ({ send: string } | { hold: "ctrl" | "alt" })
 
@@ -33,9 +35,10 @@ export function TouchKeys() {
   const held = useLatch()
   /** Where a finger went down, so that dragging the row along presses nothing. */
   const [from] = useState({ x: 0 })
+  const sideways = useSideways()
   if (localShells) return null
-  return (
-    <div role="toolbar" aria-label="Keys" className="flex shrink-0 touch-pan-x overflow-x-auto border-t [&::-webkit-scrollbar]:hidden">
+  const row = (
+    <div role="toolbar" aria-label="Keys" className="flex min-w-0 flex-1 touch-pan-x overflow-x-auto [&::-webkit-scrollbar]:hidden">
       {KEYS.map((key) => {
         const on = "hold" in key && held[key.hold]
         return (
@@ -49,6 +52,7 @@ export function TouchKeys() {
             onPointerDown={(event) => (from.x = event.clientX)}
             onClick={(event) => {
               if (event.detail > 0 && Math.abs(event.clientX - from.x) > 8) return
+              buzz()
               if ("hold" in key) return toggleLatch(key.hold)
               const pane = control.focusedPane()
               if (pane) control.report(control.typeKey(pane, key.send))
@@ -62,6 +66,13 @@ export function TouchKeys() {
           </button>
         )
       })}
+    </div>
+  )
+  return (
+    <div className="flex shrink-0 border-t">
+      {sideways && <TabsButton />}
+      {row}
+      {sideways && <MenuButton />}
     </div>
   )
 }

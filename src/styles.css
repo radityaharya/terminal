@@ -81,6 +81,7 @@
 
   /* An app, not a page: fingers neither zoom it nor drag it past its edges. */
   html {
+    -webkit-tap-highlight-color: transparent;
     touch-action: pan-x pan-y;
     overscroll-behavior: none;
   }

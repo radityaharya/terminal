@@ -6,16 +6,32 @@ const FLING = 0.3
 const DECAY = 0.996
 /** A finger that rested this long before lifting didn't flick. */
 const RESTED = 80
+/** A finger held still this long selects, as in other apps. */
+const HOLD = 450
 
 /**
  * Makes a finger scroll the terminal, which only knows the wheel. Each row passed becomes one turn
  * of the wheel, so history, full-screen programs and programs that take the mouse all follow.
- * A tap is left alone and opens the keyboard. A drag doesn't. Returns what stops a fling.
+ * A tap is left alone and opens the keyboard. A drag doesn't. Held still, a finger selects the word
+ * under it, and more as it then moves; `touch-held` tells where it was lifted. Returns what stops a fling.
  */
 export function scrollByTouch(element: HTMLElement, rowHeight: () => number): () => void {
   let finger: { id: number; target: EventTarget; x: number; from: number; y: number; time: number; speed: number; dragging: boolean } | null = null
   let rest = 0
   let frame = 0
+  let holding = 0
+  let selecting: EventTarget | null = null
+
+  const mouse = (type: string, target: EventTarget, x: number, y: number, detail = 1) =>
+    target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === "mouseup" ? 0 : 1, detail, bubbles: true, cancelable: true, composed: true, view: window }))
+  /** Two presses in one place select a word, as with a mouse. The second stays down, to drag from. */
+  const select = (target: EventTarget, x: number, y: number) => {
+    selecting = target
+    mouse("mousedown", target, x, y)
+    mouse("mouseup", target, x, y)
+    mouse("mousedown", target, x, y, 2)
+    navigator.vibrate?.(15)
+  }
 
   const stop = () => {
     cancelAnimationFrame(frame)
@@ -52,6 +68,11 @@ export function scrollByTouch(element: HTMLElement, rowHeight: () => number): ()
       const touch = event.changedTouches[0]
       finger = event.touches.length === 1 ? { id: touch.identifier, target: event.target as EventTarget, x: touch.clientX, from: touch.clientY, y: touch.clientY, time: event.timeStamp, speed: 0, dragging: stopped } : null
       rest = 0
+      clearTimeout(holding)
+      if (finger && !stopped) {
+        const { target, x, y } = finger
+        holding = window.setTimeout(() => select(target, x, y), HOLD)
+      }
     },
     { capture: true, passive: true },
   )
@@ -60,7 +81,15 @@ export function scrollByTouch(element: HTMLElement, rowHeight: () => number): ()
     (event) => {
       const touch = [...event.changedTouches].find((touch) => touch.identifier === finger?.id)
       if (!finger || !touch) return
-      if (!finger.dragging && Math.abs(touch.clientY - finger.from) < TAP) return
+      if (selecting) {
+        event.preventDefault()
+        finger.x = touch.clientX
+        finger.y = touch.clientY
+        mouse("mousemove", selecting, finger.x, finger.y)
+        return
+      }
+      if (!finger.dragging && Math.hypot(touch.clientX - finger.x, touch.clientY - finger.from) < TAP) return
+      clearTimeout(holding)
       finger.dragging = true
       event.preventDefault()
       const down = touch.clientY - finger.y
@@ -75,6 +104,15 @@ export function scrollByTouch(element: HTMLElement, rowHeight: () => number): ()
     if (!finger || ![...event.changedTouches].some((touch) => touch.identifier === finger?.id)) return
     const { dragging, speed, time, target, x, y } = finger
     finger = null
+    clearTimeout(holding)
+    if (selecting) {
+      mouse("mouseup", selecting, x, y)
+      selecting = null
+      event.preventDefault()
+      event.stopPropagation()
+      element.dispatchEvent(new CustomEvent("touch-held", { detail: { x, y }, bubbles: true }))
+      return
+    }
     if (!dragging) return
     // Before the terminal sees it, which would open the keyboard.
     event.preventDefault()

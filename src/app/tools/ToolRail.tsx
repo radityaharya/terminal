@@ -12,6 +12,7 @@ import { useAgentChats, useApp, useAssistant, useControl, useKeys } from "../con
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
 import { Resizer, roomFor, useWidth } from "../Resizer"
+import { useBack } from "../phone/back"
 import { keepFocus } from "../tabs"
 import { RoomSheet } from "./room"
 
@@ -140,6 +141,7 @@ export function ToolSheet() {
   const full = useApp((state) => state.toolFull)
   const was = useRef(false)
   const wrote = useRef(false)
+  useBack(tool !== null, () => control.closeTool())
   // Nobody types into a terminal they can't see.
   useLayoutEffect(() => {
     const sheet = document.querySelector<HTMLElement>("aside[data-tool]")

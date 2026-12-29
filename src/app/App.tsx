@@ -15,7 +15,7 @@ import { loadable } from "./loadable"
 import { placeOfNotice } from "./noticePlace"
 import { Commands, Switcher } from "./Palette"
 import { OpenFile } from "./files/OpenFile"
-import { PhoneBar } from "./PhoneBar"
+import { PhoneBar, useSideways } from "./PhoneBar"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
 import { keepFocus } from "./tabs"
@@ -52,6 +52,7 @@ export function App() {
   const page = useApp(settingsPage)
   /** Android, where one row of chrome is all there is room for. */
   const phone = useApp((state) => !state.localShells)
+  const sideways = useSideways()
   const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar && state.localShells)
   const toolOpen = useApp((state) => state.tool !== null)
   const toolFull = useApp((state) => state.toolFull)
@@ -80,7 +81,7 @@ export function App() {
     <div onKeyDown={wrapFocus} className="flex h-full">
       {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
-        {phone ? <PhoneBar /> : <TopBar />}
+        {phone ? !page && !(sideways && tab) && <PhoneBar /> : <TopBar />}
         <main className={cn("relative flex min-h-0 flex-1 gap-2 px-2 pb-2 [--edge:8px]", sidebar && (toolOpen ? "min-[1000px]:pl-0 min-[1000px]:[--edge:0px]" : "pl-0"), phone && "gap-0 p-0")}>
           <div
             inert={toolFull}

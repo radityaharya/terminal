@@ -9,6 +9,7 @@ import { useApp, useControl, useKeys } from "./context"
 import { FilePane, placeItems } from "./files/FilePane"
 import { FindBar } from "./FindBar"
 import { FooterButton } from "./FooterButton"
+import { SelectionBar } from "./phone/SelectionBar"
 import { type MenuPoint, PointMenu } from "./PointMenu"
 import { SudoBar } from "./SudoBar"
 import { keepFocus } from "./tabs"
@@ -119,6 +120,8 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    // A long press on a phone, which selects. Pasting there would type the clipboard into the shell unasked.
+    if (!control.store.getState().localShells) return
     // This one is the program's, which has it already.
     if (control.takesMouse(id) && event.shiftKey) return
     control.focusPane(id)
@@ -140,6 +143,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
       >
         <div ref={host} className="size-full" />
       </div>
+      <SelectionBar pane={id} host={host} />
       {finding && <FindBar pane={id} />}
       {pane && <PaneFooter pane={pane} />}
       {pane?.sudo && <SudoBar key={pane.sudo.number} pane={id} sudo={pane.sudo} />}
