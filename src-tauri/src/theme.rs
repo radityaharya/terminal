@@ -2,25 +2,14 @@
 //! perhaps a font. A theme file is data only. Every value is checked here, and one that
 //! isn't a plain colour, name, font or number refuses the whole file.
 
-#[cfg(not(target_os = "android"))]
-use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "android"))]
-use std::rc::Rc;
+use std::path::Path;
 
-#[cfg(not(target_os = "android"))]
-use gtk::prelude::*;
-#[cfg(not(target_os = "android"))]
-use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use tauri::{AppHandle, WebviewWindow};
 use ts_rs::TS;
 
-#[cfg(not(target_os = "android"))]
-use crate::desktop::on_main;
 
 pub const DEFAULT_THEME: &str = "default";
 const FORMAT: &str = "terminal-theme";
@@ -213,7 +202,7 @@ impl Theme {
         self.is_valid() && readable("dark", &self.dark).is_ok() && readable("light", &self.light).is_ok()
     }
 
-    fn to_file(&self) -> Value {
+    pub fn to_file(&self) -> Value {
         let Self { id: _, name, dark, light, font } = self;
         let mut file = json!({
             "format": FORMAT, "version": VERSION, "name": name, "dark": dark, "light": light,
@@ -225,7 +214,7 @@ impl Theme {
     }
 
     /// Reads the text of a theme file, or says what is wrong with it.
-    fn from_file(text: &[u8]) -> Result<Self, String> {
+    pub fn from_file(text: &[u8]) -> Result<Self, String> {
         let file: Value =
             serde_json::from_slice(text).map_err(|_| "It isn’t a theme file.".to_string())?;
         check(&file)?;
@@ -392,7 +381,7 @@ fn readable(mode: &str, Palette { interface, terminal }: &Palette) -> Result<(),
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Theme, String> {
+pub(crate) fn read(path: &Path) -> Result<Theme, String> {
     let unreadable = |error| format!("Couldn’t read the file: {error}");
     // Asked first, because opening a pipe would wait for its other end.
     if !fs::metadata(path).map_err(unreadable)?.is_file() {
@@ -407,76 +396,16 @@ fn read(path: &Path) -> Result<Theme, String> {
     Theme::from_file(&text).map_err(|problem| format!("The theme wasn’t added. {problem}"))
 }
 
-fn write(path: &Path, theme: &Theme) -> Result<(), String> {
+pub(crate) fn write(path: &Path, theme: &Theme) -> Result<(), String> {
     let file = theme.to_file();
     check(&file).map_err(|problem| format!("Couldn’t export the theme. {problem}"))?;
     fs::write(path, format!("{file:#}\n")).map_err(|error| format!("Couldn’t export the theme: {error}"))
 }
 
-#[cfg(target_os = "android")]
-async fn choose(_: &AppHandle, _: WebviewWindow, _: Option<String>) -> Result<Option<PathBuf>, String> {
-    Err("Theme files can’t be picked on Android yet.".into())
-}
-
-/// Asks for a file. None means the user changed their mind.
-#[cfg(not(target_os = "android"))]
-async fn choose(
-    app: &AppHandle,
-    window: WebviewWindow,
-    save_as: Option<String>,
-) -> Result<Option<PathBuf>, String> {
-    on_main(app, move |sender| {
-        let (title, action, accept) = match save_as {
-            Some(_) => ("Export theme", FileChooserAction::Save, "Export"),
-            None => ("Import theme", FileChooserAction::Open, "Import"),
-        };
-        let parent = window.gtk_window().ok();
-        let dialog =
-            FileChooserNative::new(Some(title), parent.as_ref(), action, Some(accept), Some("Cancel"));
-        dialog.set_modal(true);
-        let filter = FileFilter::new();
-        filter.set_name(Some("Themes"));
-        filter.add_pattern("*.json");
-        dialog.add_filter(filter);
-        if let Some(name) = save_as {
-            dialog.set_do_overwrite_confirmation(true);
-            dialog.set_current_name(&name);
-        }
-        // Nothing else holds the dialog, so it holds itself until it is answered.
-        let held = Rc::new(RefCell::new(Some(dialog.clone())));
-        let sender = Cell::new(Some(sender));
-        dialog.connect_response(move |dialog, response| {
-            let path = (response == ResponseType::Accept).then(|| dialog.filename()).flatten();
-            if let Some(sender) = sender.take() {
-                let _ = sender.send(path);
-            }
-            held.take();
-        });
-        dialog.show();
-    })
-    .await
-}
-
-fn file_name(theme: &str) -> String {
+pub(crate) fn file_name(theme: &str) -> String {
     let safe = |char: char| if char.is_alphanumeric() || "-_".contains(char) { char } else { '-' };
     let name: String = theme.to_lowercase().chars().map(safe).collect();
     format!("{}.json", name.trim_matches('-'))
-}
-
-/// The theme in a file the user picks. It has no id yet, and nothing is saved here.
-#[tauri::command]
-pub async fn import_theme(app: AppHandle, window: WebviewWindow) -> Result<Option<Theme>, String> {
-    choose(&app, window, None).await?.map(|path| read(&path)).transpose()
-}
-
-/// False when the user changed their mind.
-#[tauri::command]
-pub async fn export_theme(app: AppHandle, window: WebviewWindow, theme: Theme) -> Result<bool, String> {
-    let Some(path) = choose(&app, window, Some(file_name(&theme.name))).await? else {
-        return Ok(false);
-    };
-    write(&path, &theme)?;
-    Ok(true)
 }
 
 #[cfg(test)]

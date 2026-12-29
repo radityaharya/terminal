@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::de::DeserializeOwned;
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 use ts_rs::TS;
@@ -109,6 +110,79 @@ pub struct Profile {
     /// Keep the profile's name as the title, whatever the program sends.
     pub fixed_title: bool,
     pub target: Target,
+}
+
+/// More than anyone needs, and few enough to keep the command line short.
+pub const MOST_HOPS: usize = 8;
+
+#[derive(Debug, PartialEq)]
+pub struct Hop<'a> {
+    pub host: &'a str,
+    pub user: &'a str,
+    pub port: Option<u16>,
+    pub identity_files: &'a [String],
+}
+
+/// Every server on the way, nearest first. A profile used as a jump host brings
+/// its own jump hosts along; one that is already on the way is not repeated.
+pub fn route<'a>(
+    jumps: &'a [Jump],
+    profiles: &'a [Profile],
+    target: Option<&Target>,
+) -> Result<Vec<Hop<'a>>, String> {
+    fn visit<'a>(
+        jumps: &'a [Jump],
+        profiles: &'a [Profile],
+        open: &mut Vec<&'a str>,
+        hops: &mut Vec<Hop<'a>>,
+    ) -> Result<(), String> {
+        for jump in jumps {
+            let hop = match jump {
+                Jump::Address { host, user, port, identity_files } => {
+                    Hop { host, user, port: *port, identity_files }
+                }
+                Jump::Profile { id } => {
+                    let profile = profiles.iter().find(|profile| profile.id == *id);
+                    let profile = profile.ok_or("A jump host in this profile was deleted.")?;
+                    let name = &profile.name;
+                    let Target::Ssh { host, user, port, identity_files, jumps } = &profile.target
+                    else {
+                        return Err(format!("{name} isn’t an SSH profile, so it can’t be a jump host."));
+                    };
+                    if open.contains(&id.as_str()) {
+                        return Err(format!("The jump hosts go in a circle through {name}."));
+                    }
+                    open.push(id);
+                    visit(jumps, profiles, open, hops)?;
+                    open.pop();
+                    Hop { host, user, port: *port, identity_files }
+                }
+            };
+            if !hops.contains(&hop) {
+                hops.push(hop);
+            }
+            if hops.len() > MOST_HOPS {
+                return Err(format!("More than {MOST_HOPS} jump hosts aren’t supported."));
+            }
+        }
+        Ok(())
+    }
+    let own = profiles.iter().find(|profile| Some(&profile.target) == target);
+    let mut open: Vec<_> = own.map(|profile| profile.id.as_str()).into_iter().collect();
+    let mut hops = Vec::new();
+    visit(jumps, profiles, &mut open, &mut hops)?;
+    Ok(hops)
+}
+
+pub fn base(url: &str) -> Result<Url, String> {
+    let url = Url::parse(url.trim()).map_err(|_| "The server address isn’t a valid URL.")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err("The server address must start with http:// or https://.".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Put the key in its own field, not in the address.".into());
+    }
+    Ok(url)
 }
 
 /// The model server for the AI sidebar. Its key is only in the system keyring.

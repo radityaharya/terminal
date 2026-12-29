@@ -12,6 +12,7 @@ mod launch;
 mod marks;
 mod monitor;
 mod ports;
+mod runtime;
 mod session;
 mod sftp;
 mod share;
@@ -23,6 +24,7 @@ mod sudo;
 mod sync;
 mod tabby;
 mod theme;
+mod theme_files;
 mod updates;
 mod web;
 mod zellij;
@@ -757,8 +759,8 @@ pub fn run() {
             read_pdf,
             write_file,
             fetch_picture,
-            theme::import_theme,
-            theme::export_theme,
+            theme_files::import_theme,
+            theme_files::export_theme,
             sync::commands::sync_status,
             sync::commands::sync_now,
             sync::commands::sync_connect,

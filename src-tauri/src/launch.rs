@@ -7,14 +7,13 @@ use std::{env, fs, io};
 use nix::unistd::{Uid, User};
 
 use crate::config::{Jump, Profile, Target, expand_home, home};
+pub use crate::config::{Hop, MOST_HOPS, route};
 use crate::session::{Launch, Remote};
 use crate::ssh;
 
 const ZSHENV: &str = include_str!("../shell/zshenv");
 const BASHRC: &str = include_str!("../shell/bashrc");
 
-/// More than anyone needs, and few enough to keep the command line short.
-pub const MOST_HOPS: usize = 8;
 
 pub fn launch(
     target: Option<&Target>,
@@ -41,65 +40,6 @@ pub fn launch(
         set("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION")),
     ]);
     Ok(launch)
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Hop<'a> {
-    pub host: &'a str,
-    pub user: &'a str,
-    pub port: Option<u16>,
-    pub identity_files: &'a [String],
-}
-
-/// Every server on the way, nearest first. A profile used as a jump host brings
-/// its own jump hosts along; one that is already on the way is not repeated.
-pub fn route<'a>(
-    jumps: &'a [Jump],
-    profiles: &'a [Profile],
-    target: Option<&Target>,
-) -> Result<Vec<Hop<'a>>, String> {
-    fn visit<'a>(
-        jumps: &'a [Jump],
-        profiles: &'a [Profile],
-        open: &mut Vec<&'a str>,
-        hops: &mut Vec<Hop<'a>>,
-    ) -> Result<(), String> {
-        for jump in jumps {
-            let hop = match jump {
-                Jump::Address { host, user, port, identity_files } => {
-                    Hop { host, user, port: *port, identity_files }
-                }
-                Jump::Profile { id } => {
-                    let profile = profiles.iter().find(|profile| profile.id == *id);
-                    let profile = profile.ok_or("A jump host in this profile was deleted.")?;
-                    let name = &profile.name;
-                    let Target::Ssh { host, user, port, identity_files, jumps } = &profile.target
-                    else {
-                        return Err(format!("{name} isn’t an SSH profile, so it can’t be a jump host."));
-                    };
-                    if open.contains(&id.as_str()) {
-                        return Err(format!("The jump hosts go in a circle through {name}."));
-                    }
-                    open.push(id);
-                    visit(jumps, profiles, open, hops)?;
-                    open.pop();
-                    Hop { host, user, port: *port, identity_files }
-                }
-            };
-            if !hops.contains(&hop) {
-                hops.push(hop);
-            }
-            if hops.len() > MOST_HOPS {
-                return Err(format!("More than {MOST_HOPS} jump hosts aren’t supported."));
-            }
-        }
-        Ok(())
-    }
-    let own = profiles.iter().find(|profile| Some(&profile.target) == target);
-    let mut open: Vec<_> = own.map(|profile| profile.id.as_str()).into_iter().collect();
-    let mut hops = Vec::new();
-    visit(jumps, profiles, &mut open, &mut hops)?;
-    Ok(hops)
 }
 
 fn login_shell() -> OsString {
