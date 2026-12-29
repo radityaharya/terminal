@@ -5,7 +5,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(test)]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,7 @@ use tauri::ipc::Channel;
 use ts_rs::TS;
 
 use crate::guard;
+use crate::ssh::Exec;
 use crate::share::{ANSWER, CLOSED, Shares, blocking, line};
 
 const MOST: usize = 20_000;
@@ -139,9 +141,9 @@ fn walk(folder: &Path, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed))
 }
 
 /// Reads the NUL-ended paths that `find` prints.
-fn found_by(mut command: Command, folder: &str, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed)) -> Result<(), String> {
+fn found_by(command: impl Into<Exec>, folder: &str, stop: &AtomicBool, time: Duration, send: &dyn Fn(Listed)) -> Result<(), String> {
     let prefix = format!("{}/", folder.trim_end_matches('/'));
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| "Couldn’t run ssh.")?;
+    let mut child = command.into().spawn(false, false).map_err(|_| "Couldn’t list the files.")?;
     let mut output = child.stdout.take().ok_or(CLOSED)?;
     let (read, parts) = sync_channel(4);
     thread::spawn(move || {

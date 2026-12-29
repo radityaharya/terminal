@@ -8,9 +8,12 @@ use std::pin::Pin;
 mod auth;
 mod client;
 pub mod config;
+mod exec;
 pub mod known;
+pub mod terminal;
 
 pub use client::{Client, Error, connect};
+pub use exec::{Child, Exec, LOST};
 
 /// A server as a profile names it.
 #[derive(Clone, Debug, Default)]
@@ -56,4 +59,4 @@ pub trait Front: Send + Sync {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

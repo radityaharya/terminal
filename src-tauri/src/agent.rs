@@ -4,10 +4,11 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use tokio::sync::oneshot;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -24,6 +25,7 @@ use tauri::ipc::Channel;
 use ts_rs::TS;
 
 use crate::guard;
+use crate::ssh::{Exec, LOST};
 use crate::share::{ANSWER, CLOSED, Connection, Program, SMALL, Shares, TOO_LONG, find_here, line, run_on, script};
 
 /// A longer line isn't a message any more.
@@ -148,8 +150,9 @@ pub enum AgentEvent {
 struct Running {
     /// Dropped to close its input, which asks it to end.
     input: mpsc::Sender<String>,
+    /// Readable or hung up once it has ended.
     process: Arc<OwnedFd>,
-    group: Pid,
+    stop: Arc<Stop>,
     /// Where it runs and its mark, to end what it leaves.
     marked: Option<(Option<Arc<Connection>>, String)>,
     /// Its server stopped answering, so there is nobody to ask anything.
@@ -161,7 +164,7 @@ impl Running {
     fn end(self) {
         drop(self.input);
         if !ended(&self.process, PollTimeout::from(GRACE)) {
-            let _ = killpg(self.group, Signal::SIGKILL);
+            self.stop.kill();
             ended(&self.process, PollTimeout::NONE);
         }
         // Over a connection that has closed nothing can be asked; resuming does it then.
@@ -172,6 +175,92 @@ impl Running {
             let _ = end(server.as_deref(), &key, &pids);
         }
     }
+}
+
+/// How what doesn't end by itself is ended.
+enum Stop {
+    /// A program of this computer, with all that it started.
+    Group(Pid),
+    /// One on a server, whose channel is closed.
+    Channel(Mutex<Option<oneshot::Sender<()>>>),
+}
+
+impl Stop {
+    fn kill(&self) {
+        match self {
+            Self::Group(group) => {
+                let _ = killpg(*group, Signal::SIGKILL);
+            }
+            Self::Channel(kill) => {
+                if let Some(kill) = guard(kill).take() {
+                    let _ = kill.send(());
+                }
+            }
+        }
+    }
+}
+
+/// A program that was started, however it is reached.
+struct Started {
+    stdin: Box<dyn Write + Send>,
+    stdout: Box<dyn Read + Send>,
+    stderr: Box<dyn Read + Send>,
+    process: OwnedFd,
+    stop: Stop,
+    /// Waits for it, and says what it ended with.
+    wait: Box<dyn FnOnce() -> Option<i32> + Send>,
+}
+
+fn spawn_local(mut command: Command) -> io::Result<Started> {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+    // SAFETY: only an async-signal-safe call runs between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            // Libraries in this process may have opened descriptors without CLOEXEC.
+            libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    let group = Pid::from_raw(child.id() as i32);
+    // SAFETY: pidfd_open returns a new descriptor that nothing else owns.
+    let process = unsafe { Errno::result(libc::syscall(libc::SYS_pidfd_open, group.as_raw(), 0)).map(|fd| OwnedFd::from_raw_fd(fd as i32)) };
+    let process = match process {
+        Ok(process) => process,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error.into());
+        }
+    };
+    Ok(Started {
+        stdin: Box::new(child.stdin.take().expect("piped")),
+        stdout: Box::new(child.stdout.take().expect("piped")),
+        stderr: Box::new(child.stderr.take().expect("piped")),
+        process,
+        stop: Stop::Group(group),
+        wait: Box::new(move || {
+            // Not collected yet, so the group's number is still its own.
+            let _ = killpg(group, Signal::SIGKILL);
+            child.wait().ok().and_then(|status| status.code())
+        }),
+    })
+}
+
+fn spawn_on_server(command: Exec) -> io::Result<Started> {
+    let mut child = command.spawn(true, true)?;
+    let kill = child.killer();
+    // Hangs up when the writing end is closed, as a process's descriptor does when it ends.
+    let (process, running) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC)?;
+    let (ended, status) = mpsc::channel();
+    let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+        return Err(io::Error::other("The channel has no pipes."));
+    };
+    thread::spawn(move || {
+        let _ = ended.send(child.wait().ok().and_then(|status| status.code()));
+        drop(running);
+    });
+    Ok(Started { stdin, stdout, stderr, process, stop: Stop::Channel(Mutex::new(kill)), wait: Box::new(move || status.recv().ok().flatten()) })
 }
 
 /// Whether the process has ended, waiting for that as long as given.
@@ -205,32 +294,16 @@ impl Agents {
     }
 }
 
-/// With `remote` the command is an ssh, whose own failure means a lost connection.
-fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + Sync + 'static) -> io::Result<Running> {
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
-    // SAFETY: only an async-signal-safe call runs between fork and exec.
-    unsafe {
-        command.pre_exec(|| {
-            // Libraries in this process may have opened descriptors without CLOEXEC.
-            libc::syscall(libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
-            Ok(())
-        });
-    }
-    let mut child = command.spawn()?;
-    let group = Pid::from_raw(child.id() as i32);
-    // SAFETY: pidfd_open returns a new descriptor that nothing else owns.
-    let process = unsafe { Errno::result(libc::syscall(libc::SYS_pidfd_open, group.as_raw(), 0)).map(|fd| OwnedFd::from_raw_fd(fd as i32)) };
-    let process = match process {
-        Ok(process) => Arc::new(process),
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error.into());
-        }
+/// With `remote` the command runs on a server, where an end without a word means a lost connection.
+fn start(command: impl Into<Exec>, remote: bool, emit: impl Fn(AgentEvent) + Send + Sync + 'static) -> io::Result<Running> {
+    let started = match command.into() {
+        Exec::Local(command) => spawn_local(command)?,
+        command => spawn_on_server(command)?,
     };
+    let Started { mut stdin, stdout, mut stderr, process, stop, wait } = started;
+    let (process, stop) = (Arc::new(process), Arc::new(stop));
     let emit = Arc::new(emit);
     let (input, lines) = mpsc::channel::<String>();
-    let mut stdin = child.stdin.take().expect("piped");
     thread::spawn(move || {
         for line in lines {
             if stdin.write_all(line.as_bytes()).and_then(|()| stdin.write_all(b"\n")).is_err() {
@@ -240,8 +313,8 @@ fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + 
     });
 
     let (read, all_read) = mpsc::channel::<()>();
-    let stdout = child.stdout.take().expect("piped");
     let (to, done) = (emit.clone(), read.clone());
+    let stopped = stop.clone();
     thread::spawn(move || {
         let _done = done;
         let mut from = BufReader::new(stdout);
@@ -255,12 +328,11 @@ fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + 
         }
         // Whatever is wrong with its output, it can't be talked to any more.
         if line.len() as u64 >= MAX_LINE - 1 {
-            let _ = killpg(group, Signal::SIGKILL);
+            stopped.kill();
         }
     });
 
     let said = Arc::new(Mutex::new(Vec::new()));
-    let mut stderr = child.stderr.take().expect("piped");
     let heard = said.clone();
     thread::spawn(move || {
         let _done = read;
@@ -278,16 +350,14 @@ fn start(mut command: Command, remote: bool, emit: impl Fn(AgentEvent) + Send + 
     let watched = process.clone();
     thread::spawn(move || {
         ended(&watched, PollTimeout::NONE);
-        // Not collected yet, so the group's number is still its own.
-        let _ = killpg(group, Signal::SIGKILL);
-        let status = child.wait();
-        let lost = remote && (gone.load(Ordering::Relaxed) || status.is_ok_and(|status| status.code() == Some(255)));
+        let code = wait();
+        let lost = remote && (gone.load(Ordering::Relaxed) || code == Some(LOST));
         // Both readers have gone once nothing can send any more.
         let _ = all_read.recv_timeout(REST);
         let said = String::from_utf8_lossy(&guard(&said)).trim().to_string();
         emit(AgentEvent::Exit { said, lost });
     });
-    Ok(Running { input, process, group, marked: None, silent })
+    Ok(Running { input, process, stop, marked: None, silent })
 }
 
 fn server(shares: &Shares, machine: Option<String>) -> Result<Option<Arc<Connection>>, String> {
@@ -319,7 +389,7 @@ pub fn start_agent(agents: State<Agents>, shares: State<Shares>, id: String, age
         None => {
             let mut command = Command::new(&words[0]);
             command.args(&words[1..]);
-            command
+            command.into()
         }
     };
     agents.close(&id);
@@ -328,13 +398,12 @@ pub fn start_agent(agents: State<Agents>, shares: State<Shares>, id: String, age
     })
     .map_err(|error| format!("Couldn’t start {program}: {error}"))?;
     if let Some(server) = server.clone() {
-        let (process, silent) = (running.process.clone(), running.silent.clone());
+        let (process, stop, silent) = (running.process.clone(), running.stop.clone(), running.silent.clone());
         thread::spawn(move || {
             // Only no answer counts: a closed connection ends the program by itself.
             if unanswered(&process, ASKED, || server.run("true", SMALL, SILENT).map_or_else(|error| error != TOO_LONG, |_| true)) {
                 silent.store(true, Ordering::Relaxed);
-                // SAFETY: the descriptor is ours and no other arguments are pointers.
-                unsafe { libc::syscall(libc::SYS_pidfd_send_signal, process.as_raw_fd(), libc::SIGKILL, 0, 0) };
+                stop.kill();
             }
         });
     }
@@ -458,7 +527,7 @@ mod tests {
             None => {
                 let mut command = Command::new(&words[0]);
                 command.args(&words[1..]);
-                command
+                command.into()
             }
         };
         let (sender, events) = mpsc::channel();

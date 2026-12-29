@@ -6,6 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -14,8 +15,9 @@ use russh::ChannelMsg;
 
 use super::*;
 use crate::guard;
+use crate::session::{Output, Session, Size};
 
-struct Server {
+pub(crate) struct Server {
     folder: tempfile::TempDir,
     port: u16,
     sshd: Child,
@@ -35,7 +37,7 @@ fn keygen(file: &Path, passphrase: &str) {
 
 impl Server {
     /// `None` where OpenSSH's server isn't installed.
-    fn start() -> Option<Self> {
+    pub fn start() -> Option<Self> {
         let sshd = ["/usr/sbin/sshd", "/usr/bin/sshd"].into_iter().find(|path| Path::new(path).exists())?;
         let folder = tempfile::tempdir().unwrap();
         let at = |name: &str| folder.path().join(name).display().to_string();
@@ -63,6 +65,11 @@ impl Server {
             thread::sleep(Duration::from_millis(10));
         }
         panic!("sshd didn't start");
+    }
+
+    /// A connection to it, for the tests of what uses one.
+    pub async fn log_in(&self) -> Arc<Client> {
+        Arc::new(connect(&[], &self.hop("key"), &self.env(), Scripted::new(&["yes"])).await.unwrap())
     }
 
     fn env(&self) -> Env {
@@ -196,4 +203,72 @@ fn a_port_of_the_server_can_be_reached() {
         (&data[..]).read_exact(&mut greeting).unwrap();
         assert_eq!(&greeting, b"SSH-2.0");
     });
+}
+
+/// A pane on the server, as the app opens one.
+fn pane(server: &Server, command: Option<&str>) -> (Session, Receiver<Output>) {
+    let way = terminal::Way::Login { jumps: Vec::new(), target: server.hop("key"), env: server.env() };
+    let pane = terminal::Pane { way, command: command.map(str::to_owned), connected: Box::new(|_| ()) };
+    let (sender, receiver) = channel();
+    let size = Size { cols: 80, rows: 24, width: 640, height: 384 };
+    let session = Session::carry(size, terminal::carried(pane), move |_, output| sender.send(output).is_ok());
+    (session.unwrap(), receiver)
+}
+
+/// Reads on until the pane has shown the text.
+fn until(receiver: &Receiver<Output>, shown: &mut String, text: &str) {
+    while !shown.contains(text) {
+        match receiver.recv_timeout(Duration::from_secs(10)) {
+            Ok(Output::Data(data)) => shown.push_str(&String::from_utf8_lossy(&data)),
+            other => panic!("waiting for {text:?} after {shown:?}, got {other:?}"),
+        }
+    }
+}
+
+fn exit(receiver: &Receiver<Output>) -> Output {
+    loop {
+        match receiver.recv_timeout(Duration::from_secs(10)).expect("an end") {
+            Output::Data(_) => {}
+            exit => return exit,
+        }
+    }
+}
+
+#[test]
+fn a_pane_asks_about_the_server_then_takes_keys_and_sizes() {
+    let Some(server) = Server::start() else { return };
+    let (session, output) = pane(&server, Some("stty size; read line; stty size; echo \"got $line\"; exit 7"));
+    let mut shown = String::new();
+    until(&output, &mut shown, "(yes/no)? ");
+    session.write(b"yex\x7fs\r");
+    until(&output, &mut shown, "\x1b]7777;connected\x07");
+    until(&output, &mut shown, "24 80");
+    session.resize(Size { cols: 100, rows: 30, width: 800, height: 480 }).unwrap();
+    // The new size is on its way beside the keys, and may arrive after them.
+    thread::sleep(Duration::from_millis(200));
+    session.write(b"maple\r");
+    until(&output, &mut shown, "30 100");
+    until(&output, &mut shown, "got maple");
+    assert_eq!(exit(&output), Output::Exit { code: Some(7), signal: None });
+}
+
+#[test]
+fn a_login_that_is_given_up_ends_the_pane() {
+    let Some(server) = Server::start() else { return };
+    let (session, output) = pane(&server, None);
+    let mut shown = String::new();
+    until(&output, &mut shown, "(yes/no)? ");
+    session.write(b"\x03");
+    assert_eq!(exit(&output), Output::Exit { code: Some(LOST), signal: None });
+}
+
+#[test]
+fn closing_a_pane_that_waits_for_an_answer_ends_it() {
+    let Some(server) = Server::start() else { return };
+    let (session, output) = pane(&server, None);
+    until(&output, &mut String::new(), "(yes/no)? ");
+    drop(session);
+    // Its thread goes, and with it the sender.
+    while output.recv_timeout(Duration::from_secs(10)).is_ok() {}
+    assert!(matches!(output.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)));
 }
