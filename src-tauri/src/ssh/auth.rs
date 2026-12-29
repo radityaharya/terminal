@@ -16,7 +16,7 @@ use super::client::{Error, Handler, Resolved};
 use super::{Env, Front};
 use crate::config::expand_home;
 
-const DEFAULT_KEYS: [&str; 3] = ["id_rsa", "id_ecdsa", "id_ed25519"];
+pub(super) const DEFAULT_KEYS: [&str; 3] = ["id_rsa", "id_ecdsa", "id_ed25519"];
 const TRIES: usize = 3;
 
 enum Step {

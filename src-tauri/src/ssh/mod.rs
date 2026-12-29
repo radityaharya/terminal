@@ -12,7 +12,7 @@ mod exec;
 pub mod known;
 pub mod terminal;
 
-pub use client::{Client, Error, connect};
+pub use client::{Client, Error, Found, connect, look_up};
 pub use exec::{Child, Exec, LOST};
 
 /// A server as a profile names it.

@@ -111,6 +111,32 @@ fn local_user() -> Option<String> {
     user.map(|user| user.name)
 }
 
+/// What a login would use for a server.
+pub struct Found {
+    pub host: String,
+    pub user: String,
+    pub port: u16,
+    pub identity_files: Vec<String>,
+    /// The jump hosts the config puts in front of it, as it writes them.
+    pub jump: Option<String>,
+    /// Whether the config reaches it through a program.
+    pub command: bool,
+}
+
+pub fn look_up(hop: &Hop, env: &Env) -> Option<Found> {
+    let server = resolve(hop, env, None).ok()?;
+    let mut identity_files = server.identity_files;
+    if identity_files.is_empty() {
+        identity_files = auth::DEFAULT_KEYS.iter().map(|name| env.folder.join(name).display().to_string()).collect();
+    }
+    let (jump, command) = match server.options.proxy {
+        Some(Proxy::Jump(jump)) => (Some(jump), false),
+        Some(Proxy::Command(_)) => (None, true),
+        _ => (None, false),
+    };
+    Some(Found { host: server.host, user: server.user, port: server.port, identity_files, jump, command })
+}
+
 /// Every server on the way, the first to be reached at the front. The profile's jump hosts count
 /// in place of what the config says about the target.
 fn route(jumps: &[Hop], target: &Hop, env: &Env) -> Result<Vec<Resolved>, Error> {
