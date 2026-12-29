@@ -1488,6 +1488,11 @@ export class Control {
     return this.attempt(() => this.backend.stampSession(pane))
   }
 
+  /** A key of the on-screen row, taken as one typed into the pane. */
+  typeKey(pane: string, text: string): Result {
+    return this.withEngine(pane, (engine) => engine.type(text))
+  }
+
   /** Names like `Enter`, `Up`, `Ctrl+C` or `Alt+b`. */
   async sendKeys(pane: string, keys: string[], stamp?: Stamp | null): Promise<Result> {
     let text = ""

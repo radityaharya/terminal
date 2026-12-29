@@ -444,7 +444,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
             {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
           </div>
           {shown[current] && (labelCut || detailCut || shown[current].hint) && (
-            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
+            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground has-[>[data-keys-only]:only-child]:in-data-phone:hidden">
               {labelCut && (
                 <p dir="auto" className="line-clamp-6 text-left wrap-anywhere text-foreground">
                   <Marked text={shown[current].label} ranges={shown[current].marks.label} />
@@ -455,7 +455,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   <Marked text={shown[current].detail ?? ""} ranges={shown[current].marks.detail} />
                 </p>
               )}
-              {!labelCut && !detailCut && <p>{shown[current].hint}</p>}
+              {!labelCut && !detailCut && <p data-keys-only={shown[current].hint?.startsWith("Enter ") || undefined}>{shown[current].hint}</p>}
             </div>
           )}
         </Dialog.Popup>

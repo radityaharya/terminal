@@ -5,6 +5,7 @@ import { currentMatch, matchColor } from "@/theme/theme"
 import { singleClick } from "./click"
 import { fileLinks } from "./fileLinks"
 import { InputQueue } from "./input"
+import { withLatch } from "./latch"
 import { isShiftEnter, NEW_LINE } from "./newline"
 import { type Screen, watchPrinted } from "./printed"
 import { scrollByTouch } from "./touch"
@@ -345,7 +346,15 @@ class GhosttyPane implements PaneEngine {
     }
   }
 
+  type(text: string) {
+    // Programs such as vim ask for arrows that start differently.
+    const application = this.terminal?.getMode(1)
+    this.receiveInput(application ? text.replace(/^\x1b\[([ABCD])$/, "\x1bO$1") : text)
+  }
+
   private receiveInput(data: string) {
+    const reply = TERMINAL_REPLY.test(data)
+    if (!reply) data = withLatch(data)
     if (this.ended) {
       if (data === "\r") this.hooks.restart()
       if (data === "\x04") this.hooks.close()
@@ -360,7 +369,6 @@ class GhosttyPane implements PaneEngine {
       ).catch((error) => this.hooks.failed(error instanceof Error ? error.message : String(error)))
       return
     }
-    const reply = TERMINAL_REPLY.test(data)
     if (!reply) this.hooks.typed(data)
     this.input.add(encoder.encode(data), reply)
   }

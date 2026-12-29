@@ -136,7 +136,7 @@ function PaneView({ id, rect, dimmed }: { id: string; rect: Rect; dimmed: boolea
           event.preventDefault()
           control.focusPane(id)
         }}
-        className={cn("min-h-0 flex-1 px-4 py-3 transition-opacity", dimmed && "opacity-70")}
+        className={cn("min-h-0 flex-1 px-4 py-3 transition-opacity in-data-phone:px-2 in-data-phone:py-1", dimmed && "opacity-70")}
       >
         <div ref={host} className="size-full" />
       </div>

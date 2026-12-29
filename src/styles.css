@@ -214,6 +214,17 @@
   width: 12px;
 }
 
+/* A phone has no keys to name, nor any Enter to press for a hint. */
+[data-phone] kbd,
+[data-phone] [data-keys-only] {
+  display: none;
+}
+
+[data-phone] .terminal-track {
+  right: -8px;
+  width: 8px;
+}
+
 .terminal-track > div {
   margin-left: 4px;
   width: 6px;

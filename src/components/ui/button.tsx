@@ -15,9 +15,9 @@ const buttonVariants = cva(
         destructive: "bg-destructive text-[#fff] hover:opacity-90",
       },
       size: {
-        default: "h-9 rounded-md px-4",
-        row: "h-8 rounded-sm px-3",
-        icon: "size-8 rounded-sm",
+        default: "h-9 rounded-md px-4 pointer-coarse:h-11",
+        row: "h-8 rounded-sm px-3 pointer-coarse:h-11",
+        icon: "size-8 rounded-sm pointer-coarse:size-11",
         mini: "size-mini rounded-mini",
       },
     },

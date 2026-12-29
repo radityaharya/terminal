@@ -39,7 +39,7 @@ export function PointMenu({ point, align = "start", onClose, items }: { point: M
                   disabled={item.disabled}
                   closeOnClick={false}
                   onClick={() => choose(item.run)}
-                  className={cn("flex h-9 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-disabled:opacity-50 data-highlighted:bg-hover", item.destructive && "text-destructive-text")}
+                  className={cn("flex h-9 pointer-coarse:h-11 items-center justify-between gap-5 rounded-md px-2 text-ui outline-none data-disabled:opacity-50 data-highlighted:bg-hover", item.destructive && "text-destructive-text")}
                 >
                   {item.label}
                   {keys && <Kbd keys={keys} />}

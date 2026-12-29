@@ -74,6 +74,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
     }
     return {
       attach: nothing, detach: nothing, start: async () => {}, paste: async () => {}, selection: () => "", clearSelection: nothing, selectAll: nothing,
+      type: send,
       send,
       sendIfSame: async (text, stamp) => {
         if (stamp?.inputs !== happened[id]) return false

@@ -12,30 +12,34 @@ Measured in Chromium (the engine of Android's web view) with a fake Rust side an
 | 2 | Status bar drawn over the app's buttons | screenshot from a phone: clock over "+", battery over "×" | fixed, NOT CHECKED (REQUIRES PHYSICAL DEVICE) |
 | 3 | Two fingers zoom the whole app | scale 5.00 | fixed: 1.00; web view zoom off too |
 | 4 | Settings goes blank on current Chromium | `destroy is not a function` | fixed |
-| 5 | 13 tabs squeezed into slivers | each 16–18px wide | open |
-| 6 | Desktop minimise, maximise and close buttons on a phone | three 32px buttons in the top bar; "×" quits | open |
-| 7 | Tool rail takes a column of the terminal | 48px of 390, so 37 columns | open |
-| 8 | Key row is half off-screen, keys are small | "→" and "↑" clipped, 32px high | open |
-| 9 | No Ctrl or Alt to hold for the next key; no `/ - \| ~` | only fixed ^C ^D ^Z ^R | open |
-| 10 | Tapping a key with the keyboard closed opens it | focus moves to the textarea | open |
-| 11 | Keyboard shortcuts advertised on a phone | "Ctrl Shift Z", "Alt 1", "Enter" | open |
-| 12 | Frames around the terminal waste rows and columns | 16px side padding inside an 8px-inset rounded card | open |
-| 13 | Buttons under 44px | 11 on the empty screen alone | open |
-| 14 | Landscape shows few rows | 13 rows | open |
-| 15 | The switcher opens with a "Enter lists the files here" footer and file search first | screenshot | open |
+| 5 | 13 tabs squeezed into slivers | each 16–18px wide | fixed: one bar with the tab in front, its place (1/12) and the switcher |
+| 6 | Desktop minimise, maximise and close buttons on a phone | three 32px buttons in the top bar; "×" quits | fixed: gone on the phone; Close tab is in the menu, set apart |
+| 7 | Tool rail takes a column of the terminal | 48px of 390, so 37 columns | fixed: tools are in the menu and take the whole screen; 37 → 46 columns |
+| 8 | Key row is half off-screen, keys are small | "→" and "↑" clipped, 32px high | fixed: 44px keys in a row that scrolls |
+| 9 | No Ctrl or Alt to hold for the next key; no `/ - \| ~` | only fixed ^C ^D ^Z ^R | fixed: Ctrl and Alt hold for one key; `/ - \| ~` added; arrows follow the cursor mode |
+| 10 | Tapping a key with the keyboard closed opens it | focus moves to the textarea | fixed: keys leave the keyboard as it was |
+| 11 | Keyboard shortcuts advertised on a phone | "Ctrl Shift Z", "Alt 1", "Enter" | fixed: hints hidden on the phone |
+| 12 | Frames around the terminal waste rows and columns | 16px side padding inside an 8px-inset rounded card | fixed: terminal runs edge to edge; 36 rows, 18 with the keyboard up |
+| 13 | Buttons under 44px | 11 on the empty screen alone | fixed on the terminal, empty, connecting and error screens; other screens not yet measured |
+| 14 | Landscape shows few rows | 13 rows | open: 14 rows, the two bars take 88 of 390px |
+| 15 | The switcher opens with a "Enter lists the files here" footer and file search first | screenshot | partly: footer hint gone; see 17 |
+| 16 | No way to select or copy terminal text by touch | a drag scrolls; selection is mouse only | open |
+| 17 | Switcher is a desktop dialog: search on top raises the keyboard, list floats mid-screen | screenshot | open |
+| 18 | Soft keyboard may hold letters back until a word is done (composition) | not reproducible here | NOT CHECKED (REQUIRES PHYSICAL DEVICE) |
+| 19 | Docker, AI, Monitor, Zellij, file views and the other settings pages | not audited at phone size | open |
 
 ## Scores (out of 10)
 
-| Screen | Before |
-|---|---|
-| Typing, keyboard open | 4 |
-| Reading scrollback | 2 |
-| Tabs and switcher | 3 |
-| Empty | 5 |
-| Connection error | 5 |
-| Settings | 2 |
-| Landscape | 4 |
-| Light theme | 5 |
+| Screen | Before | Now | What holds it back |
+|---|---|---|---|
+| Typing, keyboard open | 4 | 7 | 18, unseen on a device |
+| Reading scrollback | 2 | 7 | 16 |
+| Tabs and switcher | 3 | 6 | 17 |
+| Empty | 5 | 8 | |
+| Connection error | 5 | 7 | wraps hard, three buttons in a row |
+| Settings | 2 | 6 | tabs scroll sideways, desktop wording |
+| Landscape | 4 | 6 | 14 |
+| Light theme | 5 | 7 | same as dark |
 
 ## Not checked (requires a physical device)
 
