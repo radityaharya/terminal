@@ -71,6 +71,8 @@ fun TerminalScreen(key: String, nav: Nav) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
+    var find by remember { mutableStateOf(false) }
+    var link by remember { mutableStateOf<String?>(null) }
     var keyboard by remember { mutableStateOf(false) }
     val look = terminalColors()
     LaunchedEffect(look) { session.emulator.applyColorScheme(look.ansi, look.foreground.toArgb(), look.background.toArgb()) }
@@ -105,9 +107,14 @@ fun TerminalScreen(key: String, nav: Nav) {
             onImeVisibilityChanged = { keyboard = it },
             modifierManager = session.latches,
             onPasteRequest = paste,
+            onHyperlinkClick = { link = it },
         )
+        if (session.sudo) SudoBar(session)
         Keys(session, paste)
     }
+
+    if (find) FindSheet(session) { find = false }
+    link?.let { LinkSheet(session, it) { link = null } }
 
     if (menu) {
         Sheet({ menu = false }) {
@@ -128,6 +135,7 @@ fun TerminalScreen(key: String, nav: Nav) {
             }
             Group("This server") {
                 ListRow("New terminal", divider = false, onClick = { go { nav.newTerminal(session.server.id) } })
+                ListRow("Find in this terminal", onClick = { go { find = true } })
                 ListRow("Files", onClick = { go { nav.feature(session.server.id, "files") } })
                 ListRow("Docker", onClick = { go { nav.feature(session.server.id, "docker") } })
                 ListRow("Monitor", onClick = { go { nav.feature(session.server.id, "monitor") } })

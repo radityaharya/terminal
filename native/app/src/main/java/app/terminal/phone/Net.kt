@@ -9,7 +9,12 @@ import app.terminal.phone.servers.Saved
 import app.terminal.phone.servers.Servers
 import app.terminal.phone.settings.Settings
 import app.terminal.phone.sync.SyncState
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import app.terminal.phone.terminal.Sessions
+import app.terminal.phone.terminal.Status
 import uniffi.terminal_core.Changes
 import uniffi.terminal_core.Profiles
 import uniffi.terminal_core.Connection
@@ -37,11 +42,16 @@ object Net {
     lateinit var servers: Servers
         private set
     private lateinit var core: Core
+    private lateinit var app: Context
+    lateinit var secrets: Keystore
+        private set
     lateinit var library: Profiles
         private set
 
     fun start(context: Context) {
         if (::core.isInitialized) return
+        app = context
+        secrets = Keystore(context)
         val home = context.filesDir
         servers = Servers(home)
         core = Core(home.path)
@@ -54,7 +64,7 @@ object Net {
                 main.post { SyncState.show(json) }
             }
         }
-        library = Profiles(home.path, Keystore(context), changes)
+        library = Profiles(home.path, secrets, changes)
         Settings.load(library, servers)
         SyncState.show(library.syncStatus())
     }
@@ -79,6 +89,20 @@ object Net {
     }
 
     fun connected(id: String) = connections[id]?.closed() == false
+
+    fun copy(text: String) {
+        main.post { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Terminal", text)) }
+    }
+
+    /** Holds the process up while a terminal or a port is open, so Android leaves them be. */
+    fun keepAlive() {
+        main.post {
+            val open = Sessions.all.count { it.status != Status.Over }
+            val service = Intent(app, KeepAlive::class.java).putExtra(KeepAlive.OPEN, open)
+            // Only allowed while the app is on screen; a session that ends behind it just stays listed.
+            runCatching { if (open > 0) app.startForegroundService(service) else app.stopService(service) }
+        }
+    }
 
     fun forget(id: String) {
         connections.remove(id)
