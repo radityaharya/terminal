@@ -141,7 +141,7 @@ impl Terminal {
         let _ = self.input.send(Input::Size(cols, rows));
     }
 
-    pub fn close(&self) {
+    pub fn stop(&self) {
         self.task.abort();
     }
 }

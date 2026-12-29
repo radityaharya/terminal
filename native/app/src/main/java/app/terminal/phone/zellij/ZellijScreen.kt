@@ -156,14 +156,14 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
     if (running.isNotEmpty()) {
         Group("Running") {
             running.forEachIndexed { index, session ->
-                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.Attach) }, onMore = { menuFor = session })
+                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.ATTACH) }, onMore = { menuFor = session })
             }
         }
     }
     if (ended.isNotEmpty()) {
         Group("Ended, can be brought back") {
             ended.forEachIndexed { index, session ->
-                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.Revive) }, onMore = { menuFor = session })
+                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.REVIVE) }, onMore = { menuFor = session })
             }
         }
     }
@@ -175,7 +175,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                 if (session.ended) "Bring back" else "Attach",
                 {
                     menuFor = null
-                    start(list.program, session.name, if (session.ended) ZellijMode.Revive else ZellijMode.Attach)
+                    start(list.program, session.name, if (session.ended) ZellijMode.REVIVE else ZellijMode.ATTACH)
                 },
                 Modifier.fillMaxWidth(),
                 kind = ButtonKind.Secondary,
@@ -227,7 +227,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                 "Start",
                 {
                     naming = false
-                    start(list.program, newName, ZellijMode.Create)
+                    start(list.program, newName, ZellijMode.CREATE)
                 },
                 Modifier.fillMaxWidth(),
                 enabled = trouble == null,

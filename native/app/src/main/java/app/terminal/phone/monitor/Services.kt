@@ -165,9 +165,9 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Start", { asked = MonitorVerb.Start }, Modifier.weight(1f), ButtonKind.Secondary)
-            ActionButton("Restart", { asked = MonitorVerb.Restart }, Modifier.weight(1f), ButtonKind.Secondary)
-            ActionButton("Stop", { asked = MonitorVerb.Stop }, Modifier.weight(1f), ButtonKind.Destructive)
+            ActionButton("Start", { asked = MonitorVerb.START }, Modifier.weight(1f), ButtonKind.Secondary)
+            ActionButton("Restart", { asked = MonitorVerb.RESTART }, Modifier.weight(1f), ButtonKind.Secondary)
+            ActionButton("Stop", { asked = MonitorVerb.STOP }, Modifier.weight(1f), ButtonKind.Destructive)
         }
         note?.let { Text(it, style = Type.small, color = colors.foreground) }
         needsSudo?.let { verb ->
@@ -213,12 +213,12 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
         Confirm(
             title = "${verbWord(verb)} ${service.name}?",
             detail = when (verb) {
-                MonitorVerb.Start -> "It starts and runs until it is stopped."
-                MonitorVerb.Restart -> "It stops and starts again, so it is down for a moment."
-                MonitorVerb.Stop -> "It stops, and what it serves stops with it until it is started again."
+                MonitorVerb.START -> "It starts and runs until it is stopped."
+                MonitorVerb.RESTART -> "It stops and starts again, so it is down for a moment."
+                MonitorVerb.STOP -> "It stops, and what it serves stops with it until it is started again."
             },
             action = verbWord(verb),
-            destructive = verb == MonitorVerb.Stop,
+            destructive = verb == MonitorVerb.STOP,
             onDismiss = { asked = null },
             onConfirm = {
                 asked = null
@@ -263,35 +263,35 @@ private fun detailValue(name: String, value: String): String =
     if (name == "MemoryCurrent") value.toULongOrNull()?.let { formatBytes(it.toDouble()) } ?: value else value
 
 private fun stateLabel(state: MonitorServiceState): String = when (state) {
-    MonitorServiceState.Failed -> "Failed"
-    MonitorServiceState.Starting -> "Starting"
-    MonitorServiceState.Running -> "Running"
-    MonitorServiceState.Finished -> "Finished"
-    MonitorServiceState.Stopped -> "Stopped"
+    MonitorServiceState.FAILED -> "Failed"
+    MonitorServiceState.STARTING -> "Starting"
+    MonitorServiceState.RUNNING -> "Running"
+    MonitorServiceState.FINISHED -> "Finished"
+    MonitorServiceState.STOPPED -> "Stopped"
 }
 
 @Composable
 private fun stateColor(state: MonitorServiceState): Color = when (state) {
-    MonitorServiceState.Failed -> colors.destructive
-    MonitorServiceState.Starting -> colors.warning
-    MonitorServiceState.Running -> colors.success
-    MonitorServiceState.Finished, MonitorServiceState.Stopped -> colors.mutedForeground
+    MonitorServiceState.FAILED -> colors.destructive
+    MonitorServiceState.STARTING -> colors.warning
+    MonitorServiceState.RUNNING -> colors.success
+    MonitorServiceState.FINISHED, MonitorServiceState.STOPPED -> colors.mutedForeground
 }
 
 private fun verbWord(verb: MonitorVerb): String = when (verb) {
-    MonitorVerb.Start -> "Start"
-    MonitorVerb.Restart -> "Restart"
-    MonitorVerb.Stop -> "Stop"
+    MonitorVerb.START -> "Start"
+    MonitorVerb.RESTART -> "Restart"
+    MonitorVerb.STOP -> "Stop"
 }
 
 private fun verbDone(verb: MonitorVerb): String = when (verb) {
-    MonitorVerb.Start -> "Started"
-    MonitorVerb.Restart -> "Restarted"
-    MonitorVerb.Stop -> "Stopped"
+    MonitorVerb.START -> "Started"
+    MonitorVerb.RESTART -> "Restarted"
+    MonitorVerb.STOP -> "Stopped"
 }
 
 private fun verbCommand(verb: MonitorVerb): String = when (verb) {
-    MonitorVerb.Start -> "start"
-    MonitorVerb.Restart -> "restart"
-    MonitorVerb.Stop -> "stop"
+    MonitorVerb.START -> "start"
+    MonitorVerb.RESTART -> "restart"
+    MonitorVerb.STOP -> "stop"
 }

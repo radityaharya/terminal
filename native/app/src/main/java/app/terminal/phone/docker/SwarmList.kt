@@ -59,7 +59,7 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
             swarm = it
             error = null
         }
-        if (found.getOrNull()?.state == DockerSwarmState.Manager) {
+        if (found.getOrNull()?.state == DockerSwarmState.MANAGER) {
             fetch { Vault(ctx.connection.dockerSecrets(), ctx.connection.dockerConfigs()) }.onSuccess { vault = it }
         }
     }
@@ -72,16 +72,16 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
             if (error == null) Loading("Reading the swarm…")
         } else {
             when (current.state) {
-                DockerSwarmState.None -> Empty("Not in a swarm", "This server isn’t part of a swarm, so there are no nodes or services to show.")
-                DockerSwarmState.Locked -> Notice("This swarm is locked. Unlock it on a manager, then look here again.")
-                DockerSwarmState.Broken -> Notice(current.error ?: "The swarm is broken.", retry = ctx.changed)
-                DockerSwarmState.Worker -> Card("Worker") {
+                DockerSwarmState.NONE -> Empty("Not in a swarm", "This server isn’t part of a swarm, so there are no nodes or services to show.")
+                DockerSwarmState.LOCKED -> Notice("This swarm is locked. Unlock it on a manager, then look here again.")
+                DockerSwarmState.BROKEN -> Notice(current.error ?: "The swarm is broken.", retry = ctx.changed)
+                DockerSwarmState.WORKER -> Card("Worker") {
                     Text("Only a manager can show the swarm.", style = Type.small, color = colors.mutedForeground)
                     if (current.managers.isNotEmpty()) {
                         Text("Managers: ${current.managers.joinToString()}", style = Type.small, color = colors.mutedForeground)
                     }
                 }
-                DockerSwarmState.Manager -> {
+                DockerSwarmState.MANAGER -> {
                     Group("Nodes") {
                         if (current.nodes.isEmpty()) Note("No nodes.")
                         current.nodes.forEachIndexed { index, item ->
@@ -116,13 +116,13 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
                         Group("Secrets") {
                             if (stored.secrets.isEmpty()) Note("No secrets.")
                             stored.secrets.forEachIndexed { index, secret ->
-                                ListRow(title = secret.name, subtitle = "Made ${secret.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, secret, DockerItem.Secret) })
+                                ListRow(title = secret.name, subtitle = "Made ${secret.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, secret, DockerItem.SECRET) })
                             }
                         }
                         Group("Configs") {
                             if (stored.configs.isEmpty()) Note("No configs.")
                             stored.configs.forEachIndexed { index, config ->
-                                ListRow(title = config.name, subtitle = "Made ${config.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, config, DockerItem.Config) })
+                                ListRow(title = config.name, subtitle = "Made ${config.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, config, DockerItem.CONFIG) })
                             }
                         }
                     }
@@ -154,7 +154,7 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
                 ActionButton("Remove from swarm", {
                     node = null
                     ask = Ask("Remove ${item.name}?", "It leaves the swarm. It can join again later.", "Remove") {
-                        ctx.connection.dockerRemove(DockerItem.Node, item.id)
+                        ctx.connection.dockerRemove(DockerItem.NODE, item.id)
                     }
                 }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
             }
@@ -196,7 +196,7 @@ private fun stackAsk(ctx: DockerCtx, stack: DockerStack): Ask = Ask(
     "Its services, secrets, configs and networks are removed. Volumes stay.",
     "Remove",
 ) {
-    ctx.connection.dockerRemove(DockerItem.Stack, stack.name)
+    ctx.connection.dockerRemove(DockerItem.STACK, stack.name)
 }
 
 private fun storedAsk(ctx: DockerCtx, stored: DockerStored, kind: DockerItem): Ask = Ask(

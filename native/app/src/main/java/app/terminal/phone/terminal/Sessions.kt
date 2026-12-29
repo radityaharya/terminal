@@ -72,7 +72,7 @@ class Session(val server: Saved, command: String?, val title: String) {
                 val connection = Net.connection(server) { emulator.writeInput(it.toByteArray()) }
                 val size = emulator.dimensions
                 val opened = connection.shell(command, size.columns.toUShort(), size.rows.toUShort(), screen)
-                if (dropped) opened.close() else {
+                if (dropped) opened.stop() else {
                     terminal = opened
                     main.post {
                         status = Status.Connected
@@ -101,7 +101,7 @@ class Session(val server: Saved, command: String?, val title: String) {
 
     fun close() {
         dropped = true
-        terminal?.close()
+        terminal?.stop()
     }
 }
 

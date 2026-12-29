@@ -128,7 +128,7 @@ internal fun ServiceContent(ctx: DockerCtx, id: String, name: String, version: I
                     divider = true,
                     onClick = {
                         ask = Ask("Remove this service?", "Its tasks stop and it is gone. Docker keeps its volumes.", "Remove", true, leave = true) {
-                            ctx.connection.dockerRemove(DockerItem.Service, id)
+                            ctx.connection.dockerRemove(DockerItem.SERVICE, id)
                         }
                     },
                 )

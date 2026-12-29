@@ -57,7 +57,7 @@ import app.terminal.phone.ui.colors
 import app.terminal.phone.zellij.ZellijScreen
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Server
-import com.composables.icons.lucide.Settings as SettingsIcon
+import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SquareTerminal
 
 class MainActivity : ComponentActivity() {
@@ -125,7 +125,7 @@ private fun TabBar(route: String?, controller: NavHostController) {
     Column(Modifier.background(colors.panel)) {
         HorizontalDivider(color = colors.border)
         Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            for ((name, label, icon) in listOf(Triple("servers", "Servers", Lucide.Server), Triple("sessions", "Sessions", Lucide.SquareTerminal), Triple("settings", "Settings", Lucide.SettingsIcon))) {
+            for ((name, label, icon) in listOf(Triple("servers", "Servers", Lucide.Server), Triple("sessions", "Sessions", Lucide.SquareTerminal), Triple("settings", "Settings", Lucide.Settings))) {
                 val on = route == name
                 Column(
                     Modifier.weight(1f).heightIn(min = 64.dp).clickable {

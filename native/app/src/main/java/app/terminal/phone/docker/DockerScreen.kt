@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -316,26 +315,26 @@ private fun ContainerSheet(ctx: DockerCtx, container: DockerContainer, onDismiss
             ctx.open(DockerPage.ContainerLog(container.id, container.name))
         }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
         if (running) {
-            ActionButton("Restart", { ask(containerAsk(ctx, container, DockerAction.Restart)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-            ActionButton("Stop", { ask(containerAsk(ctx, container, DockerAction.Stop)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+            ActionButton("Restart", { ask(containerAsk(ctx, container, DockerAction.RESTART)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+            ActionButton("Stop", { ask(containerAsk(ctx, container, DockerAction.STOP)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
         } else {
-            ActionButton("Start", { ask(containerAsk(ctx, container, DockerAction.Start)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+            ActionButton("Start", { ask(containerAsk(ctx, container, DockerAction.START)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
         }
-        ActionButton("Remove", { ask(containerAsk(ctx, container, DockerAction.Remove)) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+        ActionButton("Remove", { ask(containerAsk(ctx, container, DockerAction.REMOVE)) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
     }
 }
 
 private fun containerAsk(ctx: DockerCtx, container: DockerContainer, action: DockerAction): Ask = when (action) {
-    DockerAction.Start -> Ask("Start ${container.name}?", "It runs again with the settings it was made with.", "Start", false) {
+    DockerAction.START -> Ask("Start ${container.name}?", "It runs again with the settings it was made with.", "Start", false) {
         ctx.connection.dockerContainerAct(container.id, action)
     }
-    DockerAction.Stop -> Ask("Stop ${container.name}?", "It gets a chance to end what it is doing. Its data stays.", "Stop") {
+    DockerAction.STOP -> Ask("Stop ${container.name}?", "It gets a chance to end what it is doing. Its data stays.", "Stop") {
         ctx.connection.dockerContainerAct(container.id, action)
     }
-    DockerAction.Restart -> Ask("Restart ${container.name}?", "It stops and starts again, so what it is doing is cut short.", "Restart") {
+    DockerAction.RESTART -> Ask("Restart ${container.name}?", "It stops and starts again, so what it is doing is cut short.", "Restart") {
         ctx.connection.dockerContainerAct(container.id, action)
     }
-    DockerAction.Remove -> Ask("Remove ${container.name}?", "The container is deleted. Volumes it uses stay. Docker refuses while it runs.", "Remove") {
+    DockerAction.REMOVE -> Ask("Remove ${container.name}?", "The container is deleted. Volumes it uses stay. Docker refuses while it runs.", "Remove") {
         ctx.connection.dockerContainerAct(container.id, action)
     }
 }
@@ -346,10 +345,10 @@ private fun ProjectSheet(ctx: DockerCtx, name: String, members: List<DockerConta
     Sheet(onDismiss) {
         Text(name, style = Type.headline, color = colors.foreground)
         Text("${members.size} containers · ${members.count { it.state == "running" }} running", style = Type.small, color = colors.mutedForeground)
-        ActionButton("Start all", { ask(Ask("Start $name?", "Its containers start in Compose’s order.", "Start", false) { connection.dockerProjectAct(name, DockerAction.Start) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Restart all", { ask(Ask("Restart $name?", "Its containers stop and start again, in Compose’s order.", "Restart") { connection.dockerProjectAct(name, DockerAction.Restart) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Stop all", { ask(Ask("Stop $name?", "Its containers stop. Their data stays.", "Stop") { connection.dockerProjectAct(name, DockerAction.Stop) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Take down", { ask(Ask("Take down $name?", "Its containers and networks are removed. Its volumes stay.", "Take down") { connection.dockerProjectAct(name, DockerAction.Remove) }) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+        ActionButton("Start all", { ask(Ask("Start $name?", "Its containers start in Compose’s order.", "Start", false) { connection.dockerProjectAct(name, DockerAction.START) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Restart all", { ask(Ask("Restart $name?", "Its containers stop and start again, in Compose’s order.", "Restart") { connection.dockerProjectAct(name, DockerAction.RESTART) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Stop all", { ask(Ask("Stop $name?", "Its containers stop. Their data stays.", "Stop") { connection.dockerProjectAct(name, DockerAction.STOP) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Take down", { ask(Ask("Take down $name?", "Its containers and networks are removed. Its volumes stay.", "Take down") { connection.dockerProjectAct(name, DockerAction.REMOVE) }) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
     }
 }
 
@@ -418,7 +417,7 @@ private fun imageEntries(connection: Connection): List<Entry> = connection.docke
         subtitle = "${image.size} · ${image.created}",
         details = listOf(short) + image.tags,
         remove = Ask("Remove this image?", "Docker refuses it while a container uses it.", "Remove") {
-            connection.dockerRemove(DockerItem.Image, image.id)
+            connection.dockerRemove(DockerItem.IMAGE, image.id)
         },
     )
 }
@@ -429,7 +428,7 @@ private fun volumeEntries(connection: Connection): List<Entry> = connection.dock
         subtitle = "${volume.driver} · ${usedBy(volume.usedBy)}",
         details = listOfNotNull(volume.project?.let { "Project $it" }),
         remove = Ask("Remove this volume?", "Its data is deleted. Docker refuses it while a container uses it.", "Remove") {
-            connection.dockerRemove(DockerItem.Volume, volume.name)
+            connection.dockerRemove(DockerItem.VOLUME, volume.name)
         },
     )
 }
@@ -440,7 +439,7 @@ private fun networkEntries(connection: Connection): List<Entry> = connection.doc
         subtitle = if (network.builtIn) "${network.driver} · Comes with Docker" else "${network.driver} · ${usedBy(network.usedBy)}",
         details = listOfNotNull(network.project?.let { "Project $it" }),
         remove = if (network.builtIn) null else Ask("Remove this network?", "Docker refuses it while a container is joined to it.", "Remove") {
-            connection.dockerRemove(DockerItem.Network, network.id)
+            connection.dockerRemove(DockerItem.NETWORK, network.id)
         },
     )
 }

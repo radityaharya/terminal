@@ -59,7 +59,7 @@ fun AiScreen(server: Saved, nav: Nav) {
     remember(context) { AiStore.load(context) }
     var settings by remember { mutableStateOf(false) }
     BackHandler(enabled = settings) { settings = false }
-    Screen("AI", onBack = nav::back, actions = { IconAction(Lucide.SettingsIcon, "AI settings", onClick = { settings = true }) }, scroll = false) {
+    Screen("AI", onBack = nav::back, actions = { IconAction(Lucide.Settings, "AI settings", onClick = { settings = true }) }, scroll = false) {
         Connected(server) { connection -> Chat(server, connection, openSettings = { settings = true }) }
     }
     if (settings) AiSettings { settings = false }

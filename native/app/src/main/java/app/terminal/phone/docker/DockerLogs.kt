@@ -125,7 +125,7 @@ private fun LogView(connection: Connection, start: (Connection, Stream) -> Termi
             awaitCancellation()
         } finally {
             // Leaving the page ends the stream.
-            terminal.close()
+            terminal.stop()
         }
     }
 

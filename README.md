@@ -98,6 +98,18 @@ cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app
 bunx tauri android build --apk --target aarch64
 ```
 
+### The app with its own screens
+
+[`native/`](native/) is a second Android app, written in Jetpack Compose over the same Rust SSH and sync code, so it has no web view. It needs Android 10 or later on arm64, and is being built up screen by screen: [`native/PARITY.md`](native/PARITY.md) says what it has. It has not been tried on a device.
+
+With the Android SDK and NDK installed, `cargo-ndk`, and `ANDROID_HOME` and `ANDROID_NDK_HOME` set:
+
+```sh
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked --version 4.1.2
+native/build-app.sh
+```
+
 ## Sync
 
 Settings, Sync keeps profiles, settings, themes and shortcuts the same on your computers. They are encrypted before they leave your computer and stored in your own [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket. You need its address and an API token with Object Read & Write. SSH and AI keys only sync if you turn that on.
