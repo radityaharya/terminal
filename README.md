@@ -87,7 +87,7 @@ It does not do what else the config can ask for: `Match` blocks other than `Matc
 
 ## Android
 
-The Android app is for reaching servers: it opens no shell on the phone itself. A row above the keyboard has Esc, Tab, Ctrl shortcuts and the arrows. Private keys reach the phone through sync; without one, sign in with a password. It can't yet import or export themes, choose folders from a picker or update itself.
+The Android app is for reaching servers: it opens no shell on the phone itself. A row above the keyboard has Esc, Tab, Ctrl shortcuts and the arrows. To set up sync, scan the QR code that a computer shows under Settings, Sync, then enter the passphrase. Private keys reach the phone through sync; without one, sign in with a password. It can't yet import or export themes, choose folders from a picker or update itself.
 
 It is early: it builds, but it has not been tried on a device. With the Android SDK and NDK installed, and `ANDROID_HOME` and `NDK_HOME` set:
 

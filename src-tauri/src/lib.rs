@@ -655,7 +655,10 @@ pub fn run() {
     gtk::glib::set_prgname(Some(&context.config().identifier));
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_clipboard_manager::init()).plugin(tauri_plugin_opener::init());
+    let builder = builder
+        .plugin(tauri_plugin_barcode_scanner::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init());
     #[cfg(not(target_os = "android"))]
     let builder = builder
         // As a plugin, because those start before GTK, which would end a second process by itself.

@@ -235,3 +235,12 @@
 @utility animate-enter {
   animation: enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+
+/* The camera is behind the webview while a code is read. */
+html.scanning,
+html.scanning body {
+  background: transparent !important;
+}
+html.scanning body > :not(#scanner) {
+  visibility: hidden !important;
+}
