@@ -3,6 +3,7 @@ package app.terminal.phone.terminal
 import app.terminal.phone.Nav
 import app.terminal.phone.Question
 import app.terminal.phone.settings.Settings
+import app.terminal.phone.settings.TerminalFont
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.Sheet
@@ -96,6 +97,7 @@ fun TerminalScreen(key: String, nav: Nav) {
         Terminal(
             terminalEmulator = session.emulator,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp),
+            typeface = TerminalFont.typeface,
             initialFontSize = Settings.fontSize.sp,
             backgroundColor = look.background,
             foregroundColor = look.foreground,

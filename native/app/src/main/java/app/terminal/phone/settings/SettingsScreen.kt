@@ -2,6 +2,8 @@ package app.terminal.phone.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +38,10 @@ private const val HOME = "https://github.com/radityaharya/terminal"
 fun SettingsScreen(nav: Nav) {
     val context = LocalContext.current
     var licence by remember { mutableStateOf<String?>(null) }
+    var fontProblem by remember { mutableStateOf<String?>(null) }
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) fontProblem = if (TerminalFont.take(uri)) null else "That file isn’t a font."
+    }
     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
     val open = { path: String -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(HOME + path))) }
     Screen("Settings") {
@@ -52,6 +58,16 @@ fun SettingsScreen(nav: Nav) {
                 Text("${Settings.fontSize.toInt()}", style = Type.mono, color = colors.foreground)
                 IconAction(Lucide.Plus, "Larger", { Settings.set("fontSize", (Settings.fontSize + 1).coerceAtMost(48f).toDouble()) })
             }
+        }
+        Card("Terminal font") {
+            val choices = listOf("jetbrains" to "JetBrains", "system" to "System") + if (TerminalFont.hasOwn) listOf("own" to "Yours") else emptyList()
+            Segmented(choices, TerminalFont.family) { TerminalFont.use(it) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Bold", Modifier.weight(1f), style = Type.body, color = colors.foreground)
+                Switch(TerminalFont.bold, { TerminalFont.use(TerminalFont.family, it) })
+            }
+            fontProblem?.let { Text(it, style = Type.small, color = colors.destructive) }
+            ActionButton("Use a font file", { pickFont.launch(arrayOf("font/*", "application/octet-stream")) }, kind = ButtonKind.Outline)
         }
         Card("Cursor") {
             Segmented(listOf("bar" to "Bar", "block" to "Block", "underline" to "Underline"), Settings.cursorStyle) { Settings.set("cursorStyle", it) }

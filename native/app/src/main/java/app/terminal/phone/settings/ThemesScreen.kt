@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import app.terminal.phone.ui.Type
+import app.terminal.phone.ui.colors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +96,7 @@ fun ThemesScreen(nav: Nav) {
                 )
             }
         }
+        Text("Hold a theme to copy, edit, export or delete it.", style = Type.small, color = colors.mutedForeground)
         ActionButton("Import a theme file", { import.launch(arrayOf("application/json", "application/octet-stream")) }, kind = ButtonKind.Secondary)
         ActionButton("Export the theme in use", {
             exporting = Settings.theme
@@ -102,7 +106,17 @@ fun ThemesScreen(nav: Nav) {
     chosen?.let { theme ->
         Sheet({ chosen = null }) {
             Group(theme.getString("name")) {
-                ListRow("Export", divider = false, onClick = {
+                if (theme.getString("id") != "default") ListRow("Edit colours", divider = false, onClick = {
+                    chosen = null
+                    nav.editTheme(theme.getString("id"))
+                })
+                ListRow("Make a copy to edit", divider = theme.getString("id") != "default", onClick = {
+                    chosen = null
+                    val copy = JSONObject(theme.toString()).put("id", UUID.randomUUID().toString()).put("name", "${theme.getString("name")} copy".take(60))
+                    save(own() + copy, copy.getString("id"))
+                    nav.editTheme(copy.getString("id"))
+                })
+                ListRow("Export", onClick = {
                     chosen = null
                     exporting = theme
                     export.launch("theme.json")

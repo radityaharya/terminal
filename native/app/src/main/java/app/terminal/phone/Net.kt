@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.servers.Servers
 import app.terminal.phone.settings.Settings
+import app.terminal.phone.settings.TerminalFont
 import app.terminal.phone.sync.SyncState
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -51,6 +52,7 @@ object Net {
     fun start(context: Context) {
         if (::core.isInitialized) return
         app = context
+        TerminalFont.load(context)
         secrets = Keystore(context)
         val home = context.filesDir
         servers = Servers(home)

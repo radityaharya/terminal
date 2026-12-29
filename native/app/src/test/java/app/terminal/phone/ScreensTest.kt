@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.settings.Settings
@@ -72,6 +74,11 @@ class ScreensTest {
         shot("04-settings")
         tap("Themes")
         shot("05-themes")
+        app.onAllNodesWithText("Default").onLast().performTouchInput { longClick() }
+        tap("Make a copy to edit")
+        shot("05b-theme-editor")
+        app.onAllNodesWithContentDescription("Save theme").onFirst().performClick()
+        app.waitForIdle()
         back()
         tap("Sync")
         shot("06-sync")

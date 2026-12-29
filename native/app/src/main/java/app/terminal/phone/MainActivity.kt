@@ -48,6 +48,7 @@ import app.terminal.phone.servers.Saved
 import app.terminal.phone.servers.ServerHub
 import app.terminal.phone.servers.ServerList
 import app.terminal.phone.settings.SettingsScreen
+import app.terminal.phone.settings.ThemeEditor
 import app.terminal.phone.settings.ThemesScreen
 import app.terminal.phone.sync.SyncScreen
 import app.terminal.phone.terminal.Ask
@@ -108,6 +109,7 @@ private fun App() {
                 composable("settings") { SettingsScreen(nav) }
                 composable("sync") { SyncScreen(nav) }
                 composable("themes") { ThemesScreen(nav) }
+                composable("theme/{id}") { entry -> ThemeEditor(entry.arguments?.getString("id").orEmpty(), nav) }
                 composable("edit/{id}") { entry -> EditServer(servers, entry.arguments?.getString("id").orEmpty(), onDone = nav::back) }
                 composable("server/{id}") { entry -> servers.find(entry.arguments?.getString("id").orEmpty())?.let { ServerHub(it, nav) } }
                 composable("server/{id}/{feature}") { entry ->

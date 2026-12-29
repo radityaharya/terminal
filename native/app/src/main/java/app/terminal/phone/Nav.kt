@@ -15,6 +15,8 @@ class Nav(private val controller: NavHostController) {
 
     fun themes() = go("themes")
 
+    fun editTheme(id: String) = go("theme/$id")
+
     fun editServer(id: String?) = go("edit/${id ?: "new"}")
 
     fun server(id: String) = go("server/$id")
