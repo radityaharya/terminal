@@ -3,32 +3,35 @@
 Every screen and feature of the desktop app needs an equivalent here. The look follows
 `radityaharya/command-center` (its `DESIGN.md`), not its features.
 
-State: **done** builds and works as far as it can be checked without a device; **todo** is not started.
+**Nothing here has run on a device or an emulator.** How it is checked:
 
-| Area | Desktop | Native | State |
-| --- | --- | --- | --- |
-| Servers | Profiles with groups, icons, colours; search (Palette) | Servers tab | partial: add, edit, delete, connect |
-| Servers | Jump hosts, `~/.ssh/config`, several keys | Server form | todo |
-| Terminal | Tabs, splits | Sessions that stay open; switcher (no splits on a phone) | partial: one per server |
-| Terminal | Scrollback, selection, copy, paste, links | termlib | built, unchecked on a device |
-| Terminal | Find in scrollback | Find bar | todo |
-| Terminal | Sudo password fill | Prompt above the keys | todo |
-| Terminal | Open a `localhost` link through the server (ports) | Port forward, then the browser | todo |
-| Terminal | Keep sessions in the background | Foreground service | todo |
-| Files | Browse, edit with highlighting, Markdown, pictures, PDF, compare | Files screen per server | todo |
-| Files | Find a file by name | Search in Files | todo |
-| Docker | Containers, images, volumes, networks, logs, actions, shells | Docker screen per server | todo |
-| Swarm | Services, stacks, nodes, secrets, configs, scale, update, roll back | Inside Docker | todo |
-| Monitor | CPU, memory, disks, network, temperatures, history, processes, end process | Monitor screen per server | todo |
-| Monitor | systemd services: start, restart, stop | Inside Monitor | todo |
-| Zellij | List, attach, panes, resurrect | Sessions screen per server | todo |
-| AI | OpenAI-compatible chat that runs commands you allow | AI screen | todo |
-| AI | OpenCode: edits, diffs, undo, permissions | Inside AI | todo |
-| Sync | Encrypted sync, QR join, keys | Settings, Sync | todo |
-| Settings | Appearance, themes, import and export | Settings tab | todo |
-| Settings | Font, size, weight, ligatures, cursor, scrollback | Settings tab | todo |
-| Settings | AI server, model, key | Settings tab | todo |
-| Settings | About, updates | Settings tab | todo |
+- **shown**: the screen was drawn on the JVM (`app/src/test`) with the real Rust core, and where it
+  needs a server, against a real sshd.
+- **built**: it compiles, and its Rust has tests where it has Rust. The screen has not been exercised.
 
-Left out on purpose, because a phone has nothing for them: local shells, window splits and widths,
-keyboard shortcuts, right-click behaviour, Tabby import (profiles arrive through sync).
+| Area | What it has | Checked |
+| --- | --- | --- |
+| Servers | Groups, search, add, edit, delete, a jump host, pasted key | shown; search, delete, jump host built |
+| Terminal | Sessions that stay open, switcher, key row with Ctrl and Alt, paste | built |
+| Terminal | Scrollback, selection, links, find, sudo password fill | built |
+| Terminal | A `localhost` link opens through a forwarded port | built |
+| Terminal | A notification keeps sessions connected in the background | built |
+| Files | Browse, edit with highlighting, Markdown preview, new file and folder | shown |
+| Files | Pictures, PDF, find, rename, copy, move, delete, compare | built |
+| Docker | Containers, images, volumes, networks, logs, actions, shells, Swarm | shown without Docker; the rest built |
+| Monitor | CPU, memory, processes | shown |
+| Monitor | Disks, network, temperatures, end process, systemd services | built |
+| Zellij | List, attach, panes, resurrect | shown without Zellij; the rest built |
+| Ports | Open a server's port on the phone | screen shown; forwarding tested in Rust only |
+| AI | OpenAI-compatible chat that runs commands you allow | built |
+| AI | OpenCode | in progress |
+| Sync | Setup by QR or address, passphrase, status, keys, start over | setup screen shown; no bucket was used |
+| Settings | Appearance, font, size, cursor, scrollback, themes and their editor, About | shown |
+
+## Not here
+
+- Line spacing and ligatures: the terminal widget has no setting for them.
+- Updates: releases carry no native APK yet, so there is nothing to check against.
+- Docker: CPU and memory per container. Monitor: full command lines and older journal pages.
+- Left out on purpose, because a phone has nothing for them: local shells, window splits and widths,
+  keyboard shortcuts, right-click behaviour, Tabby import (profiles arrive through sync).
