@@ -79,6 +79,12 @@ This installs to `~/.local`. Run `scripts/uninstall` to remove it.
 
 Terminal asks GitHub for a newer release every few hours and offers to install it. Turn this off under Settings, About.
 
+## SSH
+
+Terminal has its own SSH client, built on [russh](https://github.com/Eugeny/russh), so servers don't need OpenSSH on this computer. From `~/.ssh/config` it reads `Host`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, the known-hosts files, `StrictHostKeyChecking`, the keep-alive settings and `ConnectTimeout`. It uses your keys and agent, and checks and adds to `~/.ssh/known_hosts`.
+
+It does not do what else the config can ask for: `Match` blocks other than `Match all`, shared connections (`ControlMaster`), GSSAPI, host certificates, forwardings and agent forwarding. FIDO keys work only through an agent. Sync still asks OpenSSH where a profile leads.
+
 ## Sync
 
 Settings, Sync keeps profiles, settings, themes and shortcuts the same on your computers. They are encrypted before they leave your computer and stored in your own [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket. You need its address and an API token with Object Read & Write. SSH and AI keys only sync if you turn that on.

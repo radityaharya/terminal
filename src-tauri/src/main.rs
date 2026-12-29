@@ -35,8 +35,9 @@ use zeroize::Zeroizing;
 
 use config::{Current, Saved, SavedTabs, Settings, Store, Target, Window};
 use marks::{Mark, Scanner};
-use session::{Activity, Output, Session, Size, Stamp};
+use session::{Activity, Output, Remote, Session, Size, Stamp};
 use share::Shares;
+use ssh::terminal::{Pane, Way};
 use sudo::{Asking, Place, SudoPrompt, Watcher};
 use sync::service::Service;
 use tabby::ImportSummary;
@@ -251,15 +252,22 @@ fn open_session(
     };
     // Held by the session, so a connection ends with the last pane that uses it, unless it is kept.
     let mut connection = None;
-    let mut open = false;
+    let mut pane = None;
+    // On a server that the app is logged in to already, so that nothing is waited for.
+    let open = request.machine.is_some();
     if let Some(machine) = &request.machine {
         let shared = shares.find(machine)?;
-        launch = session::Launch { env: launch.env, ..shared.launch(request.command.as_deref().unwrap_or_default()) };
-        (connection, open) = (Some(shared), true);
-    } else if !local && let Some(shared) = shares.share(&mut launch) {
-        (connection, open) = (Some(shared.0), shared.1);
+        let client = shared.client().ok_or(share::CLOSED)?;
+        let command = shared.pane_line(request.command.as_deref().unwrap_or_default());
+        pane = Some(Pane { way: Way::Over(client), command, connected: Box::new(|_| ()) });
+        connection = Some(shared);
+    } else if let Some(Remote { jumps, target, command }) = launch.remote.take() {
+        let shared = shares.open();
+        let way = Way::Login { jumps, target, env: ssh::Env::of_this_user() };
+        let own = shared.clone();
+        pane = Some(Pane { way, command, connected: Box::new(move |client| own.logged_in(client)) });
+        connection = Some(shared);
     }
-    let waiting = if open { None } else { connection.clone() };
     let machine = connection.as_ref().map(|connection: &Arc<share::Connection>| connection.id.clone());
 
     let mut scanner = Scanner::default();
@@ -282,7 +290,6 @@ fn open_session(
     });
     let (listening, mut watcher) = (asking.clone(), Watcher::default());
     if open {
-        // ssh reports a login only for a connection it makes itself.
         send_event(SessionEvent::Connected { machine: machine.clone() });
     }
     let emit = move |pid, output| match output {
@@ -310,12 +317,7 @@ fn open_session(
             }
             for mark in marks {
                 open &= match mark {
-                    Mark::Connected => {
-                        if let Some(connection) = &connection {
-                            connection.let_in();
-                        }
-                        send_event(SessionEvent::Connected { machine: machine.clone() })
-                    }
+                    Mark::Connected => send_event(SessionEvent::Connected { machine: machine.clone() }),
                     Mark::Hop(index) => send_event(SessionEvent::HopConnected { index }),
                     Mark::CommandStarted(command) => send_event(SessionEvent::CommandStarted { command }),
                     Mark::Line(line) => !local || send_event(SessionEvent::Line { line }),
@@ -330,14 +332,16 @@ fn open_session(
             open
         }
     };
-    let mut session = Session::spawn(&launch, request.size.into(), emit).map_err(|error| {
+    let size = request.size.into();
+    let started = match pane {
+        Some(pane) => Session::carry(size, ssh::terminal::carried(pane), emit),
+        None => Session::spawn(&launch, size, emit),
+    };
+    let mut session = started.map_err(|error| {
         format!("Couldn’t start {}: {error}", launch.program.to_string_lossy())
     })?;
     session.activity = activity;
     session.asking = asking;
-    if let Some(connection) = waiting {
-        connection.started(session.group());
-    }
     state.sessions().insert(request.pane, session);
     Ok(())
 }
