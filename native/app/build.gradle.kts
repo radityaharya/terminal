@@ -16,7 +16,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.3.1"
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += System.getenv("ABI") ?: "arm64-v8a" }
     }
     buildFeatures { compose = true }
     // The screen tests run on this computer, with the core built for it: `cargo build` in core first.

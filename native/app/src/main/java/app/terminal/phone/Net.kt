@@ -101,8 +101,13 @@ object Net {
         main.post {
             val open = Sessions.all.count { it.status != Status.Over }
             val service = Intent(app, KeepAlive::class.java).putExtra(KeepAlive.OPEN, open)
-            // Only allowed while the app is on screen; a session that ends behind it just stays listed.
-            runCatching { if (open > 0) app.startForegroundService(service) else app.stopService(service) }
+            // The service stops itself at none. Stopping it from here, before it has shown its
+            // notification, makes Android end the app.
+            // Starting is only allowed while the app is on screen.
+            runCatching {
+                if (open > 0) app.startForegroundService(service) else if (KeepAlive.running) app.startService(service)
+            }
+            if (open > 0) KeepAlive.running = true
         }
     }
 

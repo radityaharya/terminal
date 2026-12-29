@@ -27,11 +27,18 @@ class KeepAlive : Service() {
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, notification)
+        if (open == 0) {
+            running = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
         // Without its sessions there is nothing to hold up, so it is not started again.
         return START_NOT_STICKY
     }
 
     companion object {
+        /** Asked to start and not yet told to end. Only touched on the main thread. */
+        var running = false
         const val OPEN = "open"
         private const val CHANNEL = "terminals"
     }

@@ -3,20 +3,22 @@
 Every screen and feature of the desktop app needs an equivalent here. The look follows
 `radityaharya/command-center` (its `DESIGN.md`), not its features.
 
-**Nothing here has run on a device or an emulator.** How it is checked:
+**Nothing here has run on a physical device.** How it is checked:
 
+- **emulator**: used by hand on an Android 11 x86_64 emulator without hardware acceleration,
+  against a real sshd. Too slow there to judge speed or smoothness.
 - **shown**: the screen was drawn on the JVM (`app/src/test`) with the real Rust core, and where it
   needs a server, against a real sshd.
 - **built**: it compiles, and its Rust has tests where it has Rust. The screen has not been exercised.
 
 | Area | What it has | Checked |
 | --- | --- | --- |
-| Servers | Groups, search, add, edit, delete, a jump host, pasted key | shown; search, delete, jump host built |
-| Terminal | Sessions that stay open, switcher, key row with Ctrl and Alt, paste | built |
-| Terminal | Scrollback, selection, links, find, sudo password fill | built |
+| Servers | Groups, search, add, edit, delete, a jump host, pasted key | emulator: add, password login; shown; search, delete, jump host built |
+| Terminal | Sessions that stay open, switcher, key row with Ctrl and Alt, paste | emulator: shell, typing, arrows, menu; Ctrl, Alt, paste, switcher built |
+| Terminal | Scrollback, selection, links, find, sudo password fill | emulator: find, sudo fill; the rest built |
 | Terminal | A `localhost` link opens through a forwarded port | built |
-| Terminal | A notification keeps sessions connected in the background | built |
-| Files | Browse, edit with highlighting, Markdown preview, new file and folder | shown |
+| Terminal | A notification keeps sessions connected in the background | emulator: still connected after 90 s away |
+| Files | Browse, edit with highlighting, Markdown preview, new file and folder | emulator: browse; shown |
 | Files | Pictures, PDF, find, rename, copy, move, delete, compare | built |
 | Docker | Containers, images, volumes, networks, logs, actions, shells, Swarm | shown without Docker; the rest built |
 | Monitor | CPU, memory, processes | shown |

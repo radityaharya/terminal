@@ -73,6 +73,8 @@ fun TerminalScreen(key: String, nav: Nav) {
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
     var find by remember { mutableStateOf(false) }
+    // So that a keyboard with keys types into the terminal at once, not onto the buttons above it.
+    LaunchedEffect(key) { runCatching { focus.requestFocus() } }
     var link by remember { mutableStateOf<String?>(null) }
     var keyboard by remember { mutableStateOf(false) }
     val look = terminalColors()

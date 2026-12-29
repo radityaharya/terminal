@@ -90,6 +90,8 @@ class Session(val server: Saved, command: String?, val title: String) {
                     terminal = opened
                     main.post {
                         status = Status.Connected
+                        // Only a login that worked is worth holding the app up for.
+                        Net.keepAlive()
                         // The size may have changed while logging in.
                         val now = emulator.dimensions
                         opened.resize(now.columns.toUShort(), now.rows.toUShort())
@@ -140,7 +142,6 @@ object Sessions {
         val same = of(server.id).size
         val session = Session(server, command, title ?: if (same == 0) server.title else "${server.title} ${same + 1}")
         all.add(session)
-        Net.keepAlive()
         return session.key
     }
 
