@@ -6,9 +6,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import app.terminal.phone.servers.Saved
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -45,9 +47,14 @@ class ScreensTest {
         app.waitForIdle()
     }
 
+    private fun tools() {
+        app.onNodeWithContentDescription("Tools for build-01").performClick()
+        app.waitForIdle()
+    }
+
     @Test
     fun every_screen_opens() {
-        shot("01-no-servers")
+        shot("01-no-hosts")
         app.runOnUiThread {
             val net = graph.servers
             net.put(Saved(name = "build-01", host = "build-01.invalid", user = "tester", group = "Lab"))
@@ -63,21 +70,34 @@ class ScreensTest {
             )
             net.put(Saved(name = "مخدم 🚀 ‮gnp.exe", host = "192.0.2.10", user = "root"))
         }
-        shot("02-servers")
-        tap("build-01")
-        shot("03-server")
+        shot("02-hosts")
+        tools()
+        shot("03-tools")
         // Nothing answers at this address, so these show what a failed login looks like.
         for ((index, tool) in listOf("Files", "Docker", "Monitor", "Zellij", "Ports", "AI").withIndex()) {
+            if (index > 0) tools()
             tap(tool)
             app.mainClock.advanceTimeBy(2_000)
             Thread.sleep(1_500)
             shot("1$index-${tool.lowercase()}")
             back()
         }
-        app.onAllNodesWithContentDescription("Edit").onFirst().performClick()
+        tools()
+        tap("Edit")
         shot("20-edit")
         back()
-        back()
+        app.onNodeWithContentDescription("Add a host").performClick()
+        app.waitForIdle()
+        app.onNodeWithContentDescription("Address").performTextInput("ssh tester@192.0.2.20 -p 2222")
+        app.waitForIdle()
+        shot("21-add")
+        app.onNodeWithText("Save").performClick()
+        app.waitUntil(5_000) { graph.servers.all.any { it.host == "192.0.2.20" && it.port == 2222 } }
+        app.waitForIdle()
+        app.onNodeWithContentDescription("Search or user@host").performTextInput("tester@")
+        shot("22-search")
+        app.onNodeWithContentDescription("Clear").performClick()
+        app.waitForIdle()
         tap("Settings")
         shot("04-settings")
         tap("Themes")
@@ -95,7 +115,7 @@ class ScreensTest {
         shot("07-sessions")
         app.runOnUiThread { graph.settings.set("appearance", "light") }
         shot("08-light")
-        tap("Servers")
-        shot("09-servers-light")
+        tap("Hosts")
+        shot("09-hosts-light")
     }
 }
