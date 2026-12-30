@@ -19,7 +19,7 @@ import uniffi.terminal_core.Terminal
 private const val COPY_LIMIT = 200_000
 
 /**
- * A full-screen live log. `start` opens the stream on the connection; it is closed when the page
+ * A full-screen live log of `title`, a container or a service. `start` opens the stream on the connection; it is closed when the page
  * is left. `id` tells logs apart.
  */
 @Composable

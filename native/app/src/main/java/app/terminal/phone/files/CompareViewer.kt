@@ -22,10 +22,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Lucide
@@ -61,21 +64,29 @@ internal fun CompareContent(compare: Viewer.Compare, onBack: () -> Unit) {
     }
 }
 
+/** More of an indent than this leaves too little of a wrapped line to read. */
+private const val DEEPEST_INDENT = 16
+
 @Composable
 private fun Lines(lines: List<Pair<Char, String>>, wrap: Boolean) {
-    val longest = remember(lines) { lines.maxOfOrNull { it.second.length.coerceAtMost(2_000) } ?: 0 }
+    // Tabs are shown as spaces, so that the indent of what wraps can be counted.
+    val shown = remember(lines) { lines.map { (mark, text) -> mark to text.take(2_000).replace("\t", "    ") } }
+    val longest = remember(shown) { shown.maxOfOrNull { it.second.length } ?: 0 }
+    val character = with(LocalDensity.current) { monoWidth(10).toSp() } / 10
     Sideways(wrap, monoWidth(longest) + 56.dp) { width ->
         LazyColumn(width.fillMaxHeight(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(lines) { (mark, text) ->
+            items(shown) { (mark, text) ->
                 val fill = when (mark) {
                     '-' -> colors.destructiveSoft
                     '+' -> colors.success.copy(alpha = 0.16f)
                     else -> Color.Transparent
                 }
+                val indent = text.indexOfFirst { it != ' ' }.coerceIn(0, DEEPEST_INDENT)
+                val style = Type.mono.copy(textIndent = TextIndent(restLine = character * indent))
                 Row(Modifier.fillMaxWidth().background(fill).padding(start = 12.dp, end = 12.dp)) {
                     val sign = if (mark == '-') "−" else mark.toString()
                     Text(sign, Modifier.width(20.dp), style = Type.mono, color = colors.mutedForeground)
-                    Text(text.take(2_000), style = Type.mono, color = colors.foreground, softWrap = wrap)
+                    Text(text, style = style, color = colors.foreground, softWrap = wrap)
                 }
             }
         }

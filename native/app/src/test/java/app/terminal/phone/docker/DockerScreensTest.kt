@@ -74,7 +74,7 @@ class DockerScreensTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun list(name: String, state: DockerState, changing: Changing = Changing()) = compose.draw(name) {
-        DockerHome("containers", {}, {}, false, {}) { ContainerList(state, changing, NONE) }
+        DockerHome("web-01", "containers", {}, {}, false, {}) { ContainerList(state, changing, NONE) }
     }
 
     @Test
@@ -120,16 +120,26 @@ class DockerScreensTest {
 
     @Test
     fun detail() = compose.draw("docker-detail") {
-        ContainerDetail(CONTAINERS[0], Joined("id-shop-web-1", listOf("shop_static"), listOf("shop_default")), Changing(), DETAIL)
+        ContainerDetail("web-01", CONTAINERS[0], Joined("id-shop-web-1", listOf("shop_static"), listOf("shop_default")), Changing(), DETAIL)
     }
 
     @Test
     fun detail_stopped() = compose.draw("docker-detail-stopped") {
-        ContainerDetail(CONTAINERS[5], null, Changing(busy = mapOf(CONTAINERS[5].id to "Starting…")), DETAIL)
+        ContainerDetail("web-01", CONTAINERS[5], null, Changing(busy = mapOf(CONTAINERS[5].id to "Starting…")), DETAIL)
     }
 
     @Test
     fun project_sheet() = compose.draw("docker-project-sheet") { ProjectSheet(grouped(CONTAINERS, null)[1], {}, {}) }
+
+    @Test
+    fun networks_end() = compose.draw("docker-chips-end") {
+        DockerHome("web-01", "swarm", {}, {}, false, {}) { SwarmList(Swarm.Loading, Changing(), {}, {}, {}, {}) }
+    }
+
+    @Test
+    fun node_sheet() = compose.draw("docker-node-sheet") {
+        NodeSheet(DockerNode("2", "node-2.example.com", false, false, false, "drain", "down"), {}, {})
+    }
 
     @Test
     fun images() = compose.draw("docker-images") {
@@ -138,7 +148,7 @@ class DockerScreensTest {
             image(DockerImage("sha256:" + "b2".repeat(32), emptyList(), "1.2GB", "5 weeks ago")),
             image(DockerImage("sha256:" + "c3".repeat(32), listOf("postgres:17.2-alpine"), "274MB", "2 weeks ago"))
         )
-        DockerHome("images", {}, {}, false, {}) { ResourceList("images", Resources.Ready(list), Changing(), {}, {}, {}) }
+        DockerHome("web-01", "images", {}, {}, false, {}) { ResourceList("images", Resources.Ready(list), Changing(), {}, {}, {}) }
     }
 
     @Test
@@ -153,7 +163,7 @@ class DockerScreensTest {
             network(DockerNetwork("n2", "shop_default", "bridge", false, "shop", listOf("shop-web-1"))),
             network(DockerNetwork("n3", "old_network_nobody_uses", "bridge", false, null, emptyList()))
         )
-        DockerHome("networks", {}, {}, false, {}) { ResourceList("networks", Resources.Ready(list), Changing(), {}, {}, {}) }
+        DockerHome("web-01", "networks", {}, {}, false, {}) { ResourceList("networks", Resources.Ready(list), Changing(), {}, {}, {}) }
     }
 
     @Test
@@ -173,7 +183,7 @@ class DockerScreensTest {
             listOf(DockerStack("shop", 2u))
         )
         val state = Swarm.Ready(swarm, listOf(DockerStored("x", "db_password", "3 days ago")), emptyList())
-        DockerHome("swarm", {}, {}, false, {}) { SwarmList(state, Changing(), {}, {}, {}, {}) }
+        DockerHome("web-01", "swarm", {}, {}, false, {}) { SwarmList(state, Changing(), {}, {}, {}, {}) }
     }
 
     @Test
@@ -182,7 +192,7 @@ class DockerScreensTest {
             DockerTask("t1", "shop_web.1", "node-1.example.com", "shop/web:2.4.1", "running", "running", "2 hours ago", null),
             DockerTask("t2", "shop_web.2", "node-2.example.com", "shop/web:2.4.1", "running", "failed", "1 minute ago", "no such image")
         )
-        ServiceContent("shop_web", ServiceState(tasks), Changing(), ServiceCalls({}, {}, {}, {}, {}, {}, {}, {}))
+        ServiceContent("web-01", "shop_web", ServiceState(tasks), Changing(), ServiceCalls({}, {}, {}, {}, {}, {}, {}, {}, {}))
     }
 
     private fun lines(): LogLines {

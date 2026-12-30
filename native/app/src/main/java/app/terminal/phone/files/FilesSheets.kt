@@ -146,7 +146,7 @@ private fun DeleteConfirm(sheet: FileSheet.Delete, onEvent: (FilesEvent) -> Unit
     }
     val title = if (one != null) "Delete ${shownName(one.name)}?" else "Delete ${entries.size} items?"
     val haptics = LocalHapticFeedback.current
-    Confirm(title, detail, "Delete", close) {
+    Confirm(title, detail, "Delete", close, icon = Lucide.Trash2) {
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         onEvent(FilesEvent.Delete(entries))
     }

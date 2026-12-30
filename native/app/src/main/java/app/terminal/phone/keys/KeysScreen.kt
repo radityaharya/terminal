@@ -15,6 +15,8 @@ import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Toasts
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
 
 /** The private keys on this phone. */
 @Composable
@@ -35,7 +37,7 @@ fun KeysScreen(nav: Nav) {
         onAdd = { adding = true },
         onOpen = { shown = it.key.path },
         onSync = nav::sync,
-        onRetry = model::refresh,
+        onRetry = model::retry,
         onSave = model::save
     )
     if (adding) {
@@ -80,7 +82,8 @@ fun KeysScreen(nav: Nav) {
             "Delete ${item.key.name}?",
             "The private key is removed from this phone for good.$used",
             "Delete",
-            { deleting = null }
+            { deleting = null },
+            icon = Lucide.Trash2
         ) { model.delete(item.key) }
     }
 }

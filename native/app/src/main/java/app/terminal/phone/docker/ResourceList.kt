@@ -26,6 +26,8 @@ import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.listPadding
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
 
 private val EMPTY = mapOf(
     "images" to ("No images" to "Images show here once one is pulled or built."),
@@ -96,10 +98,17 @@ internal fun ResourceSheet(resource: Resource, onDismiss: () -> Unit, onRemove: 
             Text(it, Modifier.padding(horizontal = 4.dp), style = Type.mono, color = colors.mutedForeground)
         }
         resource.removal?.let { removal ->
-            ActionButton("Remove", {
-                onDismiss()
-                onRemove(removal)
-            }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+            ActionButton(
+                "Remove",
+                {
+                    onDismiss()
+                    onRemove(removal)
+                },
+                Modifier.fillMaxWidth(),
+                ButtonKind.Destructive,
+                icon = Lucide.Trash2
+            )
         }
+        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

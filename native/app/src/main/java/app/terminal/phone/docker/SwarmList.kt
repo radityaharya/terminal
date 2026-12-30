@@ -23,7 +23,6 @@ import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.CardRow
-import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
@@ -33,6 +32,8 @@ import app.terminal.phone.ui.Tone
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.listPadding
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
 import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerNode
 import uniffi.terminal_core.DockerService
@@ -52,7 +53,7 @@ internal fun SwarmTab(
     val state by model.state.collectAsStateWithLifecycle()
     val changing by model.changes.state.collectAsStateWithLifecycle()
     LaunchedEffect(model) { model.load() }
-    DockerHome(tab, onTab, onBack, refreshing = false, onRefresh = model::load) {
+    DockerHome(server.title, tab, onTab, onBack, refreshing = false, onRefresh = model::load) {
         SwarmList(
             state,
             changing,
@@ -63,7 +64,7 @@ internal fun SwarmTab(
         )
     }
     changing.asking?.let { change ->
-        Confirm(change.title, change.detail, change.action, model.changes::dismiss, change.destructive) { model.changes.run(change) }
+        ConfirmChange(change, model.changes)
     }
 }
 
@@ -226,8 +227,15 @@ internal fun NodeSheet(node: DockerNode, onDismiss: () -> Unit, onChange: (Chang
             ButtonKind.Secondary
         )
         if (node.state == "down" && !node.manager) {
-            ActionButton("Remove from swarm", { choose(removeNodeChange(node)) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+            ActionButton(
+                "Remove from swarm",
+                { choose(removeNodeChange(node)) },
+                Modifier.fillMaxWidth(),
+                ButtonKind.Destructive,
+                icon = Lucide.Trash2
+            )
         }
+        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 

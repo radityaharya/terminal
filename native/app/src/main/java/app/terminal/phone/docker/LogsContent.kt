@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.IconAction
+import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.SearchBar
@@ -80,7 +81,7 @@ internal class LogCalls(
 
 /** A log that follows its end until scrolled up. */
 @Composable
-internal fun LogsContent(title: String, state: LogsState, calls: LogCalls, startPaused: Boolean = false) {
+internal fun LogsContent(name: String, state: LogsState, calls: LogCalls, startPaused: Boolean = false) {
     var wrap by rememberSaveable { mutableStateOf(true) }
     var follow by remember { mutableStateOf(!startPaused) }
     // The line the reading stopped at, to count what has come since.
@@ -111,7 +112,7 @@ internal fun LogsContent(title: String, state: LogsState, calls: LogCalls, start
         }
     }
 
-    Screen(title, onBack = calls.back, scroll = false) {
+    Screen("Logs", onBack = calls.back, subtitle = name, scroll = false) {
         HorizontalDivider(color = colors.border)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val phase = state.phase
@@ -119,7 +120,8 @@ internal fun LogsContent(title: String, state: LogsState, calls: LogCalls, start
                 state.lines.size > 0 -> Lines(state.lines, state.find, wrap, list, calls.copyLine)
                 phase is LogPhase.Failed -> Box(Modifier.padding(16.dp)) { Notice(phase.why, retry = calls.retry) }
                 phase == LogPhase.Ended -> Empty("Nothing in the log", "It ended without writing a line.")
-                else -> Empty(if (phase == LogPhase.Connecting) "Opening the log…" else "Waiting for lines…")
+                phase == LogPhase.Connecting -> Loading("Opening the log…")
+                else -> Empty("Waiting for lines…")
             }
             if (!follow && state.lines.size > 0) {
                 JumpToNewest(end - seen, Modifier.align(Alignment.BottomCenter).padding(12.dp)) {

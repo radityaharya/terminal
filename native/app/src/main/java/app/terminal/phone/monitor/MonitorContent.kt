@@ -16,8 +16,8 @@ internal val TABS = listOf("overview" to "Overview", "processes" to "Processes",
 
 /** The page of the monitor, with its three parts to choose between under the thumb. */
 @Composable
-internal fun MonitorContent(tab: String, onTab: (String) -> Unit, onBack: () -> Unit, content: @Composable () -> Unit) {
-    Screen("Monitor", onBack = onBack, scroll = false) {
+internal fun MonitorContent(server: String, tab: String, onTab: (String) -> Unit, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Screen("Monitor", onBack = onBack, subtitle = server, scroll = false) {
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         BottomBar { Segmented(TABS, tab, onTab) }
     }

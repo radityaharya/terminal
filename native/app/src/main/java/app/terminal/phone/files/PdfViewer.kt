@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.TitleBar
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ internal fun PdfContent(name: String, bytes: ByteArray, onBack: () -> Unit) {
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         val pages = (shown as? Pdf.Open)?.renderer?.pageCount
-        TitleBar(name, onBack, pages?.let { "Page ${list.firstVisibleItemIndex + 1} of $it" })
+        TitleBar(shownName(name), onBack, pages?.let { "Page ${list.firstVisibleItemIndex + 1} of $it" })
         when (shown) {
             Pdf.Opening -> Loading("Opening…")
 

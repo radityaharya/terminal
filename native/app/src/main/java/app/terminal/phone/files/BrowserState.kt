@@ -43,6 +43,9 @@ internal data class Search(val query: String = "", val deep: Deep = Deep.None) {
     }
 }
 
+/** An upload, download or change that is going on. `progress` is null when it can't be measured. */
+internal data class Busy(val text: String, val progress: Float? = null, val cancellable: Boolean = false)
+
 /** Entries waiting to be moved or copied into the folder the person goes to. */
 internal data class Picking(val entries: List<FileEntry>, val move: Boolean)
 
@@ -81,8 +84,7 @@ internal data class BrowserState(
     val selected: Set<String> = emptySet(),
     val search: Search? = null,
     val picking: Picking? = null,
-    /** An upload, download or change that is going on, in words. */
-    val busy: String? = null,
+    val busy: Busy? = null,
     val sheet: FileSheet? = null
 ) {
     /** The folder as it is listed. */

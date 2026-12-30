@@ -128,16 +128,25 @@ private fun Status(on: OnState, busy: Boolean, actions: OnActions) {
 
 @Composable
 private fun NeedKeys(on: OnState, actions: OnActions) {
-    Card(if (on.needKeys == 1) "1 host needs a key" else "${on.needKeys} hosts need a key") {
+    val one = on.needKeys == 1
+    // While something is wrong, fixing that is the one main thing to do.
+    val kind = if (on.trouble == null) ButtonKind.Primary else ButtonKind.Secondary
+    Card(if (one) "1 host needs a key" else "${on.needKeys} hosts need a key") {
         Text(
-            "The key they sign in with isn’t on this phone yet.",
+            if (one) "The key it signs in with isn’t on this phone yet." else "The keys they sign in with aren’t on this phone yet.",
             style = Type.small,
             color = colors.mutedForeground
         )
         if (on.keys) {
-            ActionButton("Get keys from sync", { actions.open(SyncSheet.BucketKeys) }, Modifier.fillMaxWidth(), icon = Lucide.Download)
+            ActionButton(
+                "Get keys from sync",
+                { actions.open(SyncSheet.BucketKeys) },
+                Modifier.fillMaxWidth(),
+                kind,
+                icon = Lucide.Download
+            )
         } else {
-            ActionButton("Turn on key sync", { actions.chooseKeys(true) }, Modifier.fillMaxWidth())
+            ActionButton("Turn on key sync", { actions.chooseKeys(true) }, Modifier.fillMaxWidth(), kind)
         }
         ActionButton("Add a key from a file", actions.addKeys, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }

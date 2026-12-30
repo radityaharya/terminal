@@ -2,11 +2,14 @@ package app.terminal.phone.files
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +28,7 @@ import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Sheet
+import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Eye
@@ -48,8 +52,15 @@ internal class EditorActions(
 )
 
 /** A text file, full height: typed in, read when it is big, or previewed when it is Markdown. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EditorContent(state: EditorState, text: TextFieldState, dirty: Boolean, actions: EditorActions) {
+internal fun EditorContent(
+    state: EditorState,
+    text: TextFieldState,
+    dirty: Boolean,
+    actions: EditorActions,
+    keyboard: Boolean = WindowInsets.isImeVisible
+) {
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         EditorBar(state, text, dirty, actions)
         HorizontalDivider(color = colors.border)
@@ -61,6 +72,10 @@ internal fun EditorContent(state: EditorState, text: TextFieldState, dirty: Bool
                 state.reading -> CodeView(remember(state.saved) { text.text.toString() }, highlighter, state.wrap)
                 else -> CodeEditor(text, highlighter, state.wrap)
             }
+        }
+        if (keyboard && !state.reading && !state.preview) {
+            HorizontalDivider(color = colors.border)
+            CodeKeyBar { text.press(it) }
         }
         if (state.reading && !state.preview) {
             HorizontalDivider(color = colors.border)
@@ -87,7 +102,7 @@ private fun EditorBar(state: EditorState, text: TextFieldState, dirty: Boolean, 
         state.save == SaveState.Saved -> "Saved"
         else -> shownName(parentPath(state.path))
     }
-    TitleBar(state.name, actions.back, status) {
+    TitleBar(shownName(state.name), actions.back, status) {
         val typing = !state.reading && !state.preview
         if (typing && text.undoState.canUndo) IconAction(Lucide.Undo2, "Undo", { text.undoState.undo() })
         if (state.markdown) {

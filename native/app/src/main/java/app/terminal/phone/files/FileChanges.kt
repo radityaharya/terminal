@@ -114,7 +114,7 @@ internal class FileChanges(
     /** Runs a change with its progress in words, says why it failed, and reads the folder again. */
     private fun work(progress: String, what: String, change: suspend () -> Unit) {
         // What was found by name is out of date once something changes.
-        state.update { it.copy(busy = progress, sheet = null, selected = emptySet(), search = null) }
+        state.update { it.copy(busy = Busy(progress), sheet = null, selected = emptySet(), search = null) }
         scope.launch {
             try {
                 change()

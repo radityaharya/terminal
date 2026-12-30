@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
@@ -24,13 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Segmented
+import app.terminal.phone.ui.Stepper
 import app.terminal.phone.ui.TerminalColors
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
@@ -38,8 +36,6 @@ import app.terminal.phone.ui.terminalColors
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Minus
-import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 
 private const val SMALLEST = 6
@@ -179,28 +175,13 @@ private fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 private fun SizeRow(size: Int, onChange: (Int) -> Unit) {
-    val tick = rememberTick()
-    fun step(by: Int) {
-        val next = (size + by).coerceIn(SMALLEST, LARGEST)
-        if (next != size) {
-            tick()
-            onChange(next)
-        }
-    }
     HorizontalDivider(color = colors.border)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("Text size", Modifier.weight(1f), style = Type.strong, color = colors.foreground)
-        Row(
-            Modifier.clip(CircleShape).background(colors.muted),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconAction(Lucide.Minus, "Smaller text", { step(-1) }, if (size > SMALLEST) colors.foreground else colors.mutedForeground)
-            Text("$size", Modifier.widthIn(min = 28.dp), style = Type.mono, color = colors.foreground, textAlign = TextAlign.Center)
-            IconAction(Lucide.Plus, "Larger text", { step(1) }, if (size < LARGEST) colors.foreground else colors.mutedForeground)
-        }
+        Stepper(size, SMALLEST..LARGEST, "Smaller text", "Larger text", onChange)
     }
 }
 

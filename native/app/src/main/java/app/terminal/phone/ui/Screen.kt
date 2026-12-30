@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -31,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -42,9 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Lucide
 
 /** Whether the screen leaves its content to set its own margins. */
@@ -67,49 +62,12 @@ fun Screen(
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     /** A [Fab], over the lower right corner. Leave room under a list of your own: 96dp. */
     fab: (@Composable () -> Unit)? = null,
+    /** A line under the title, such as which server this is. */
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) = Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
-        if (header) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(
-                    start = if (onBack ==
-                        null
-                    ) {
-                        16.dp
-                    } else {
-                        4.dp
-                    },
-                    end = 4.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onBack != null) IconAction(Lucide.ArrowLeft, "Back", onBack)
-                Text(
-                    title,
-                    Modifier.weight(1f).padding(
-                        start = if (onBack ==
-                            null
-                        ) {
-                            0.dp
-                        } else {
-                            4.dp
-                        }
-                    ),
-                    style = if (onBack ==
-                        null
-                    ) {
-                        Type.title
-                    } else {
-                        Type.headline
-                    },
-                    color = colors.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                actions()
-            }
-        }
+        if (header) TitleBar(title, onBack, subtitle, large = true, actions = actions)
         if (scroll) {
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(

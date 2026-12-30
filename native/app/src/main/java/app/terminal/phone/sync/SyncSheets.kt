@@ -32,6 +32,7 @@ import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
@@ -99,10 +100,11 @@ enum class SecretKind(val title: String, val detail: String, val label: String, 
 @Composable
 private fun SecretSheet(kind: SecretKind, onDismiss: () -> Unit, save: suspend (String) -> String?) {
     var text by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    SecretContent(kind, text, { text = it }, busy, problem, onDismiss) {
+    SecretContent(kind, text, { text = it }, again, { again = it }, busy, problem, onDismiss) {
         busy = true
         problem = null
         scope.launch {
@@ -121,13 +123,17 @@ fun SecretContent(
     kind: SecretKind,
     text: String,
     onText: (String) -> Unit,
+    /** A new passphrase is typed a second time, as nobody can recover one with a typo in it. */
+    again: String,
+    onAgain: (String) -> Unit,
     busy: Boolean,
     problem: String?,
     onDismiss: () -> Unit,
     onSave: () -> Unit
 ) {
     val token = kind == SecretKind.Token
-    val good = if (token) text.isNotBlank() else text.length >= SHORTEST_PASSPHRASE
+    val long = text.length >= SHORTEST_PASSPHRASE
+    val good = if (token) text.isNotBlank() else long && text == again
     Sheet(onDismiss, kind.title, kind.detail) {
         problem?.let { Notice(it) }
         Field(
@@ -136,8 +142,19 @@ fun SecretContent(
             kind.label,
             options = secretly,
             secret = true,
-            problem = if (!token && text.isNotEmpty() && !good) "At least $SHORTEST_PASSPHRASE characters" else null
+            problem = if (!token && text.isNotEmpty() && !long) "At least $SHORTEST_PASSPHRASE characters" else null
         )
+        if (!token) {
+            Field(
+                again,
+                onAgain,
+                "The same passphrase again",
+                options = secretly,
+                secret = true,
+                problem = if (!text.startsWith(again)) "These don’t match yet." else null,
+                onDone = { if (good && !busy) onSave() }
+            )
+        }
         ActionButton(
             if (busy) "Working…" else kind.action,
             onSave,
@@ -145,6 +162,7 @@ fun SecretContent(
             if (kind == SecretKind.StartOver) ButtonKind.Destructive else ButtonKind.Primary,
             enabled = good && !busy
         )
+        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 
@@ -153,7 +171,7 @@ fun SecretContent(
 fun CodeSheet(picture: Result<Picture?>?, onDismiss: () -> Unit) {
     Sheet(onDismiss, "Setup code", "Scan it with the other device. It still asks for the passphrase.") {
         when {
-            picture == null -> Skeleton(3)
+            picture == null -> Loading("Making the code…")
             picture.getOrNull() == null -> Notice("Couldn’t make the setup code. Close this and try again.")
             else -> QrPicture(picture.getOrThrow()!!)
         }

@@ -1,13 +1,18 @@
 package app.terminal.phone.files
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.terminal.phone.LocalGraph
+import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.TitleBar
 
 /** The file or comparison that covers the browser. */
 @Composable
@@ -54,4 +59,13 @@ private fun TextViewer(editor: EditorSession, onClose: () -> Unit) {
             dismissConflict = editor::dismissConflict
         )
     )
+}
+
+/** A file that is being read. Back leaves it. */
+@Composable
+internal fun OpeningContent(name: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TitleBar(shownName(name), onBack)
+        Loading("Opening ${shownName(name)}…")
+    }
 }

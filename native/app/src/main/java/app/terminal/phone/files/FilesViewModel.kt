@@ -41,6 +41,8 @@ internal class FilesViewModel(
 
             FilesEvent.Refresh -> refresh(pulled = true)
 
+            FilesEvent.CancelTransfer -> transfers.cancel()
+
             is FilesEvent.Go -> go(event.path)
 
             is FilesEvent.Open -> open(event.entry)

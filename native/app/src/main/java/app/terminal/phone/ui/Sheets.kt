@@ -20,6 +20,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -56,12 +57,26 @@ fun Sheet(onDismiss: () -> Unit, title: String? = null, detail: String? = null, 
 
 /** Asks before something is changed or ended on a server. */
 @Composable
-fun Confirm(title: String, detail: String, action: String, onDismiss: () -> Unit, destructive: Boolean = true, onConfirm: () -> Unit) {
+fun Confirm(
+    title: String,
+    detail: String,
+    action: String,
+    onDismiss: () -> Unit,
+    destructive: Boolean = true,
+    icon: ImageVector? = null,
+    onConfirm: () -> Unit
+) {
     Sheet(onDismiss, title, detail) {
-        ActionButton(action, {
-            onDismiss()
-            onConfirm()
-        }, Modifier.fillMaxWidth(), if (destructive) ButtonKind.Destructive else ButtonKind.Primary)
+        ActionButton(
+            action,
+            {
+                onDismiss()
+                onConfirm()
+            },
+            Modifier.fillMaxWidth(),
+            if (destructive) ButtonKind.Destructive else ButtonKind.Primary,
+            icon = icon
+        )
         ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

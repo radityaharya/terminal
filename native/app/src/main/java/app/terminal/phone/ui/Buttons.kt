@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,23 +25,46 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
-/** Filters in a line that scrolls sideways, each a key and its label. */
+/**
+ * Filters in a line that scrolls sideways, each a key and its label. It fades out at an edge with more
+ * beyond it. `margin` insets the first and last chip while the line itself runs to the edges.
+ */
 @Composable
-fun Chips(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+fun Chips(
+    options: List<Pair<String, String>>,
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    margin: Dp = 0.dp
+) {
+    val scroll = rememberScrollState()
+    Row(
+        modifier.fillMaxWidth().fadingEdges(scroll).horizontalScroll(scroll).padding(horizontal = margin),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         for ((key, label) in options) {
             val on = key == value
             Box(
-                Modifier.heightIn(min = 48.dp).selectable(on, role = Role.Tab) {
+                Modifier.broughtIntoView(on).heightIn(min = 48.dp).selectable(on, role = Role.Tab) {
                     onChange(key)
                 }.padding(vertical = 5.dp).clip(RoundedCornerShape(50))
                     .background(if (on) colors.primary else colors.muted).padding(horizontal = 16.dp, vertical = 9.dp),
@@ -47,6 +72,18 @@ fun Chips(options: List<Pair<String, String>>, value: String, onChange: (String)
             ) { Text(label, style = Type.label, color = if (on) colors.primaryForeground else colors.foreground, maxLines = 1) }
         }
     }
+}
+
+/** Keeps the chosen chip clear of the faded edges, also after the page was drawn anew. */
+@Composable
+private fun Modifier.broughtIntoView(chosen: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val fade = with(LocalDensity.current) { FADE.toPx() }
+    LaunchedEffect(chosen, size) {
+        if (chosen && size != IntSize.Zero) requester.bringIntoView(Rect(-fade, 0f, size.width + fade, size.height.toFloat()))
+    }
+    return bringIntoViewRequester(requester).onSizeChanged { size = it }
 }
 
 /** A 48dp icon button. */

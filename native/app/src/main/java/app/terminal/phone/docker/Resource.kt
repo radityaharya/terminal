@@ -1,5 +1,7 @@
 package app.terminal.phone.docker
 
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
 import uniffi.terminal_core.Connection
 import uniffi.terminal_core.DockerImage
 import uniffi.terminal_core.DockerItem
@@ -26,7 +28,7 @@ internal fun resources(kind: String, connection: Connection): List<Resource> = w
 private fun usedBy(names: List<String>) = if (names.isEmpty()) "Not used by a container" else "Used by ${names.joinToString()}"
 
 private fun removal(id: String, title: String, detail: String, item: DockerItem) =
-    Change(title, detail, "Remove", "Removing…", listOf(id)) { it.dockerRemove(item, id) }
+    Change(title, detail, "Remove", "Removing…", listOf(id), icon = Lucide.Trash2) { it.dockerRemove(item, id) }
 
 internal fun image(image: DockerImage): Resource {
     val short = image.id.removePrefix("sha256:").take(12)

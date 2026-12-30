@@ -80,12 +80,13 @@ class SyncScreensTest {
 
     @Test
     fun token() = compose.draw("sync-token") {
-        SecretContent(SecretKind.Token, "", {}, false, null, {}, {})
+        SecretContent(SecretKind.Token, "", {}, "", {}, false, null, {}, {})
     }
 
     @Test
     fun start_over() = compose.draw("sync-start-over") {
-        SecretContent(SecretKind.StartOver, "short", {}, false, "Not connected. The passphrase wasn’t changed.", {}, {})
+        SecretContent(SecretKind.StartOver, "a long passphrase", {
+        }, "a long pasX", {}, false, "Not connected. Nothing was changed.", {}, {})
     }
 
     @Test

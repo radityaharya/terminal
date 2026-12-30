@@ -76,7 +76,7 @@ class FilesScreensTest {
         FILLED.copy(
             server = "a-server-with-a-very-long-name-that-goes-on-and-on.internal.example.com",
             folder = "/srv/www/customers/example.com/releases/2026-12-30T101500Z/public/assets",
-            busy = "Uploading holiday-photos.zip, 12.4 MB (2 of 3)…"
+            busy = Busy("Uploading holiday-photos.zip, 12.4 MB (2 of 3)…", 1f / 3, cancellable = true)
         )
     )
 
@@ -149,6 +149,14 @@ class FilesScreensTest {
         val field = TextFieldState(text)
         compose.draw("editor-$name") {
             Screen("Files", scroll = false, header = false) { EditorContent(state, field, dirty, EditorActions()) }
+        }
+    }
+
+    @Test
+    fun editorKeys() {
+        val field = TextFieldState(SCRIPT)
+        compose.draw("editor-keys") {
+            Screen("Files", scroll = false, header = false) { EditorContent(script, field, true, EditorActions(), keyboard = true) }
         }
     }
 

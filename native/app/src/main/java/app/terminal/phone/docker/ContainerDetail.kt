@@ -43,13 +43,13 @@ internal class DetailCalls(
 
 /** One container, with what is done most under the thumb. `container` is null once it is gone. */
 @Composable
-internal fun ContainerDetail(container: DockerContainer?, joined: Joined?, changing: Changing, calls: DetailCalls) {
+internal fun ContainerDetail(server: String, container: DockerContainer?, joined: Joined?, changing: Changing, calls: DetailCalls) {
     if (container == null) {
-        Screen("Container", onBack = calls.back) { Empty("It is gone", "Docker no longer has this container.") }
+        Screen("Container", onBack = calls.back, subtitle = server) { Empty("It is gone", "Docker no longer has this container.") }
         return
     }
     val working = changing.busy[container.id]
-    Screen(container.label, onBack = calls.back, bottom = { Actions(container, working != null, calls) }) {
+    Screen(container.label, onBack = calls.back, subtitle = server, bottom = { Actions(container, working != null, calls) }) {
         changing.failed?.takeIf { container.id in it.first.keys }?.let { (change, why) ->
             Notice(change.failure(why), retry = { calls.retryChange(change) })
         }
