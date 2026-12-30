@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -66,21 +65,23 @@ fun KeysContent(
                 keys.isEmpty() && state.problem != null -> Unit
 
                 keys.isEmpty() -> item(key = "empty") {
-                    Empty("No keys yet", "Add the private key you sign in with. It stays on this phone.") {
+                    Empty("No keys yet", "Make a key here or bring one you have. Private keys stay on this phone.") {
                         ActionButton("Add a key", onAdd, Modifier.padding(top = 8.dp).fillMaxWidth(), icon = Lucide.Plus)
                     }
                 }
 
-                else -> items(keys, key = { it.key.path }) { item ->
+                else -> item(key = "keys") {
                     Group {
-                        ListRow(
-                            item.key.name,
-                            "${item.key.about} · ${shortPrint(item.key.fingerprint)}\n${usedBy(item.usedBy)}",
-                            Lucide.KeyRound,
-                            divider = false,
-                            tile = true,
-                            onClick = { onOpen(item) }
-                        )
+                        keys.forEachIndexed { index, item ->
+                            ListRow(
+                                item.key.name,
+                                "${item.key.about}\n${usedBy(item.usedBy)}",
+                                Lucide.KeyRound,
+                                divider = index > 0,
+                                tile = true,
+                                onClick = { onOpen(item) }
+                            )
+                        }
                     }
                 }
             }
@@ -112,21 +113,19 @@ private fun LazyListScope.fromSync(from: FromSync, onSync: () -> Unit, onRetry: 
 
         is FromSync.Failed -> item(key = "failed") { Notice(from.why, retry = onRetry) }
 
-        is FromSync.Offer -> items(from.keys, key = { "sync ${it.fingerprint}" }) { key ->
+        is FromSync.Offer -> item(key = "offer") {
             Group {
-                ListRow(
-                    key.name.ifEmpty { shortPrint(key.fingerprint) },
-                    if (from.saving == key.fingerprint) {
-                        "Saving…"
-                    } else {
-                        "${kindName(key.kind)} · ${shortPrint(key.fingerprint)}\nTap to save on this phone"
-                    },
-                    Lucide.Download,
-                    divider = false,
-                    tile = true,
-                    onClick = { onSave(key) },
-                    trailing = {}
-                )
+                from.keys.forEachIndexed { index, key ->
+                    ListRow(
+                        key.name.ifEmpty { shortPrint(key.fingerprint) },
+                        if (from.saving == key.fingerprint) "Saving…" else "${kindName(key.kind)}\nTap to save on this phone",
+                        Lucide.Download,
+                        divider = index > 0,
+                        tile = true,
+                        onClick = { onSave(key) },
+                        trailing = {}
+                    )
+                }
             }
         }
 

@@ -28,11 +28,21 @@ import uniffi.terminal_core.PhoneKey
 fun PickKey(value: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     val graph = LocalGraph.current
     var adding by remember { mutableStateOf(false) }
+    var made by remember { mutableStateOf<PhoneKey?>(null) }
     val keys by produceState<List<PhoneKey>?>(null) { this.value = withContext(Dispatchers.IO) { graph.profiles.keys() } }
-    if (adding) {
-        AddKey({ adding = false }) { onPick(it.path) }
-    } else {
-        PickKeyContent(keys, value, onDismiss, { adding = true }, onPick)
+    val new = made
+    when {
+        // A new key is no use until the server has it.
+        new != null -> InstallKeySheet(new) { onPick(new.path) }
+
+        // With nothing to pick from, adding is the only way on.
+        adding || keys?.isEmpty() == true -> AddKey(
+            onDismiss = { if (keys.isNullOrEmpty()) onDismiss() else adding = false },
+            onAdded = { onPick(it.path) },
+            onMade = { made = it }
+        )
+
+        else -> PickKeyContent(keys, value, onDismiss, { adding = true }, onPick)
     }
 }
 
@@ -58,7 +68,7 @@ fun PickKeyContent(keys: List<PhoneKey>?, value: String?, onDismiss: () -> Unit,
                 for (key in keys) {
                     ListRow(
                         key.name,
-                        "${key.about} · ${shortPrint(key.fingerprint)}",
+                        key.about,
                         onClick = { pick(key.path) },
                         trailing = { RadioButton(value == key.path, { pick(key.path) }) }
                     )

@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONException
 import org.json.JSONObject
 
 /** What sync last reported, and its troubles in the desktop's words. */
@@ -53,6 +54,13 @@ class SyncState {
                 "busy" -> "Another device is syncing. Trying again soon."
                 else -> "Something went wrong. Nothing was changed."
             }
+        }
+
+        /** The core’s code for an error, when it is a trouble rather than a sentence. */
+        fun code(error: Throwable): String? = try {
+            JSONObject(error.message.orEmpty().removePrefix("v1=")).optString("code")
+        } catch (sentence: JSONException) {
+            null
         }
 
         /** What an error from the core says: a trouble as JSON, or a sentence. */

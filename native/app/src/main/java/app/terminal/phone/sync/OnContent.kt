@@ -1,6 +1,8 @@
 package app.terminal.phone.sync
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,8 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.terminal.phone.keys.kindName
 import app.terminal.phone.settings.rememberTick
 import app.terminal.phone.ui.ActionButton
@@ -26,6 +30,7 @@ import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lock
@@ -44,6 +49,7 @@ class OnActions(
     val chooseKey: (String, Boolean) -> Unit = { _, _ -> },
     /** To the screen where keys are added. */
     val addKeys: () -> Unit = {},
+    val copy: (String) -> Unit = {},
     val open: (SyncSheet) -> Unit = {}
 )
 
@@ -56,7 +62,8 @@ fun OnContent(state: SyncUiState.On, actions: OnActions) {
         if (on.needKeys > 0) NeedKeys(on, actions)
         Keys(on, actions)
         Group("This bucket") {
-            ListRow("Show the setup code", "Adds another device", Lucide.QrCode, divider = false, onClick = {
+            Address(on.address) { actions.copy("https://${on.address}") }
+            ListRow("Show the setup code", "Adds another device", Lucide.QrCode, onClick = {
                 actions.open(SyncSheet.Code)
             })
             ListRow("Replace the API token", icon = Lucide.ShieldCheck, onClick = { actions.open(SyncSheet.Token) })
@@ -107,7 +114,13 @@ private fun Status(on: OnState, busy: Boolean, actions: OnActions) {
         }
         on.trouble?.let { Text(it, style = Type.body, color = colors.destructive) }
         if (bad && on.lastSync != null) Text("Last synced ${on.lastSync}", style = Type.small, color = colors.mutedForeground)
-        Text(on.bucket, style = Type.small, color = colors.mutedForeground, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Text(
+            "Bucket ${on.bucket}",
+            style = Type.small,
+            color = colors.mutedForeground,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis
+        )
         val (label, fix) = when (on.troubleCode) {
             "vault_changed", "vault_gone" -> "Join again" to actions.joinAgain
             "refused" -> "Enter a new token" to { actions.open(SyncSheet.Token) }
@@ -123,6 +136,23 @@ private fun Status(on: OnState, busy: Boolean, actions: OnActions) {
             enabled = !on.syncing && !busy,
             icon = if (on.troubleCode == null) Lucide.RefreshCw else null
         )
+    }
+}
+
+/** The whole address, in as many lines as it takes. */
+@Composable
+private fun Address(address: String, onCopy: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Copy", onClick = onCopy)
+            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Address", style = Type.strong, color = colors.foreground)
+            Text("https://$address", style = Type.mono.copy(fontSize = 12.sp, lineHeight = 18.sp), color = colors.mutedForeground)
+        }
+        Icon(Lucide.Copy, "Copy the address", Modifier.size(20.dp), tint = colors.foreground)
     }
 }
 

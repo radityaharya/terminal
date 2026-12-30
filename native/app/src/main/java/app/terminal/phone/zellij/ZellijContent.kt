@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -35,10 +37,8 @@ import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.EllipsisVertical
-import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
-import com.composables.icons.lucide.SquareTerminal
 import com.composables.icons.lucide.Trash2
 import uniffi.terminal_core.ZellijList
 import uniffi.terminal_core.ZellijMode
@@ -143,8 +143,8 @@ private fun Sessions(state: ZellijState, list: ZellijList, actions: ZellijAction
                 }
             }
             val (ended, running) = list.sessions.partition { it.ended }
-            section("Running · tap to attach", running, actions)
-            section("Ended · tap to bring back", ended, actions)
+            section("Running", running, actions)
+            section("Ended", ended, actions)
         }
     }
 }
@@ -157,27 +157,28 @@ private fun LazyListScope.section(title: String, sessions: List<ZellijSession>, 
 
 @Composable
 private fun SessionCard(session: ZellijSession, actions: ZellijActions) {
-    val mode = if (session.ended) ZellijMode.REVIVE else ZellijMode.ATTACH
+    val start = { actions.start(session.name, if (session.ended) ZellijMode.REVIVE else ZellijMode.ATTACH) }
     Group {
         ListRow(
             title = session.name,
             subtitle = statusText(session),
-            icon = if (session.ended) Lucide.History else Lucide.SquareTerminal,
-            iconTint = if (session.ended) colors.mutedForeground else colors.foreground,
-            tile = true,
             divider = false,
-            onClick = if (session.usable) {
-                { actions.start(session.name, mode) }
-            } else {
-                null
-            },
-            trailing = {
-                when {
-                    !session.usable -> Unit
-                    session.ended -> IconAction(Lucide.Trash2, "Delete ${session.name}", { actions.show(ZellijSheet.Delete(session)) })
-                    else -> IconAction(Lucide.EllipsisVertical, "More for ${session.name}", { actions.show(ZellijSheet.More(session)) })
-                }
-            }
+            tile = true,
+            onClick = start.takeIf { session.usable },
+            trailing = { if (session.usable) SessionActions(session, actions, start) }
         )
+    }
+}
+
+/** What a press on the row does, in a word, and the rest beside it. */
+@Composable
+private fun SessionActions(session: ZellijSession, actions: ZellijActions, start: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ActionButton(if (session.ended) "Restore" else "Attach", start, kind = ButtonKind.Secondary)
+        if (session.ended) {
+            IconAction(Lucide.Trash2, "Delete ${session.name}", { actions.show(ZellijSheet.Delete(session)) })
+        } else {
+            IconAction(Lucide.EllipsisVertical, "More for ${session.name}", { actions.show(ZellijSheet.More(session)) })
+        }
     }
 }

@@ -54,3 +54,17 @@ fun JSONObject.withColour(side: String, spot: Spot, value: String) = JSONObject(
     val part = it.getJSONObject(side).getJSONObject(spot.part)
     if (spot.index < 0) part.put(spot.key, value) else part.getJSONArray(spot.key).put(spot.index, value)
 }
+
+private const val LONGEST_NAME = 60
+
+/** Characters that can’t be seen, or that turn the text around them. The core refuses them. */
+private fun unseen(char: Char) =
+    char.isISOControl() || char in '\u200b'..'\u200f' || char in '\u2028'..'\u202e' || char in '\u2060'..'\u2069' || char == '\ufeff'
+
+/** What the core would refuse in a theme’s name, said at its field before saving. */
+fun themeNameProblem(name: String): String? = when {
+    name.isBlank() -> "Give the theme a name."
+    name.codePointCount(0, name.length) > LONGEST_NAME -> "Use $LONGEST_NAME characters or fewer."
+    name.any(::unseen) -> "The name has an invisible character. Type it again."
+    else -> null
+}

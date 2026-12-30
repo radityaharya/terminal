@@ -27,6 +27,11 @@ class SettingsScreensTest {
     }
 
     @Test
+    fun large_text() = compose.draw("settings-large-text") {
+        SettingsContent(SettingsState(1, theme = "Default", style = TerminalStyle(Typeface.MONOSPACE, 48)), "0.3.1", SettingsActions())
+    }
+
+    @Test
     @Config(qualifiers = "w393dp-h1700dp-420dpi")
     fun whole() = compose.draw("settings-whole") {
         SettingsContent(

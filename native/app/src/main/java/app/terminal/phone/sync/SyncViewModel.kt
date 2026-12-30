@@ -32,7 +32,8 @@ sealed interface SetupStep {
 }
 
 data class OnState(
-    val bucket: String,
+    /** The bucket’s address, without `https://`. */
+    val address: String,
     val syncing: Boolean = false,
     /** Such as “just now”. Null before the first sync. */
     val lastSync: String? = null,
@@ -43,7 +44,9 @@ data class OnState(
     val localKeys: List<LocalKey> = emptyList(),
     /** Servers that want a key which isn't on this phone. */
     val needKeys: Int = 0
-)
+) {
+    val bucket get() = address.trimEnd('/').substringAfterLast('/')
+}
 
 sealed interface SyncUiState {
     val busy: Boolean
@@ -54,12 +57,24 @@ sealed interface SyncUiState {
         override val problem: String? = null
     }
 
-    data class Setup(val step: SetupStep, override val busy: Boolean = false, override val problem: String? = null) : SyncUiState
+    data class Setup(
+        val step: SetupStep,
+        override val busy: Boolean = false,
+        override val problem: String? = null,
+        /** Said at the passphrase field. */
+        val wrongPassphrase: String? = null
+    ) : SyncUiState
 
     data class On(val on: OnState, override val busy: Boolean = false, override val problem: String? = null) : SyncUiState
 }
 
-private data class Local(val step: SetupStep? = null, val busy: Boolean = false, val problem: String? = null, val looks: Int = 0)
+private data class Local(
+    val step: SetupStep? = null,
+    val busy: Boolean = false,
+    val problem: String? = null,
+    val wrongPassphrase: String? = null,
+    val looks: Int = 0
+)
 
 /**
  * Sets sync up and runs it. It holds no secret: passphrases and tokens pass through its calls and
@@ -81,7 +96,7 @@ class SyncViewModel(private val graph: AppGraph) : ViewModel() {
 
     val state = combine(facts, local) { on, local ->
         when {
-            local.step != null -> SyncUiState.Setup(local.step, local.busy, local.problem)
+            local.step != null -> SyncUiState.Setup(local.step, local.busy, local.problem, local.wrongPassphrase)
             on == null -> SyncUiState.Setup(SetupStep.Connect, local.busy, local.problem)
             else -> SyncUiState.On(on, local.busy, local.problem)
         }
@@ -94,7 +109,7 @@ class SyncViewModel(private val graph: AppGraph) : ViewModel() {
         val trouble = status.optJSONObject("trouble")
         val keys = status.optBoolean("keys")
         return OnState(
-            bucket = status.optString("address").removePrefix("https://"),
+            address = status.optString("address").removePrefix("https://"),
             syncing = status.optBoolean("syncing"),
             lastSync = if (status.isNull("lastSync")) null else SyncState.ago(status.getLong("lastSync"), System.currentTimeMillis()),
             trouble = trouble?.let { SyncState.words(it) },
@@ -137,28 +152,33 @@ class SyncViewModel(private val graph: AppGraph) : ViewModel() {
     /** One step of the setup: one at a time, off the main thread, keeping what went wrong. */
     private fun step(call: () -> SetupStep?) {
         if (local.value.busy) return
-        local.update { it.copy(busy = true, problem = null) }
+        local.update { it.copy(busy = true, problem = null, wrongPassphrase = null) }
         running = viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.IO) { call() }
                 local.update { it.copy(step = next, busy = false) }
             } catch (failed: CoreException) {
-                local.update { it.copy(busy = false, problem = SyncState.words(failed)) }
+                val why = SyncState.words(failed)
+                val wrong = SyncState.code(failed) == "wrong_passphrase"
+                local.update { it.copy(busy = false, problem = why.takeUnless { wrong }, wrongPassphrase = why.takeIf { wrong }) }
             }
         }
     }
 
     fun problem(text: String) = local.update { it.copy(problem = text) }
 
+    /** The passphrase is being changed, so what was said about the last one no longer holds. */
+    fun retyped() = local.update { it.copy(wrongPassphrase = null) }
+
     /** One step back through the setup. */
     fun back() {
         val step = local.value.step ?: return
         running?.cancel()
         if (step is SetupStep.Review) {
-            local.update { it.copy(step = SetupStep.Passphrase(step.make), busy = false, problem = null) }
+            local.update { it.copy(step = SetupStep.Passphrase(step.make), busy = false, problem = null, wrongPassphrase = null) }
         } else {
             viewModelScope.launch(Dispatchers.IO) { profiles.syncCancel() }
-            local.update { it.copy(step = null, busy = false, problem = null) }
+            local.update { it.copy(step = null, busy = false, problem = null, wrongPassphrase = null) }
         }
     }
 

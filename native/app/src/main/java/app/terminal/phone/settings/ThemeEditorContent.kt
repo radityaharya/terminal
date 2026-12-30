@@ -66,7 +66,7 @@ fun ThemeEditorContent(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item(key = "name") { Field(state.name, onName, "Name") }
+            item(key = "name") { Field(state.name, onName, "Name", problem = state.nameProblem) }
             for ((title, spots) in state.groups) {
                 item(key = title) {
                     Text(title, Modifier.padding(start = 4.dp, top = 12.dp), style = Type.label, color = colors.mutedForeground)
@@ -86,11 +86,16 @@ fun ThemeEditorContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             state.problem?.let { Notice(it) }
+            val named = state.nameProblem == null
             ActionButton(
-                if (state.changed) "Save theme" else "No changes yet",
+                when {
+                    !named -> "Fix the name to save"
+                    state.changed -> "Save theme"
+                    else -> "No changes yet"
+                },
                 onSave,
                 Modifier.fillMaxWidth(),
-                enabled = state.changed
+                enabled = named && state.changed
             )
         }
     }

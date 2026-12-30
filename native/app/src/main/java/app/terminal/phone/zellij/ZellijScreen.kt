@@ -9,7 +9,7 @@ import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 
-/** Zellij’s sessions on the server: attach, bring back, start, end and delete. */
+/** Zellij’s sessions on the server: attach, restore, start, end and delete. */
 @Composable
 fun ZellijScreen(server: Saved, nav: Nav) {
     val model = graphViewModel(key = "zellij-${server.id}") { graph ->

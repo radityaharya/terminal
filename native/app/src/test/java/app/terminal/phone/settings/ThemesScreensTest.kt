@@ -44,12 +44,12 @@ class ThemesScreensTest {
 
     @Test
     fun filled() = compose.draw("themes-filled") {
-        ThemesContent(ThemesState(themes()), true, {}, {}, {}, {})
+        ThemesContent(ThemesState(themes()), true, {}, {}, {}, {}, {})
     }
 
     @Test
     fun failed() = compose.draw("themes-failed") {
-        ThemesContent(ThemesState(themes().take(1), "That file is too large to be a theme."), false, {}, {}, {}, {})
+        ThemesContent(ThemesState(themes().take(1), "That file is too large to be a theme."), false, {}, {}, {}, {}, {})
     }
 
     @Test
@@ -57,10 +57,10 @@ class ThemesScreensTest {
         ThemeMenu(themes()[1], {}, {}, {}, {}, {})
     }
 
-    private fun editing(changed: Boolean, problem: String? = null): EditorState.Editing {
+    private fun editing(changed: Boolean, name: String = "Midnight"): EditorState.Editing {
         val json = default
         val groups = json.spots("dark").map { (title, spots) -> title to spots.map { SpotColour(it, json.colour("dark", it)) } }
-        return EditorState.Editing("Midnight", "dark", json.look("dark"), groups, changed, TerminalStyle(Typeface.MONOSPACE), problem)
+        return EditorState.Editing(name, "dark", json.look("dark"), groups, changed, TerminalStyle(Typeface.MONOSPACE))
     }
 
     @Test
@@ -69,12 +69,22 @@ class ThemesScreensTest {
     }
 
     @Test
-    fun editor_failed() = compose.draw("theme-editor-failed") {
-        ThemeEditorContent(editing(true, "The name can’t be empty."), {}, {}, {}, {}, {})
+    fun editor_unnamed() = compose.draw("theme-editor-unnamed") {
+        ThemeEditorContent(editing(true, ""), {}, {}, {}, {}, {})
     }
 
     @Test
-    fun colour() = compose.draw("theme-colour") { ColorSheet("Bright blue", "#7aa2f7", {}, {}) }
+    fun colour() = compose.draw("theme-colour") {
+        ColorSheet("Bright blue", "#7aa2f7", listOf("#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff"), {}, {})
+    }
+
+    @Test
+    fun names() {
+        assertEquals(null, themeNameProblem("Midnight مظهر"))
+        assertEquals("Give the theme a name.", themeNameProblem("  "))
+        assertEquals("Use 60 characters or fewer.", themeNameProblem("x".repeat(61)))
+        assertEquals("The name has an invisible character. Type it again.", themeNameProblem("a\u202eb"))
+    }
 
     @Test
     fun hex() {

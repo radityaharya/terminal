@@ -28,11 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,7 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.FileDown
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Trash2
 
 private val CARD_HEIGHT = 168.dp
@@ -63,6 +66,7 @@ fun ThemesContent(
     onBack: () -> Unit,
     onUse: (String) -> Unit,
     onMenu: (String) -> Unit,
+    onNew: () -> Unit,
     onImport: () -> Unit
 ) {
     val tick = rememberTick()
@@ -87,7 +91,12 @@ fun ThemesContent(
                     onMenu = { onMenu(theme.id) }
                 )
             }
-            item { ImportCard(onImport) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AddCard(Lucide.Plus, "New theme", "A copy of the one in use", Modifier.weight(1f), onNew)
+                    AddCard(Lucide.FileDown, "Import", "From a theme file", Modifier.weight(1f), onImport)
+                }
+            }
         }
     }
 }
@@ -157,17 +166,19 @@ private fun Specimen(look: ThemeLook) {
     }
 }
 
+/** A way to a theme that isn’t here yet. */
 @Composable
-private fun ImportCard(onImport: () -> Unit) {
+private fun AddCard(icon: ImageVector, title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.fillMaxWidth().height(CARD_HEIGHT).clip(shape).border(1.dp, colors.input, shape)
-            .combinedClickable(role = Role.Button, onClick = onImport).padding(12.dp),
+        modifier.heightIn(min = 112.dp).clip(shape).border(1.dp, colors.input, shape)
+            .combinedClickable(role = Role.Button, onClick = onClick).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
     ) {
-        Icon(Lucide.FileDown, null, Modifier.size(24.dp), tint = colors.foreground)
-        Text("Import a theme file", style = Type.label, color = colors.foreground)
+        Icon(icon, null, Modifier.size(24.dp), tint = colors.foreground)
+        Text(title, style = Type.strong, color = colors.foreground)
+        Text(detail, style = Type.tiny, color = colors.mutedForeground, textAlign = TextAlign.Center)
     }
 }
 

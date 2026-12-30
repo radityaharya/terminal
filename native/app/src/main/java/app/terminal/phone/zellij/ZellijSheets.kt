@@ -34,7 +34,7 @@ internal fun ZellijSheets(sheet: ZellijSheet, list: ZellijList?, actions: Zellij
 
         is ZellijSheet.End -> Confirm(
             title = "End “${sheet.session.name}”?",
-            detail = "What runs in it stops. Zellij saves the session first, so you can bring it back.",
+            detail = "What runs in it stops. Zellij saves the session first, so you can restore it.",
             action = "End session",
             onDismiss = close
         ) { actions.end(sheet.session) }

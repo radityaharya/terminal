@@ -60,11 +60,18 @@ class ThemesViewModel(private val graph: AppGraph) : ViewModel() {
         writes.launch { saving { graph.settings.set("theme", id) } }
     }
 
-    /** Saves a copy, takes it into use and hands over its id for the editor. */
+    /** A theme of one’s own to start from the colours in use. */
+    fun create(then: (String) -> Unit) = add(graph.settings.theme, "New theme", then)
+
     fun copy(id: String, then: (String) -> Unit) {
         val theme = find(id) ?: return
+        add(theme, "${theme.getString("name")} copy", then)
+    }
+
+    /** Saves a copy, takes it into use and hands over its id for the editor. */
+    private fun add(theme: JSONObject, name: String, then: (String) -> Unit) {
         val copyId = UUID.randomUUID().toString()
-        val copy = JSONObject(theme.toString()).put("id", copyId).put("name", "${theme.getString("name")} copy".take(60))
+        val copy = JSONObject(theme.toString()).put("id", copyId).put("name", name.take(60))
         viewModelScope.launch {
             val saved = withContext(writes.coroutineContext) {
                 saving { graph.settings.saveThemes(graph.settings.ownThemes + copy, copyId) }

@@ -1,7 +1,6 @@
 package app.terminal.phone.sync
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +55,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Replace
 import com.composables.icons.lucide.SlidersHorizontal
-import kotlinx.coroutines.launch
 
 /** The fewest characters the core takes for a passphrase. */
 const val SHORTEST_PASSPHRASE = 12
@@ -70,6 +67,7 @@ class SetupActions(
     val paste: () -> Unit = {},
     val connect: (address: String, token: String) -> Unit = { _, _ -> },
     val unlock: (String) -> Unit = {},
+    val retyped: () -> Unit = {},
     val makePassphrase: suspend () -> String = { "" },
     val confirm: () -> Unit = {}
 )
@@ -93,7 +91,13 @@ fun SetupContent(state: SyncUiState.Setup, actions: SetupActions, startByHand: B
         if (state.step != SetupStep.Connect) state.problem?.let { Notice(it) }
         when (val step = state.step) {
             SetupStep.Connect -> Connect(state.busy, state.problem, actions, startByHand)
-            is SetupStep.Passphrase -> if (step.make) NewPassphrase(state.busy, actions) else OldPassphrase(state.busy, actions)
+
+            is SetupStep.Passphrase -> if (step.make) {
+                NewPassphrase(state.busy, actions)
+            } else {
+                OldPassphrase(state.busy, state.wrongPassphrase, actions)
+            }
+
             is SetupStep.Review -> Review(step.preview, state.busy, actions)
         }
     }
@@ -143,7 +147,19 @@ private fun Connect(busy: Boolean, problem: String?, actions: SetupActions, star
         style = Type.body,
         color = colors.mutedForeground
     )
-    ScanButton(!busy, actions.scan)
+    // While the form is open, its Connect is the one main button.
+    if (byHand) {
+        ActionButton(
+            "Scan QR code",
+            actions.scan,
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            ButtonKind.Secondary,
+            enabled = !busy,
+            icon = Lucide.QrCode
+        )
+    } else {
+        ScanButton(!busy, actions.scan)
+    }
     ActionButton(
         "Paste setup code",
         actions.paste,
@@ -214,88 +230,6 @@ private fun ScanButton(enabled: Boolean, onClick: () -> Unit) {
             textAlign = TextAlign.Center
         )
     }
-}
-
-@Composable
-private fun OldPassphrase(busy: Boolean, actions: SetupActions) {
-    var passphrase by remember { mutableStateOf("") }
-    val go = { if (!busy && passphrase.isNotEmpty()) actions.unlock(passphrase) }
-    Text(
-        "This bucket already has synced data. Enter the passphrase you chose on your first device.",
-        style = Type.body,
-        color = colors.mutedForeground
-    )
-    Field(passphrase, { passphrase = it }, "Passphrase", options = secretly, secret = true, onDone = go)
-    ActionButton(
-        if (busy) "Unlocking…" else "Continue",
-        go,
-        Modifier.fillMaxWidth(),
-        enabled = !busy && passphrase.isNotEmpty()
-    )
-}
-
-@Composable
-private fun NewPassphrase(busy: Boolean, actions: SetupActions) {
-    var passphrase by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    var made by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val good = passphrase.length >= SHORTEST_PASSPHRASE && passphrase == again
-    Text(
-        "Choose a passphrase. Your other devices need it to join, and nobody can recover it.",
-        style = Type.body,
-        color = colors.mutedForeground
-    )
-    val shown = made
-    if (shown != null) {
-        Card("Write this down") { Text(shown, style = Type.headline, color = colors.foreground) }
-    } else {
-        Field(
-            passphrase,
-            { passphrase = it },
-            "New passphrase",
-            options = secretly,
-            secret = true,
-            problem = if (passphrase.isNotEmpty() && passphrase.length < SHORTEST_PASSPHRASE) {
-                "${SHORTEST_PASSPHRASE - passphrase.length} more characters"
-            } else {
-                null
-            }
-        )
-    }
-    Field(
-        again,
-        { again = it },
-        "The same passphrase again",
-        options = secretly,
-        secret = true,
-        problem = if (again.isNotEmpty() && !passphrase.startsWith(again)) "These don’t match yet." else null,
-        onDone = { if (good && !busy) actions.unlock(passphrase) }
-    )
-    ActionButton(
-        if (busy) "Working…" else "Continue",
-        { actions.unlock(passphrase) },
-        Modifier.fillMaxWidth(),
-        enabled = !busy && good
-    )
-    ActionButton(
-        if (shown == null) "Make one for me" else "Type my own",
-        {
-            again = ""
-            if (shown == null) {
-                scope.launch {
-                    passphrase = actions.makePassphrase()
-                    made = passphrase
-                }
-            } else {
-                passphrase = ""
-                made = null
-            }
-        },
-        Modifier.fillMaxWidth(),
-        ButtonKind.Outline,
-        enabled = !busy
-    )
 }
 
 private data class Change(val icon: ImageVector, val title: String, val detail: String? = null)
