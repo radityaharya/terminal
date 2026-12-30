@@ -32,7 +32,7 @@ private const val NAMED = 2
 
 /** “Used by web-01, db-01 and 3 more”. */
 internal fun usedBy(servers: List<String>): String = when {
-    servers.isEmpty() -> "Not picked for any server"
+    servers.isEmpty() -> "Not picked for any host"
     servers.size <= NAMED -> "Used by ${servers.joinToString(" and ")}"
     else -> "Used by ${servers.take(NAMED).joinToString(", ")} and ${servers.size - NAMED} more"
 }

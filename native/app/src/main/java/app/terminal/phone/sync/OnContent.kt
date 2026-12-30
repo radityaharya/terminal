@@ -128,7 +128,7 @@ private fun Status(on: OnState, busy: Boolean, actions: OnActions) {
 
 @Composable
 private fun NeedKeys(on: OnState, actions: OnActions) {
-    Card(if (on.needKeys == 1) "1 server needs a key" else "${on.needKeys} servers need a key") {
+    Card(if (on.needKeys == 1) "1 host needs a key" else "${on.needKeys} hosts need a key") {
         Text(
             "The key they sign in with isn’t on this phone yet.",
             style = Type.small,

@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import app.terminal.phone.LocalGraph
 import app.terminal.phone.R
+import app.terminal.phone.settings.hexColor
 
 // The language of command-center's DESIGN.md.
 data class Palette(
@@ -43,7 +44,7 @@ data class Palette(
 
 class TerminalColors(val foreground: Color, val background: Color, val ansi: IntArray)
 
-private fun hex(value: String) = Color(android.graphics.Color.parseColor(value))
+private fun hex(value: String) = hexColor(value) ?: Color.Transparent
 
 @Composable
 private fun isDark() = when (LocalGraph.current.settings.appearance) {

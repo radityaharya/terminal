@@ -137,7 +137,7 @@ private fun Connect(busy: Boolean, problem: String?, actions: SetupActions, star
     var token by remember { mutableStateOf("") }
     if (!byHand) problem?.let { Notice(it) }
     Text(
-        "Keeps your servers, themes and settings the same on your phone and computer, encrypted, " +
+        "Keeps your hosts, themes and settings the same on your phone and computer, encrypted, " +
             "in your own Cloudflare R2 bucket.",
         style = Type.body,
         color = colors.mutedForeground
@@ -299,21 +299,21 @@ private fun NewPassphrase(busy: Boolean, actions: SetupActions) {
 
 private data class Change(val icon: ImageVector, val title: String, val detail: String? = null)
 
-private fun servers(count: Int) = if (count == 1) "1 server" else "$count servers"
+private fun hosts(count: Int) = if (count == 1) "1 host" else "$count hosts"
 
 @Composable
 private fun Review(preview: SyncPreview, busy: Boolean, actions: SetupActions) {
     val synced = "The synced version replaces this phone’s."
     val lines = listOfNotNull(
-        Change(Lucide.ArrowDownToLine, "${servers(preview.arriving)} will be added").takeIf { preview.arriving > 0 },
-        Change(Lucide.ArrowUpFromLine, "${servers(preview.leaving)} will go to the bucket").takeIf { preview.leaving > 0 },
-        Change(Lucide.Replace, "${servers(preview.replaced)} will change", synced).takeIf { preview.replaced > 0 },
-        Change(Lucide.Equal, "${servers(preview.same)} already match").takeIf { preview.same > 0 },
+        Change(Lucide.ArrowDownToLine, "${hosts(preview.arriving)} will be added").takeIf { preview.arriving > 0 },
+        Change(Lucide.ArrowUpFromLine, "${hosts(preview.leaving)} will go to the bucket").takeIf { preview.leaving > 0 },
+        Change(Lucide.Replace, "${hosts(preview.replaced)} will change", synced).takeIf { preview.replaced > 0 },
+        Change(Lucide.Equal, "${hosts(preview.same)} already match").takeIf { preview.same > 0 },
         Change(Lucide.SlidersHorizontal, "Settings to change: ${preview.settings}", synced).takeIf { preview.settings > 0 }
     )
     Text("Nothing has changed yet. Turning sync on does this:", style = Type.body, color = colors.mutedForeground)
     if (lines.isEmpty()) {
-        Card { Text("There are no servers yet, here or in the bucket.", style = Type.body, color = colors.foreground) }
+        Card { Text("There are no hosts yet, here or in the bucket.", style = Type.body, color = colors.foreground) }
     } else {
         Group {
             lines.forEachIndexed { index, (icon, title, detail) ->

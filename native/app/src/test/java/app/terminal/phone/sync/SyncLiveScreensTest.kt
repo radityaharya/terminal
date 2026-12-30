@@ -9,6 +9,7 @@ import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
 import app.terminal.phone.PHONE
 import app.terminal.phone.graph
+import app.terminal.phone.servers.HostMemory
 import app.terminal.phone.ui.TerminalTheme
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +30,7 @@ class SyncLiveScreensTest {
     fun setup_is_offered_while_sync_is_off() {
         compose.setContent {
             CompositionLocalProvider(LocalGraph provides graph) {
-                TerminalTheme { SyncScreen(Nav(NavHostController(compose.activity), graph)) }
+                TerminalTheme { SyncScreen(Nav(NavHostController(compose.activity), graph, HostMemory(compose.activity))) }
             }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Scan QR code").fetchSemanticsNodes().isNotEmpty() }

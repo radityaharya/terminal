@@ -70,7 +70,7 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
             val key = state.form.key
             ListRow(
                 key?.substringAfterLast('/') ?: "Automatic",
-                if (key == null) "The server’s own key if it is here, then a password" else "SSH key on this phone",
+                if (key == null) "The host’s own key if it is here, then a password" else "SSH key on this phone",
                 Lucide.KeyRound,
                 divider = false,
                 onClick = actions.pickKey
@@ -81,7 +81,7 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
             val jump = state.jumps.firstOrNull { it.id == state.form.jump }
             ListRow(
                 jump?.title ?: "Nothing",
-                jump?.address ?: "Goes straight to the server",
+                jump?.address ?: "Goes straight to it",
                 Lucide.Waypoints,
                 divider = false,
                 onClick = actions.pickJump
@@ -170,7 +170,7 @@ private fun Label(state: EditHostState, edit: (HostForm) -> Unit) {
 /** Picks the host to go through. */
 @Composable
 fun JumpSheet(hosts: List<Host>, chosen: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    Sheet(onDismiss, "Connect through", "A server that can reach this one.") {
+    Sheet(onDismiss, "Connect through", "A host that can reach this one.") {
         Group {
             ListRow("Nothing", divider = false, onClick = { onPick("") }, trailing = { RadioButton(chosen.isEmpty(), { onPick("") }) })
             for (host in hosts) {

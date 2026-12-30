@@ -74,7 +74,7 @@ fun KeysScreen(nav: Nav) {
         val used = when (item.usedBy.size) {
             0 -> ""
             1 -> " ${item.usedBy.single()} signs in with it."
-            else -> " ${item.usedBy.size} servers sign in with it."
+            else -> " ${item.usedBy.size} hosts sign in with it."
         }
         Confirm(
             "Delete ${item.key.name}?",

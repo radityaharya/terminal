@@ -70,9 +70,9 @@ fun KeyDetail(item: KeyItem, copied: Copied?, actions: KeyActions) {
         )
         Section("Fingerprint")
         SelectionContainer { Code(key.fingerprint, lines = 2) }
-        Section("Servers")
+        Section("Hosts")
         if (item.usedBy.isEmpty()) {
-            Text("No server has this key picked.", style = Type.small, color = colors.mutedForeground)
+            Text("No host has this key picked.", style = Type.small, color = colors.mutedForeground)
         } else {
             Group {
                 item.usedBy.forEachIndexed { index, server -> ListRow(server, icon = Lucide.Server, divider = index > 0) }

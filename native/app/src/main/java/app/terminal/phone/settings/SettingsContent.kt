@@ -71,7 +71,7 @@ fun SettingsContent(state: SettingsState, version: String, actions: SettingsActi
             ListRow("SSH keys", keyCount(state.keys), Lucide.KeyRound, divider = false, tile = true, onClick = actions.keys)
             ListRow(
                 "Sync",
-                if (state.sync == "Off") "Off. Keep servers the same on your devices." else state.sync,
+                if (state.sync == "Off") "Off. Keep hosts the same on your devices." else state.sync,
                 Lucide.RefreshCw,
                 tile = true,
                 subtitleColor = if (state.syncTrouble) colors.destructive else colors.mutedForeground,
