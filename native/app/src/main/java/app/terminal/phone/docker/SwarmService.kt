@@ -1,7 +1,7 @@
 package app.terminal.phone.docker
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,169 +10,163 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.terminal.phone.graphViewModel
+import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
+import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
-import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Skeleton
+import app.terminal.phone.ui.Tone
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import kotlinx.coroutines.delay
-import uniffi.terminal_core.DockerItem
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ScrollText
 import uniffi.terminal_core.DockerTask
 
-/**
- * One service of the swarm: how many of its tasks run, the image it runs, what can change it, and
- * its tasks. Its tasks are read again every few seconds.
- */
+internal class ServiceCalls(
+    val back: () -> Unit,
+    val logs: () -> Unit,
+    val scale: (UInt) -> Unit,
+    val update: (String) -> Unit,
+    val replace: () -> Unit,
+    val rollback: () -> Unit,
+    val remove: () -> Unit,
+    val retry: (Change) -> Unit
+)
+
 @Composable
-internal fun ServiceContent(ctx: DockerCtx, id: String, name: String, version: Int) {
-    val scope = rememberCoroutineScope()
-    var tasks by remember { mutableStateOf<List<DockerTask>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var replicas by remember { mutableStateOf("") }
-    var image by remember { mutableStateOf("") }
-    var ask by remember { mutableStateOf<Ask?>(null) }
-
-    LaunchedEffect(version) {
-        while (true) {
-            fetch { ctx.connection.dockerServiceTasks(id) }
-                .onSuccess {
-                    tasks = it
-                    error = null
-                    if (image.isEmpty()) image = it.firstOrNull()?.image.orEmpty()
-                }
-                .onFailure { error = it.message ?: "Couldn’t read the tasks." }
-            delay(3_000)
-        }
+internal fun ServicePage(server: Saved, page: DockerPage.Service, onLogs: () -> Unit, onBack: () -> Unit) {
+    val model = graphViewModel("service-${server.id}-${page.id}") { ServiceViewModel(page.id) { it.connections.get(server) } }
+    val state by model.state.collectAsStateWithLifecycle()
+    val changing by model.changes.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.watch() } }
+    ServiceContent(
+        page.name,
+        state,
+        changing,
+        ServiceCalls(onBack, onLogs, model::scale, model::update, model::replace, model::rollback, {
+            model.remove(onBack)
+        }, model.changes::run)
+    )
+    changing.asking?.let { change ->
+        Confirm(change.title, change.detail, change.action, model.changes::dismiss, change.destructive) { model.changes.run(change) }
     }
+}
 
-    val list = tasks
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        notice?.let { Notice(it) }
-        error?.let { Notice(it, retry = ctx.changed) }
-        if (list == null && error == null) Loading("Reading the tasks…")
-        if (list != null) {
-            val running = list.count { it.desired == "running" && it.state == "running" }
-            val wanted = list.count { it.desired == "running" }
-
-            Card("Replicas") {
-                Text("$running of $wanted tasks running", style = Type.strong, color = colors.foreground)
-                Field(
-                    value = replicas,
-                    onChange = { replicas = it },
-                    label = "Replicas",
-                    options = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                ActionButton("Scale", {
-                    val count = replicas.trim().toUIntOrNull()
-                    if (count == null) {
-                        notice = "Type how many tasks you want, as a whole number."
-                    } else {
-                        notice = null
-                        ask = Ask("Scale to $count?", "Docker starts or stops tasks until there are $count.", "Scale", false) {
-                            ctx.connection.dockerServiceScale(id, count)
-                        }
-                    }
-                }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
-            }
-
-            Card("Image") {
-                Field(value = image, onChange = { image = it }, label = "Image")
-                ActionButton("Update image", {
-                    val chosen = image.trim()
-                    notice = null
-                    ask = Ask("Update the image?", "Its tasks are replaced with $chosen.", "Update image", false) {
-                        ctx.connection.dockerServiceUpdate(id, chosen)
-                    }
-                }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
-                ActionButton("Replace tasks", {
-                    notice = null
-                    ask = Ask("Replace the tasks?", "Each task is made again with the same settings, a few at a time.", "Replace", false) {
-                        ctx.connection.dockerServiceUpdate(id, null)
-                    }
-                }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-            }
-
-            Group {
-                ListRow(
-                    title = "View logs",
-                    subtitle = "The last lines, then new ones as they come",
-                    divider = false,
-                    onClick = { ctx.open(DockerPage.ServiceLog(id, name)) }
-                )
-                ListRow(
-                    title = "Roll back",
-                    subtitle = "Go back to the settings Docker kept before the last change",
-                    divider = true,
-                    onClick = {
-                        ask = Ask("Roll back?", "Its tasks go back to the settings from before the last change.", "Roll back") {
-                            ctx.connection.dockerServiceRollback(id)
-                        }
-                    }
-                )
-                ListRow(
-                    title = "Remove service",
-                    subtitle = "Its tasks stop. Volumes stay.",
-                    divider = true,
-                    onClick = {
-                        ask =
-                            Ask(
-                                "Remove this service?",
-                                "Its tasks stop and it is gone. Docker keeps its volumes.",
-                                "Remove",
-                                true,
-                                leave = true
-                            ) {
-                                ctx.connection.dockerRemove(DockerItem.SERVICE, id)
-                            }
-                    }
-                )
-            }
-
-            Group("Tasks") {
-                if (list.isEmpty()) {
-                    Text(
-                        "No tasks yet.",
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = Type.small,
-                        color = colors.mutedForeground
-                    )
-                }
-                list.forEachIndexed { index, task ->
-                    ListRow(
-                        title = task.name,
-                        subtitle = taskLine(task),
-                        divider = index > 0,
-                        trailing = { StateTag(task.state) }
-                    )
-                }
-            }
+/** One service: how many of its tasks run, what can change it, and its tasks. */
+@Composable
+internal fun ServiceContent(name: String, state: ServiceState, changing: Changing, calls: ServiceCalls) {
+    Screen(
+        name,
+        onBack = calls.back,
+        bottom = { ActionButton("Logs", calls.logs, Modifier.fillMaxWidth(), icon = Lucide.ScrollText) }
+    ) {
+        changing.failed?.let { (change, why) ->
+            Notice(change.failure(why), retry = { calls.retry(change) })
         }
-    }
-
-    ask?.let { pending ->
-        Confirm(pending.title, pending.detail, pending.action, onDismiss = { ask = null }, destructive = pending.destructive) {
-            notice = null
-            scope.change(pending.perform, { notice = it }, if (pending.leave) ctx.back else ctx.changed)
+        state.failure?.let { Notice(it.sentence, warning = state.tasks != null) }
+        val tasks = state.tasks
+        if (tasks == null) {
+            if (state.failure == null) Skeleton(4)
+        } else {
+            val busy = changing.busy.values.firstOrNull()
+            Tasks(tasks, busy)
+            Controls(tasks, busy != null, calls)
         }
     }
 }
 
+@Composable
+private fun Tasks(tasks: List<DockerTask>, working: String?) {
+    val wanted = tasks.filter { it.desired == "running" }
+    val running = wanted.count { it.state == "running" }
+    Card {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "$running of ${wanted.size} tasks running",
+                Modifier.weight(1f),
+                style = Type.heading,
+                color = colors.foreground
+            )
+            if (working != null) Working(working)
+        }
+    }
+    Group("Tasks") {
+        if (tasks.isEmpty()) {
+            Text("No tasks yet", Modifier.padding(16.dp), style = Type.small, color = colors.mutedForeground)
+        }
+        tasks.forEachIndexed { index, task ->
+            ListRow(
+                title = task.name,
+                subtitle = taskLine(task),
+                divider = index > 0,
+                trailing = {
+                    val tone = when (task.state) {
+                        "running", "complete" -> Tone.Good
+                        "failed", "rejected" -> Tone.Bad
+                        else -> Tone.Neutral
+                    }
+                    Badge(task.state.replaceFirstChar(Char::uppercase), tone)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun Controls(tasks: List<DockerTask>, busy: Boolean, calls: ServiceCalls) {
+    var replicas by rememberSaveable { mutableStateOf("") }
+    var image by rememberSaveable { mutableStateOf(tasks.firstOrNull()?.image.orEmpty()) }
+    val count = replicas.toUIntOrNull()
+    Card("Change") {
+        Field(
+            replicas,
+            { typed -> replicas = typed.filter(Char::isDigit).take(4) },
+            "Replicas",
+            options = KeyboardOptions(keyboardType = KeyboardType.Number),
+            hint = tasks.count { it.desired == "running" }.toString()
+        )
+        ActionButton(
+            "Scale",
+            { count?.let(calls.scale) },
+            Modifier.fillMaxWidth(),
+            ButtonKind.Secondary,
+            enabled = count != null && !busy
+        )
+        Field(image, { image = it }, "Image", exact = true)
+        ActionButton(
+            "Update image",
+            { calls.update(image.trim()) },
+            Modifier.fillMaxWidth(),
+            ButtonKind.Secondary,
+            enabled = image.isNotBlank() && !busy
+        )
+        ActionButton("Replace tasks", calls.replace, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
+        ActionButton("Roll back", calls.rollback, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
+    }
+    ActionButton("Remove service", calls.remove, Modifier.fillMaxWidth(), ButtonKind.Destructive, enabled = !busy)
+}
+
 private fun taskLine(task: DockerTask): String {
     val node = task.node.ifEmpty { "No node yet" }
-    val since = if (task.since.isEmpty()) "" else " ${task.since}"
-    val error = task.error?.let { " · $it" }.orEmpty()
-    return "$node · ${task.desired}$since$error"
+    // What it is meant to be is only worth a word when it is meant to end.
+    val desired = task.desired.takeUnless { it == "running" }?.let { "wanted $it" }
+    return listOfNotNull(node, task.since.ifEmpty { null }, desired, task.error).joinToString(" · ")
 }

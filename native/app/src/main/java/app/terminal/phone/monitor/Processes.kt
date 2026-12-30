@@ -1,147 +1,146 @@
 package app.terminal.phone.monitor
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Confirm
-import app.terminal.phone.ui.ListRow
-import app.terminal.phone.ui.Loading
+import app.terminal.phone.docker.CardRow
+import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Notice
-import app.terminal.phone.ui.Segmented
-import app.terminal.phone.ui.Sheet
+import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import uniffi.terminal_core.Connection
 import uniffi.terminal_core.MonitorProcess
 
-/** A process the person has asked to end, until they confirm it. */
-private class PendingEnd(val process: MonitorProcess, val force: Boolean)
+internal enum class Sort { Cpu, Memory }
 
-/** The processes of the server, by CPU or by memory. Tapping one offers to end it. */
+private val CPU_WIDTH = 64.dp
+private val MEMORY_WIDTH = 76.dp
+
+/** Those whose name or PID holds `query`, the biggest user of `sort` first. */
+internal fun chosen(processes: List<MonitorProcess>, sort: Sort, query: String): List<MonitorProcess> = processes
+    .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) || it.pid.toString() == query.trim() }
+    .sortedWith(
+        when (sort) {
+            Sort.Cpu -> compareByDescending<MonitorProcess> { it.cpu }.thenByDescending { it.memory }
+            Sort.Memory -> compareByDescending<MonitorProcess> { it.memory }.thenByDescending { it.cpu }
+        }.thenBy { it.pid }
+    )
+
+/** What runs on the server. A tap shows one, and offers to end it. */
 @Composable
-fun ProcessesTab(connection: Connection, watch: Watch) {
-    var sort by rememberSaveable { mutableStateOf("cpu") }
-    var chosen by remember { mutableStateOf<MonitorProcess?>(null) }
-    var pending by remember { mutableStateOf<PendingEnd?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val sample = watch.sample
-    if (sample == null) {
-        val failure = watch.error
-        if (failure != null) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) { Notice(failure) }
-        } else {
-            Loading("Reading the processes…")
-        }
-        return
-    }
-    val processes = if (sort ==
-        "memory"
-    ) {
-        sample.processes.sortedByDescending { it.memory }
-    } else {
-        sample.processes.sortedByDescending { it.cpu }
+internal fun Processes(
+    state: MonitorState.Ready,
+    onEnd: (MonitorProcess, force: Boolean) -> Unit,
+    onRetry: () -> Unit,
+    startQuery: String = ""
+) {
+    var sort by rememberSaveable { mutableStateOf(Sort.Cpu) }
+    var query by rememberSaveable { mutableStateOf(startQuery) }
+    var open by remember { mutableStateOf<MonitorProcess?>(null) }
+    val processes = remember(state.sample.processes, sort, query) { chosen(state.sample.processes, sort, query) }
+    val list = rememberLazyListState()
+
+    // Keeps the place, not the row: otherwise the list jumps to follow a process that changed rank.
+    SideEffect {
+        if (!list.isScrollInProgress) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Segmented(listOf("cpu" to "By CPU", "memory" to "By memory"), sort) { sort = it }
-        watch.error?.let { Notice(it, warning = true) }
-        note?.let { Text(it, style = Type.small, color = colors.foreground) }
-        LazyColumn(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.card)
-                .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-        ) {
-            itemsIndexed(processes, key = { _, process -> "${process.pid}-${process.started}" }) { index, process ->
-                ListRow(
-                    title = process.name.ifBlank { "PID ${process.pid}" },
-                    subtitle = "PID ${process.pid} · ${percentOne(process.cpu)} CPU · ${formatBytes(process.memory.toDouble())}",
-                    divider = index > 0,
-                    onClick = { chosen = process }
-                )
-            }
-        }
-    }
-
-    chosen?.let { process ->
-        Sheet(onDismiss = { chosen = null }) {
-            Text(process.name.ifBlank { "PID ${process.pid}" }, style = Type.headline, color = colors.foreground)
-            Text("PID ${process.pid} · started by PID ${process.parent}", style = Type.small, color = colors.mutedForeground)
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        SearchBar(query, { query = it }, "Find a process")
+        state.stale?.let { Box(Modifier.padding(top = 8.dp)) { Notice(it, warning = true, retry = onRetry) } }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Text(
-                "${percentOne(process.cpu)} CPU · ${formatBytes(process.memory.toDouble())} memory",
-                style = Type.small,
+                "${processes.size} processes",
+                Modifier.weight(1f).align(Alignment.CenterVertically),
+                style = Type.tiny,
                 color = colors.mutedForeground
             )
-            if (process.canEnd) {
-                ActionButton("End process", {
-                    pending = PendingEnd(process, force = false)
-                    chosen = null
-                }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
-                ActionButton("Force end", {
-                    pending = PendingEnd(process, force = true)
-                    chosen = null
-                }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
-            } else {
-                Text(
-                    "It can’t be ended from here. It belongs to another user, or the connection to this server runs in it.",
-                    style = Type.small,
-                    color = colors.mutedForeground
-                )
+            Column(Modifier.width(CPU_WIDTH)) { SortHeader("CPU", sort == Sort.Cpu) { sort = Sort.Cpu } }
+            Column(Modifier.width(MEMORY_WIDTH)) { SortHeader("Memory", sort == Sort.Memory) { sort = Sort.Memory } }
+        }
+        if (processes.isEmpty()) {
+            Empty(if (query.isBlank()) "No processes" else "Nothing matches", if (query.isBlank()) null else "Try another name.")
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
+            itemsIndexed(processes, key = { _, process -> "${process.pid}-${process.started}" }) { index, process ->
+                CardRow(first = index == 0, last = index == processes.lastIndex) { ProcessRow(process, sort) { open = process } }
             }
         }
     }
 
-    pending?.let { end ->
-        val name = end.process.name.ifBlank { "PID ${end.process.pid}" }
-        Confirm(
-            title = if (end.force) "Force end $name?" else "End $name?",
-            detail = if (end.force) {
-                "It stops at once, without a chance to save or clean up. Unsaved work in it is lost."
-            } else {
-                "It is asked to stop, and it may save and clean up first."
-            },
-            action = if (end.force) "Force end" else "End process",
-            onDismiss = { pending = null },
-            onConfirm = {
-                pending = null
-                scope.launch {
-                    note = try {
-                        withContext(Dispatchers.IO) { connection.endProcess(end.process.pid, end.process.started, end.force) }
-                        "Ended $name."
-                    } catch (failed: Exception) {
-                        failed.message ?: "Couldn’t end $name."
-                    }
-                }
-            }
+    open?.let { process ->
+        // The values in the sheet keep moving; a process that has gone keeps its last ones.
+        val now = state.sample.processes.find { it.pid == process.pid && it.started == process.started }
+        ProcessSheet(
+            now ?: process,
+            parent = state.sample.processes.find { it.pid == process.parent }?.name,
+            ended = now == null,
+            onDismiss = { open = null },
+            onEnd = onEnd
         )
     }
+}
+
+@Composable
+private fun SortHeader(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        if (on) "$label ↓" else label,
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Sort by $label", onClick = onClick)
+            .heightIn(min = 48.dp).padding(vertical = 14.dp),
+        style = Type.label,
+        color = if (on) colors.foreground else colors.mutedForeground,
+        textAlign = TextAlign.End,
+        maxLines = 1
+    )
+}
+
+@Composable
+private fun ProcessRow(process: MonitorProcess, sort: Sort, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(process.title, style = Type.strong, color = colors.foreground, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text("PID ${process.pid}", style = Type.tiny, color = colors.mutedForeground)
+        }
+        Number(percentOne(process.cpu), sort == Sort.Cpu, Modifier.width(CPU_WIDTH))
+        Number(formatBytes(process.memory.toDouble()), sort == Sort.Memory, Modifier.width(MEMORY_WIDTH))
+    }
+}
+
+@Composable
+private fun Number(text: String, strong: Boolean, modifier: Modifier) {
+    Text(
+        text,
+        modifier,
+        style = Type.mono,
+        color = if (strong) colors.foreground else colors.mutedForeground,
+        textAlign = TextAlign.End,
+        maxLines = 1
+    )
 }
