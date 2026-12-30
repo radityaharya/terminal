@@ -1,5 +1,14 @@
 package app.terminal.phone.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -135,6 +144,13 @@ fun Screen(
         }
     }
     if (fab != null) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { fab() }
+}
+
+/** A [Fab] that makes way while the person scrolls down, so that it covers no row for long. */
+@Composable
+fun ScrollingFab(icon: ImageVector, label: String, list: LazyListState, onClick: () -> Unit) {
+    val shown by remember(list) { derivedStateOf { !list.canScrollBackward || list.lastScrolledBackward } }
+    AnimatedVisibility(shown, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) { Fab(icon, label, onClick) }
 }
 
 /** The one main thing to do on a list, under the thumb. */

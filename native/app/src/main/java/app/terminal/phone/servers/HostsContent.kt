@@ -29,8 +29,8 @@ import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Chips
 import app.terminal.phone.ui.Empty
-import app.terminal.phone.ui.Fab
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.ScrollingFab
 import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
@@ -62,7 +62,9 @@ fun HostsContent(
     toolActions: ToolActions = ToolActions(),
     listState: LazyListState = rememberLazyListState()
 ) {
-    Screen("Hosts", scroll = false, fab = { Fab(Lucide.Plus, "Add a host") { actions.add("") } }) {
+    // Without hosts there is a larger button for it already.
+    val add: @Composable () -> Unit = { ScrollingFab(Lucide.Plus, "Add a host", listState) { actions.add("") } }
+    Screen("Hosts", scroll = false, fab = add.takeIf { state.list != HostList.NoHosts }) {
         SearchBar(
             query,
             actions.search,
