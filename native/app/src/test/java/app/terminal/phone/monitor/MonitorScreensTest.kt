@@ -92,7 +92,7 @@ class MonitorScreensTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun page(name: String, tab: String, content: @androidx.compose.runtime.Composable () -> Unit) =
-        compose.draw(name) { MonitorContent(tab, {}, {}, content) }
+        compose.draw(name) { MonitorContent("web-01", tab, {}, {}, content) }
 
     @Test
     fun overview() = page("monitor-overview", "overview") { Overview(ready(34.0, 9uL * GB, 61uL * GB), {}) }
@@ -148,6 +148,6 @@ class MonitorScreensTest {
             ),
             false
         )
-        ServiceDetailContent(ServiceDetail(SERVICES[0], report), null, {}, {}, {}, {})
+        ServiceDetailContent("web-01", ServiceDetail(SERVICES[0], report), null, {}, {}, {}, {})
     }
 }

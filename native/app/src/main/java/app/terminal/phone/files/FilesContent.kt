@@ -34,7 +34,9 @@ internal fun FilesContent(
     listState: LazyListState = rememberLazyListState(),
     now: Long = remember(state.listing) { System.currentTimeMillis() }
 ) {
-    val idle = state.selected.isEmpty() && state.picking == null && state.search == null && state.listing is Listing.Filled
+    // A folder with nothing in it offers the same in its middle.
+    val idle = state.selected.isEmpty() && state.picking == null && state.search == null &&
+        (state.listing as? Listing.Filled)?.entries?.isNotEmpty() == true
     Screen(
         "Files",
         scroll = false,
@@ -57,7 +59,7 @@ internal fun FilesContent(
         if (state.search == null && state.folder.isNotEmpty()) Breadcrumb(state.folder, state.home, onEvent)
         Box(Modifier.weight(1f).fillMaxWidth()) { Folder(state, listState, now, onEvent) }
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            state.busy?.let { BusyStrip(it) }
+            state.busy?.let { BusyStrip(it) { onEvent(FilesEvent.CancelTransfer) } }
             when {
                 state.selected.isNotEmpty() -> SelectionActions(state.selection, onEvent)
                 state.picking != null -> PickingBar(state.picking, state.folder, onEvent)
@@ -88,7 +90,17 @@ private fun Folder(state: BrowserState, listState: LazyListState, now: Long, onE
                             ActionButton("Show them", { onEvent(FilesEvent.Hidden(true)) }, kind = ButtonKind.Outline)
                         })
 
-                        else -> Empty("This folder is empty", "Add a file or a folder with the button below.")
+                        state.picking != null -> Empty("This folder is empty")
+
+                        else -> Empty("This folder is empty", "Upload from this phone, or make something new here.") {
+                            ActionButton(
+                                "Add to this folder",
+                                { onEvent(FilesEvent.Show(FileSheet.Add)) },
+                                Modifier.padding(top = 8.dp).fillMaxWidth(),
+                                enabled = state.busy == null,
+                                icon = Lucide.Plus
+                            )
+                        }
                     }
                 }
             }

@@ -38,19 +38,31 @@ import uniffi.terminal_core.FileEntry
 /** The gap between the parts of a bottom bar. */
 private val BarSpacing = Arrangement.spacedBy(8.dp)
 
-/** What is going on, in words, above whatever else is at the bottom. */
+/** What is going on, in words, above whatever else is at the bottom, with Cancel for a transfer. */
 @Composable
-internal fun BusyStrip(text: String) {
+internal fun BusyStrip(busy: Busy, onCancel: () -> Unit) {
     Column(Modifier.fillMaxWidth().background(colors.panel)) {
-        LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.foreground, trackColor = colors.muted)
-        Text(
-            text,
-            Modifier.padding(16.dp, 12.dp),
-            style = Type.label,
-            color = colors.foreground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        val bar = Modifier.fillMaxWidth()
+        if (busy.progress == null) {
+            LinearProgressIndicator(bar, color = colors.foreground, trackColor = colors.muted)
+        } else {
+            LinearProgressIndicator({ busy.progress }, bar, color = colors.foreground, trackColor = colors.muted, drawStopIndicator = {})
+        }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = BarSpacing
+        ) {
+            Text(
+                busy.text,
+                Modifier.weight(1f),
+                style = Type.label,
+                color = colors.foreground,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (busy.cancellable) ActionButton("Cancel", onCancel, kind = ButtonKind.Outline)
+        }
     }
 }
 

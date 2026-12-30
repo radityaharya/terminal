@@ -1,12 +1,7 @@
 package app.terminal.phone.files
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,12 +17,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
+import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Sheet
-import app.terminal.phone.ui.Type
-import app.terminal.phone.ui.colors
 import uniffi.terminal_core.FileEntry
 
 @Composable
@@ -106,30 +99,18 @@ private fun NameSheet(
         }
     }
     Sheet(onDismiss, title, detail) {
-        OutlinedTextField(
+        Field(
             value,
             { value = it },
-            Modifier.fillMaxWidth().focusRequester(focus),
-            label = { Text(label) },
-            textStyle = Type.body,
-            isError = wrong != null && value.text.isNotEmpty(),
-            supportingText = if (wrong != null && value.text.isNotEmpty()) {
-                { Text(wrong) }
-            } else {
-                null
-            },
-            shape = RoundedCornerShape(12.dp),
-            keyboardOptions = KeyboardOptions(
+            label,
+            Modifier.focusRequester(focus),
+            options = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
                 imeAction = ImeAction.Done
             ),
-            keyboardActions = KeyboardActions { done() },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.foreground,
-                unfocusedBorderColor = colors.input,
-                focusedLabelColor = colors.foreground
-            )
+            problem = wrong.takeIf { value.text.isNotEmpty() },
+            onDone = done
         )
         LaunchedEffect(focus) { focus.requestFocus() }
         ActionButton(action, done, Modifier.fillMaxWidth(), enabled = wrong == null)

@@ -1,7 +1,6 @@
 package app.terminal.phone.files
 
 import app.terminal.phone.ui.Toasts
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,7 +17,7 @@ import uniffi.terminal_core.FileEntry
 internal class LocalFile(val name: String, val size: Long?, val open: () -> InputStream)
 
 /** The most one file can be to be moved to or from the phone here. */
-internal const val TRANSFER_LIMIT = 20L * 1024 * 1024
+internal const val TRANSFER_LIMIT = 20 * 1024 * 1024
 
 /** Files between the phone and the server, one at a time, with progress in words. */
 internal class Transfers(
@@ -29,19 +28,34 @@ internal class Transfers(
 ) {
     private var waiting: List<LocalFile> = emptyList()
 
+    /** The transfer that Cancel stops. */
+    private var running: Stop? = null
+
+    /**
+     * The core can't stop in the middle of a file, so a cancel is looked at between files and after the one
+     * that is on its way, which is taken back.
+     */
+    fun cancel() {
+        running?.asked = true
+        state.update {
+            it.copy(busy = it.busy?.copy(text = "Cancelling once the file on its way is through…", cancellable = false))
+        }
+    }
+
     /** `create` makes the file on the phone for a name. */
     fun download(entries: List<FileEntry>, create: (String) -> OutputStream) {
         val files = entries.filterNot { it.folder }
-        val large = files.filter { it.size.toLong() > TRANSFER_LIMIT }
+        val large = files.filter { it.size > TRANSFER_LIMIT.toULong() }
         val fitting = files - large.toSet()
         state.update { it.copy(selected = emptySet(), sheet = null) }
-        inBackground {
+        inBackground("Download cancelled") { stop ->
             val failed = mutableListOf<String>()
-            fitting.forEachIndexed { index, entry ->
+            for ((index, entry) in fitting.withIndex()) {
+                if (stop.asked) break
                 progress("Downloading", entry.name, entry.size.toLong(), index, fitting.size)
                 try {
                     val bytes = remote { readDocument(entry.path) }
-                    withContext(Dispatchers.IO) { create(entry.name).use { it.write(bytes) } }
+                    if (!stop.asked) withContext(Dispatchers.IO) { create(entry.name).use { it.write(bytes) } }
                 } catch (problem: CoreException) {
                     failed += problemText(problem, "download ${entry.name}")
                 } catch (problem: IOException) {
@@ -49,11 +63,9 @@ internal class Transfers(
                 }
             }
             failed += large.map { "${it.name} is ${sizeText(it.size.toLong())}. Files over 20 MB can’t be downloaded here." }
-            if (failed.isEmpty()) {
-                val what = fitting.singleOrNull()?.name ?: "${fitting.size} files"
-                Toasts.show("Saved $what to your phone")
-            } else {
-                say(failed.joinToString("\n"))
+            when {
+                failed.isNotEmpty() -> say(failed.joinToString("\n"))
+                !stop.asked -> Toasts.show("Saved ${fitting.singleOrNull()?.name ?: "${fitting.size} files"} to your phone")
             }
         }
     }
@@ -81,17 +93,17 @@ internal class Transfers(
     private fun send(files: List<LocalFile>, replace: Boolean) {
         if (files.isEmpty()) return
         val folder = state.value.folder
-        inBackground {
+        val there = (state.value.listing as? Listing.Filled)?.entries.orEmpty().map { it.name }.toSet()
+        inBackground("Upload cancelled") { stop ->
             val failed = mutableListOf<String>()
-            files.forEachIndexed { index, file ->
+            for ((index, file) in files.withIndex()) {
+                if (stop.asked) break
                 progress("Uploading", file.name, file.size, index, files.size)
                 try {
-                    val bytes = withContext(Dispatchers.IO) { file.open().use { it.readNBytesUpTo(TRANSFER_LIMIT) } }
-                    if (bytes == null) {
-                        failed += "${file.name} is over 20 MB, which is too large to upload here."
-                    } else {
-                        val sent = remote { uploadFile(childPath(folder, file.name), bytes, replace) }
-                        if (!sent) failed += "${file.name} is already there, so it was left as it was."
+                    val bytes = withContext(Dispatchers.IO) { file.open().use { it.readUpTo(TRANSFER_LIMIT) } }
+                    when {
+                        bytes == null -> failed += "${file.name} is over 20 MB, which is too large to upload here."
+                        !stop.asked -> send(file.name, childPath(folder, file.name), bytes, replace && file.name in there, stop, failed)
                     }
                 } catch (problem: CoreException) {
                     failed += problemText(problem, "upload ${file.name}")
@@ -100,18 +112,29 @@ internal class Transfers(
                 }
             }
             changed()
-            if (failed.isEmpty()) {
-                Toasts.show("Uploaded ${files.singleOrNull()?.name ?: "${files.size} files"}")
-            } else {
-                say(failed.joinToString("\n"))
+            when {
+                failed.isNotEmpty() -> say(failed.joinToString("\n"))
+                !stop.asked -> Toasts.show("Uploaded ${files.singleOrNull()?.name ?: "${files.size} files"}")
             }
         }
     }
 
-    private fun inBackground(work: suspend () -> Unit) {
+    /** One file. After a cancel, a new one is deleted again; one that replaced another can't be taken back. */
+    private suspend fun send(name: String, path: String, bytes: ByteArray, over: Boolean, stop: Stop, failed: MutableList<String>) {
+        when {
+            !remote { uploadFile(path, bytes, over) } -> failed += "$name is already there, so it was left as it was."
+            stop.asked && over -> failed += "$name had already replaced the old one before the cancel."
+            stop.asked -> remote { deleteFile(path) }
+        }
+    }
+
+    private fun inBackground(cancelled: String, work: suspend (Stop) -> Unit) {
+        val stop = Stop()
+        running = stop
         scope.launch {
             try {
-                work()
+                work(stop)
+                if (stop.asked) Toasts.show(cancelled)
             } finally {
                 state.update { it.copy(busy = null) }
             }
@@ -121,20 +144,13 @@ internal class Transfers(
     private fun progress(doing: String, name: String, size: Long?, index: Int, of: Int) {
         val length = size?.let { ", ${sizeText(it)}" }.orEmpty()
         val count = if (of > 1) " (${index + 1} of $of)" else ""
-        state.update { it.copy(busy = "$doing $name$length$count…") }
+        val done = if (of > 1) index.toFloat() / of else null
+        state.update { it.copy(busy = Busy("$doing $name$length$count…", done, cancellable = true)) }
     }
 
     private fun say(text: String) = state.update { it.copy(sheet = FileSheet.Message(text)) }
 }
 
-/** All of the stream, or null when it is longer than `limit`. */
-private fun InputStream.readNBytesUpTo(limit: Long): ByteArray? {
-    val out = ByteArrayOutputStream()
-    val chunk = ByteArray(64 * 1024)
-    while (true) {
-        val read = read(chunk)
-        if (read < 0) return out.toByteArray()
-        out.write(chunk, 0, read)
-        if (out.size() > limit) return null
-    }
+private class Stop {
+    var asked = false
 }

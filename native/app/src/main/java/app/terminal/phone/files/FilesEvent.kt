@@ -8,6 +8,9 @@ internal sealed interface FilesEvent {
 
     data object Refresh : FilesEvent
 
+    /** Stops the upload or download that is going on. */
+    data object CancelTransfer : FilesEvent
+
     data class Go(val path: String) : FilesEvent
 
     data class Open(val entry: FileEntry) : FilesEvent

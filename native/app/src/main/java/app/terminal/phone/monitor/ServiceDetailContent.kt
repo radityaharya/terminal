@@ -19,9 +19,9 @@ import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.IconAction
+import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
-import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Lucide
@@ -49,6 +49,7 @@ private val DETAIL_LABELS = mapOf(
 /** One service: how it is, its details and newest journal lines, with what changes it under the thumb. */
 @Composable
 internal fun ServiceDetailContent(
+    server: String,
     detail: ServiceDetail,
     working: MonitorVerb?,
     onBack: () -> Unit,
@@ -59,6 +60,7 @@ internal fun ServiceDetailContent(
     Screen(
         detail.service.title,
         onBack = onBack,
+        subtitle = server,
         actions = { IconAction(Lucide.RotateCw, "Refresh", onRefresh) },
         bottom = { Verbs(detail.state, working != null, onAct) }
     ) {
@@ -82,7 +84,7 @@ internal fun ServiceDetailContent(
         detail.failure?.let { Notice(it, retry = onRefresh) }
         val report = detail.report
         if (report == null) {
-            if (detail.failure == null) Skeleton(4)
+            if (detail.failure == null) Loading("Reading the service…")
         } else {
             Details(report)
             Journal(report)

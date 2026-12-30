@@ -72,7 +72,7 @@ class SettingsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun set(key: String, value: Any) {
-        viewModelScope.launch(writes) { graph.settings.set(key, value) }
+        viewModelScope.launch(writes) { saving { graph.settings.set(key, value) } }
     }
 
     fun setFont(family: String, bold: Boolean) {

@@ -43,6 +43,7 @@ import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.ArrowDownToLine
@@ -75,7 +76,7 @@ class SetupActions(
 
 @Composable
 fun LoadingContent(onBack: () -> Unit) {
-    Screen("Sync", onBack = onBack) { Loading() }
+    Screen("Sync", onBack = onBack) { Skeleton(4) }
 }
 
 @Composable

@@ -58,9 +58,12 @@ fun KeysContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            state.problem?.let { problem -> item(key = "problem") { Notice(problem) } }
+            state.problem?.let { problem -> item(key = "problem") { Notice(problem, retry = onRetry) } }
             when {
                 keys == null -> item(key = "loading") { Skeleton(4) }
+
+                // Keys that couldn't be read aren't missing, so nothing is offered in their place.
+                keys.isEmpty() && state.problem != null -> Unit
 
                 keys.isEmpty() -> item(key = "empty") {
                     Empty("No keys yet", "Add the private key you sign in with. It stays on this phone.") {

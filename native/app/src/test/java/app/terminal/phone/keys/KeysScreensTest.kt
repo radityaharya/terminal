@@ -71,6 +71,9 @@ class KeysScreensTest {
     )
 
     @Test
+    fun unread() = screen("keys-unread", KeysState(emptyList(), problem = "Couldn’t read the keys on this phone."))
+
+    @Test
     fun detail() = compose.draw("keys-detail") { KeyDetail(items[0], null, KeyActions()) }
 
     @Test
@@ -86,7 +89,8 @@ class KeysScreensTest {
     fun add_ready() = add("keys-add-ready", Draft(KeyText.Ready("ssh-ed25519", items[0].key.fingerprint), "id_ed25519"))
 
     @Test
-    fun add_locked() = add("keys-add-locked", Draft(KeyText.Locked, "id_rsa", "secret", "That passphrase didn’t open the key."))
+    fun add_locked() =
+        add("keys-add-locked", Draft(KeyText.Locked, "id_rsa", "secret", wrongPassphrase = "That passphrase didn’t open the key."))
 
     @Test
     fun add_wrong() = add("keys-add-wrong", Draft(KeyText.Wrong("That is the public half. The private key is the file without “.pub”.")))

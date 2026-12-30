@@ -2,6 +2,7 @@ package app.terminal.phone.monitor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.terminal.phone.docker.Polling
 import app.terminal.phone.ui.Toasts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,7 +64,8 @@ internal sealed interface MonitorState {
     fun fail(why: String): MonitorState = if (this is Ready) copy(stale = why) else Failed(why)
 }
 
-internal class MonitorViewModel(private val connect: () -> Connection) : ViewModel() {
+internal class MonitorViewModel(connect: () -> Connection) : ViewModel() {
+    private val polling = Polling(connect)
     private val mutable = MutableStateFlow<MonitorState>(MonitorState.Loading)
     val state = mutable.asStateFlow()
 
@@ -81,7 +83,7 @@ internal class MonitorViewModel(private val connect: () -> Connection) : ViewMod
 
     private suspend fun read() = reading.withLock {
         try {
-            val sample = withContext(Dispatchers.IO) { connect().systemSample(look) }
+            val sample = withContext(Dispatchers.IO) { polling.connection().systemSample(look) }
             look = sample.look
             mutable.update { it.accept(sample) }
         } catch (failed: CoreException) {
@@ -90,6 +92,7 @@ internal class MonitorViewModel(private val connect: () -> Connection) : ViewMod
     }
 
     fun retry() {
+        polling.again()
         mutable.update { if (it is MonitorState.Failed) MonitorState.Loading else it }
         viewModelScope.launch { read() }
     }
@@ -97,7 +100,7 @@ internal class MonitorViewModel(private val connect: () -> Connection) : ViewMod
     fun end(process: MonitorProcess, force: Boolean) {
         viewModelScope.launch {
             val said = try {
-                withContext(Dispatchers.IO) { connect().endProcess(process.pid, process.started, force) }
+                withContext(Dispatchers.IO) { polling.asked().endProcess(process.pid, process.started, force) }
                 "Ended ${process.title}"
             } catch (failed: CoreException) {
                 failed.message ?: "Couldn’t end ${process.title}"

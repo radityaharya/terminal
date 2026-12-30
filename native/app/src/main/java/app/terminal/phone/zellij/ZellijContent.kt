@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.files.TitleBar
 import app.terminal.phone.files.Waiting
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -61,23 +60,19 @@ internal class ZellijActions(
 @Composable
 internal fun ZellijContent(state: ZellijState, actions: ZellijActions = ZellijActions()) {
     val ready = state.zellij as? Zellij.Ready
+    val start = { actions.show(ZellijSheet.New(freeName(ready?.list?.sessions.orEmpty().map { it.name }))) }
     Screen(
         "Zellij",
+        onBack = actions.back,
+        subtitle = state.server,
         scroll = false,
-        header = false,
-        fab = if (ready != null && state.busy == null) {
-            {
-                Box(Modifier.navigationBarsPadding()) {
-                    Fab(Lucide.Plus, "New session") {
-                        actions.show(ZellijSheet.New(freeName(ready.list.sessions.map { it.name })))
-                    }
-                }
-            }
+        // With no sessions, the button to make one is in the middle of the page.
+        fab = if (ready != null && ready.list.sessions.isNotEmpty() && state.busy == null) {
+            { Box(Modifier.navigationBarsPadding()) { Fab(Lucide.Plus, "New session", start) } }
         } else {
             null
         }
     ) {
-        TitleBar("Zellij", actions.back, state.server, large = true)
         when (val zellij = state.zellij) {
             Zellij.Reading -> Page {
                 Waiting("Reading sessions on ${state.server}…", rows = 3)
@@ -91,7 +86,7 @@ internal fun ZellijContent(state: ZellijState, actions: ZellijActions = ZellijAc
                 Install("Zellij ${zellij.version} is too old to manage here, so update it to 0.39 or newer.", actions)
             }
 
-            is Zellij.Ready -> Sessions(state, zellij.list, actions)
+            is Zellij.Ready -> Sessions(state, zellij.list, actions, start)
         }
     }
     state.sheet?.let { ZellijSheets(it, ready?.list, actions) }
@@ -119,7 +114,7 @@ private fun Install(why: String, actions: ZellijActions) {
 }
 
 @Composable
-private fun Sessions(state: ZellijState, list: ZellijList, actions: ZellijActions) {
+private fun Sessions(state: ZellijState, list: ZellijList, actions: ZellijActions, start: () -> Unit) {
     Refreshable(state.refreshing, { actions.refresh(true) }) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -140,8 +135,12 @@ private fun Sessions(state: ZellijState, list: ZellijList, actions: ZellijAction
                     Notice(it, retry = retry.takeIf { state.unread })
                 }
             }
-            if (list.sessions.isEmpty()) {
-                item("/empty") { Empty("No sessions yet", "A session keeps running on the server when you leave it.") }
+            if (list.sessions.isEmpty() && state.busy == null) {
+                item("/empty") {
+                    Empty("No sessions yet", "A session keeps running on the server when you leave it.") {
+                        ActionButton("New session", start, Modifier.padding(top = 8.dp).fillMaxWidth(), icon = Lucide.Plus)
+                    }
+                }
             }
             val (ended, running) = list.sessions.partition { it.ended }
             section("Running · tap to attach", running, actions)

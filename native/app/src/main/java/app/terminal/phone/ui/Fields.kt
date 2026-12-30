@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,6 +103,30 @@ fun Field(
     options: KeyboardOptions = KeyboardOptions.Default,
     secret: Boolean = false,
     /** For what is copied exactly, such as an address. */
+    exact: Boolean = false,
+    hint: String? = null,
+    problem: String? = null,
+    onDone: (() -> Unit)? = null
+) {
+    var held by remember { mutableStateOf(TextFieldValue(value)) }
+    val shown = held.copy(text = value)
+    SideEffect { if (shown.selection != held.selection || shown.composition != held.composition) held = shown }
+    Field(shown, {
+        held = it
+        if (it.text != value) onChange(it.text)
+    }, label, modifier, lines, options, secret, exact, hint, problem, onDone)
+}
+
+/** A [Field] whose cursor and selection are the caller's, such as to start with a part of the text marked. */
+@Composable
+fun Field(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    lines: Int = 1,
+    options: KeyboardOptions = KeyboardOptions.Default,
+    secret: Boolean = false,
     exact: Boolean = false,
     hint: String? = null,
     problem: String? = null,

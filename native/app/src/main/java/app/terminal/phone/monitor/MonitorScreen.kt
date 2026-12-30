@@ -34,6 +34,7 @@ fun MonitorScreen(server: Saved, nav: Nav) {
     if (tab == "services" && open != null) {
         BackHandler(onBack = services::close)
         ServiceDetailContent(
+            server.title,
             open,
             listed.busy[open.service.key],
             onBack = services::close,
@@ -59,7 +60,7 @@ fun MonitorScreen(server: Saved, nav: Nav) {
         return
     }
 
-    MonitorContent(tab, { tab = it }, nav::back) {
+    MonitorContent(server.title, tab, { tab = it }, nav::back) {
         when (tab) {
             "services" -> {
                 LaunchedEffect(services) { services.load() }

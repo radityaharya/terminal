@@ -20,7 +20,6 @@ import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
-import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Toasts
 
 @Composable
@@ -52,6 +51,7 @@ fun DockerScreen(server: Saved, nav: Nav) {
         is DockerPage.Container -> {
             val container = (state.containers as? Containers.Ready)?.list?.find { it.id == page.id }
             ContainerDetail(
+                server.title,
                 container,
                 state.joined,
                 changing,
@@ -82,7 +82,7 @@ fun DockerScreen(server: Saved, nav: Nav) {
     }
 
     changing.asking?.let { change ->
-        Confirm(change.title, change.detail, change.action, model.changes::dismiss, change.destructive) { model.changes.run(change) }
+        ConfirmChange(change, model.changes)
     }
 }
 
@@ -90,7 +90,7 @@ fun DockerScreen(server: Saved, nav: Nav) {
 private fun Home(server: Saved, model: DockerViewModel, state: DockerState, changing: Changing, copy: (String) -> Unit, back: () -> Unit) {
     var project by remember { mutableStateOf<ContainerGroup?>(null) }
     when (state.tab) {
-        "containers" -> DockerHome(state.tab, model::show, back, state.refreshing, model::refresh) {
+        "containers" -> DockerHome(server.title, state.tab, model::show, back, state.refreshing, model::refresh) {
             ContainerList(
                 state,
                 changing,
@@ -119,7 +119,7 @@ private fun ResourcesTab(server: Saved, kind: String, onTab: (String) -> Unit, b
     val state by model.state.collectAsStateWithLifecycle()
     val changing by model.changes.state.collectAsStateWithLifecycle()
     LaunchedEffect(kind) { model.load(kind) }
-    DockerHome(kind, onTab, back, refreshing = false, onRefresh = { model.load(kind) }) {
+    DockerHome(server.title, kind, onTab, back, refreshing = false, onRefresh = { model.load(kind) }) {
         ResourceList(
             kind,
             state[kind] ?: Resources.Loading,
@@ -130,7 +130,7 @@ private fun ResourcesTab(server: Saved, kind: String, onTab: (String) -> Unit, b
         )
     }
     changing.asking?.let { change ->
-        Confirm(change.title, change.detail, change.action, model.changes::dismiss) { model.changes.run(change) }
+        ConfirmChange(change, model.changes)
     }
 }
 

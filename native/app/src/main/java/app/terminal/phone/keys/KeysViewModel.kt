@@ -42,10 +42,21 @@ class KeysViewModel(private val graph: AppGraph) : ViewModel() {
     private val mutable = MutableStateFlow(KeysState())
     val state = mutable.asStateFlow()
 
+    /** Also reads the keys again after something failed. */
+    fun retry() {
+        mutable.update { it.copy(problem = null) }
+        refresh()
+    }
+
     fun refresh() {
         viewModelScope.launch {
             val servers = graph.servers.all
-            val keys = withContext(Dispatchers.IO) { read(servers) }
+            val keys = try {
+                withContext(Dispatchers.IO) { read(servers) }
+            } catch (failed: CoreException) {
+                mutable.update { it.copy(keys = it.keys.orEmpty(), problem = failed.message) }
+                return@launch
+            }
             mutable.update { it.copy(keys = keys) }
             look(keys)
         }

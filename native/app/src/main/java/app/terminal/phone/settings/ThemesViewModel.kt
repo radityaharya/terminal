@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.terminal.phone.AppGraph
+import app.terminal.phone.files.readUpTo
 import app.terminal.phone.ui.Toasts
 import java.io.IOException
 import java.util.UUID
@@ -56,7 +57,7 @@ class ThemesViewModel(private val graph: AppGraph) : ViewModel() {
     private fun find(id: String) = graph.settings.themes.firstOrNull { it.getString("id") == id }
 
     fun use(id: String) {
-        writes.launch { graph.settings.set("theme", id) }
+        writes.launch { saving { graph.settings.set("theme", id) } }
     }
 
     /** Saves a copy, takes it into use and hands over its id for the editor. */
@@ -65,8 +66,10 @@ class ThemesViewModel(private val graph: AppGraph) : ViewModel() {
         val copyId = UUID.randomUUID().toString()
         val copy = JSONObject(theme.toString()).put("id", copyId).put("name", "${theme.getString("name")} copy".take(60))
         viewModelScope.launch {
-            withContext(writes.coroutineContext) { graph.settings.saveThemes(graph.settings.ownThemes + copy, copyId) }
-            then(copyId)
+            val saved = withContext(writes.coroutineContext) {
+                saving { graph.settings.saveThemes(graph.settings.ownThemes + copy, copyId) }
+            }
+            if (saved) then(copyId)
         }
     }
 
@@ -78,23 +81,22 @@ class ThemesViewModel(private val graph: AppGraph) : ViewModel() {
             if (place < 0) return@launch
             val theme = own[place]
             val wasInUse = graph.settings.theme.getString("id") == id
-            graph.settings.saveThemes(
-                own.filterIndexed { index, _ -> index != place },
-                if (wasInUse) "default" else graph.settings.theme.getString("id")
-            )
+            val kept = own.filterIndexed { index, _ -> index != place }
+            val deleted = saving { graph.settings.saveThemes(kept, if (wasInUse) "default" else graph.settings.theme.getString("id")) }
+            if (!deleted) return@launch
             Toasts.show("Deleted ${theme.getString("name")}", "Undo") {
                 writes.launch {
                     val now = graph.settings.ownThemes.toMutableList().apply { add(place.coerceAtMost(size), theme) }
-                    graph.settings.saveThemes(now, if (wasInUse) id else graph.settings.theme.getString("id"))
+                    saving { graph.settings.saveThemes(now, if (wasInUse) id else graph.settings.theme.getString("id")) }
                 }
             }
         }
     }
 
     fun import(context: Context, uri: Uri) = file("Couldn’t read the file.") {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readNBytes(LARGEST_FILE + 1) }
-            ?: throw IOException()
-        if (bytes.size > LARGEST_FILE) {
+        val stream = context.contentResolver.openInputStream(uri) ?: throw IOException()
+        val bytes = stream.use { it.readUpTo(LARGEST_FILE) }
+        if (bytes == null) {
             problem.value = "That file is too large to be a theme."
             return@file
         }

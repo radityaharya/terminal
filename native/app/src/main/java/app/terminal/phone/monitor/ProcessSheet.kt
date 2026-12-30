@@ -60,8 +60,8 @@ internal fun ProcessSheet(
             ended -> Text("It has ended.", Modifier.padding(horizontal = 4.dp), style = Type.small, color = colors.mutedForeground)
 
             process.canEnd -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("End process", { asking = false }, Modifier.weight(1f), ButtonKind.Destructive)
-                ActionButton("Force end", { asking = true }, Modifier.weight(1f), ButtonKind.Outline)
+                ActionButton("End process", { asking = false }, Modifier.weight(1f))
+                ActionButton("Force end", { asking = true }, Modifier.weight(1f), ButtonKind.Destructive)
             }
 
             else -> Text(
@@ -85,6 +85,8 @@ internal fun ConfirmEnd(process: MonitorProcess, force: Boolean, onDismiss: () -
         },
         action = if (force) "Force end" else "End process",
         onDismiss = onDismiss,
+        // Asking a process to stop is the ordinary way; only forcing it loses anything for certain.
+        destructive = force,
         onConfirm = onConfirm
     )
 }

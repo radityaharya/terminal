@@ -65,7 +65,8 @@ internal class DockerViewModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(DockerState())
     val state = mutable.asStateFlow()
-    val changes = ServerChanges(viewModelScope, connect) { read() }
+    private val polling = Polling(connect)
+    val changes = ServerChanges(viewModelScope, polling::asked) { read() }
 
     /** One read at a time, so an older answer never replaces a newer one. */
     private val reading = Mutex()
@@ -80,7 +81,7 @@ internal class DockerViewModel(
 
     private suspend fun read() = reading.withLock {
         val found = try {
-            Containers.Ready(withContext(Dispatchers.IO) { connect().dockerContainers() })
+            Containers.Ready(withContext(Dispatchers.IO) { polling.connection().dockerContainers() })
         } catch (failed: CoreException) {
             val problem = DockerProblem.from(failed.message ?: "Couldn’t read the containers.")
             when (val last = mutable.value.containers) {
@@ -92,6 +93,7 @@ internal class DockerViewModel(
     }
 
     fun refresh() {
+        polling.again()
         viewModelScope.launch {
             mutable.update { it.copy(refreshing = true) }
             read()

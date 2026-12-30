@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.SearchBar
+import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.ArrowLeft
@@ -43,17 +44,12 @@ import com.composables.icons.lucide.X
 /** Back, the folder’s name over the server’s, and the two things reached for most. */
 @Composable
 internal fun FolderBar(state: BrowserState, onBack: () -> Unit, onEvent: (FilesEvent) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconAction(Lucide.ArrowLeft, "Back", onBack)
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            val title = when (state.folder) {
-                "" -> "Files"
-                state.home -> "Home"
-                else -> shownName(nameOf(state.folder))
-            }
-            Text(title, style = Type.headline, color = colors.foreground, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text(state.server, style = Type.tiny, color = colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    val title = when (state.folder) {
+        "" -> "Files"
+        state.home -> "Home"
+        else -> shownName(nameOf(state.folder))
+    }
+    TitleBar(title, onBack, state.server, large = true) {
         if (state.listing is Listing.Filled) {
             IconAction(Lucide.Search, "Find by name", { onEvent(FilesEvent.Find("")) })
             IconAction(Lucide.EllipsisVertical, "View and go to", { onEvent(FilesEvent.Show(FileSheet.View)) })
