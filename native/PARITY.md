@@ -13,22 +13,24 @@ Every screen and feature of the desktop app needs an equivalent here. The look f
 
 | Area | What it has | Checked |
 | --- | --- | --- |
-| Servers | Groups, search, add, edit, delete, a jump host, pasted key | emulator: add, password login; shown; search, delete, jump host built |
-| Terminal | Sessions that stay open, switcher, key row with Ctrl and Alt, paste | emulator: shell, typing, arrows, menu; Ctrl, Alt, paste, switcher built |
+| Hosts | Tap to connect, search that connects to `ssh user@host -p port`, groups, recent, tools, edit, duplicate, delete with Undo, jump host | emulator: quick connect, connect; shown |
+| Hosts | Synced hosts go where the computer's ssh config leads, and find their key by fingerprint | tested in Rust |
+| Keys | Add from a file or the clipboard, choose per host, copy the public half, delete | emulator: key login; eleven kinds of key tested against sshd; shown |
+| Login | First connection, password, passphrase and codes in a sheet; remembered passwords in Android's Keystore | emulator: first connection; shown |
+| Terminal | Tabs, eight keys in sight, a panel of shortcuts, symbols and function keys, reconnect in place | emulator: shell, key panel, reconnect after a lost connection; shown |
 | Terminal | Scrollback, selection, links, find, sudo password fill | emulator: find, sudo fill; the rest built |
 | Terminal | A `localhost` link opens through a forwarded port | built |
 | Terminal | A notification keeps sessions connected in the background | emulator: still connected after 90 s away |
 | Files | Browse, edit with highlighting, Markdown preview, new file and folder | emulator: browse; shown |
-| Files | Pictures, PDF, find, rename, copy, move, delete, compare | built |
-| Docker | Containers, images, volumes, networks, logs, actions, shells, Swarm | shown without Docker; the rest built |
-| Monitor | CPU, memory, processes | shown |
-| Monitor | Disks, network, temperatures, end process, systemd services | built |
+| Files | Multi-select, move, copy, rename, delete, find, sort, upload, download, pictures, PDF, compare | shown; uploads tested in Rust |
+| Docker | Containers by project, images, volumes, networks, logs, actions, shells, Swarm | shown with made-up data |
+| Monitor | CPU, memory, disks, network, temperatures, processes, systemd services | shown with made-up data |
 | Zellij | List, attach, panes, resurrect | shown without Zellij; the rest built |
 | Ports | Open a server's port on the phone | screen shown; forwarding tested in Rust only |
 | AI | OpenAI-compatible chat that runs commands you allow | built |
 | AI | OpenCode: chat, tool calls, diffs, permissions, earlier sessions, models | shown; needs OpenCode 2.6 like the desktop |
 | Sync | Setup by QR or address, passphrase, status, keys, start over | setup screen shown; no bucket was used |
-| Settings | Appearance, font, size, cursor, scrollback, themes and their editor, About | shown |
+| Settings | Live terminal preview, font, size, cursor, scrollback, appearance, theme cards and their editor, About | shown |
 
 ## Not here
 

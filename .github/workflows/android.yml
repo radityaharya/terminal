@@ -79,8 +79,8 @@ jobs:
         run: cd native/core && cargo test --locked
       - name: Build the APK
         run: cd native && ./build-app.sh
-      - name: Test the screens
-        run: cd native && cargo build --locked --manifest-path core/Cargo.toml && ./gradlew --no-daemon testDebugUnitTest
+      - name: Check the style and test the screens
+        run: cd native && cargo build --locked --manifest-path core/Cargo.toml && ./gradlew --no-daemon ktlintCheck testDebugUnitTest
       - name: Name the APK
         run: cp native/app/build/outputs/apk/debug/app-debug.apk "terminal-native-$(jq -r .version src-tauri/tauri.conf.json)-arm64-debug.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
