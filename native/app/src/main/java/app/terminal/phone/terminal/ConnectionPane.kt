@@ -63,31 +63,49 @@ fun ConnectingPane(title: String, address: String, progress: String, onCancel: (
     }
 }
 
+/** What helps after a terminal ended. */
+enum class Remedy {
+    /** Nothing but trying again. */
+    Reconnect,
+
+    /** The server turned the login down, and there is no key for it on this phone. */
+    AddKey,
+
+    /** The server turned the login down though a key was offered: it doesn't know the key. */
+    InstallKey
+}
+
+class EndedActions(
+    val reconnect: () -> Unit = {},
+    val pickKey: () -> Unit = {},
+    val installKey: () -> Unit = {},
+    val close: () -> Unit = {}
+)
+
 /** Says why a terminal is over, under what it had shown, with the way back in. */
 @Composable
-fun EndedCard(
-    why: String,
-    refused: Boolean,
-    onReconnect: () -> Unit,
-    onSignIn: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun EndedCard(why: String, remedy: Remedy, actions: EndedActions, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(20.dp)
+    val lost = remedy == Remedy.Reconnect
     Column(
         modifier.fillMaxWidth().padding(12.dp).clip(shape).background(colors.card).border(1.dp, colors.border, shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(if (refused) "Couldn’t sign in" else "Not connected", style = Type.heading, color = colors.foreground)
+        Text(if (lost) "Not connected" else "Couldn’t sign in", style = Type.heading, color = colors.foreground)
         Text(why, style = Type.small, color = colors.mutedForeground)
-        if (refused) ActionButton("Choose a key", onSignIn, Modifier.fillMaxWidth(), icon = Lucide.KeyRound)
+        val whole = Modifier.fillMaxWidth()
+        if (remedy == Remedy.AddKey) ActionButton("Add a key", actions.pickKey, whole, icon = Lucide.KeyRound)
+        if (remedy == Remedy.InstallKey) {
+            ActionButton("Put this key on the host", actions.installKey, whole, icon = Lucide.KeyRound)
+            ActionButton("Use another key", actions.pickKey, whole, ButtonKind.Outline)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Close", onClose, Modifier.weight(1f), ButtonKind.Secondary)
+            ActionButton("Close", actions.close, Modifier.weight(1f), ButtonKind.Secondary)
             ActionButton(
-                if (refused) "Try again" else "Reconnect",
-                onReconnect,
+                if (lost) "Reconnect" else "Try again",
+                actions.reconnect,
                 Modifier.weight(1f),
-                if (refused) ButtonKind.Secondary else ButtonKind.Primary,
+                if (lost) ButtonKind.Primary else ButtonKind.Secondary,
                 icon = Lucide.RotateCw
             )
         }

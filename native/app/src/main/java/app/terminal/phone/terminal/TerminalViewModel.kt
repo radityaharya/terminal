@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.terminal_core.CoreException
+import uniffi.terminal_core.PhoneKey
 
 /** Which of the open terminals is shown, and what is done to it. */
 class TerminalViewModel(private val graph: AppGraph, first: String) : ViewModel() {
@@ -42,6 +43,16 @@ class TerminalViewModel(private val graph: AppGraph, first: String) : ViewModel(
     /** Opens a port of the terminal's server on the phone and returns the phone's. */
     suspend fun forward(session: Session, port: Int): Int = withContext(Dispatchers.IO) {
         graph.forwards.open(session.server.id, port) { graph.connections.get(session.server) }.local.toInt()
+    }
+
+    /** The first key a login to `server` offers, or null when this phone has none for it. */
+    suspend fun offeredKey(server: Saved): PhoneKey? = withContext(Dispatchers.IO) {
+        try {
+            val path = graph.profiles.server(server.id).identityFiles.firstOrNull()
+            graph.profiles.keys().find { it.path == path }
+        } catch (gone: CoreException) {
+            null
+        }
     }
 
     fun signInKey(server: Saved) = graph.profiles.serverKey(server.id)

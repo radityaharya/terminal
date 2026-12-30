@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,11 +36,13 @@ import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
 import app.terminal.phone.connection.Connections
 import app.terminal.phone.graphViewModel
+import app.terminal.phone.keys.InstallKeySheet
 import app.terminal.phone.keys.PickKey
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.terminalColors
 import org.connectbot.terminal.Terminal
+import uniffi.terminal_core.PhoneKey
 
 /** What is under the keys: nothing, Android's keyboard or our panel. */
 private enum class Input { None, Keyboard, Panel }
@@ -52,6 +55,8 @@ private sealed interface Over {
     data object Find : Over
 
     data object SignIn : Over
+
+    data class Install(val key: PhoneKey) : Over
 
     data object Close : Over
 
@@ -70,7 +75,10 @@ fun TerminalScreen(first: String, nav: Nav) {
     Column(Modifier.fillMaxSize().background(colors.panel).statusBarsPadding().navigationBarsPadding()) {
         TerminalTabs(model.tabs, session.key, nav::back, model::show, onNew = { over = Over.New }, onMenu = { over = Over.Menu })
         key(session.key) {
-            TerminalPane(session, onLink = { over = Over.Link(it) }, onSignIn = { over = Over.SignIn }, onClose = model::close)
+            TerminalPane(session, onLink = { over = Over.Link(it) }, offeredKey = { model.offeredKey(session.server) }, onKey = {
+                over =
+                    if (it == null) Over.SignIn else Over.Install(it)
+            }, onClose = model::close)
         }
     }
     val dismiss = { over = null }
@@ -100,6 +108,8 @@ fun TerminalScreen(first: String, nav: Nav) {
             model.signInWith(session, it)
         }
 
+        is Over.Install -> InstallKeySheet(shown.key, dismiss)
+
         Over.Close -> Confirm("Close ${session.title}?", "What is running in it stops.", "Close terminal", dismiss) { model.close() }
 
         Over.Menu -> TerminalMenu(
@@ -122,7 +132,15 @@ fun TerminalScreen(first: String, nav: Nav) {
 
 /** One terminal with its keys. */
 @Composable
-private fun TerminalPane(session: Session, onLink: (String) -> Unit, onSignIn: () -> Unit, onClose: () -> Unit) {
+private fun TerminalPane(
+    session: Session,
+    onLink: (String) -> Unit,
+    /** The key that a login to this server offers, or null when there is none. */
+    offeredKey: suspend () -> PhoneKey?,
+    /** Asked to put a key on the server, or with null to choose one. */
+    onKey: (PhoneKey?) -> Unit,
+    onClose: () -> Unit
+) {
     var input by rememberSaveable { mutableStateOf(Input.None) }
     val focus = remember { FocusRequester() }
     val paste = rememberPaste(session)
@@ -146,16 +164,7 @@ private fun TerminalPane(session: Session, onLink: (String) -> Unit, onSignIn: (
             )
             when (session.status) {
                 Status.Connecting -> ConnectingPane(session.server.title, session.server.address, session.progress, onClose)
-
-                Status.Over -> EndedCard(
-                    session.ending,
-                    Connections.isRefusal(session.ending),
-                    session::reconnect,
-                    onSignIn,
-                    onClose,
-                    Modifier.align(Alignment.BottomCenter)
-                )
-
+                Status.Over -> Ended(session, offeredKey, onKey, onClose, Modifier.align(Alignment.BottomCenter))
                 Status.Connected -> Unit
             }
         }
@@ -176,6 +185,27 @@ private fun TerminalPane(session: Session, onLink: (String) -> Unit, onSignIn: (
             UnderKeys(input == Input.Panel) { KeyPanel({ session.perform(it, paste) }) }
         }
     }
+}
+
+/** The card for a terminal that is over. It comes once it is known which key was offered, so it doesn't change under a thumb. */
+@Composable
+private fun Ended(
+    session: Session,
+    offeredKey: suspend () -> PhoneKey?,
+    onKey: (PhoneKey?) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var key by remember(session.ending) { mutableStateOf<PhoneKey?>(null) }
+    val remedy by produceState<Remedy?>(null, session.ending) {
+        value = if (Connections.isRefusal(session.ending)) {
+            key = offeredKey()
+            if (key == null) Remedy.AddKey else Remedy.InstallKey
+        } else {
+            Remedy.Reconnect
+        }
+    }
+    remedy?.let { EndedCard(session.ending, it, EndedActions(session::reconnect, { onKey(null) }, { onKey(key) }, onClose), modifier) }
 }
 
 @Composable

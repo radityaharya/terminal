@@ -129,7 +129,7 @@ private fun Guesses(ports: List<Pair<Int, String>>, onOpen: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.padding(start = 4.dp, top = 8.dp)) {
             Text("Try one of these", style = Type.label, color = colors.foreground)
-            Text("Usual ports, not found on this server.", style = Type.small, color = colors.mutedForeground)
+            Text("Usual ports. The app hasn’t checked whether they are in use.", style = Type.small, color = colors.mutedForeground)
         }
         Group {
             ports.forEachIndexed { index, (remote, who) ->

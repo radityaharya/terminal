@@ -79,13 +79,24 @@ class TerminalScreensTest {
     fun connecting() = compose.draw("terminal-connecting") { ConnectingPane("web-01", "deploy@192.0.2.10", "", {}) }
 
     @Test
-    fun lost() = compose.draw("terminal-lost") { Stage(tabs) { EndedCard("The connection was lost.", false, {}, {}, {}) } }
+    fun lost() = compose.draw("terminal-lost") { Stage(tabs) { EndedCard("The connection was lost.", Remedy.Reconnect, EndedActions()) } }
 
     @Test
     fun refused() = compose.draw("terminal-refused") {
         Stage(tabs) {
             val why = "deploy@192.0.2.10: permission denied (publickey). There is no SSH key on this phone to log in with."
-            EndedCard(why, true, {}, {}, {})
+            EndedCard(why, Remedy.AddKey, EndedActions())
+        }
+    }
+
+    @Test
+    fun key_unknown_to_the_server() = compose.draw("terminal-key-refused") {
+        Stage(tabs) {
+            EndedCard(
+                "deploy@192.0.2.10: permission denied (publickey). The server didn’t accept my-phone.",
+                Remedy.InstallKey,
+                EndedActions()
+            )
         }
     }
 
