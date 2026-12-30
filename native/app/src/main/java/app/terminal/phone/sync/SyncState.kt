@@ -1,5 +1,6 @@
 package app.terminal.phone.sync
 
+import android.text.format.DateUtils
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,11 +23,18 @@ class SyncState {
             !on -> "Off"
             status.optBoolean("syncing") -> "Syncing…"
             trouble != null -> words(trouble!!)
-            status.isNull("lastSync") -> "On"
-            else -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(status.getLong("lastSync"))
+            status.isNull("lastSync") -> "On, not synced yet"
+            else -> "Synced " + ago(status.getLong("lastSync"), System.currentTimeMillis())
         }
 
     companion object {
+        /** “just now” or “5 minutes ago”. */
+        fun ago(then: Long, now: Long): String = if (now - then < 60_000) {
+            "just now"
+        } else {
+            DateUtils.getRelativeTimeSpanString(then, now, DateUtils.MINUTE_IN_MILLIS).toString()
+        }
+
         fun words(trouble: JSONObject): String {
             if (!trouble.isNull("detail")) return trouble.getString("detail")
             return when (trouble.optString("code")) {
