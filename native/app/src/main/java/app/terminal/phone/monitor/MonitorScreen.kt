@@ -18,8 +18,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Segmented

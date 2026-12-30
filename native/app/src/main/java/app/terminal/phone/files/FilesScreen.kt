@@ -32,8 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -56,12 +56,12 @@ import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Search
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.terminal_core.Connection
 import uniffi.terminal_core.FileEntry
 import uniffi.terminal_core.Opened
@@ -176,11 +176,19 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
             try {
                 when (val result = withContext(Dispatchers.IO) { connection.openFile(entry.path) }) {
                     is Opened.Text -> document = Document(entry.path, entry.name, result.text, result.version)
+
                     is Opened.Picture -> picture = PictureView(entry.name, result.bytes)
-                    is Opened.TooLarge -> message = "${entry.name} is ${sizeText(result.size.toLong())}. Files over 2 MiB can’t be opened here."
+
+                    is Opened.TooLarge ->
+                        message =
+                            "${entry.name} is ${sizeText(result.size.toLong())}. Files over 2 MiB can’t be opened here."
+
                     is Opened.Binary -> message = "${entry.name} is a binary file, so it can’t be shown or edited here."
+
                     is Opened.Folder -> load(entry.path)
+
                     is Opened.Special -> message = "${entry.name} isn’t a regular file, so it can’t be opened."
+
                     is Opened.Missing -> {
                         message = "${entry.name} is no longer there."
                         load(folder)
@@ -217,14 +225,18 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
     LaunchedEffect(covered) { onFull(covered) }
     when {
         paper != null -> PdfScreen(paper.first, paper.second, onClose = { pdf = null })
+
         difference != null -> CompareScreen(difference, onClose = { compared = null })
+
         current != null -> Editor(
             connection = connection,
             document = current,
             onClose = { document = null },
-            onReload = { reopen(current.path) },
+            onReload = { reopen(current.path) }
         )
+
         viewing != null -> PictureScreen(viewing, onClose = { picture = null })
+
         else -> {
             BackHandler(enabled = folder.isNotEmpty() && folder != "/") {
                 if (hits != null) {
@@ -236,14 +248,14 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
             Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (folder.isNotEmpty()) {
                         crumbsOf(folder).forEachIndexed { index, (label, path) ->
                             if (index > 0) Text("›", Modifier.padding(horizontal = 2.dp), style = Type.body, color = colors.mutedForeground)
                             Box(
                                 Modifier.heightIn(min = 48.dp).clickable { load(path) }.padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center,
+                                contentAlignment = Alignment.Center
                             ) { Text(label, style = Type.label, color = colors.foreground, maxLines = 1) }
                         }
                     }
@@ -254,8 +266,14 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                     IconAction(Lucide.FolderPlus, "New folder", { makingFolder = true })
                 }
                 if (searchOpen) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Field(query, { query = it }, "Name contains", Modifier.weight(1f), options = KeyboardOptions(imeAction = ImeAction.Search))
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Field(query, {
+                            query = it
+                        }, "Name contains", Modifier.weight(1f), options = KeyboardOptions(imeAction = ImeAction.Search))
                         ActionButton("Find", ::search, kind = ButtonKind.Secondary)
                     }
                 }
@@ -264,7 +282,9 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             if (shown.isEmpty()) "Nothing named “${query.trim()}” in this folder." else "${shown.size} found for “${query.trim()}”.",
-                            Modifier.weight(1f), style = Type.small, color = colors.mutedForeground,
+                            Modifier.weight(1f),
+                            style = Type.small,
+                            color = colors.mutedForeground
                         )
                         ActionButton("Show folder", { hits = null }, kind = ButtonKind.Outline)
                     }
@@ -272,14 +292,20 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                 error?.let { Notice(it, retry = { load(folder) }) }
                 when {
                     opening -> Loading("Opening…")
+
                     shown == null && entries == null && error == null -> Loading("Loading…")
+
                     else -> {
                         val list = shown ?: entries.orEmpty()
                         if (list.isEmpty() && error == null) {
                             Empty(if (shown != null) "No matches" else "This folder is empty")
                         } else if (list.isNotEmpty()) {
                             LazyColumn(
-                                Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.card).border(1.dp, colors.border, RoundedCornerShape(16.dp)),
+                                Modifier.weight(
+                                    1f
+                                ).fillMaxWidth().clip(
+                                    RoundedCornerShape(16.dp)
+                                ).background(colors.card).border(1.dp, colors.border, RoundedCornerShape(16.dp))
                             ) {
                                 itemsIndexed(list, key = { _, entry -> entry.path }) { index, entry ->
                                     ListRow(
@@ -288,7 +314,9 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                                         icon = if (entry.folder) Lucide.Folder else Lucide.File,
                                         divider = index > 0,
                                         onClick = { open(entry) },
-                                        trailing = { IconAction(Lucide.EllipsisVertical, "Actions for ${entry.name}", { menuFor = entry }) },
+                                        trailing = {
+                                            IconAction(Lucide.EllipsisVertical, "Actions for ${entry.name}", { menuFor = entry })
+                                        }
                                     )
                                 }
                             }
@@ -315,10 +343,12 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                 menuFor = null
                 copying = entry to true
             }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
-            if (!entry.folder) ActionButton("Compare with…", {
-                menuFor = null
-                comparing = entry
-            }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+            if (!entry.folder) {
+                ActionButton("Compare with…", {
+                    menuFor = null
+                    comparing = entry
+                }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+            }
             ActionButton("Delete", {
                 menuFor = null
                 deleting = entry
@@ -338,7 +368,10 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
                 renaming = null
                 scope.launch {
                     try {
-                        val moved = withContext(Dispatchers.IO) { connection.renameFile(entry.path, childPath(parentPath(entry.path), name.trim())) }
+                        val moved =
+                            withContext(Dispatchers.IO) {
+                                connection.renameFile(entry.path, childPath(parentPath(entry.path), name.trim()))
+                            }
                         if (moved) load(folder) else message = "Something with that name is already there."
                     } catch (failed: Exception) {
                         message = failed.message ?: "Couldn’t rename ${entry.name}."
@@ -354,7 +387,7 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
             title = "Delete ${entry.name}?",
             detail = if (entry.folder) "Only an empty folder is deleted. This can’t be undone." else "This can’t be undone.",
             action = "Delete",
-            onDismiss = { deleting = null },
+            onDismiss = { deleting = null }
         ) {
             scope.launch {
                 try {
@@ -396,13 +429,22 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
         }
     }
 
-    if (makingFolder) PathSheet("New folder in $folder", "Folder name", "", "Create folder", ::nameProblem, { makingFolder = false }) { name ->
-        change("Something with that name is already there.") { connection.createFolder(childPath(folder, name)) }
+    if (makingFolder) {
+        PathSheet("New folder in $folder", "Folder name", "", "Create folder", ::nameProblem, { makingFolder = false }) { name ->
+            change("Something with that name is already there.") { connection.createFolder(childPath(folder, name)) }
+        }
     }
 
     copying?.let { (entry, move) ->
-        PathSheet(if (move) "Move ${entry.name}" else "Copy ${entry.name}", "To this path", entry.path, if (move) "Move" else "Copy", { pathProblem(it) }, { copying = null }) { to ->
-            change("Something is already at that path.") { if (move) connection.renameFile(entry.path, to) else connection.copyFile(entry.path, to) }
+        PathSheet(if (move) "Move ${entry.name}" else "Copy ${entry.name}", "To this path", entry.path, if (move) "Move" else "Copy", {
+            pathProblem(it)
+        }, {
+            copying =
+                null
+        }) { to ->
+            change("Something is already at that path.") {
+                if (move) connection.renameFile(entry.path, to) else connection.copyFile(entry.path, to)
+            }
         }
     }
 
@@ -411,8 +453,11 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
             scope.launch {
                 try {
                     val (old, new) = withContext(Dispatchers.IO) { listOf(entry.path, other).map { connection.openFile(it) } }
-                    if (old is Opened.Text && new is Opened.Text) compared = Comparison(entry.path, other, old.text, new.text)
-                    else message = "Only two text files can be compared."
+                    if (old is Opened.Text && new is Opened.Text) {
+                        compared = Comparison(entry.path, other, old.text, new.text)
+                    } else {
+                        message = "Only two text files can be compared."
+                    }
                 } catch (failed: Exception) {
                     message = failed.message ?: "Couldn’t read them."
                 }
@@ -431,7 +476,15 @@ private fun Browser(connection: Connection, server: Saved, onFull: (Boolean) -> 
 private fun pathProblem(path: String) = if (path.startsWith("/")) null else "Give the whole path, from /."
 
 @Composable
-private fun PathSheet(title: String, label: String, start: String, action: String, problem: (String) -> String?, onDismiss: () -> Unit, run: (String) -> Unit) {
+private fun PathSheet(
+    title: String,
+    label: String,
+    start: String,
+    action: String,
+    problem: (String) -> String?,
+    onDismiss: () -> Unit,
+    run: (String) -> Unit
+) {
     var text by remember { mutableStateOf(start) }
     val wrong = problem(text)
     Sheet(onDismiss = onDismiss) {
@@ -451,7 +504,14 @@ private fun PathSheet(title: String, label: String, start: String, action: Strin
 internal fun SubBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Lucide.ArrowLeft, "Back", onBack)
-        Text(title, Modifier.weight(1f).padding(start = 4.dp), style = Type.headline, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            title,
+            Modifier.weight(1f).padding(start = 4.dp),
+            style = Type.headline,
+            color = colors.foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         actions()
     }
 }
@@ -498,5 +558,4 @@ internal fun sizeText(bytes: Long): String = when {
     else -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-private fun dateText(seconds: Long): String =
-    SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(seconds * 1000))
+private fun dateText(seconds: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(seconds * 1000))

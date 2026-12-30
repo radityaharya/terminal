@@ -8,7 +8,7 @@ import uniffi.terminal_core.Forward
  * leaving the Ports screen keeps them open. Each one stays until it is stopped or its server is
  * disconnected.
  */
-object Forwards {
+class Forwards {
     /** A port of `serverId` that is open at `127.0.0.1:local` on this phone. */
     class Open(val serverId: String, val remote: UShort, val local: UShort, val forward: Forward)
 

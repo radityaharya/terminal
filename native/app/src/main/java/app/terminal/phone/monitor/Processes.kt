@@ -58,11 +58,17 @@ fun ProcessesTab(connection: Connection, watch: Watch) {
         }
         return
     }
-    val processes = if (sort == "memory") sample.processes.sortedByDescending { it.memory } else sample.processes.sortedByDescending { it.cpu }
+    val processes = if (sort ==
+        "memory"
+    ) {
+        sample.processes.sortedByDescending { it.memory }
+    } else {
+        sample.processes.sortedByDescending { it.cpu }
+    }
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Segmented(listOf("cpu" to "By CPU", "memory" to "By memory"), sort) { sort = it }
         watch.error?.let { Notice(it, warning = true) }
@@ -73,14 +79,14 @@ fun ProcessesTab(connection: Connection, watch: Watch) {
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(colors.card)
-                .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
+                .border(1.dp, colors.border, RoundedCornerShape(16.dp))
         ) {
             itemsIndexed(processes, key = { _, process -> "${process.pid}-${process.started}" }) { index, process ->
                 ListRow(
                     title = process.name.ifBlank { "PID ${process.pid}" },
                     subtitle = "PID ${process.pid} · ${percentOne(process.cpu)} CPU · ${formatBytes(process.memory.toDouble())}",
                     divider = index > 0,
-                    onClick = { chosen = process },
+                    onClick = { chosen = process }
                 )
             }
         }
@@ -93,16 +99,22 @@ fun ProcessesTab(connection: Connection, watch: Watch) {
             Text(
                 "${percentOne(process.cpu)} CPU · ${formatBytes(process.memory.toDouble())} memory",
                 style = Type.small,
-                color = colors.mutedForeground,
+                color = colors.mutedForeground
             )
             if (process.canEnd) {
-                ActionButton("End process", { pending = PendingEnd(process, force = false); chosen = null }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
-                ActionButton("Force end", { pending = PendingEnd(process, force = true); chosen = null }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+                ActionButton("End process", {
+                    pending = PendingEnd(process, force = false)
+                    chosen = null
+                }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+                ActionButton("Force end", {
+                    pending = PendingEnd(process, force = true)
+                    chosen = null
+                }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
             } else {
                 Text(
                     "It can’t be ended from here. It belongs to another user, or the connection to this server runs in it.",
                     style = Type.small,
-                    color = colors.mutedForeground,
+                    color = colors.mutedForeground
                 )
             }
         }
@@ -129,7 +141,7 @@ fun ProcessesTab(connection: Connection, watch: Watch) {
                         failed.message ?: "Couldn’t end $name."
                     }
                 }
-            },
+            }
         )
     }
 }

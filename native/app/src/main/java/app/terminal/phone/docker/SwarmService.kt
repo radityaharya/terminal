@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
@@ -28,6 +27,7 @@ import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import kotlinx.coroutines.delay
 import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerTask
 
@@ -73,7 +73,7 @@ internal fun ServiceContent(ctx: DockerCtx, id: String, name: String, version: I
                     value = replicas,
                     onChange = { replicas = it },
                     label = "Replicas",
-                    options = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    options = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
                 ActionButton("Scale", {
                     val count = replicas.trim().toUIntOrNull()
@@ -110,7 +110,7 @@ internal fun ServiceContent(ctx: DockerCtx, id: String, name: String, version: I
                     title = "View logs",
                     subtitle = "The last lines, then new ones as they come",
                     divider = false,
-                    onClick = { ctx.open(DockerPage.ServiceLog(id, name)) },
+                    onClick = { ctx.open(DockerPage.ServiceLog(id, name)) }
                 )
                 ListRow(
                     title = "Roll back",
@@ -120,30 +120,42 @@ internal fun ServiceContent(ctx: DockerCtx, id: String, name: String, version: I
                         ask = Ask("Roll back?", "Its tasks go back to the settings from before the last change.", "Roll back") {
                             ctx.connection.dockerServiceRollback(id)
                         }
-                    },
+                    }
                 )
                 ListRow(
                     title = "Remove service",
                     subtitle = "Its tasks stop. Volumes stay.",
                     divider = true,
                     onClick = {
-                        ask = Ask("Remove this service?", "Its tasks stop and it is gone. Docker keeps its volumes.", "Remove", true, leave = true) {
-                            ctx.connection.dockerRemove(DockerItem.SERVICE, id)
-                        }
-                    },
+                        ask =
+                            Ask(
+                                "Remove this service?",
+                                "Its tasks stop and it is gone. Docker keeps its volumes.",
+                                "Remove",
+                                true,
+                                leave = true
+                            ) {
+                                ctx.connection.dockerRemove(DockerItem.SERVICE, id)
+                            }
+                    }
                 )
             }
 
             Group("Tasks") {
                 if (list.isEmpty()) {
-                    Text("No tasks yet.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = Type.small, color = colors.mutedForeground)
+                    Text(
+                        "No tasks yet.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        style = Type.small,
+                        color = colors.mutedForeground
+                    )
                 }
                 list.forEachIndexed { index, task ->
                     ListRow(
                         title = task.name,
                         subtitle = taskLine(task),
                         divider = index > 0,
-                        trailing = { StateTag(task.state) },
+                        trailing = { StateTag(task.state) }
                     )
                 }
             }

@@ -1,16 +1,5 @@
 package app.terminal.phone.terminal
 
-import app.terminal.phone.Nav
-import app.terminal.phone.Question
-import app.terminal.phone.settings.Settings
-import app.terminal.phone.settings.TerminalFont
-import app.terminal.phone.ui.ListRow
-import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.Sheet
-import com.composables.icons.lucide.ArrowLeft
-import com.composables.icons.lucide.EllipsisVertical
-import com.composables.icons.lucide.Lucide
-
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.HapticFeedbackConstants
@@ -43,8 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.toArgb
-import app.terminal.phone.ui.terminalColors
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -63,12 +51,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.terminal.phone.LocalGraph
+import app.terminal.phone.Nav
+import app.terminal.phone.ui.Group
+import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.Sheet
+import app.terminal.phone.ui.terminalColors
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Lucide
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.VTermKey
 
 @Composable
 fun TerminalScreen(key: String, nav: Nav) {
-    val session = Sessions.find(key) ?: return
+    val graph = LocalGraph.current
+    val session = graph.sessions.find(key) ?: return
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focus = remember { FocusRequester() }
@@ -88,19 +86,30 @@ fun TerminalScreen(key: String, nav: Nav) {
     Column(
         Modifier.fillMaxSize().background(look.background).statusBarsPadding()
             // Above the keyboard, or above the gesture bar when it is down.
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
     ) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = nav::back) { Icon(Lucide.ArrowLeft, "Back", tint = look.foreground) }
-            Text(session.title, Modifier.weight(1f), color = look.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (session.status == Status.Connecting) Text("Connecting…", color = look.foreground.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
+            Text(
+                session.title,
+                Modifier.weight(1f),
+                color = look.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (session.status ==
+                Status.Connecting
+            ) {
+                Text("Connecting…", color = look.foreground.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
+            }
             IconButton(onClick = { menu = true }) { Icon(Lucide.EllipsisVertical, "Menu", tint = look.foreground) }
         }
         Terminal(
             terminalEmulator = session.emulator,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp),
-            typeface = TerminalFont.typeface,
-            initialFontSize = Settings.fontSize.sp,
+            typeface = graph.terminalFont.typeface,
+            initialFontSize = graph.settings.fontSize.sp,
             backgroundColor = look.background,
             foregroundColor = look.foreground,
             keyboardEnabled = true,
@@ -111,7 +120,7 @@ fun TerminalScreen(key: String, nav: Nav) {
             onImeVisibilityChanged = { keyboard = it },
             modifierManager = session.latches,
             onPasteRequest = paste,
-            onHyperlinkClick = { link = it },
+            onHyperlinkClick = { link = it }
         )
         if (session.sudo) SudoBar(session)
         Keys(session, paste)
@@ -126,15 +135,17 @@ fun TerminalScreen(key: String, nav: Nav) {
                 menu = false
                 run()
             }
-            val others = Sessions.all.filter { it.key != key }
-            if (others.isNotEmpty()) Group("Switch to") {
-                others.forEachIndexed { index, other ->
-                    ListRow(other.title, other.status.label, divider = index > 0, onClick = {
-                        go {
-                            nav.back()
-                            nav.terminal(other.key)
-                        }
-                    })
+            val others = graph.sessions.all.filter { it.key != key }
+            if (others.isNotEmpty()) {
+                Group("Switch to") {
+                    others.forEachIndexed { index, other ->
+                        ListRow(other.title, other.status.label, divider = index > 0, onClick = {
+                            go {
+                                nav.back()
+                                nav.terminal(other.key)
+                            }
+                        })
+                    }
                 }
             }
             Group("This server") {
@@ -147,7 +158,7 @@ fun TerminalScreen(key: String, nav: Nav) {
                 ListRow("Close this terminal", onClick = {
                     go {
                         nav.back()
-                        Sessions.close(key)
+                        graph.sessions.close(key)
                     }
                 })
             }
@@ -171,9 +182,15 @@ private fun Keys(session: Session, paste: () -> Unit) {
                     run()
                 }
                 .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) {
-            Text(label, color = if (on) MaterialTheme.colorScheme.onPrimary else terminalColors().foreground, fontFamily = FontFamily.Monospace, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Text(
+                label,
+                color = if (on) MaterialTheme.colorScheme.onPrimary else terminalColors().foreground,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
         }
     }
 
@@ -207,30 +224,4 @@ private fun Keys(session: Session, paste: () -> Unit) {
         key("pgup") { press(VTermKey.PAGEUP) }
         key("pgdn") { press(VTermKey.PAGEDOWN) }
     }
-}
-
-/** What the login asks: whether to trust a new server, a password, a passphrase. */
-@Composable
-fun Ask(question: Question) {
-    var text by remember(question) { mutableStateOf("") }
-    val trust = !question.secret && "(yes/no)" in question.text
-    AlertDialog(
-        onDismissRequest = { question.answer(null) },
-        title = { Text(if (trust) "New server" else "Log in") },
-        text = {
-            Column {
-                Text(if (trust) question.text.substringBefore("Connect and remember it") else question.text)
-                if (!trust) {
-                    OutlinedTextField(
-                        text, { text = it }, Modifier.fillMaxWidth().padding(top = 12.dp), singleLine = true,
-                        visualTransformation = if (question.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (question.secret) KeyboardType.Password else KeyboardType.Text, autoCorrectEnabled = false),
-                        keyboardActions = KeyboardActions(onDone = { question.answer(text) }),
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { question.answer(if (trust) "yes" else text) }) { Text(if (trust) "Trust" else "Continue") } },
-        dismissButton = { TextButton(onClick = { question.answer(null) }) { Text("Cancel") } },
-    )
 }

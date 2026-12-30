@@ -12,8 +12,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -125,8 +125,9 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
             missing -> Empty(
                 "Zellij isn’t on this server",
                 "Sessions need Zellij. Install it on the server, then check again.",
-                action = { ActionButton("Check again", { reload += 1 }, kind = ButtonKind.Outline) },
+                action = { ActionButton("Check again", { reload += 1 }, kind = ButtonKind.Outline) }
             )
+
             else -> if (problem != null) Notice(problem ?: "Couldn’t read Zellij.", retry = { reload += 1 }) else Loading("Reading Zellij…")
         }
         return
@@ -150,20 +151,26 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
             naming = true
         },
         Modifier.fillMaxWidth(),
-        enabled = !working,
+        enabled = !working
     )
     if (list.sessions.isEmpty()) Empty("No sessions yet", "A session keeps running on the server when you leave it.")
     if (running.isNotEmpty()) {
         Group("Running") {
             running.forEachIndexed { index, session ->
-                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.ATTACH) }, onMore = { menuFor = session })
+                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.ATTACH) }, onMore = {
+                    menuFor =
+                        session
+                })
             }
         }
     }
     if (ended.isNotEmpty()) {
         Group("Ended, can be brought back") {
             ended.forEachIndexed { index, session ->
-                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.REVIVE) }, onMore = { menuFor = session })
+                SessionRow(session, divider = index > 0, onOpen = { start(list.program, session.name, ZellijMode.REVIVE) }, onMore = {
+                    menuFor =
+                        session
+                })
             }
         }
     }
@@ -178,7 +185,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                     start(list.program, session.name, if (session.ended) ZellijMode.REVIVE else ZellijMode.ATTACH)
                 },
                 Modifier.fillMaxWidth(),
-                kind = ButtonKind.Secondary,
+                kind = ButtonKind.Secondary
             )
             ActionButton(
                 if (session.ended) "Delete…" else "End session…",
@@ -187,7 +194,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                     asking = if (session.ended) Ask.Delete(session) else Ask.End(session)
                 },
                 Modifier.fillMaxWidth(),
-                kind = ButtonKind.Destructive,
+                kind = ButtonKind.Destructive
             )
             ActionButton("Cancel", { menuFor = null }, Modifier.fillMaxWidth(), kind = ButtonKind.Outline)
         }
@@ -200,7 +207,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                 title = "End “$name”?",
                 detail = "Zellij saves the session, then ends it. It stays in the list, so you can bring it back.",
                 action = "End session",
-                onDismiss = { asking = null },
+                onDismiss = { asking = null }
             ) {
                 asking = null
                 endOrDelete(list.program, ask)
@@ -210,7 +217,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                 title = "Delete “$name”?",
                 detail = "The ended session is removed for good. This can’t be undone.",
                 action = "Delete",
-                onDismiss = { asking = null },
+                onDismiss = { asking = null }
             ) {
                 asking = null
                 endOrDelete(list.program, ask)
@@ -230,7 +237,7 @@ private fun ZellijSessions(server: Saved, nav: Nav, connection: Connection) {
                     start(list.program, newName, ZellijMode.CREATE)
                 },
                 Modifier.fillMaxWidth(),
-                enabled = trouble == null,
+                enabled = trouble == null
             )
             ActionButton("Cancel", { naming = false }, Modifier.fillMaxWidth(), kind = ButtonKind.Outline)
         }
@@ -246,7 +253,7 @@ private fun SessionRow(session: ZellijSession, divider: Boolean, onOpen: () -> U
         icon = Lucide.SquareTerminal,
         divider = divider,
         onClick = if (usable) onOpen else null,
-        trailing = { if (usable) IconAction(Lucide.EllipsisVertical, "More for ${session.name}", onMore) },
+        trailing = { if (usable) IconAction(Lucide.EllipsisVertical, "More for ${session.name}", onMore) }
     )
 }
 
@@ -269,8 +276,11 @@ private fun describe(ask: Ask, outcome: ZellijOutcome): String {
             ask is Ask.End -> "Ended “$name”."
             else -> "Deleted “$name”."
         }
+
         is ZellijOutcome.Gone -> "“$name” has ended already."
+
         is ZellijOutcome.Running -> "“$name” is running, so it wasn’t deleted. End it first."
+
         is ZellijOutcome.Unsaved -> "“$name” wasn’t ended, because it couldn’t be saved. ${outcome.reason}"
     }
 }

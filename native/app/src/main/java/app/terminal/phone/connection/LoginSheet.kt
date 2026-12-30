@@ -1,0 +1,84 @@
+package app.terminal.phone.connection
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.terminal.phone.ui.ActionButton
+import app.terminal.phone.ui.ButtonKind
+import app.terminal.phone.ui.Field
+import app.terminal.phone.ui.Sheet
+import app.terminal.phone.ui.Type
+import app.terminal.phone.ui.colors
+
+/** What a login asks: whether to trust a new server, a password, a passphrase or a code. */
+@Composable
+fun LoginSheet(prompt: Prompt) {
+    if (prompt.kind == Prompt.Kind.Trust) Trust(prompt) else Secret(prompt)
+}
+
+@Composable
+private fun Trust(prompt: Prompt) {
+    Sheet(prompt::giveUp, "New server") {
+        Text(prompt.text.substringBefore("Connect and remember it").trim(), style = Type.body, color = colors.mutedForeground)
+        ActionButton("Trust", { prompt.answer("yes") }, Modifier.fillMaxWidth())
+        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
+    }
+}
+
+@Composable
+private fun Secret(prompt: Prompt) {
+    var text by remember(prompt) { mutableStateOf("") }
+    var keep by remember(prompt) { mutableStateOf(true) }
+    val focus = remember(prompt) { FocusRequester() }
+    val hidden = prompt.kind != Prompt.Kind.Other
+    val send = { prompt.answer(text, remember = keep && prompt.canRemember) }
+    LaunchedEffect(prompt) { focus.requestFocus() }
+    val title = when (prompt.kind) {
+        Prompt.Kind.Password -> "Password"
+        Prompt.Kind.Passphrase -> "Unlock key"
+        else -> "Log in"
+    }
+    Sheet(prompt::giveUp, title, prompt.text.removeSuffix(":")) {
+        Field(
+            text,
+            { text = it },
+            if (prompt.kind == Prompt.Kind.Passphrase) "Passphrase" else "Answer".takeIf { !hidden } ?: "Password",
+            Modifier.focusRequester(focus),
+            options = KeyboardOptions(
+                autoCorrectEnabled = false,
+                keyboardType = if (hidden) KeyboardType.Password else KeyboardType.Text,
+                imeAction = ImeAction.Go
+            ),
+            secret = hidden,
+            onDone = send
+        )
+        if (prompt.canRemember) {
+            Row(
+                Modifier.fillMaxWidth().clickable { keep = !keep }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Remember on this phone", Modifier.weight(1f), style = Type.body, color = colors.foreground)
+                Switch(keep, { keep = it })
+            }
+        }
+        ActionButton("Continue", send, Modifier.fillMaxWidth())
+    }
+}

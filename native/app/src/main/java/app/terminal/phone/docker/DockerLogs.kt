@@ -17,21 +17,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.Connected
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import uniffi.terminal_core.Connection
 import uniffi.terminal_core.Screen as Stream
 import uniffi.terminal_core.Terminal
-import java.io.ByteArrayOutputStream
 
 /** How many lines of a log are kept on the screen. */
 private const val KEPT = 2000
@@ -113,6 +113,7 @@ private fun LogView(connection: Connection, start: (Connection, Stream) -> Termi
             while (!over) {
                 when (val piece = pieces.receive()) {
                     is Piece.Bytes -> log.write(piece.data)
+
                     is Piece.Ended -> {
                         log.end()
                         over = true
@@ -129,7 +130,12 @@ private fun LogView(connection: Connection, start: (Connection, Stream) -> Termi
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = list,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         failure?.let { text -> item(key = "failure") { Notice(text) } }
         if (failure == null && log.lines.isEmpty() && !ended) item(key = "loading") { Loading("Waiting for lines…") }
         items(log.lines) { line ->

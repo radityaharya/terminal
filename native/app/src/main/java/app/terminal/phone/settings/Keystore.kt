@@ -1,17 +1,17 @@
-package app.terminal.phone
+package app.terminal.phone.settings
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import uniffi.terminal_core.Vault
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import uniffi.terminal_core.Vault
 
-/** Sync's secrets, sealed by a key that never leaves the phone's keystore. */
+/** Secrets, sealed by a key that never leaves the phone's keystore. */
 class Keystore(context: Context) : Vault {
     private val saved = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
@@ -21,7 +21,9 @@ class Keystore(context: Context) : Vault {
         val make = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         make.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build(),
+                .setBlockModes(
+                    KeyProperties.BLOCK_MODE_GCM
+                ).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build()
         )
         return make.generateKey()
     }
@@ -34,13 +36,24 @@ class Keystore(context: Context) : Vault {
 
     override fun set(service: String, name: String, secret: String?): Boolean = runCatching {
         val edit = saved.edit()
-        if (secret == null) edit.remove("$service $name") else {
+        if (secret == null) {
+            edit.remove("$service $name")
+        } else {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
             val sealed = cipher.doFinal(secret.toByteArray())
             edit.putString("$service $name", listOf(cipher.iv, sealed).joinToString(":") { Base64.encodeToString(it, Base64.NO_WRAP) })
         }
         edit.commit()
     }.getOrDefault(false)
+
+    fun has(service: String, start: String) = saved.all.keys.any { it.startsWith("$service $start") }
+
+    /** Removes every secret whose name begins with `start`. */
+    fun removeAll(service: String, start: String) {
+        val edit = saved.edit()
+        saved.all.keys.filter { it.startsWith("$service $start") }.forEach(edit::remove)
+        edit.apply()
+    }
 
     private companion object {
         const val ALIAS = "terminal-sync"

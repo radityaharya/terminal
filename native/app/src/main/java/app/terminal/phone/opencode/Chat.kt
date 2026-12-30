@@ -41,7 +41,7 @@ class AcpChat(
     /** The home folder of that machine, shown as `~`. */
     val home: String,
     /** This app's version, told to OpenCode. */
-    private val version: String,
+    private val version: String
 ) {
     var phase by mutableStateOf(Phase.Starting)
         private set
@@ -49,6 +49,7 @@ class AcpChat(
         private set
     var running by mutableStateOf(false)
         private set
+
     /** What a retry of the model call waits for. */
     var retrying by mutableStateOf<String?>(null)
         private set
@@ -95,19 +96,25 @@ class AcpChat(
         val mine = epoch
         requests.clear()
         closeLink = close
-        val client = Rpc(send, object : Rpc.Events {
-            override fun update(update: JSONObject) {
-                if (mine == epoch) handleUpdate(update)
-            }
+        val client = Rpc(
+            send,
+            object : Rpc.Events {
+                override fun update(update: JSONObject) {
+                    if (mine == epoch) handleUpdate(update)
+                }
 
-            override fun asked(id: Any, method: String, params: JSONObject) {
-                if (mine == epoch) handleRequest(id, method, params)
+                override fun asked(id: Any, method: String, params: JSONObject) {
+                    if (mine == epoch) handleRequest(id, method, params)
+                }
             }
-        })
+        )
         rpc = client
         val hello = JSONObject()
             .put("protocolVersion", 1)
-            .put("clientCapabilities", JSONObject().put("elicitation", JSONObject().put("form", JSONObject())).put("auth", JSONObject().put("terminal", true)))
+            .put(
+                "clientCapabilities",
+                JSONObject().put("elicitation", JSONObject().put("form", JSONObject())).put("auth", JSONObject().put("terminal", true))
+            )
             .put("clientInfo", JSONObject().put("name", "terminal").put("version", version))
         client.ask("initialize", hello) { result ->
             if (mine != epoch) return@ask
@@ -128,13 +135,15 @@ class AcpChat(
             code == null -> Problem(
                 if (wasRunning) "The connection to $machine was lost. The last command may have finished, stopped or still be running." else "The connection to $machine was lost.",
                 null,
-                Fix.Reconnect,
+                Fix.Reconnect
             )
+
             code == 127 && phase == Phase.Starting -> Problem("OpenCode isn’t installed on $machine.", null, Fix.Install)
+
             else -> Problem(
                 if (wasRunning) "OpenCode stopped. It may not have finished what it was doing." else "OpenCode stopped.",
                 if (code == 0) null else "Exit code $code.",
-                Fix.Again,
+                Fix.Again
             )
         }
         endWith(found)
@@ -285,7 +294,10 @@ class AcpChat(
             // Only an offer: without the list there are none.
             result.onSuccess { found ->
                 earlier = objectsOf(found.optJSONArray("sessions"))
-                    .filter { it.optString("sessionId") != sessionId && it.optString("title").isNotEmpty() && !UNTITLED.containsMatchIn(it.optString("title")) }
+                    .filter {
+                        it.optString("sessionId") != sessionId && it.optString("title").isNotEmpty() &&
+                            !UNTITLED.containsMatchIn(it.optString("title"))
+                    }
                     .map { Earlier(it.optString("sessionId"), it.optString("title")) }
             }
         }
@@ -299,7 +311,11 @@ class AcpChat(
         streaming = null
         when (reason) {
             "cancelled" -> items.add(StoppedItem(nextId()))
-            "max_tokens", "max_turn_requests" -> items.add(NoteItem(nextId(), "It stopped at its limit. Send a message to go on.", failed = true))
+
+            "max_tokens", "max_turn_requests" -> items.add(
+                NoteItem(nextId(), "It stopped at its limit. Send a message to go on.", failed = true)
+            )
+
             "refusal" -> items.add(NoteItem(nextId(), "The model refused to answer this.", failed = true))
         }
         turnOver()
@@ -328,8 +344,10 @@ class AcpChat(
         val message = error.message.orEmpty()
         return when {
             error is AcpError && error.code == -32000 -> Problem("OpenCode needs a login on $machine.", null, Fix.Login)
+
             error is AcpError && error.data?.optString("errorName") == "CatalogNotReady" ->
                 Problem("No model is available on $machine. Log in, or add one in OpenCode’s settings.", null, Fix.Login)
+
             else -> Problem("OpenCode couldn’t start.", message.ifEmpty { null }, Fix.Again)
         }
     }
@@ -441,7 +459,9 @@ class AcpChat(
         val call = params.optJSONObject("toolCall") ?: JSONObject()
         val callId = call.optString("toolCallId")
         val tool = (tools[callId]?.copyOf() ?: ToolItem(0, callId)).also { it.absorb(call) }
-        val choices = objectsOf(params.optJSONArray("options")).map { PermissionOption(it.optString("optionId"), it.optString("name"), it.optString("kind")) }
+        val choices = objectsOf(params.optJSONArray("options")).map {
+            PermissionOption(it.optString("optionId"), it.optString("name"), it.optString("kind"))
+        }
         requests.add(PermissionRequest(id, rpcId, tool, choices))
     }
 

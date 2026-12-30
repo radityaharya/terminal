@@ -1,15 +1,15 @@
 package app.terminal.phone.ai
 
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URL
 
 /** Something the person should read. It never contains the key. */
 class AiFailure(message: String) : Exception(message)
@@ -66,15 +66,24 @@ object AiApi {
                 "function",
                 JSONObject()
                     .put("name", "run_command")
-                    .put("description", "Runs one shell command on the server and returns its output. The person sees the command and must allow it first; a refusal comes back as the result.")
+                    .put(
+                        "description",
+                        "Runs one shell command on the server and returns its output. The person sees the command and must allow it first; a refusal comes back as the result."
+                    )
                     .put(
                         "parameters",
                         JSONObject()
                             .put("type", "object")
-                            .put("properties", JSONObject().put("command", JSONObject().put("type", "string").put("description", "The command, exactly as it should be typed")))
-                            .put("required", JSONArray().put("command")),
-                    ),
-            ),
+                            .put(
+                                "properties",
+                                JSONObject().put(
+                                    "command",
+                                    JSONObject().put("type", "string").put("description", "The command, exactly as it should be typed")
+                                )
+                            )
+                            .put("required", JSONArray().put("command"))
+                    )
+            )
     )
 
     /** The model ids the server lists, sorted. Blocks. */
@@ -197,11 +206,16 @@ object AiApi {
             ""
         }
         return when {
-            (status == 400 || status == 404 || status == 422) && Regex("\\btools?\\b|function.?call|tool_choice", RegexOption.IGNORE_CASE).containsMatchIn(message) ->
+            (status == 400 || status == 404 || status == 422) &&
+                Regex("\\btools?\\b|function.?call|tool_choice", RegexOption.IGNORE_CASE).containsMatchIn(message) ->
                 "$model can’t use tools, so it can’t work here. Choose another model in AI settings."
+
             status == 401 || status == 403 -> "The server refused the key. Check it in AI settings."
+
             status == 404 -> "The server doesn’t know this address or model. Check both in AI settings."
+
             status == 429 -> "The server is limiting requests. Wait a little and try again."
+
             else -> "The server answered with an error ($status)."
         }
     }

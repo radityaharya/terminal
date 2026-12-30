@@ -14,8 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
-import app.terminal.phone.Net
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Group
@@ -52,7 +52,8 @@ private fun JSONObject.withColour(mode: String, spot: Spot, value: String) = JSO
 /** Every colour of a theme of one's own. The core checks the whole theme before it is saved. */
 @Composable
 fun ThemeEditor(id: String, nav: Nav) {
-    val saved = Settings.themes.drop(1).firstOrNull { it.getString("id") == id } ?: return
+    val graph = LocalGraph.current
+    val saved = graph.settings.ownThemes.firstOrNull { it.getString("id") == id } ?: return
     var theme by remember(id) { mutableStateOf(JSONObject(saved.toString())) }
     var mode by remember { mutableStateOf("dark") }
     var spot by remember { mutableStateOf<Spot?>(null) }
@@ -60,8 +61,8 @@ fun ThemeEditor(id: String, nav: Nav) {
 
     fun save() {
         try {
-            Net.library.readTheme(Net.library.themeFile(theme.toString()))
-            Settings.change { settings ->
+            graph.profiles.readTheme(graph.profiles.themeFile(theme.toString()))
+            graph.settings.change { settings ->
                 val themes = settings.getJSONArray("themes")
                 val kept = (0 until themes.length()).map { themes.getJSONObject(it) }.map { if (it.getString("id") == id) theme else it }
                 settings.put("themes", JSONArray(kept))
@@ -81,12 +82,14 @@ fun ThemeEditor(id: String, nav: Nav) {
         val parts = listOf(
             "Terminal" to terminal.keys().asSequence().filter { it != "colors" }.map { Spot("terminal", it, -1, words(it)) }.toList(),
             "ANSI colours" to (0 until 16).map { Spot("terminal", "colors", it, (if (it < 8) "" else "Bright ") + ANSI[it % 8]) },
-            "Interface" to look.keys().asSequence().map { Spot("interface", it, -1, words(it)) }.toList(),
+            "Interface" to look.keys().asSequence().map { Spot("interface", it, -1, words(it)) }.toList()
         )
-        for ((title, spots) in parts) Group(title) {
-            spots.forEachIndexed { index, each ->
-                val value = theme.colour(mode, each)
-                ListRow(each.label, value, divider = index > 0, onClick = { spot = each }, trailing = { Swatch(value) })
+        for ((title, spots) in parts) {
+            Group(title) {
+                spots.forEachIndexed { index, each ->
+                    val value = theme.colour(mode, each)
+                    ListRow(each.label, value, divider = index > 0, onClick = { spot = each }, trailing = { Swatch(value) })
+                }
             }
         }
     }

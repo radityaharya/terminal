@@ -1,6 +1,7 @@
 package app.terminal.phone.ai
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,9 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,9 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.Text
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -59,7 +59,9 @@ fun AiScreen(server: Saved, nav: Nav) {
     remember(context) { AiStore.load(context) }
     var settings by remember { mutableStateOf(false) }
     BackHandler(enabled = settings) { settings = false }
-    Screen("AI", onBack = nav::back, actions = { IconAction(Lucide.Settings, "AI settings", onClick = { settings = true }) }, scroll = false) {
+    Screen("AI", onBack = nav::back, actions = {
+        IconAction(Lucide.Settings, "AI settings", onClick = { settings = true })
+    }, scroll = false) {
         Connected(server) { connection -> Chat(server, connection, openSettings = { settings = true }) }
     }
     if (settings) AiSettings { settings = false }
@@ -77,16 +79,22 @@ private fun Chat(server: Saved, connection: Connection, openSettings: () -> Unit
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (chat.entries.isEmpty()) {
                 item {
                     if (AiStore.url.isBlank() || AiStore.model.isBlank()) {
-                        Empty("No model server yet", "Any server with an OpenAI-compatible API works. Nothing is sent before you ask something.") {
+                        Empty(
+                            "No model server yet",
+                            "Any server with an OpenAI-compatible API works. Nothing is sent before you ask something."
+                        ) {
                             ActionButton("Set up a server", openSettings)
                         }
                     } else {
-                        Empty("Ask about this server", "It can run commands here, but only the ones you allow. Each command is shown before it runs.")
+                        Empty(
+                            "Ask about this server",
+                            "It can run commands here, but only the ones you allow. Each command is shown before it runs."
+                        )
                     }
                 }
             }
@@ -94,14 +102,14 @@ private fun Chat(server: Saved, connection: Connection, openSettings: () -> Unit
         }
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val waiting = chat.entries.any { it is Command && it.state == Step.Waiting }
             if (chat.running) {
                 Text(
                     text = if (waiting) "Waiting for your answer to a command." else "Working…",
                     style = Type.small,
-                    color = colors.mutedForeground,
+                    color = colors.mutedForeground
                 )
             }
             Field(chat.draft, { chat.draft = it }, "Ask about this server")
@@ -122,12 +130,16 @@ private fun EntryView(entry: Entry, chat: AiChat) {
                 text = entry.text,
                 modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(colors.muted).padding(12.dp, 8.dp),
                 style = Type.body,
-                color = colors.foreground,
+                color = colors.foreground
             )
         }
+
         is Replied -> Text(text = entry.text, modifier = Modifier.fillMaxWidth(), style = Type.body, color = colors.foreground)
+
         is Problem -> Notice(entry.text)
+
         is StoppedNote -> Text(text = "Stopped.", style = Type.small, color = colors.mutedForeground)
+
         is Command -> CommandCard(entry, chat)
     }
 }
@@ -142,15 +154,30 @@ private fun CommandCard(step: Command, chat: AiChat) {
                 ActionButton("Allow", { chat.decide(step, true) }, Modifier.fillMaxWidth())
                 ActionButton("Refuse", { chat.decide(step, false) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
             }
+
             Step.Running -> Text(text = "Running…", style = Type.small, color = colors.mutedForeground)
+
             Step.Done -> {
                 Text(text = "Finished with exit code ${step.code ?: "none"}.", style = Type.small, color = colors.mutedForeground)
                 CommandOutput(step.output)
             }
+
             Step.Refused -> Text(text = "Refused. Nothing ran.", style = Type.small, color = colors.mutedForeground)
+
             Step.Stopped -> Text(text = "Stopped before it ran.", style = Type.small, color = colors.mutedForeground)
-            Step.Interrupted -> Text(text = "Stopped while it ran. It may still be running on the server.", style = Type.small, color = colors.mutedForeground)
-            Step.TimedOut -> Text(text = "No answer within 60 seconds. It may still be running on the server.", style = Type.small, color = colors.mutedForeground)
+
+            Step.Interrupted -> Text(
+                text = "Stopped while it ran. It may still be running on the server.",
+                style = Type.small,
+                color = colors.mutedForeground
+            )
+
+            Step.TimedOut -> Text(
+                text = "No answer within 60 seconds. It may still be running on the server.",
+                style = Type.small,
+                color = colors.mutedForeground
+            )
+
             Step.Failed -> {
                 Text(text = "Couldn’t run it.", style = Type.small, color = colors.destructive)
                 CommandOutput(step.output)
@@ -166,7 +193,7 @@ private fun CommandOutput(output: String) {
         text = output,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.muted).padding(12.dp),
         style = Type.mono,
-        color = colors.foreground,
+        color = colors.foreground
     )
 }
 
@@ -188,12 +215,12 @@ private fun AiSettings(onDismiss: () -> Unit) {
             typedKey,
             { typedKey = it },
             if (AiStore.keySaved) "New API key (one is saved)" else "API key (optional)",
-            options = KeyboardOptions(keyboardType = KeyboardType.Password),
+            options = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
         Text(
             text = "The key is kept encrypted on this phone. It is sent only to the address above, and only over https, or to this device.",
             style = Type.small,
-            color = colors.mutedForeground,
+            color = colors.mutedForeground
         )
         problem?.let { Notice(it) }
         ActionButton("Load models", {
@@ -232,7 +259,7 @@ private fun AiSettings(onDismiss: () -> Unit) {
                             title = name,
                             subtitle = if (name == model) "Chosen" else null,
                             divider = index > 0,
-                            onClick = { model = name },
+                            onClick = { model = name }
                         )
                     }
                 }

@@ -1,0 +1,133 @@
+package app.terminal.phone.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** Filters in a line that scrolls sideways, each a key and its label. */
+@Composable
+fun Chips(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((key, label) in options) {
+            val on = key == value
+            Box(
+                Modifier.heightIn(min = 48.dp).selectable(on, role = Role.Tab) {
+                    onChange(key)
+                }.padding(vertical = 5.dp).clip(RoundedCornerShape(50))
+                    .background(if (on) colors.primary else colors.muted).padding(horizontal = 16.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(label, style = Type.label, color = if (on) colors.primaryForeground else colors.foreground, maxLines = 1) }
+        }
+    }
+}
+
+/** A 48dp icon button. */
+@Composable
+fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = colors.foreground) {
+    IconButton(onClick = onClick) { Icon(icon, label, Modifier.size(20.dp), tint = tint) }
+}
+
+enum class ButtonKind { Primary, Secondary, Outline, Destructive }
+
+@Composable
+fun ActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: ButtonKind = ButtonKind.Primary,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val (fill, text) = when (kind) {
+        ButtonKind.Primary -> colors.primary to colors.primaryForeground
+        ButtonKind.Secondary -> colors.muted to colors.foreground
+        ButtonKind.Outline -> Color.Transparent to colors.foreground
+        ButtonKind.Destructive -> colors.destructiveSoft to colors.destructive
+    }
+    Button(
+        onClick,
+        modifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = text),
+        border = if (kind == ButtonKind.Outline) BorderStroke(1.dp, colors.input) else null
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
+        Text(label, style = Type.strong)
+    }
+}
+
+/** A row of choices, one of them taken. */
+@Composable
+fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.muted).padding(3.dp)) {
+        for ((key, label) in options) {
+            Box(
+                Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(9.dp)).background(
+                    if (key ==
+                        value
+                    ) {
+                        colors.card
+                    } else {
+                        Color.Transparent
+                    }
+                ).clickable { onChange(key) },
+                contentAlignment = Alignment.Center
+            ) { Text(label, style = Type.label, color = if (key == value) colors.foreground else colors.mutedForeground, maxLines = 1) }
+        }
+    }
+}
+
+class Tile(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/** Things to go to, four in a row, so all of them are in reach of the thumb. */
+@Composable
+fun Tiles(tiles: List<Tile>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in tiles.chunked(4)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (tile in row) {
+                    Column(
+                        Modifier.weight(
+                            1f
+                        ).height(76.dp).clip(RoundedCornerShape(14.dp)).background(colors.muted).clickable(onClick = tile.onClick),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+                    ) {
+                        Icon(tile.icon, null, Modifier.size(22.dp), tint = colors.foreground)
+                        Text(tile.label, style = Type.tiny, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}

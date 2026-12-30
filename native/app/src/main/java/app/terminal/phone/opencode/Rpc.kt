@@ -86,9 +86,17 @@ class Rpc(private val send: (String) -> Unit, private val events: Events) {
             } else {
                 when {
                     method == "session/request_permission" -> events.asked(id, method, params)
+
                     method == "elicitation/create" && params.optString("mode") != "form" -> reply(id, JSONObject().put("action", "decline"))
+
                     method == "elicitation/create" -> events.asked(id, method, params)
-                    else -> write(JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", JSONObject().put("code", -32601).put("message", "Method not found")))
+
+                    else -> write(
+                        JSONObject().put(
+                            "jsonrpc",
+                            "2.0"
+                        ).put("id", id).put("error", JSONObject().put("code", -32601).put("message", "Method not found"))
+                    )
                 }
             }
             return

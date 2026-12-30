@@ -23,11 +23,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.IconAction
-import com.composables.icons.lucide.Eye
-import com.composables.icons.lucide.Pencil
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Save
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,7 +68,9 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
                         version = result.version
                         status = "Saved."
                     }
+
                     is SaveOutcome.Changed -> changedOnServer = true
+
                     is SaveOutcome.Gone -> status = "This file is no longer there, so nothing was saved."
                 }
             } catch (failed: Exception) {
@@ -95,14 +97,18 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
         }
         Text(line, Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), style = Type.small, color = colors.mutedForeground)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 8.dp)) {
-            if (preview) Markdown(text) else BasicTextField(
-                visualTransformation = highlight,
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = Type.mono.copy(color = colors.foreground),
-                cursorBrush = SolidColor(colors.foreground),
-            )
+            if (preview) {
+                Markdown(text)
+            } else {
+                BasicTextField(
+                    visualTransformation = highlight,
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = Type.mono.copy(color = colors.foreground),
+                    cursorBrush = SolidColor(colors.foreground)
+                )
+            }
         }
     }
 
@@ -112,7 +118,7 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
             detail = "Another program saved this file after you opened it, so nothing was written. Reload it to see the server’s version. Your edits here will be lost.",
             action = "Reload and lose my edits",
             onDismiss = { changedOnServer = false },
-            onConfirm = onReload,
+            onConfirm = onReload
         )
     }
     if (askLeave) {
@@ -121,7 +127,7 @@ internal fun Editor(connection: Connection, document: Document, onClose: () -> U
             detail = "Your edits to ${document.name} aren’t saved.",
             action = "Discard",
             onDismiss = { askLeave = false },
-            onConfirm = onClose,
+            onConfirm = onClose
         )
     }
 }

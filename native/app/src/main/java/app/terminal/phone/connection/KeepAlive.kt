@@ -1,14 +1,17 @@
-package app.terminal.phone
+package app.terminal.phone.connection
 
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import app.terminal.phone.MainActivity
+import app.terminal.phone.R
 
 /** Says that terminals are open, which is what lets their connections live while the app is away. */
 class KeepAlive : Service() {
@@ -25,8 +28,11 @@ class KeepAlive : Service() {
             .setContentIntent(back)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(1, notification)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, notification)
+        }
         if (open == 0) {
             running = false
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -37,9 +43,27 @@ class KeepAlive : Service() {
     }
 
     companion object {
-        /** Asked to start and not yet told to end. Only touched on the main thread. */
-        var running = false
-        const val OPEN = "open"
+        private const val OPEN = "open"
         private const val CHANNEL = "terminals"
+
+        /** Asked to start and not yet told to end. Only touched on the main thread. */
+        private var running = false
+
+        /**
+         * Holds the process up while `open` terminals are open. At none the service stops itself:
+         * stopping it from outside, before it has shown its notification, makes Android end the app.
+         */
+        fun update(context: Context, open: Int) {
+            val intent = Intent(context, KeepAlive::class.java).putExtra(OPEN, open)
+            // Starting is only allowed while the app is on screen.
+            runCatching {
+                if (open > 0) {
+                    context.startForegroundService(intent)
+                } else if (running) {
+                    context.startService(intent)
+                }
+            }
+            if (open > 0) running = true
+        }
     }
 }

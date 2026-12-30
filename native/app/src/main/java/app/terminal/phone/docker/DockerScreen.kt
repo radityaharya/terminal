@@ -21,8 +21,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -75,7 +75,7 @@ internal class DockerCtx(
     val open: (DockerPage) -> Unit,
     val back: () -> Unit,
     /** Something changed on the server, so the lists are read again. */
-    val changed: () -> Unit,
+    val changed: () -> Unit
 )
 
 /**
@@ -88,7 +88,7 @@ internal class Ask(
     val action: String,
     val destructive: Boolean = true,
     val leave: Boolean = false,
-    val perform: () -> Unit,
+    val perform: () -> Unit
 )
 
 /** What a list row shows when it is opened: its lines, and the removal if there is one. */
@@ -141,15 +141,19 @@ fun DockerScreen(server: Saved, nav: Nav) {
         DockerPage.Home -> Screen("Docker", onBack = back, scroll = false, actions = { IconAction(Lucide.RotateCw, "Refresh", changed) }) {
             Connected(server) { connection -> DockerHome(context(connection), version) }
         }
+
         DockerPage.Swarm -> Screen("Swarm", onBack = back) {
             Connected(server) { connection -> SwarmContent(context(connection), version) }
         }
+
         is DockerPage.Service -> Screen(page.name, onBack = back) {
             Connected(server) { connection -> ServiceContent(context(connection), page.id, page.name, version) }
         }
+
         is DockerPage.ContainerLog -> LogPage(server, page.name, back) { connection, sink ->
             connection.dockerContainerLogs(page.id, sink)
         }
+
         is DockerPage.ServiceLog -> LogPage(server, page.name, back) { connection, sink ->
             connection.dockerServiceLogs(page.id, sink)
         }
@@ -163,17 +167,20 @@ private fun DockerHome(ctx: DockerCtx, version: Int) {
         Column(Modifier.padding(16.dp)) {
             Segmented(
                 listOf("containers" to "Containers", "images" to "Images", "volumes" to "Volumes", "networks" to "Networks"),
-                tab,
+                tab
             ) { tab = it }
         }
         when (tab) {
             "containers" -> ContainersTab(ctx, version)
+
             "images" -> Resources(ctx, version, "No images", "Images show here once one is pulled or built.") { connection ->
                 imageEntries(connection)
             }
+
             "volumes" -> Resources(ctx, version, "No volumes", "Volumes keep data that containers write.") { connection ->
                 volumeEntries(connection)
             }
+
             else -> Resources(ctx, version, "No networks", "Networks let containers talk to each other.") { connection ->
                 networkEntries(connection)
             }
@@ -213,7 +220,7 @@ private fun ColumnScope.ContainersTab(ctx: DockerCtx, version: Int) {
                     subtitle = "Nodes, services, stacks, secrets and configs",
                     icon = Lucide.Network,
                     divider = false,
-                    onClick = { ctx.open(DockerPage.Swarm) },
+                    onClick = { ctx.open(DockerPage.Swarm) }
                 )
             }
         }
@@ -231,7 +238,7 @@ private fun ColumnScope.ContainersTab(ctx: DockerCtx, version: Int) {
                         title = "Project $name",
                         members = members,
                         manage = { project = name },
-                        open = { selected = it },
+                        open = { selected = it }
                     )
                 }
             }
@@ -249,7 +256,7 @@ private fun ColumnScope.ContainersTab(ctx: DockerCtx, version: Int) {
             ask = {
                 ask = it
                 selected = null
-            },
+            }
         )
     }
     project?.let { name ->
@@ -262,7 +269,7 @@ private fun ColumnScope.ContainersTab(ctx: DockerCtx, version: Int) {
             ask = {
                 ask = it
                 project = null
-            },
+            }
         )
     }
     ask?.let { pending ->
@@ -282,7 +289,7 @@ private fun ContainerGroup(title: String, members: List<DockerContainer>, manage
                 subtitle = "${members.count { it.state == "running" }} of ${members.size} running",
                 icon = Lucide.Layers,
                 divider = false,
-                onClick = manage,
+                onClick = manage
             )
         }
         members.forEachIndexed { index, container ->
@@ -292,7 +299,7 @@ private fun ContainerGroup(title: String, members: List<DockerContainer>, manage
                 icon = Lucide.Container,
                 divider = manage != null || index > 0,
                 trailing = { StateTag(container.state) },
-                onClick = { open(container) },
+                onClick = { open(container) }
             )
         }
     }
@@ -315,7 +322,9 @@ private fun ContainerSheet(ctx: DockerCtx, container: DockerContainer, onDismiss
             ctx.open(DockerPage.ContainerLog(container.id, container.name))
         }, Modifier.fillMaxWidth(), ButtonKind.Secondary)
         if (running) {
-            ActionButton("Restart", { ask(containerAsk(ctx, container, DockerAction.RESTART)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+            ActionButton("Restart", {
+                ask(containerAsk(ctx, container, DockerAction.RESTART))
+            }, Modifier.fillMaxWidth(), ButtonKind.Outline)
             ActionButton("Stop", { ask(containerAsk(ctx, container, DockerAction.STOP)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
         } else {
             ActionButton("Start", { ask(containerAsk(ctx, container, DockerAction.START)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
@@ -328,13 +337,20 @@ private fun containerAsk(ctx: DockerCtx, container: DockerContainer, action: Doc
     DockerAction.START -> Ask("Start ${container.name}?", "It runs again with the settings it was made with.", "Start", false) {
         ctx.connection.dockerContainerAct(container.id, action)
     }
+
     DockerAction.STOP -> Ask("Stop ${container.name}?", "It gets a chance to end what it is doing. Its data stays.", "Stop") {
         ctx.connection.dockerContainerAct(container.id, action)
     }
+
     DockerAction.RESTART -> Ask("Restart ${container.name}?", "It stops and starts again, so what it is doing is cut short.", "Restart") {
         ctx.connection.dockerContainerAct(container.id, action)
     }
-    DockerAction.REMOVE -> Ask("Remove ${container.name}?", "The container is deleted. Volumes it uses stay. Docker refuses while it runs.", "Remove") {
+
+    DockerAction.REMOVE -> Ask(
+        "Remove ${container.name}?",
+        "The container is deleted. Volumes it uses stay. Docker refuses while it runs.",
+        "Remove"
+    ) {
         ctx.connection.dockerContainerAct(container.id, action)
     }
 }
@@ -344,11 +360,41 @@ private fun ProjectSheet(ctx: DockerCtx, name: String, members: List<DockerConta
     val connection = ctx.connection
     Sheet(onDismiss) {
         Text(name, style = Type.headline, color = colors.foreground)
-        Text("${members.size} containers · ${members.count { it.state == "running" }} running", style = Type.small, color = colors.mutedForeground)
-        ActionButton("Start all", { ask(Ask("Start $name?", "Its containers start in Compose’s order.", "Start", false) { connection.dockerProjectAct(name, DockerAction.START) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Restart all", { ask(Ask("Restart $name?", "Its containers stop and start again, in Compose’s order.", "Restart") { connection.dockerProjectAct(name, DockerAction.RESTART) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Stop all", { ask(Ask("Stop $name?", "Its containers stop. Their data stays.", "Stop") { connection.dockerProjectAct(name, DockerAction.STOP) }) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
-        ActionButton("Take down", { ask(Ask("Take down $name?", "Its containers and networks are removed. Its volumes stay.", "Take down") { connection.dockerProjectAct(name, DockerAction.REMOVE) }) }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+        Text(
+            "${members.size} containers · ${members.count {
+                it.state == "running"
+            }} running",
+            style = Type.small,
+            color = colors.mutedForeground
+        )
+        ActionButton("Start all", {
+            ask(
+                Ask("Start $name?", "Its containers start in Compose’s order.", "Start", false) {
+                    connection.dockerProjectAct(name, DockerAction.START)
+                }
+            )
+        }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Restart all", {
+            ask(
+                Ask("Restart $name?", "Its containers stop and start again, in Compose’s order.", "Restart") {
+                    connection.dockerProjectAct(name, DockerAction.RESTART)
+                }
+            )
+        }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Stop all", {
+            ask(
+                Ask("Stop $name?", "Its containers stop. Their data stays.", "Stop") {
+                    connection.dockerProjectAct(name, DockerAction.STOP)
+                }
+            )
+        }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        ActionButton("Take down", {
+            ask(
+                Ask("Take down $name?", "Its containers and networks are removed. Its volumes stay.", "Take down") {
+                    connection.dockerProjectAct(name, DockerAction.REMOVE)
+                }
+            )
+        }, Modifier.fillMaxWidth(), ButtonKind.Destructive)
     }
 }
 
@@ -418,7 +464,7 @@ private fun imageEntries(connection: Connection): List<Entry> = connection.docke
         details = listOf(short) + image.tags,
         remove = Ask("Remove this image?", "Docker refuses it while a container uses it.", "Remove") {
             connection.dockerRemove(DockerItem.IMAGE, image.id)
-        },
+        }
     )
 }
 
@@ -429,7 +475,7 @@ private fun volumeEntries(connection: Connection): List<Entry> = connection.dock
         details = listOfNotNull(volume.project?.let { "Project $it" }),
         remove = Ask("Remove this volume?", "Its data is deleted. Docker refuses it while a container uses it.", "Remove") {
             connection.dockerRemove(DockerItem.VOLUME, volume.name)
-        },
+        }
     )
 }
 
@@ -438,8 +484,12 @@ private fun networkEntries(connection: Connection): List<Entry> = connection.doc
         title = network.name,
         subtitle = if (network.builtIn) "${network.driver} · Comes with Docker" else "${network.driver} · ${usedBy(network.usedBy)}",
         details = listOfNotNull(network.project?.let { "Project $it" }),
-        remove = if (network.builtIn) null else Ask("Remove this network?", "Docker refuses it while a container is joined to it.", "Remove") {
-            connection.dockerRemove(DockerItem.NETWORK, network.id)
-        },
+        remove = if (network.builtIn) {
+            null
+        } else {
+            Ask("Remove this network?", "Docker refuses it while a container is joined to it.", "Remove") {
+                connection.dockerRemove(DockerItem.NETWORK, network.id)
+            }
+        }
     )
 }

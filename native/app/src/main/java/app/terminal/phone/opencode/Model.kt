@@ -9,7 +9,15 @@ import org.json.JSONObject
 
 private const val MAX_OUTPUT = 16_000
 private val STATUSES = setOf("pending", "in_progress", "completed", "failed")
-private val VERBS = mapOf("read" to "Read", "edit" to "Edit", "delete" to "Delete", "move" to "Move", "search" to "Search", "execute" to "Run", "fetch" to "Fetch")
+private val VERBS = mapOf(
+    "read" to "Read",
+    "edit" to "Edit",
+    "delete" to "Delete",
+    "move" to "Move",
+    "search" to "Search",
+    "execute" to "Run",
+    "fetch" to "Fetch"
+)
 
 /** One thing in the conversation, in the order it happened. */
 sealed class Item {
@@ -174,7 +182,13 @@ fun optionsOf(array: JSONArray?): List<ConfigOption> = objectsOf(array)
             val nested = choice.optJSONArray("options")
             if (nested != null) objectsOf(nested).map(::choiceOf) else listOf(choiceOf(choice))
         }
-        ConfigOption(option.optString("id"), option.optString("name"), option.optString("category"), option.optString("currentValue"), choices)
+        ConfigOption(
+            option.optString("id"),
+            option.optString("name"),
+            option.optString("category"),
+            option.optString("currentValue"),
+            choices
+        )
     }
 
 private fun choiceOf(option: JSONObject): Choice {
@@ -195,7 +209,9 @@ fun fieldsOf(schema: JSONObject?): List<FormField> {
             val source = if (many) (property.optJSONObject("items") ?: JSONObject()) else property
             val described = objectsOf(source.optJSONArray("oneOf") ?: source.optJSONArray("anyOf"))
             val choices = if (described.isNotEmpty()) {
-                described.map { Choice(it.optString("const"), it.optString("title").ifEmpty { it.optString("const") }, it.optString("description")) }
+                described.map {
+                    Choice(it.optString("const"), it.optString("title").ifEmpty { it.optString("const") }, it.optString("description"))
+                }
             } else {
                 stringsOf(source.optJSONArray("enum")).map { Choice(it, it, "") }
             }

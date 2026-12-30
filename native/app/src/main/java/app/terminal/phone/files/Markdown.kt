@@ -38,9 +38,14 @@ private fun inline(line: String): AnnotatedString = buildAnnotatedString {
         val (code, bold, italic, label, url) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(SpanStyle(fontFamily = Type.mono.fontFamily)) { append(code) }
+
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(bold) }
+
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
-            else -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) { append(label) }
+
+            else -> withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)))) {
+                append(label)
+            }
         }
         at = match.range.last + 1
     }
@@ -68,26 +73,33 @@ internal fun Markdown(source: String) {
                     blocks.add("code" to inside.toString().trimEnd('\n'))
                     code = null
                 }
+
                 inside != null -> inside.appendLine(line)
+
                 line.isBlank() -> flush()
+
                 line.startsWith("#") -> {
                     flush()
                     blocks.add("h${line.takeWhile { it == '#' }.length}" to line.trimStart('#').trim())
                 }
+
                 line.trim().matches(Regex("([-*_] ?){3,}")) -> {
                     flush()
                     blocks.add("rule" to "")
                 }
+
                 BULLET.containsMatchIn(line) -> {
                     flush()
                     val mark = BULLET.find(line)!!
                     val sign = mark.groupValues[1].let { if (it.length == 1) "•" else it }
                     blocks.add("item" to "$sign ${line.substring(mark.range.last + 1)}")
                 }
+
                 line.startsWith(">") -> {
                     flush()
                     blocks.add("quote" to line.trimStart('>').trim())
                 }
+
                 else -> {
                     if (paragraph.isNotEmpty()) paragraph.append(' ')
                     paragraph.append(line.trim())
@@ -96,16 +108,28 @@ internal fun Markdown(source: String) {
         }
         flush()
         code?.let { blocks.add("code" to it.toString()) }
-        for ((kind, text) in blocks) when (kind) {
-            "h1" -> Text(inline(text), style = Type.title, color = colors.foreground)
-            "h2", "h3", "h4", "h5", "h6" -> Text(inline(text), style = Type.headline, color = colors.foreground)
-            "rule" -> HorizontalDivider(color = colors.border)
-            "code" -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.muted).horizontalScroll(rememberScrollState()).padding(12.dp)) {
-                Text(text, style = Type.mono, color = colors.foreground, softWrap = false)
+        for ((kind, text) in blocks) {
+            when (kind) {
+                "h1" -> Text(inline(text), style = Type.title, color = colors.foreground)
+
+                "h2", "h3", "h4", "h5", "h6" -> Text(inline(text), style = Type.headline, color = colors.foreground)
+
+                "rule" -> HorizontalDivider(color = colors.border)
+
+                "code" -> Row(
+                    Modifier.fillMaxWidth().clip(
+                        RoundedCornerShape(12.dp)
+                    ).background(colors.muted).horizontalScroll(rememberScrollState()).padding(12.dp)
+                ) {
+                    Text(text, style = Type.mono, color = colors.foreground, softWrap = false)
+                }
+
+                "item" -> Text(inline(text), Modifier.padding(start = 8.dp), style = Type.body, color = colors.foreground)
+
+                "quote" -> Text(inline(text), Modifier.padding(start = 12.dp), style = Type.body, color = colors.mutedForeground)
+
+                else -> Text(inline(text), style = Type.body, color = colors.foreground)
             }
-            "item" -> Text(inline(text), Modifier.padding(start = 8.dp), style = Type.body, color = colors.foreground)
-            "quote" -> Text(inline(text), Modifier.padding(start = 12.dp), style = Type.body, color = colors.mutedForeground)
-            else -> Text(inline(text), style = Type.body, color = colors.foreground)
         }
     }
 }

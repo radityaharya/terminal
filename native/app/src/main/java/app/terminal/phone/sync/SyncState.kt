@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONObject
 
 /** What sync last reported, and its troubles in the desktop's words. */
-object SyncState {
+class SyncState {
     var status by mutableStateOf(JSONObject())
         private set
 
@@ -26,29 +26,31 @@ object SyncState {
             else -> "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(status.getLong("lastSync"))
         }
 
-    fun words(trouble: JSONObject): String {
-        if (!trouble.isNull("detail")) return trouble.getString("detail")
-        return when (trouble.optString("code")) {
-            "offline" -> "Not connected. Changes are kept and synced later."
-            "refused" -> "Cloudflare refused the token. Enter a new one."
-            "clock" -> "This phone’s clock is wrong. Set it right, then sync again."
-            "no_bucket" -> "This bucket doesn’t exist. Check its name in Cloudflare."
-            "bad_address" -> "This isn’t an R2 address. It looks like https://<account>.r2.cloudflarestorage.com/<bucket>."
-            "bad_code" -> "This isn’t a setup code. Copy the whole text from the other device."
-            "wrong_passphrase" -> "Wrong passphrase."
-            "vault_changed" -> "Sync was started over on another device. Enter its passphrase to join again."
-            "vault_gone" -> "The synced data was deleted. Nothing here was changed."
-            "damaged" -> "The synced data can’t be read. Nothing was changed. You can start over with what is on this phone."
-            "newer_version" -> "Another device uses a newer version. Update this app."
-            "too_large" -> "There is too much to sync. The limit is 4 MB."
-            "busy" -> "Another device is syncing. Trying again soon."
-            else -> "Something went wrong. Nothing was changed."
+    companion object {
+        fun words(trouble: JSONObject): String {
+            if (!trouble.isNull("detail")) return trouble.getString("detail")
+            return when (trouble.optString("code")) {
+                "offline" -> "Not connected. Changes are kept and synced later."
+                "refused" -> "Cloudflare refused the token. Enter a new one."
+                "clock" -> "This phone’s clock is wrong. Set it right, then sync again."
+                "no_bucket" -> "This bucket doesn’t exist. Check its name in Cloudflare."
+                "bad_address" -> "This isn’t an R2 address. It looks like https://<account>.r2.cloudflarestorage.com/<bucket>."
+                "bad_code" -> "This isn’t a setup code. Copy the whole text from the other device."
+                "wrong_passphrase" -> "Wrong passphrase."
+                "vault_changed" -> "Sync was started over on another device. Enter its passphrase to join again."
+                "vault_gone" -> "The synced data was deleted. Nothing here was changed."
+                "damaged" -> "The synced data can’t be read. Nothing was changed. You can start over with what is on this phone."
+                "newer_version" -> "Another device uses a newer version. Update this app."
+                "too_large" -> "There is too much to sync. The limit is 4 MB."
+                "busy" -> "Another device is syncing. Trying again soon."
+                else -> "Something went wrong. Nothing was changed."
+            }
         }
-    }
 
-    /** What an error from the core says: a trouble as JSON, or a sentence. */
-    fun words(error: Exception): String {
-        val message = error.message.orEmpty().removePrefix("v1=")
-        return runCatching { words(JSONObject(message)) }.getOrDefault(message.ifEmpty { "Something went wrong." })
+        /** What an error from the core says: a trouble as JSON, or a sentence. */
+        fun words(error: Throwable): String {
+            val message = error.message.orEmpty().removePrefix("v1=")
+            return runCatching { words(JSONObject(message)) }.getOrDefault(message.ifEmpty { "Something went wrong." })
+        }
     }
 }

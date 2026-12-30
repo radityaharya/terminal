@@ -75,7 +75,7 @@ class OpenCode {
             current = started
             conversation.start(
                 send = { text -> started.send((text + "\n").toByteArray()) },
-                close = { started.stop() },
+                close = { started.stop() }
             )
         }
     }

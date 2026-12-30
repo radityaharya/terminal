@@ -13,8 +13,7 @@ import java.io.File
  * The terminal's font on this phone. It is kept here and not in the synced settings, which name a
  * font that a computer has.
  */
-object TerminalFont {
-    private lateinit var app: Context
+class TerminalFont(private val app: Context) {
     private val saved get() = app.getSharedPreferences("font", Context.MODE_PRIVATE)
     private val own get() = File(app.filesDir, "font")
 
@@ -26,8 +25,7 @@ object TerminalFont {
         private set
     val hasOwn get() = own.exists()
 
-    fun load(context: Context) {
-        app = context.applicationContext
+    init {
         family = saved.getString("family", "jetbrains")!!
         bold = saved.getBoolean("bold", false)
         make()

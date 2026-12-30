@@ -32,7 +32,7 @@ internal fun PictureScreen(view: PictureView, onClose: () -> Unit) {
                 bitmap = bitmap,
                 contentDescription = view.name,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp),
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Fit
             )
         }
     }

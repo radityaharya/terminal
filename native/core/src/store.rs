@@ -1,10 +1,11 @@
 //! Settings, profiles and sync, with the desktop's own code. Settings and what sync reports go
 //! to Kotlin as the JSON the desktop's interface gets, so there is one shape for both.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use terminal_sync::config::{Jump as Via, Saved, Settings, Store, Target, route};
 use terminal_sync::sync::bucket::Bucket;
 use terminal_sync::sync::format::made_passphrase;
@@ -14,6 +15,7 @@ use terminal_sync::sync::service::{News, Parts, Service, Trouble};
 use terminal_sync::theme::Theme;
 use zeroize::Zeroizing;
 
+use crate::keys::{self, KeyText, PhoneKey};
 use crate::{CoreError, Jump, Server, failed};
 
 /// Where secrets are kept, which is Android's Keystore.
@@ -62,8 +64,21 @@ pub struct Picture {
     pub squares: Vec<u8>,
 }
 
+/// A profile's `resolved`, as docs/sync.md has it.
+#[derive(Deserialize)]
+struct Way {
+    host: String,
+    user: String,
+    port: u16,
+    #[serde(default)]
+    keys: Vec<String>,
+    #[serde(default)]
+    jumps: Vec<Way>,
+}
+
 #[derive(uniffi::Object)]
 pub struct Profiles {
+    home: PathBuf,
     saved: Arc<Saved>,
     sync: Arc<Service>,
 }
@@ -81,7 +96,7 @@ impl Profiles {
             secrets: Box::new(Keep(vault)),
             connect: Box::new(|credentials| Ok(Arc::new(Bucket::new(credentials)?))),
             prefix: "v1/".into(),
-            home,
+            home: home.clone(),
             tell: Box::new(move |news| match news {
                 News::Status(status) => changes.sync_status(json(&status)),
                 News::Settings(current) => changes.settings(json(&current.settings)),
@@ -95,7 +110,7 @@ impl Profiles {
             }
             runner.keep_going();
         });
-        Ok(Arc::new(Self { saved, sync }))
+        Ok(Arc::new(Self { home, saved, sync }))
     }
 
     pub fn settings(&self) -> String {
@@ -113,15 +128,56 @@ impl Profiles {
         Ok(json(&current.settings))
     }
 
-    /// What it takes to log in to a saved ssh profile, its jump hosts first.
+    /// What it takes to log in to a saved ssh profile, its jump hosts first. A profile from another
+    /// computer goes where that computer's ssh config leads.
     pub fn server(&self, profile: String) -> Result<Server, CoreError> {
         let settings = self.saved.settings();
         let found = settings.profiles.iter().find(|other| other.id == profile).ok_or_else(|| failed("That server was deleted."))?;
         let Target::Ssh { host, user, port, identity_files, jumps } = &found.target else { return Err(failed("That profile isn’t a server.")) };
+        let chosen = self.chosen_keys();
+        let own = chosen.get(&profile).map(String::as_str);
+        if let Some(way) = self.sync.resolved(&profile).and_then(|way| serde_json::from_value::<Way>(way).ok()) {
+            let (files, missing_keys) = keys::pick(&self.home, own, identity_files, &way.keys);
+            let jumps = way.jumps.into_iter().map(|hop| Jump { identity_files: keys::pick(&self.home, None, &[], &hop.keys).0, host: hop.host, user: hop.user, port: Some(hop.port) }).collect();
+            return Ok(Server { host: way.host, user: way.user, port: Some(way.port), identity_files: files, jumps, missing_keys });
+        }
         let jumps: &[Via] = jumps;
         let way = route(jumps, &settings.profiles, Some(&found.target)).map_err(failed)?;
-        let jumps = way.iter().map(|hop| Jump { host: hop.host.into(), user: hop.user.into(), port: hop.port, identity_files: hop.identity_files.to_vec() }).collect();
-        Ok(Server { host: host.clone(), user: user.clone(), port: *port, identity_files: identity_files.clone(), jumps })
+        let jumps = way.iter().map(|hop| Jump { host: hop.host.into(), user: hop.user.into(), port: hop.port, identity_files: keys::pick(&self.home, None, hop.identity_files, &[]).0 }).collect();
+        let (files, missing_keys) = keys::pick(&self.home, own, identity_files, &[]);
+        Ok(Server { host: host.clone(), user: user.clone(), port: *port, identity_files: files, jumps, missing_keys })
+    }
+
+    /// The keys on this phone.
+    pub fn keys(&self) -> Vec<PhoneKey> {
+        keys::list(&self.home)
+    }
+
+    pub fn look_at_key(&self, text: String, passphrase: Option<String>) -> KeyText {
+        keys::look(&text, passphrase.as_deref())
+    }
+
+    pub fn add_key(&self, name: String, text: String, passphrase: Option<String>) -> Result<PhoneKey, CoreError> {
+        keys::add(&self.home, &name, &text, passphrase.as_deref())
+    }
+
+    pub fn remove_key(&self, path: String) -> Result<(), CoreError> {
+        keys::remove(&self.home, &path)?;
+        self.choose(|chosen| chosen.retain(|_, other| *other != path))
+    }
+
+    /// The key picked on this phone for a server. It isn't synced: its file is only here, and in
+    /// the profile it would take the place of the computers' own.
+    pub fn server_key(&self, profile: String) -> Option<String> {
+        self.chosen_keys().remove(&profile)
+    }
+
+    /// `None` goes back to the profile's own keys.
+    pub fn choose_server_key(&self, profile: String, path: Option<String>) -> Result<(), CoreError> {
+        self.choose(|chosen| match path {
+            Some(path) => drop(chosen.insert(profile, path)),
+            None => drop(chosen.remove(&profile)),
+        })
     }
 
     pub fn default_theme(&self) -> String {
@@ -233,6 +289,18 @@ impl Profiles {
     }
 }
 
+impl Profiles {
+    fn chosen_keys(&self) -> BTreeMap<String, String> {
+        std::fs::read(self.home.join("keys.json")).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+    }
+
+    fn choose(&self, change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<(), CoreError> {
+        let mut chosen = self.chosen_keys();
+        change(&mut chosen);
+        std::fs::write(self.home.join("keys.json"), json(&chosen)).map_err(failed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -283,5 +351,47 @@ mod tests {
         library.save_settings(before, after.to_string()).unwrap();
         let server = open().server("web".into()).unwrap();
         assert_eq!((server.host.as_str(), server.jumps.len(), server.jumps[0].host.as_str()), ("web.test", 1, "gate.test"));
+    }
+
+    /// The host is a name that only the computer's ssh config knows, and its key has another path here.
+    #[test]
+    fn a_synced_alias_leads_where_the_computer_said() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("made");
+        assert!(std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&file).status().unwrap().success());
+        let key = keys::add(folder.path(), "mine", &std::fs::read_to_string(file).unwrap(), None).unwrap();
+        let open = || Profiles::new(folder.path().display().to_string(), Box::new(Memory::default()), Box::new(Quiet)).unwrap();
+        let target = serde_json::json!({ "type": "ssh", "host": "web", "user": "", "port": null, "identityFiles": ["~/.ssh/work"], "jumps": [] });
+        let library = open();
+        let before = library.settings();
+        let mut after: Value = serde_json::from_str(&before).unwrap();
+        after["profiles"] = serde_json::json!([{ "id": "web", "name": "Web", "group": "", "icon": "server", "color": "", "fixedTitle": false, "target": target }]);
+        library.save_settings(before, after.to_string()).unwrap();
+        assert_eq!(library.server("web".into()).unwrap().host, "web");
+        drop(library);
+        let record = serde_json::json!({ "type": "profile", "id": "web", "at": 1, "by": "computer", "value": { "name": "Web", "target": target,
+            "resolved": { "host": "10.0.0.5", "user": "admin", "port": 2200, "keys": [key.fingerprint, "SHA256:elsewhere"],
+                "jumps": [{ "host": "gate.test", "user": "me", "port": 22, "keys": [] }] } } });
+        let state = serde_json::json!({ "vault": "made-up", "data": { "document": { "version": 1, "records": [record] }, "etag": null, "applied": {}, "applying": null, "sent": [] } });
+        std::fs::write(folder.path().join("settings/sync.json"), state.to_string()).unwrap();
+        let library = open();
+        let mut server = library.server("web".into()).unwrap();
+        for _ in 0..200 {
+            if server.host != "web" {
+                break;
+            }
+            // It is read by a thread of its own.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            server = library.server("web".into()).unwrap();
+        }
+        assert_eq!((server.host.as_str(), server.user.as_str(), server.port, server.jumps[0].host.as_str()), ("10.0.0.5", "admin", Some(2200), "gate.test"));
+        assert_eq!((&server.identity_files, &server.missing_keys), (&vec![key.path.clone()], &vec!["SHA256:elsewhere".to_owned()]));
+
+        // Picking a key here leaves the profile, which the computers share, as it was.
+        let shared = library.settings();
+        library.choose_server_key("web".into(), Some(key.path.clone())).unwrap();
+        assert_eq!((library.settings(), library.server_key("web".into())), (shared, Some(key.path.clone())));
+        library.remove_key(key.path).unwrap();
+        assert_eq!(library.server_key("web".into()), None);
     }
 }

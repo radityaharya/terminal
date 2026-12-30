@@ -18,7 +18,7 @@ use super::engine::{Device, Vault};
 use super::engine_keys::{AI_KEY, KeyHost, SSH_KEY};
 use super::format::{Document, Header, Key, Kind, SHORTEST_PASSPHRASE, hex, is_deleted, normalized, random, unseal};
 use super::keys::{self, KeyFile};
-use super::records::{Preview, preview, rebase, view};
+use super::records::{Preview, key, preview, rebase, says, view};
 use super::secrets::{self, SERVICE, Secrets};
 use super::state::{Choices, State, Synced, Wish};
 use crate::config::{Current, Jump, Saved, Settings, Target, expand_home};
@@ -744,6 +744,20 @@ impl Service {
         keys::list(&self.parts.home.join(".ssh"), named.into_iter().map(|file| expand_home(file)))
     }
 
+    /// Where a profile leads by the ssh config of the computer it was entered on. None when that
+    /// isn't known, or no longer fits the profile as it is here.
+    #[cfg_attr(not(test), allow(dead_code))] // Only an app without that config needs it.
+    pub fn resolved(&self, profile: &str) -> Option<Value> {
+        let here = view(&self.parts.saved.settings(), &self.parts.home).remove(&key("profile", profile))?;
+        let state = guard(&self.state);
+        let value = state.data.as_ref()?.document.value("profile", profile)?;
+        let way = value.get("resolved").filter(|way| way.is_object())?;
+        let hops = |way: &Value| way["jumps"].as_array().map_or(0, Vec::len);
+        // Without its jump hosts it would connect past them.
+        let lost = hops(way) == 0 && hops(&here["target"]) > 0;
+        (says(&value["target"], &here["target"]) && !lost).then(|| way.clone())
+    }
+
     pub fn local_keys(&self) -> Vec<LocalKey> {
         let shown = |key: KeyFile| LocalKey {
             path: match key.path.strip_prefix(&self.parts.home) {
@@ -1052,6 +1066,18 @@ mod tests {
         b.sync();
         a.sync();
         assert!(!b.settings().ligatures && a.ids().contains(&"away".into()));
+
+        // Where a profile leads comes along, until its target is changed here.
+        assert_eq!(b.service.resolved("away").unwrap()["host"], "away.test");
+        let way = a.service.resolved("away").unwrap();
+        assert_eq!((&way["port"], &way["jumps"]), (&json!(22), &json!([])));
+        let mut moved = a.settings();
+        let profile = moved.profiles.iter_mut().find(|profile| profile.id == "away").unwrap();
+        profile.target = server("away", "moved.test").target;
+        a.change(|settings| *settings = moved);
+        assert_eq!(a.service.resolved("away"), None);
+        a.sync();
+        b.sync();
 
         // Keys: only the picked one goes, and it is saved elsewhere only when asked.
         let ssh = a.folder.path().join(".ssh");

@@ -19,6 +19,8 @@ pub struct Server {
     pub identity_files: Vec<String>,
     /// Servers to go through, nearest first. Their own `jumps` are not looked at.
     pub jumps: Vec<Jump>,
+    /// Keys the profile wants that aren't on this phone, by fingerprint or path.
+    pub missing_keys: Vec<String>,
 }
 
 #[derive(uniffi::Record)]
@@ -71,15 +73,16 @@ pub struct Output {
     pub code: Option<i32>,
 }
 
-struct Speaker(Arc<dyn Login>);
+/// With the folder of the keys, whose long path says nothing to the person.
+struct Speaker(Arc<dyn Login>, String);
 
 impl Front for Speaker {
     fn say(&self, text: &str) {
-        self.0.say(text.to_owned());
+        self.0.say(text.replace(&self.1, ""));
     }
 
     fn ask<'a>(&'a self, question: &'a str, echo: bool) -> Answer<'a> {
-        let (login, question) = (self.0.clone(), question.to_owned());
+        let (login, question) = (self.0.clone(), question.replace(&self.1, ""));
         Box::pin(async move { tokio::task::spawn_blocking(move || login.ask(question, echo)).await.ok().flatten() })
     }
 }
@@ -107,8 +110,8 @@ impl Core {
     pub fn connect(&self, server: Server, login: Box<dyn Login>) -> Result<Arc<Connection>, CoreError> {
         let jumps: Vec<Hop> = server.jumps.into_iter().map(|jump| Hop { host: jump.host, user: jump.user, port: jump.port, identity_files: jump.identity_files }).collect();
         let target = Hop { host: server.host, user: server.user, port: server.port, identity_files: server.identity_files };
-        let front = Arc::new(Speaker(login.into()));
-        let client = self.runtime.block_on(connect(&jumps, &target, &self.env, front)).map_err(failed)?;
+        let front = Arc::new(Speaker(login.into(), format!("{}/", self.env.folder.display())));
+        let client = self.runtime.block_on(connect(&jumps, &target, &self.env, front)).map_err(|error| failed(explain(&error.to_string(), &target.identity_files, &server.missing_keys)))?;
         Ok(Arc::new(Connection { client: Arc::new(client), runtime: self.runtime.clone() }))
     }
 }
@@ -246,6 +249,22 @@ impl Connection {
         });
         Arc::new(Terminal { input, task: task.abort_handle() })
     }
+}
+
+/// Adds which key was used, or that there was none, to a login the server turned down.
+fn explain(error: &str, keys: &[String], missing: &[String]) -> String {
+    let Some((_, methods)) = error.split_once("permission denied (") else { return error.into() };
+    if !methods.contains("publickey") {
+        return error.into();
+    }
+    let names: Vec<_> = keys.iter().map(|path| path.rsplit('/').next().unwrap_or(path)).collect();
+    let why = match (names.is_empty(), missing.is_empty()) {
+        (true, true) => "There is no SSH key on this phone to log in with. Add one under Sign in.".into(),
+        (true, false) => format!("Its key isn’t on this phone: {}. Add it under Sign in.", missing.join(", ")),
+        (false, true) => format!("The server didn’t accept {}.", names.join(", ")),
+        (false, false) => format!("The server didn’t accept {}, and its own key isn’t on this phone: {}.", names.join(", "), missing.join(", ")),
+    };
+    format!("{error} {why}")
 }
 
 /// Puts `text` in single quotes for the server's shell.

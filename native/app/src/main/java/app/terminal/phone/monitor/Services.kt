@@ -84,25 +84,29 @@ fun ServicesTab(connection: Connection, server: Saved, nav: Nav) {
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Segmented(listOf("failed" to "Failed", "all" to "All"), if (all) "all" else "failed") { all = it == "all" }
         val list = found
         val problem = failure
         when {
             problem != null -> Notice(problem, retry = { attempt++ })
+
             !loaded -> Loading("Reading the services…")
+
             list == null -> Empty("No services here", "This server doesn’t run systemd, so there is nothing to start or stop.")
+
             list.services.isEmpty() -> Empty(
                 if (all) "No services" else "No failed services",
-                "Everything that systemd runs is working.",
+                "Everything that systemd runs is working."
             )
+
             else -> {
                 if (!list.root) {
                     Text(
                         "Changing a system service asks for sudo without a password, so it may not be possible from here.",
                         style = Type.small,
-                        color = colors.mutedForeground,
+                        color = colors.mutedForeground
                     )
                 }
                 LazyColumn(
@@ -111,7 +115,7 @@ fun ServicesTab(connection: Connection, server: Saved, nav: Nav) {
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.card)
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
+                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                 ) {
                     itemsIndexed(list.services, key = { _, service -> "${service.user}-${service.name}" }) { index, service ->
                         ListRow(
@@ -119,7 +123,7 @@ fun ServicesTab(connection: Connection, server: Saved, nav: Nav) {
                             subtitle = if (service.user) "Yours · ${service.description}" else service.description,
                             divider = index > 0,
                             onClick = { chosen = service },
-                            trailing = { Text(stateLabel(service.state), style = Type.label, color = stateColor(service.state)) },
+                            trailing = { Text(stateLabel(service.state), style = Type.label, color = stateColor(service.state)) }
                         )
                     }
                 }
@@ -154,14 +158,14 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
     val current = shown?.state ?: service.state
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Card(service.name) {
             Text(service.description.ifBlank { "No description" }, style = Type.body, color = colors.mutedForeground)
             Text(
                 "${stateLabel(current)} · ${if (service.user) "your service" else "system service"}",
                 style = Type.label,
-                color = stateColor(current),
+                color = stateColor(current)
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -175,7 +179,7 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
                 "Open a terminal to ${verbCommand(verb)} it",
                 { nav.newTerminal(server.id, "sudo systemctl ${verbCommand(verb)} '${service.name}'", service.name) },
                 Modifier.fillMaxWidth(),
-                ButtonKind.Outline,
+                ButtonKind.Outline
             )
         }
         failure?.let { Notice(it, retry = { attempt++ }) }
@@ -200,7 +204,7 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
                     Text(
                         if (report.denied) "Only an administrator can read this journal from here." else "Nothing in the journal yet.",
                         style = Type.small,
-                        color = colors.mutedForeground,
+                        color = colors.mutedForeground
                     )
                 }
                 report.log.forEach { line -> Text(line, style = Type.mono, color = colors.mutedForeground) }
@@ -231,17 +235,19 @@ private fun ServiceDetail(connection: Connection, server: Saved, nav: Nav, servi
                                 note = "${verbDone(verb)} ${service.name}."
                                 attempt++
                             }
+
                             is MonitorActed.NeedsSudo -> {
                                 needsSudo = verb
                                 note = "This needs sudo with a password, which can’t be given here."
                             }
+
                             is MonitorActed.Failed -> note = acted.said.ifBlank { "systemd couldn’t ${verbCommand(verb)} ${service.name}." }
                         }
                     } catch (failed: Exception) {
                         note = failed.message ?: "It may or may not have been done. Check the service again."
                     }
                 }
-            },
+            }
         )
     }
 }
@@ -256,7 +262,7 @@ private val DETAIL_LABELS = mapOf(
     "NRestarts" to "Restarts",
     "StateChangeTimestamp" to "Since",
     "Result" to "Result",
-    "FragmentPath" to "File",
+    "FragmentPath" to "File"
 )
 
 private fun detailValue(name: String, value: String): String =

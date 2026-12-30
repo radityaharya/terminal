@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 mod connection;
+mod keys;
 mod store;
 
 mod ai;
@@ -16,6 +17,7 @@ mod ports;
 mod zellij;
 
 pub use connection::*;
+pub use keys::{KeyText, PhoneKey};
 pub use store::*;
 
 #[cfg(test)]

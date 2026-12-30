@@ -72,20 +72,30 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
             if (error == null) Loading("Reading the swarm…")
         } else {
             when (current.state) {
-                DockerSwarmState.NONE -> Empty("Not in a swarm", "This server isn’t part of a swarm, so there are no nodes or services to show.")
+                DockerSwarmState.NONE -> Empty(
+                    "Not in a swarm",
+                    "This server isn’t part of a swarm, so there are no nodes or services to show."
+                )
+
                 DockerSwarmState.LOCKED -> Notice("This swarm is locked. Unlock it on a manager, then look here again.")
+
                 DockerSwarmState.BROKEN -> Notice(current.error ?: "The swarm is broken.", retry = ctx.changed)
+
                 DockerSwarmState.WORKER -> Card("Worker") {
                     Text("Only a manager can show the swarm.", style = Type.small, color = colors.mutedForeground)
                     if (current.managers.isNotEmpty()) {
                         Text("Managers: ${current.managers.joinToString()}", style = Type.small, color = colors.mutedForeground)
                     }
                 }
+
                 DockerSwarmState.MANAGER -> {
                     Group("Nodes") {
                         if (current.nodes.isEmpty()) Note("No nodes.")
                         current.nodes.forEachIndexed { index, item ->
-                            ListRow(title = item.name, subtitle = nodeLine(item), icon = Lucide.Server, divider = index > 0, onClick = { node = item })
+                            ListRow(title = item.name, subtitle = nodeLine(item), icon = Lucide.Server, divider = index > 0, onClick = {
+                                node =
+                                    item
+                            })
                         }
                     }
                     Group("Services") {
@@ -96,7 +106,7 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
                                 subtitle = serviceLine(item),
                                 icon = Lucide.Activity,
                                 divider = index > 0,
-                                onClick = { ctx.open(DockerPage.Service(item.id, item.name)) },
+                                onClick = { ctx.open(DockerPage.Service(item.id, item.name)) }
                             )
                         }
                     }
@@ -108,7 +118,7 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
                                 subtitle = stackLine(stack),
                                 icon = Lucide.Layers,
                                 divider = index > 0,
-                                onClick = { ask = stackAsk(ctx, stack) },
+                                onClick = { ask = stackAsk(ctx, stack) }
                             )
                         }
                     }
@@ -116,13 +126,27 @@ internal fun SwarmContent(ctx: DockerCtx, version: Int) {
                         Group("Secrets") {
                             if (stored.secrets.isEmpty()) Note("No secrets.")
                             stored.secrets.forEachIndexed { index, secret ->
-                                ListRow(title = secret.name, subtitle = "Made ${secret.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, secret, DockerItem.SECRET) })
+                                ListRow(
+                                    title = secret.name,
+                                    subtitle = "Made ${secret.created}",
+                                    icon = Lucide.Settings,
+                                    divider =
+                                        index > 0,
+                                    onClick = { ask = storedAsk(ctx, secret, DockerItem.SECRET) }
+                                )
                             }
                         }
                         Group("Configs") {
                             if (stored.configs.isEmpty()) Note("No configs.")
                             stored.configs.forEachIndexed { index, config ->
-                                ListRow(title = config.name, subtitle = "Made ${config.created}", icon = Lucide.Settings, divider = index > 0, onClick = { ask = storedAsk(ctx, config, DockerItem.CONFIG) })
+                                ListRow(
+                                    title = config.name,
+                                    subtitle = "Made ${config.created}",
+                                    icon = Lucide.Settings,
+                                    divider =
+                                        index > 0,
+                                    onClick = { ask = storedAsk(ctx, config, DockerItem.CONFIG) }
+                                )
                             }
                         }
                     }
@@ -194,7 +218,7 @@ private fun stackLine(stack: DockerStack): String = "${stack.services} services 
 private fun stackAsk(ctx: DockerCtx, stack: DockerStack): Ask = Ask(
     "Remove stack ${stack.name}?",
     "Its services, secrets, configs and networks are removed. Volumes stay.",
-    "Remove",
+    "Remove"
 ) {
     ctx.connection.dockerRemove(DockerItem.STACK, stack.name)
 }
@@ -202,7 +226,7 @@ private fun stackAsk(ctx: DockerCtx, stack: DockerStack): Ask = Ask(
 private fun storedAsk(ctx: DockerCtx, stored: DockerStored, kind: DockerItem): Ask = Ask(
     "Remove ${stored.name}?",
     "Services that use it can stop working. Docker refuses while one still uses it.",
-    "Remove",
+    "Remove"
 ) {
     ctx.connection.dockerRemove(kind, stored.id)
 }

@@ -1,10 +1,9 @@
 package app.terminal.phone
 
 import androidx.navigation.NavHostController
-import app.terminal.phone.terminal.Sessions
 
 /** The ways from one screen to another. */
-class Nav(private val controller: NavHostController) {
+class Nav(private val controller: NavHostController, private val graph: AppGraph) {
     fun back() {
         controller.popBackStack()
     }
@@ -12,6 +11,8 @@ class Nav(private val controller: NavHostController) {
     private fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
 
     fun sync() = go("sync")
+
+    fun keys() = go("keys")
 
     fun themes() = go("themes")
 
@@ -29,9 +30,12 @@ class Nav(private val controller: NavHostController) {
      * server's shell as it is, so quote what needs it.
      */
     fun newTerminal(serverId: String, command: String? = null, title: String? = null) {
-        val server = Net.servers.find(serverId) ?: return
-        go("terminal/${Sessions.open(server, command, title)}")
+        val server = graph.servers.find(serverId) ?: return
+        terminal(graph.sessions.open(server, command, title).key)
     }
+
+    /** The terminal that is open on a server, or a new one. */
+    fun openTerminal(serverId: String) = graph.sessions.of(serverId).lastOrNull()?.let { terminal(it.key) } ?: newTerminal(serverId)
 
     fun terminal(sessionKey: String) = go("terminal/$sessionKey")
 }

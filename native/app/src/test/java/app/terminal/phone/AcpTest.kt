@@ -4,8 +4,8 @@ import app.terminal.phone.opencode.AcpChat
 import app.terminal.phone.opencode.Fix
 import app.terminal.phone.opencode.LineSplitter
 import app.terminal.phone.opencode.MessageItem
-import app.terminal.phone.opencode.Phase
 import app.terminal.phone.opencode.PermissionRequest
+import app.terminal.phone.opencode.Phase
 import app.terminal.phone.opencode.QuestionRequest
 import app.terminal.phone.opencode.StoppedItem
 import app.terminal.phone.opencode.ToolItem
@@ -36,11 +36,21 @@ private class FakeProgram {
     }
 
     fun errorFor(to: JSONObject, code: Int, message: String) {
-        chat.onLine(JSONObject().put("jsonrpc", "2.0").put("id", to.get("id")).put("error", JSONObject().put("code", code).put("message", message)).toString())
+        chat.onLine(
+            JSONObject().put(
+                "jsonrpc",
+                "2.0"
+            ).put("id", to.get("id")).put("error", JSONObject().put("code", code).put("message", message)).toString()
+        )
     }
 
     fun update(update: JSONObject) {
-        chat.onLine(JSONObject().put("jsonrpc", "2.0").put("method", "session/update").put("params", JSONObject().put("sessionId", "s1").put("update", update)).toString())
+        chat.onLine(
+            JSONObject().put(
+                "jsonrpc",
+                "2.0"
+            ).put("method", "session/update").put("params", JSONObject().put("sessionId", "s1").put("update", update)).toString()
+        )
     }
 
     fun request(id: Int, method: String, params: JSONObject) {
@@ -78,7 +88,12 @@ class AcpTest {
         assertEquals("/work/app", created.getJSONObject("params").getString("cwd"))
         val model = JSONObject()
             .put("type", "select").put("id", "model").put("name", "Model").put("category", "model").put("currentValue", "opencode/a")
-            .put("options", JSONArray().put(JSONObject().put("value", "opencode/a").put("name", "A")).put(JSONObject().put("value", "x/b").put("name", "B")))
+            .put(
+                "options",
+                JSONArray().put(
+                    JSONObject().put("value", "opencode/a").put("name", "A")
+                ).put(JSONObject().put("value", "x/b").put("name", "B"))
+            )
         program.respond(created, JSONObject().put("sessionId", "s1").put("configOptions", JSONArray().put(model)))
         assertEquals(Phase.Ready, program.chat.phase)
         val option = program.chat.options.single()
@@ -104,19 +119,39 @@ class AcpTest {
         val prompt = program.sentWith("session/prompt")
         assertEquals("fix it", prompt.getJSONObject("params").getJSONArray("prompt").getJSONObject(0).getString("text"))
 
-        program.update(JSONObject().put("sessionUpdate", "agent_message_chunk").put("messageId", "m1").put("content", JSONObject().put("type", "text").put("text", "Look")))
-        program.update(JSONObject().put("sessionUpdate", "agent_message_chunk").put("messageId", "m1").put("content", JSONObject().put("type", "text").put("text", "ing")))
+        program.update(
+            JSONObject().put(
+                "sessionUpdate",
+                "agent_message_chunk"
+            ).put("messageId", "m1").put("content", JSONObject().put("type", "text").put("text", "Look"))
+        )
+        program.update(
+            JSONObject().put(
+                "sessionUpdate",
+                "agent_message_chunk"
+            ).put("messageId", "m1").put("content", JSONObject().put("type", "text").put("text", "ing"))
+        )
         val reply = program.chat.items.filterIsInstance<MessageItem>().last { !it.mine }
         assertEquals("Looking", reply.text)
 
         program.update(
-            JSONObject().put("sessionUpdate", "tool_call").put("toolCallId", "t1").put("kind", "edit").put("title", "Edit a.txt").put("status", "in_progress")
-                .put("rawInput", JSONObject().put("filePath", "/work/app/a.txt")),
+            JSONObject().put(
+                "sessionUpdate",
+                "tool_call"
+            ).put("toolCallId", "t1").put("kind", "edit").put("title", "Edit a.txt").put("status", "in_progress")
+                .put("rawInput", JSONObject().put("filePath", "/work/app/a.txt"))
         )
         val options = JSONArray()
             .put(JSONObject().put("optionId", "once").put("name", "Allow").put("kind", "allow_once"))
             .put(JSONObject().put("optionId", "no").put("name", "No").put("kind", "reject_once"))
-        program.request(90, "session/request_permission", JSONObject().put("sessionId", "s1").put("toolCall", JSONObject().put("toolCallId", "t1").put("title", "Edit a.txt")).put("options", options))
+        program.request(
+            90,
+            "session/request_permission",
+            JSONObject().put(
+                "sessionId",
+                "s1"
+            ).put("toolCall", JSONObject().put("toolCallId", "t1").put("title", "Edit a.txt")).put("options", options)
+        )
         val asked = program.chat.requests.single() as PermissionRequest
         assertEquals("Edit", asked.tool.words("/work/app", "/home/me").verb)
 
@@ -137,7 +172,10 @@ class AcpTest {
         val program = FakeProgram().ready()
         val pick = JSONObject()
             .put("title", "Pick")
-            .put("oneOf", JSONArray().put(JSONObject().put("const", "a").put("title", "A")).put(JSONObject().put("const", "b").put("title", "B")))
+            .put(
+                "oneOf",
+                JSONArray().put(JSONObject().put("const", "a").put("title", "A")).put(JSONObject().put("const", "b").put("title", "B"))
+            )
         val schema = JSONObject().put("properties", JSONObject().put("pick", pick).put("pick_custom", JSONObject().put("title", "Own")))
         program.request(91, "elicitation/create", JSONObject().put("mode", "form").put("message", "Which?").put("requestedSchema", schema))
         val question = program.chat.requests.single() as QuestionRequest

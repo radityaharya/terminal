@@ -31,11 +31,11 @@ import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** A PDF, a page under the other. The copy on the phone is deleted when it is closed. */
 @Composable
@@ -75,7 +75,14 @@ internal fun PdfScreen(name: String, bytes: ByteArray, onClose: () -> Unit) {
                         }
                     }
                 }
-                page?.let { Image(it.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxWidth().background(Color.White), contentScale = ContentScale.FillWidth) }
+                page?.let {
+                    Image(
+                        it.asImageBitmap(),
+                        "Page ${index + 1}",
+                        Modifier.fillMaxWidth().background(Color.White),
+                        contentScale = ContentScale.FillWidth
+                    )
+                }
                     ?: Loading("Page ${index + 1}")
             }
         }
@@ -95,8 +102,10 @@ internal fun difference(old: List<String>, new: List<String>): List<Pair<Char, S
     // The table of the longest common lines grows with both sides.
     if (a.size.toLong() * b.size > 4_000_000) return null
     val common = Array(a.size + 1) { IntArray(b.size + 1) }
-    for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
-        common[i][j] = if (a[i] == b[j]) common[i + 1][j + 1] + 1 else maxOf(common[i + 1][j], common[i][j + 1])
+    for (i in a.indices.reversed()) {
+        for (j in b.indices.reversed()) {
+            common[i][j] = if (a[i] == b[j]) common[i + 1][j + 1] + 1 else maxOf(common[i + 1][j], common[i][j + 1])
+        }
     }
     val out = old.take(start).map { ' ' to it }.toMutableList()
     var i = 0
@@ -108,7 +117,9 @@ internal fun difference(old: List<String>, new: List<String>): List<Pair<Char, S
                 i++
                 j++
             }
+
             j >= b.size || (i < a.size && common[i + 1][j] >= common[i][j + 1]) -> out.add('-' to a[i++])
+
             else -> out.add('+' to b[j++])
         }
     }
@@ -125,7 +136,11 @@ internal fun CompareScreen(comparison: Comparison, onClose: () -> Unit) {
         Text("− ${comparison.oldPath}\n+ ${comparison.newPath}", style = Type.small, color = colors.mutedForeground)
         when {
             lines == null -> Notice("These files differ too much to line up here.")
-            lines.all { it.first == ' ' } -> Text("The two are the same.", Modifier.padding(vertical = 16.dp), style = Type.body, color = colors.foreground)
+
+            lines.all {
+                it.first == ' '
+            } -> Text("The two are the same.", Modifier.padding(vertical = 16.dp), style = Type.body, color = colors.foreground)
+
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 items(lines) { (mark, text) ->
                     val fill = when (mark) {

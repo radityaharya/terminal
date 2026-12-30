@@ -14,6 +14,10 @@ class Transcript(private val most: Int) {
     @get:Synchronized
     val last: String get() = clean(partial)
 
+    /** The newest line with anything on it, to know a terminal by. */
+    @get:Synchronized
+    val glance: String get() = last.trim().ifEmpty { lines.lastOrNull { it.isNotBlank() }.orEmpty().trim() }
+
     @Synchronized
     fun add(data: ByteArray) {
         var text = partial + String(data, Charsets.UTF_8)

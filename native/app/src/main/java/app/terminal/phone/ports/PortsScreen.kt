@@ -16,8 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import app.terminal.phone.Connected
+import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -46,13 +47,14 @@ fun PortsScreen(server: Saved, nav: Nav) {
 
 @Composable
 private fun PortsBody(server: Saved, connection: Connection) {
+    val graph = LocalGraph.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var port by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val number = port.toIntOrNull()?.takeIf { it in 1..65535 }
-    val mine = Forwards.all.filter { it.serverId == server.id }
+    val mine = graph.forwards.all.filter { it.serverId == server.id }
 
     /** Opens the port here, or reuses the one already open, and shows it in the browser. */
     fun open(remote: Int) {
@@ -66,7 +68,7 @@ private fun PortsBody(server: Saved, connection: Connection) {
             try {
                 val forward = withContext(Dispatchers.IO) { connection.forward(remote.toUShort(), 0u) }
                 val entry = Forwards.Open(server.id, forward.remotePort(), forward.localPort(), forward)
-                Forwards.all.add(entry)
+                graph.forwards.all.add(entry)
                 problem = browse(context, entry.local)
             } catch (failed: Exception) {
                 problem = failed.message ?: "Couldn’t open port $remote."
@@ -78,20 +80,20 @@ private fun PortsBody(server: Saved, connection: Connection) {
     Text(
         "Type the port your program listens on, on this server. It opens at 127.0.0.1 on this phone.",
         style = Type.small,
-        color = colors.mutedForeground,
+        color = colors.mutedForeground
     )
     problem?.let { Notice(it) }
     Field(
         port,
         { port = it.filter { character -> character.isDigit() }.take(5) },
         "Port on the server",
-        options = KeyboardOptions(keyboardType = KeyboardType.Number),
+        options = KeyboardOptions(keyboardType = KeyboardType.Number)
     )
     ActionButton(
         "Open in browser",
         { number?.let { open(it) } },
         Modifier.fillMaxWidth(),
-        enabled = number != null && !busy,
+        enabled = number != null && !busy
     )
     if (number == null && port.isNotEmpty()) Text("A port is a number from 1 to 65535.", style = Type.small, color = colors.destructive)
 
@@ -106,7 +108,7 @@ private fun PortsBody(server: Saved, connection: Connection) {
                     icon = Lucide.Network,
                     divider = index > 0,
                     onClick = { problem = browse(context, entry.local) },
-                    trailing = { ActionButton("Stop", { Forwards.stop(entry) }, kind = ButtonKind.Outline) },
+                    trailing = { ActionButton("Stop", { graph.forwards.stop(entry) }, kind = ButtonKind.Outline) }
                 )
             }
         }

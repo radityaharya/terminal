@@ -1,0 +1,89 @@
+package app.terminal.phone.connection
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.terminal.phone.settings.Keystore
+import java.util.concurrent.CompletableFuture
+import uniffi.terminal_core.Login
+
+/** Something a login wants to know before it can go on. */
+class Prompt(val text: String, val kind: Kind, private val reply: CompletableFuture<Reply?>) {
+    enum class Kind {
+        /** Whether to trust a server that wasn't seen before. */
+        Trust,
+        Password,
+        Passphrase,
+
+        /** Anything else the server asks, such as a code. */
+        Other,
+        OtherSecret
+    }
+
+    class Reply(val text: String, val remember: Boolean)
+
+    val canRemember get() = kind == Kind.Password || kind == Kind.Passphrase
+
+    fun answer(text: String, remember: Boolean = false) {
+        reply.complete(Reply(text, remember))
+    }
+
+    fun giveUp() {
+        reply.complete(null)
+    }
+}
+
+/** Brings the questions of a login to the person, and answers those they had remembered. */
+class LoginPrompts(private val secrets: Keystore) {
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The question that is open right now. The app shows it over whatever screen is up. */
+    var current by mutableStateOf<Prompt?>(null)
+        private set
+
+    /** The person's side of one login to `serverId`. Its `ask` blocks until there is an answer. */
+    inner class Conversation(private val serverId: String, private val onSay: (String) -> Unit) : Login {
+        private val used = mutableSetOf<String>()
+        private val toRemember = mutableMapOf<String, String>()
+
+        override fun say(text: String) = onSay(text)
+
+        override fun ask(question: String, echo: Boolean): String? {
+            val text = question.replace("\r", "").trim()
+            val name = "$serverId/$text"
+            // The second time around, the remembered one was wrong.
+            if (used.add(name)) secrets.get(SERVICE, name)?.let { return it }
+            val reply = put(text, kindOf(text, echo)) ?: return null
+            if (reply.remember) toRemember[name] = reply.text else toRemember.remove(name)
+            return reply.text
+        }
+
+        /** Only what got the person in is kept. */
+        fun succeeded() = toRemember.forEach { (name, secret) -> secrets.set(SERVICE, name, secret) }
+    }
+
+    fun forget(serverId: String) = secrets.removeAll(SERVICE, "$serverId/")
+
+    fun remembers(serverId: String) = secrets.has(SERVICE, "$serverId/")
+
+    private fun put(text: String, kind: Prompt.Kind): Prompt.Reply? {
+        val reply = CompletableFuture<Prompt.Reply?>()
+        val prompt = Prompt(text, kind, reply)
+        main.post { current = prompt }
+        return reply.get().also { main.post { if (current === prompt) current = null } }
+    }
+
+    private fun kindOf(text: String, echo: Boolean) = when {
+        echo && "(yes/no)" in text -> Prompt.Kind.Trust
+        echo -> Prompt.Kind.Other
+        "passphrase" in text -> Prompt.Kind.Passphrase
+        "password" in text.lowercase() -> Prompt.Kind.Password
+        else -> Prompt.Kind.OtherSecret
+    }
+
+    private companion object {
+        const val SERVICE = "login"
+    }
+}

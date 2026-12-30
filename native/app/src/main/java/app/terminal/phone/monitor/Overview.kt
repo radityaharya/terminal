@@ -24,8 +24,8 @@ import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import uniffi.terminal_core.MonitorSample
 import kotlin.math.roundToInt
+import uniffi.terminal_core.MonitorSample
 
 /** How busy the server is now, and how it has been over the last minutes. */
 @Composable
@@ -43,7 +43,7 @@ fun OverviewTab(watch: Watch) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         watch.error?.let { failure -> item { Notice(failure, warning = true) } }
         item { ProcessorCard(sample, watch.cpu) }
@@ -63,7 +63,7 @@ private fun ProcessorCard(sample: MonitorSample, history: History) {
         Text(
             "${sample.cores} cores · up ${sample.uptime?.let { formatUptime(it) } ?: "unknown"}",
             style = Type.small,
-            color = colors.mutedForeground,
+            color = colors.mutedForeground
         )
         val load = if (sample.load.isEmpty()) "Load unknown" else "Load " + sample.load.joinToString("  ") { "%.2f".format(it) }
         Text(load, style = Type.small, color = colors.mutedForeground)
@@ -78,7 +78,7 @@ private fun CoreBars(shares: List<Double>) {
             shares.forEach { share ->
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(colors.muted),
-                    contentAlignment = Alignment.BottomCenter,
+                    contentAlignment = Alignment.BottomCenter
                 ) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight((share.coerceIn(0.0, 100.0) / 100.0).toFloat()).background(colors.primary))
                 }
@@ -94,7 +94,7 @@ private fun MemoryCard(sample: MonitorSample, history: History) {
         Text(
             "${formatBytes(sample.memory.used.toDouble())} of ${formatBytes(sample.memory.total.toDouble())} in use",
             style = Type.strong,
-            color = colors.foreground,
+            color = colors.foreground
         )
         Bar(fraction(sample.memory.used, sample.memory.total))
         Graph(history.points, top = 100.0)
@@ -103,7 +103,7 @@ private fun MemoryCard(sample: MonitorSample, history: History) {
             Text(
                 "Swap ${formatBytes(sample.swap.used.toDouble())} of ${formatBytes(sample.swap.total.toDouble())}",
                 style = Type.strong,
-                color = colors.foreground,
+                color = colors.foreground
             )
             Bar(fraction(sample.swap.used, sample.swap.total))
         } else {
@@ -123,7 +123,7 @@ private fun NetworkCard(sample: MonitorSample, history: History) {
             Text(
                 "${card.name} · received ${formatRate(card.received)} · sent ${formatRate(card.sent)}",
                 style = Type.small,
-                color = colors.mutedForeground,
+                color = colors.mutedForeground
             )
         }
     }
@@ -145,7 +145,7 @@ private fun DiskCard(sample: MonitorSample, history: History) {
             Text(
                 "${formatBytes(disk.space.used.toDouble())} of ${formatBytes(disk.space.total.toDouble())} used",
                 style = Type.small,
-                color = colors.mutedForeground,
+                color = colors.mutedForeground
             )
         }
     }
@@ -161,7 +161,7 @@ private fun TemperatureCard(sample: MonitorSample) {
                 Text(
                     if (reading.hot) "$degrees °C · hot" else "$degrees °C",
                     style = Type.label,
-                    color = if (reading.hot) colors.destructive else colors.foreground,
+                    color = if (reading.hot) colors.destructive else colors.foreground
                 )
             }
         }

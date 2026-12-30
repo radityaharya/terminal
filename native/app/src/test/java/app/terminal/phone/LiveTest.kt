@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import app.terminal.phone.servers.Saved
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -16,7 +17,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
  * The server tools against a real ssh server made for the test: set SSH_TEST_KEY to a private key
@@ -24,7 +24,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w393dp-h852dp-420dpi")
+@Config(sdk = [36], qualifiers = PHONE)
 class LiveTest {
     @get:Rule
     val app = createAndroidComposeRule<MainActivity>()
@@ -62,7 +62,9 @@ class LiveTest {
         val key = System.getenv("SSH_TEST_KEY")
         assumeNotNull(key)
         app.runOnUiThread {
-            Net.servers.put(Saved(name = "live", host = "127.0.0.1", port = 2222, user = "tester"), File(key!!).readText())
+            val server = Saved(name = "live", host = "127.0.0.1", port = 2222, user = "tester")
+            graph.servers.put(server)
+            graph.profiles.chooseServerKey(server.id, graph.profiles.addKey("live", File(key!!).readText(), null).path)
         }
         tap("live")
         tap("Files")

@@ -41,8 +41,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.Connected
 import app.terminal.phone.Nav
+import app.terminal.phone.connection.Connected
 import app.terminal.phone.files.Markdown
 import app.terminal.phone.files.difference
 import app.terminal.phone.servers.Saved
@@ -108,13 +108,13 @@ private fun FolderChooser(open: OpenCode, connection: Connection, server: Saved,
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("OpenCode works on the files in one folder.", style = Type.body, color = colors.foreground)
         Text(
             "It runs on ${server.title}, over the connection of its tab. It reads, edits and runs commands in that folder.",
             style = Type.small,
-            color = colors.mutedForeground,
+            color = colors.mutedForeground
         )
         Field(folder, { folder = it }, "Folder on ${server.title}")
         if (open.home.isEmpty()) Text("Finding the home folder…", style = Type.small, color = colors.mutedForeground)
@@ -125,7 +125,7 @@ private fun FolderChooser(open: OpenCode, connection: Connection, server: Saved,
                 done()
             },
             Modifier.fillMaxWidth(),
-            enabled = folder.isNotBlank(),
+            enabled = folder.isNotBlank()
         )
         if (canCancel) ActionButton("Back to the conversation", done, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
@@ -148,7 +148,7 @@ private fun Conversation(open: OpenCode, chat: AcpChat, connection: Connection, 
             Modifier.weight(1f).fillMaxWidth(),
             state = list,
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (chat.items.isEmpty() && chat.requests.isEmpty() && !chat.running && chat.phase != Phase.Ended) {
                 item { Intro(chat) }
@@ -162,7 +162,11 @@ private fun Conversation(open: OpenCode, chat: AcpChat, connection: Connection, 
             }
         }
         val status = statusOf(chat)
-        if (status != null) Text(status, modifier = Modifier.padding(horizontal = 16.dp), style = Type.small, color = colors.mutedForeground)
+        if (status !=
+            null
+        ) {
+            Text(status, modifier = Modifier.padding(horizontal = 16.dp), style = Type.small, color = colors.mutedForeground)
+        }
         Composer(chat)
     }
 }
@@ -176,7 +180,7 @@ private fun Header(chat: AcpChat, startNew: () -> Unit, changeFolder: () -> Unit
             style = Type.small,
             color = colors.mutedForeground,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.Ellipsis
         )
         if (chat.items.isNotEmpty() && !chat.running) IconAction(Lucide.Plus, "New conversation", startNew)
         IconAction(Lucide.Folder, "Change folder", changeFolder)
@@ -194,7 +198,7 @@ private fun Intro(chat: AcpChat) {
             Text(
                 "It reads, edits and runs commands here on your behalf. It asks you first about each change and command.",
                 style = Type.small,
-                color = colors.mutedForeground,
+                color = colors.mutedForeground
             )
             if (chat.earlier.isNotEmpty()) {
                 Text("Earlier in this folder", style = Type.small, color = colors.mutedForeground)
@@ -213,9 +217,11 @@ private fun ItemView(item: Item, chat: AcpChat, asked: Int) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 Text(
                     text = item.text,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(colors.muted).padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.clip(
+                        RoundedCornerShape(16.dp)
+                    ).background(colors.muted).padding(horizontal = 12.dp, vertical = 8.dp),
                     style = Type.body,
-                    color = colors.foreground,
+                    color = colors.foreground
                 )
             }
         } else {
@@ -223,17 +229,21 @@ private fun ItemView(item: Item, chat: AcpChat, asked: Int) {
                 Markdown(item.text)
             }
         }
+
         is PlanItem -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item.entries.forEach { entry ->
                 Text(text = "${planMark(entry.status)} ${entry.content}", style = Type.small, color = colors.mutedForeground)
             }
         }
+
         is NoteItem -> if (item.failed) {
             Notice(item.text)
         } else {
             Text(item.text, style = Type.small, color = colors.mutedForeground)
         }
+
         is StoppedItem -> Text("Stopped.", style = Type.small, color = colors.mutedForeground)
+
         is ToolItem -> ToolRow(item, chat, asked)
     }
 }
@@ -261,7 +271,7 @@ private fun ToolRow(tool: ToolItem, chat: AcpChat, asked: Int) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = more) { open = !open },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "${words.verb} ${words.what.lineSequence().first()}",
@@ -269,7 +279,7 @@ private fun ToolRow(tool: ToolItem, chat: AcpChat, asked: Int) {
                 style = Type.small,
                 color = colors.mutedForeground,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
             if (counts.isNotEmpty()) Text(counts, style = Type.mono, color = colors.mutedForeground)
             if (words.outside) Text("outside the project", style = Type.tiny, color = colors.mutedForeground)
@@ -305,7 +315,7 @@ private fun MonoBlock(text: String) {
         text = text,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.muted).padding(8.dp),
         style = Type.mono,
-        color = colors.foreground,
+        color = colors.foreground
     )
 }
 
@@ -331,14 +341,14 @@ private fun PermissionView(chat: AcpChat, request: PermissionRequest, first: Boo
                 label = WORDS[option.kind] ?: option.name,
                 onClick = { chat.choose(request.id, option.id) },
                 modifier = Modifier.fillMaxWidth(),
-                kind = if (first && option == once) ButtonKind.Primary else ButtonKind.Outline,
+                kind = if (first && option == once) ButtonKind.Primary else ButtonKind.Outline
             )
         }
         val always = request.options.any { it.kind == "allow_always" }
         Text(
             text = (if (always) "$ALWAYS " else "") + "Refusing ends this turn.",
             style = Type.small,
-            color = colors.mutedForeground,
+            color = colors.mutedForeground
         )
     }
 }
@@ -380,10 +390,10 @@ private fun FieldInput(field: FormField, answers: MutableMap<String, Any>) {
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                     value = checked,
                     role = Role.Checkbox,
-                    onValueChange = { answers[field.key] = it },
+                    onValueChange = { answers[field.key] = it }
                 ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Checkbox(checked = checked, onCheckedChange = null)
                 Text("Yes", style = Type.small, color = colors.foreground)
@@ -397,7 +407,7 @@ private fun FieldInput(field: FormField, answers: MutableMap<String, Any>) {
                     answers[key] = text
                     if (field.custom != null) answers.remove(field.key)
                 },
-                label = if (field.custom != null) "Or your own answer" else field.title.ifEmpty { "Your answer" },
+                label = if (field.custom != null) "Or your own answer" else field.title.ifEmpty { "Your answer" }
             )
         }
     }
@@ -413,7 +423,7 @@ private fun ChoiceRow(choice: Choice, selected: Boolean, checkbox: Boolean, onPi
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).then(pick),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (checkbox) Checkbox(checked = selected, onCheckedChange = null) else RadioButton(selected = selected, onClick = null)
         Column {
@@ -429,18 +439,21 @@ private fun ProblemView(problem: Problem, chat: AcpChat, open: OpenCode, connect
     val link = LocalUriHandler.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.destructiveSoft).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(problem.text, style = Type.small, color = colors.destructive)
         problem.detail?.let { Text(it, style = Type.mono, color = colors.mutedForeground) }
         when (problem.fix) {
             Fix.Install -> ActionButton("How to install", { link.openUri(INSTALL) }, kind = ButtonKind.Outline)
+
             Fix.Login -> ActionButton(
                 "Log in in a new tab",
                 { nav.newTerminal(server.id, command(chat.folder, "acp --login"), "OpenCode login") },
-                kind = ButtonKind.Outline,
+                kind = ButtonKind.Outline
             )
+
             Fix.Again, Fix.Reconnect -> ActionButton("Try again", { open.restart(connection) }, kind = ButtonKind.Outline)
+
             null -> Unit
         }
     }
@@ -455,20 +468,20 @@ private fun Composer(chat: AcpChat) {
     val hosted = model != null && model.value.startsWith("opencode/") && model.choices.all { it.value.startsWith("opencode/") }
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (hosted) {
             Text(
                 "This model is hosted by OpenCode. What you send, with your code, leaves your server.",
                 style = Type.tiny,
-                color = colors.mutedForeground,
+                color = colors.mutedForeground
             )
         }
         Field(chat.draft, { chat.draft = it }, "Tell OpenCode what to do", lines = 3)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             listOfNotNull(model, effort, mode).forEach { option ->
                 ActionButton("${option.name}: ${option.value}", { picking = option }, kind = ButtonKind.Outline)
@@ -481,7 +494,7 @@ private fun Composer(chat: AcpChat) {
                 "Send",
                 { chat.send(chat.draft) },
                 Modifier.fillMaxWidth(),
-                enabled = chat.draft.isNotBlank() && chat.phase == Phase.Ready,
+                enabled = chat.draft.isNotBlank() && chat.phase == Phase.Ready
             )
         }
     }
@@ -501,7 +514,7 @@ private fun OptionSheet(chat: AcpChat, option: ConfigOption, onDismiss: () -> Un
                     onClick = {
                         if (choice.value != option.value) chat.setOption(option.id, choice.value)
                         onDismiss()
-                    },
+                    }
                 )
             }
         }
@@ -515,13 +528,25 @@ private fun DiffBlock(diff: FileDiff) {
         difference(linesOf(diff.before), linesOf(diff.after))?.let { collapsed(it) }
     }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(colors.muted).padding(vertical = 8.dp).horizontalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().clip(
+            RoundedCornerShape(8.dp)
+        ).background(colors.muted).padding(vertical = 8.dp).horizontalScroll(rememberScrollState())
     ) {
         Text(diff.path, modifier = Modifier.padding(horizontal = 8.dp), style = Type.tiny, color = colors.mutedForeground)
         if (lines == null) {
-            Text("These files differ too much to show here.", modifier = Modifier.padding(horizontal = 8.dp), style = Type.small, color = colors.mutedForeground)
+            Text(
+                "These files differ too much to show here.",
+                modifier = Modifier.padding(horizontal = 8.dp),
+                style = Type.small,
+                color = colors.mutedForeground
+            )
         } else if (lines.isEmpty()) {
-            Text("The text is the same.", modifier = Modifier.padding(horizontal = 8.dp), style = Type.small, color = colors.mutedForeground)
+            Text(
+                "The text is the same.",
+                modifier = Modifier.padding(horizontal = 8.dp),
+                style = Type.small,
+                color = colors.mutedForeground
+            )
         } else {
             lines.forEach { (mark, text) -> DiffLine(mark, text) }
         }
@@ -544,7 +569,7 @@ private fun DiffLine(mark: Char, text: String) {
         modifier = Modifier.background(fill).padding(horizontal = 8.dp),
         style = Type.mono,
         color = colors.foreground,
-        softWrap = false,
+        softWrap = false
     )
 }
 

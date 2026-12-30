@@ -7,25 +7,38 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.terminal.phone.LocalGraph
 import app.terminal.phone.R
-import app.terminal.phone.settings.Settings
 
 // The language of command-center's DESIGN.md.
 data class Palette(
-    val background: Color, val foreground: Color, val card: Color, val panel: Color, val muted: Color,
-    val mutedForeground: Color, val border: Color, val input: Color, val primary: Color, val primaryForeground: Color,
-    val brand: Color, val brandForeground: Color, val destructive: Color, val destructiveSoft: Color,
-    val success: Color, val warning: Color, val warningSoft: Color,
+    val background: Color,
+    val foreground: Color,
+    val card: Color,
+    val panel: Color,
+    val muted: Color,
+    val mutedForeground: Color,
+    val border: Color,
+    val input: Color,
+    val primary: Color,
+    val primaryForeground: Color,
+    val brand: Color,
+    val brandForeground: Color,
+    val destructive: Color,
+    val destructiveSoft: Color,
+    val success: Color,
+    val warning: Color,
+    val warningSoft: Color
 )
 
 class TerminalColors(val foreground: Color, val background: Color, val ansi: IntArray)
@@ -33,21 +46,27 @@ class TerminalColors(val foreground: Color, val background: Color, val ansi: Int
 private fun hex(value: String) = Color(android.graphics.Color.parseColor(value))
 
 @Composable
-private fun isDark() = when (Settings.appearance) {
+private fun isDark() = when (LocalGraph.current.settings.appearance) {
     "light" -> false
     "dark" -> true
     else -> isSystemInDarkTheme()
 }
 
 @Composable
-private fun side() = Settings.theme.getJSONObject(if (isDark()) "dark" else "light")
+private fun side() = LocalGraph.current.settings.theme.getJSONObject(if (isDark()) "dark" else "light")
 
 @Composable
 fun terminalColors(): TerminalColors {
     val side = side().getJSONObject("terminal")
     return remember(side.toString()) {
         val ansi = side.getJSONArray("colors")
-        TerminalColors(hex(side.getString("foreground")), hex(side.getString("background")), IntArray(16) { hex(ansi.getString(it)).toArgb() })
+        TerminalColors(
+            hex(side.getString("foreground")),
+            hex(side.getString("background")),
+            IntArray(16) {
+                hex(ansi.getString(it)).toArgb()
+            }
+        )
     }
 }
 
@@ -62,7 +81,7 @@ private fun palette(): Palette {
             of("background"), of("foreground"), of("card"), of("panel"), of("muted"),
             of("mutedForeground"), of("border"), of("input"), of("primary"), of("primaryForeground"),
             of("brand"), of("brandForeground"), destructive, destructive.copy(alpha = 0.16f).compositeOver(of("background")),
-            of("success"), if (dark) Color(0xFFF5C460) else Color(0xFF8A5A00), if (dark) Color(0xFF3A2E10) else Color(0xFFFBEBC5),
+            of("success"), if (dark) Color(0xFFF5C460) else Color(0xFF8A5A00), if (dark) Color(0xFF3A2E10) else Color(0xFFFBEBC5)
         )
     }
 }
@@ -71,7 +90,7 @@ val Display = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
 val Sans = FontFamily(
     Font(R.font.instrument_regular, FontWeight.Normal),
     Font(R.font.instrument_medium, FontWeight.Medium),
-    Font(R.font.instrument_semibold, FontWeight.SemiBold),
+    Font(R.font.instrument_semibold, FontWeight.SemiBold)
 )
 val Mono = FontFamily(Font(R.font.jetbrains_medium, FontWeight.Medium))
 
@@ -107,11 +126,16 @@ fun TerminalTheme(content: @Composable () -> Unit) {
         background = p.background, onBackground = p.foreground, surface = p.background, onSurface = p.foreground,
         onSurfaceVariant = p.mutedForeground, surfaceContainerLowest = p.card, surfaceContainerLow = p.card,
         surfaceContainer = p.card, surfaceContainerHigh = p.card, surfaceContainerHighest = p.muted,
-        outline = p.input, outlineVariant = p.border, error = p.destructive,
+        outline = p.input, outlineVariant = p.border, error = p.destructive
     )
     val type = Typography(
-        bodyLarge = Type.body, bodyMedium = Type.small, bodySmall = Type.tiny, labelLarge = Type.label,
-        titleLarge = Type.headline, titleMedium = Type.heading, headlineSmall = Type.headline,
+        bodyLarge = Type.body,
+        bodyMedium = Type.small,
+        bodySmall = Type.tiny,
+        labelLarge = Type.label,
+        titleLarge = Type.headline,
+        titleMedium = Type.heading,
+        headlineSmall = Type.headline
     )
     CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(colorScheme = scheme, typography = type, content = content) }
 }

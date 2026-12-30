@@ -25,7 +25,7 @@ pub mod sync {
     #[path = "format.rs"]
     pub mod format;
     #[path = "keys.rs"]
-    mod keys;
+    pub mod keys;
     #[path = "records.rs"]
     pub mod records;
     #[path = "secrets.rs"]
