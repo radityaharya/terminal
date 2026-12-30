@@ -25,7 +25,14 @@ data class Saved(
     val color: String = ""
 ) {
     val title get() = name.ifBlank { host }.plain()
-    val address get() = ((if (user.isEmpty()) host else "$user@$host") + if (port == 0 || port == 22) "" else ":$port").plain()
+    val address: String
+        get() {
+            val usual = port == 0 || port == 22
+            // Without brackets the port of an IPv6 address would read as part of it.
+            val where = if (!usual && ':' in host) "[$host]" else host
+            val login = if (user.isEmpty()) where else "$user@$where"
+            return (if (usual) login else "$login:$port").plain()
+        }
 }
 
 /** Without the hidden characters that turn text around, so a name can't pass itself off as another. */
@@ -92,12 +99,48 @@ class Servers(private val home: File, private val settings: Settings, private va
         }
     }
 
-    fun remove(id: String) {
+    /** What [remove] took out, with all that the profile said, so that [restore] can put it back. */
+    class Removed(val id: String, val profile: String, val index: Int, val key: String?)
+
+    /** Takes a server out of the settings. Its key file stays until [discard]. */
+    fun remove(id: String): Removed? {
+        var taken: Pair<Int, String>? = null
         settings.change { settings ->
-            val kept = settings.getJSONArray("profiles").objects().filter { it.getString("id") != id }
-            settings.put("profiles", JSONArray(kept))
+            val list = settings.getJSONArray("profiles").objects()
+            val index = list.indexOfFirst { it.getString("id") == id }
+            if (index >= 0) taken = index to list[index].toString()
+            settings.put("profiles", JSONArray(list.filter { it.getString("id") != id }))
         }
+        val (index, profile) = taken ?: return null
+        val removed = Removed(id, profile, index, profiles.serverKey(id))
         profiles.chooseServerKey(id, null)
-        File(home, ".ssh/phone-$id").delete()
+        return removed
+    }
+
+    fun restore(removed: Removed) {
+        settings.change { settings ->
+            val list = settings.getJSONArray("profiles").objects().toMutableList()
+            list.add(removed.index.coerceAtMost(list.size), JSONObject(removed.profile))
+            settings.put("profiles", JSONArray(list))
+        }
+        profiles.chooseServerKey(removed.id, removed.key)
+    }
+
+    /** Deletes the key this phone made for a removed server, unless another one signs in with it. */
+    fun discard(id: String) {
+        val own = File(home, ".ssh/phone-$id")
+        if (all.none { profiles.serverKey(it.id)?.endsWith("phone-$id") == true }) own.delete()
+    }
+
+    /** A second server with all that the first one has, called `name`. Returns its id. */
+    fun duplicate(id: String, name: String): String {
+        val copy = UUID.randomUUID().toString()
+        settings.change { settings ->
+            val list = settings.getJSONArray("profiles")
+            val old = list.objects().firstOrNull { it.getString("id") == id } ?: return@change
+            list.put(JSONObject(old.toString()).put("id", copy).put("name", name))
+        }
+        profiles.serverKey(id)?.let { profiles.chooseServerKey(copy, it) }
+        return copy
     }
 }
