@@ -20,11 +20,4 @@ class FilesLogicTest {
         assertEquals(".env copy", copyName(".env", false, setOf(".env")))
         assertEquals("v1.2 copy", copyName("v1.2", true, setOf("v1.2")))
     }
-
-    @Test
-    fun uploadsQuoteTheNameAndKeepWhatIsThere() {
-        assertEquals("'it'\\''s; rm -rf'", shellQuote("it's; rm -rf"))
-        assertEquals("f='/a b'; cat > \"\$f\"", uploadCommand("/a b", replace = true))
-        assertEquals("f='/a'; if [ -e \"\$f\" ] || [ -L \"\$f\" ]; then exit 5; fi; cat > \"\$f\"", uploadCommand("/a", false))
-    }
 }

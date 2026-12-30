@@ -1,6 +1,7 @@
 package app.terminal.phone.files
 
 import app.terminal.phone.ui.Toasts
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,8 +19,6 @@ internal class LocalFile(val name: String, val size: Long?, val open: () -> Inpu
 
 /** The most one file can be to be moved to or from the phone here. */
 internal const val TRANSFER_LIMIT = 20L * 1024 * 1024
-
-private const val EXISTS = 5
 
 /** Files between the phone and the server, one at a time, with progress in words. */
 internal class Transfers(
@@ -91,12 +90,8 @@ internal class Transfers(
                     if (bytes == null) {
                         failed += "${file.name} is over 20 MB, which is too large to upload here."
                     } else {
-                        val code = remote { run(uploadCommand(childPath(folder, file.name), replace), bytes) }
-                        when (code.code) {
-                            0 -> Unit
-                            EXISTS -> failed += "${file.name} is already there, so it was left as it was."
-                            else -> failed += problemText(CoreException.Failed(code.stderr.trim()), "upload ${file.name}")
-                        }
+                        val sent = remote { uploadFile(childPath(folder, file.name), bytes, replace) }
+                        if (!sent) failed += "${file.name} is already there, so it was left as it was."
                     }
                 } catch (problem: CoreException) {
                     failed += problemText(problem, "upload ${file.name}")
@@ -132,15 +127,9 @@ internal class Transfers(
     private fun say(text: String) = state.update { it.copy(sheet = FileSheet.Message(text)) }
 }
 
-/** Writes what comes on standard input to `path`, and leaves an existing file alone unless `replace`. */
-internal fun uploadCommand(path: String, replace: Boolean): String {
-    val check = if (replace) "" else "if [ -e \"\$f\" ] || [ -L \"\$f\" ]; then exit $EXISTS; fi; "
-    return "f=${shellQuote(path)}; ${check}cat > \"\$f\""
-}
-
 /** All of the stream, or null when it is longer than `limit`. */
 private fun InputStream.readNBytesUpTo(limit: Long): ByteArray? {
-    val out = java.io.ByteArrayOutputStream()
+    val out = ByteArrayOutputStream()
     val chunk = ByteArray(64 * 1024)
     while (true) {
         val read = read(chunk)

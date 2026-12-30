@@ -66,8 +66,5 @@ internal fun copyName(name: String, folder: Boolean, taken: Set<String>): String
         .first { it !in taken }
 }
 
-/** One word of a shell command, whatever is in it. */
-internal fun shellQuote(word: String) = "'" + word.replace("'", "'\\''") + "'"
-
 /** A name as it is shown: without the hidden characters that turn text around and disguise a file. */
 internal fun shownName(name: String) = name.replace(Regex("[\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]"), "")

@@ -12,6 +12,8 @@ const MOST: usize = 500;
 
 // Exit codes the shell commands below answer with.
 const CHANGED: i32 = 3;
+/// Less arrived than was sent.
+const CUT: i32 = 7;
 const GONE: i32 = 4;
 const EXISTS: i32 = 5;
 
@@ -176,6 +178,18 @@ impl Connection {
         self.made(command)
     }
 
+    /// Writes a file from the phone. False when there is one already and it may not `replace` it.
+    /// The old one stays whole until all of the new one is there, as phones lose their connection.
+    pub fn upload_file(&self, path: String, data: Vec<u8>, replace: bool) -> Result<bool, CoreError> {
+        let out = self.run(upload_command(&path, data.len(), replace), Some(data))?;
+        match out.code {
+            Some(0) => Ok(true),
+            Some(EXISTS) => Ok(false),
+            Some(CUT) => Err(failed("The connection broke before all of it arrived. Nothing was changed.")),
+            _ => Err(failed(failure(&out))),
+        }
+    }
+
     /// The bytes of a regular file of at most 20 MiB, for showing a PDF.
     pub fn read_document(&self, path: String) -> Result<Vec<u8>, CoreError> {
         let out = self.run(format!("f={}; [ -f \"$f\" ] || exit {GONE}; head -c {} -- \"$f\"", quote(&path), DOCUMENT + 1), None)?;
@@ -209,6 +223,18 @@ impl Connection {
         let command = format!("f={}; if [ -d \"$f\" ] && [ ! -L \"$f\" ]; then rmdir -- \"$f\"; else rm -- \"$f\"; fi", quote(&path));
         ok(&self.run(command, None)?)
     }
+}
+
+fn upload_command(path: &str, size: usize, replace: bool) -> String {
+    let taken = if replace { String::new() } else { format!("if [ -e \"$f\" ] || [ -L \"$f\" ]; then exit {EXISTS}; fi; ") };
+    format!(
+        "f={}; {taken}if [ -L \"$f\" ]; then f=$(readlink -f -- \"$f\") || exit 1; fi; \
+         if [ -d \"$f\" ]; then echo 'There is a folder by that name.' >&2; exit 1; fi; \
+         t=\"$f.part$$\"; trap 'rm -f -- \"$t\"' EXIT; \
+         if [ -e \"$f\" ]; then cp -p -- \"$f\" \"$t\" || exit 1; fi; \
+         cat > \"$t\" || exit 1; [ \"$(wc -c < \"$t\")\" -eq {size} ] || exit {CUT}; mv -f -- \"$t\" \"$f\"",
+        quote(path)
+    )
 }
 
 /// Fails with what the server said when a command didn't end well.
@@ -350,5 +376,30 @@ mod tests {
         assert_eq!(stat_fields("regular file|12|99|2026-01-01 10:00:00.000000001 +0000|2026-01-01 10:00:00 +0000"), ("regular file", 12));
         assert_eq!(stat_fields("directory|4096|1|a|b"), ("directory", 4096));
         assert_eq!(stat_fields(""), ("", 0));
+    }
+
+    #[test]
+    fn an_upload_replaces_a_file_only_when_all_of_it_arrived() {
+        use std::io::Write as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::process::{Command, Stdio};
+
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("it's a file");
+        let path = file.display().to_string();
+        let send = |said: usize, data: &[u8], replace: bool| {
+            let mut shell = Command::new("sh").arg("-c").arg(upload_command(&path, said, replace)).stdin(Stdio::piped()).spawn().unwrap();
+            shell.stdin.take().unwrap().write_all(data).unwrap();
+            shell.wait().unwrap().code()
+        };
+        assert_eq!(send(3, b"one", false), Some(0));
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o750)).unwrap();
+        assert_eq!(send(3, b"two", false), Some(EXISTS));
+        assert_eq!(send(100, b"half", true), Some(CUT));
+        assert_eq!(std::fs::read(&file).unwrap(), b"one", "the old one is whole");
+        assert_eq!(send(5, b"three", true), Some(0));
+        assert_eq!(std::fs::read(&file).unwrap(), b"three");
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o750, "a script stays one");
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1, "nothing is left behind");
     }
 }
