@@ -40,6 +40,7 @@ const val ALL = ""
 
 /** How many hosts “Recent” has at most. */
 private const val RECENT = 4
+private const val ALL_IN_SIGHT = 8
 private const val CHIP_LONGEST = 24
 
 /** The hosts that were last connected to, newest first. */
@@ -94,8 +95,8 @@ fun hostList(
     }
     val sections = buildList {
         val recent = recentOf(byName, lastUsed)
-        // With a handful of hosts they are all in sight anyway.
-        if (servers.size > RECENT && recent.isNotEmpty()) add(Section("recent", "Recent", rows(recent), recent.size))
+        // With fewer they are all in sight anyway, and would only be there twice.
+        if (servers.size > ALL_IN_SIGHT && recent.isNotEmpty()) add(Section("recent", "Recent", rows(recent), recent.size))
         for (name in groups + "") {
             val members = byName.filter { it.group.trim() == name }
             if (members.isEmpty()) continue

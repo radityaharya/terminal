@@ -88,6 +88,7 @@ private fun Secret(prompt: Prompt) {
                 imeAction = ImeAction.Go
             ),
             secret = hidden,
+            problem = prompt.problem.takeIf { text.isEmpty() },
             onDone = send
         )
         if (prompt.canRemember) {

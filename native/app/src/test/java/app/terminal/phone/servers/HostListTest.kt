@@ -13,12 +13,21 @@ class HostListTest {
         Saved(id = "e", name = "old-web", host = "192.0.2.5", user = "me")
     )
 
-    private fun sections(query: String = "", group: String = ALL, folded: Set<String> = emptySet(), used: Map<String, Long> = emptyMap()) =
-        (hostList(servers, query, group, folded, used) { Link.None } as HostList.Sections).sections
+    private val more = List(4) { Saved(id = "x$it", name = "node-$it", host = "192.0.2.2$it", user = "me") }
+
+    private fun sections(
+        query: String = "",
+        group: String = ALL,
+        folded: Set<String> = emptySet(),
+        used: Map<String, Long> = emptyMap(),
+        of: List<Saved> = servers
+    ) = (hostList(of, query, group, folded, used) { Link.None } as HostList.Sections).sections
 
     @Test
     fun recent_then_groups_with_the_rest_last() {
-        val all = sections(used = mapOf("a" to 1L, "c" to 2L))
+        val used = mapOf("a" to 1L, "c" to 2L)
+        assertEquals("a few hosts are not listed twice", listOf("Home", "Work", "No group"), sections(used = used).map { it.title })
+        val all = sections(used = used, of = servers + more)
         assertEquals(listOf("Recent", "Home", "Work", "No group"), all.map { it.title })
         assertEquals(listOf("c", "a"), all[0].hosts.map { it.id })
         assertEquals(listOf("api", "web"), all[2].hosts.map { it.title })

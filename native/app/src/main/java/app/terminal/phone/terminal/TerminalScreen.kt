@@ -36,6 +36,7 @@ import app.terminal.phone.Nav
 import app.terminal.phone.connection.Connections
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.keys.PickKey
+import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.terminalColors
 import org.connectbot.terminal.Terminal
@@ -51,6 +52,8 @@ private sealed interface Over {
     data object Find : Over
 
     data object SignIn : Over
+
+    data object Close : Over
 
     data class Link(val address: String) : Over
 }
@@ -97,6 +100,8 @@ fun TerminalScreen(first: String, nav: Nav) {
             model.signInWith(session, it)
         }
 
+        Over.Close -> Confirm("Close ${session.title}?", "What is running in it stops.", "Close terminal", dismiss) { model.close() }
+
         Over.Menu -> TerminalMenu(
             session.title,
             "${session.server.address} · ${session.status.label}",
@@ -106,9 +111,10 @@ fun TerminalScreen(first: String, nav: Nav) {
                 dismiss()
                 nav.tool(session.server.id, it)
             },
+            // A terminal that has ended holds nothing that closing would stop.
             onClose = {
                 dismiss()
-                model.close()
+                if (session.status == Status.Over) model.close() else over = Over.Close
             }
         )
     }

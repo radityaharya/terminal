@@ -115,25 +115,31 @@ private fun Card(card: SessionCard, look: TerminalColors, actions: SessionAction
         // While logging in there is nothing on the terminal yet, so what the login says goes there.
         val waiting = card.status == Status.Connecting && card.lines.isEmpty()
         Glimpse(if (waiting && card.note.isNotEmpty()) listOf(card.note) else card.lines, look)
-        if (!waiting && card.note.isNotEmpty()) {
+        if (card.status == Status.Over) {
+            Ended(card.note) { actions.reconnect(card.key) }
+        } else if (!waiting && card.note.isNotEmpty()) {
             Text(
                 card.note,
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                 style = Type.small,
-                color = if (card.status == Status.Over) colors.destructive else colors.mutedForeground,
+                color = colors.mutedForeground,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (card.status == Status.Over) {
-            ActionButton(
-                "Reconnect",
-                { actions.reconnect(card.key) },
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                ButtonKind.Secondary,
-                icon = Lucide.RotateCw
-            )
-        }
+    }
+}
+
+/** Why a terminal is over, beside the way back into it. */
+@Composable
+private fun Ended(why: String, onReconnect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(why, Modifier.weight(1f), style = Type.small, color = colors.mutedForeground, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        ActionButton("Reconnect", onReconnect, kind = ButtonKind.Secondary, icon = Lucide.RotateCw)
     }
 }
 

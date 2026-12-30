@@ -8,7 +8,13 @@ import java.util.concurrent.CompletableFuture
 import uniffi.terminal_core.Login
 
 /** Something a login wants to know before it can go on. */
-class Prompt(val text: String, val kind: Kind, private val reply: CompletableFuture<Reply?>) {
+class Prompt(
+    val text: String,
+    val kind: Kind,
+    private val reply: CompletableFuture<Reply?>,
+    /** Why it is asked again, after an answer that didn't do. */
+    val problem: String? = null
+) {
     enum class Kind {
         /** Whether to trust a server that wasn't seen before. */
         Trust,
@@ -31,6 +37,9 @@ class Prompt(val text: String, val kind: Kind, private val reply: CompletableFut
     fun giveUp() {
         reply.complete(null)
     }
+
+    /** Blocks until there is an answer, or null when the person gave up. */
+    internal fun await(): Reply? = reply.get()
 }
 
 /** Brings the questions of a login to the person, and answers those they had remembered. */
@@ -48,6 +57,9 @@ class LoginPrompts(private val secrets: Secrets) {
         private val used = mutableSetOf<String>()
         private val toRemember = mutableMapOf<String, String>()
         private var open: Prompt? = null
+
+        /** The question that was last answered from memory. */
+        private var remembered: String? = null
         private var cancelled = false
 
         override fun say(text: String) = onSay(text)
@@ -55,9 +67,19 @@ class LoginPrompts(private val secrets: Secrets) {
         override fun ask(question: String, echo: Boolean): String? {
             val text = question.replace("\r", "").trim()
             val name = "$serverId/$text"
-            // The second time around, the remembered one was wrong.
-            if (used.add(name)) secrets.get(SERVICE, name)?.let { return it }
-            val reply = put(text, kindOf(text, echo), ::opened) ?: return null
+            val problem = if (used.add(name)) {
+                secrets.get(SERVICE, name)?.let {
+                    remembered = name
+                    return it
+                }
+                null
+            } else if (remembered == name) {
+                remembered = null
+                "The one remembered on this phone didn’t work."
+            } else {
+                "That didn’t work. Try again."
+            }
+            val reply = put(Prompt(text, kindOf(text, echo), CompletableFuture(), problem), ::opened) ?: return null
             if (reply.remember) toRemember[name] = reply.text else toRemember.remove(name)
             return reply.text
         }
@@ -83,12 +105,10 @@ class LoginPrompts(private val secrets: Secrets) {
 
     fun remembers(serverId: String) = secrets.has(SERVICE, "$serverId/")
 
-    private fun put(text: String, kind: Prompt.Kind, onOpen: (Prompt) -> Unit): Prompt.Reply? {
-        val reply = CompletableFuture<Prompt.Reply?>()
-        val prompt = Prompt(text, kind, reply)
+    private fun put(prompt: Prompt, onOpen: (Prompt) -> Unit): Prompt.Reply? {
         onOpen(prompt)
         main.post { waiting.add(prompt) }
-        return reply.get().also { main.post { waiting.remove(prompt) } }
+        return prompt.await().also { main.post { waiting.remove(prompt) } }
     }
 
     private fun kindOf(text: String, echo: Boolean) = when {

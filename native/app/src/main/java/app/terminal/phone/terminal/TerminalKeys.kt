@@ -46,13 +46,13 @@ object TerminalKeys {
         press("esc", VTermKey.ESCAPE, "Escape"),
         press("tab", VTermKey.TAB, "Tab"),
         TerminalKey("ctrl", KeyAction.LatchCtrl, "Control"),
-        TerminalKey("alt", KeyAction.LatchAlt, "Alt"),
+        stop.copy(hint = null),
         press("←", VTermKey.LEFT, "Left", repeats = true),
         press("↓", VTermKey.DOWN, "Down", repeats = true),
         press("↑", VTermKey.UP, "Up", repeats = true),
         press("→", VTermKey.RIGHT, "Right", repeats = true),
-        stop.copy(hint = null),
-        TerminalKey("paste", KeyAction.Paste, "Paste")
+        TerminalKey("paste", KeyAction.Paste, "Paste"),
+        TerminalKey("alt", KeyAction.LatchAlt, "Alt")
     ) + symbols("/-|~")
 
     /** The panel that takes the keyboard's place. */

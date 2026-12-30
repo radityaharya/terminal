@@ -70,7 +70,7 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
             val key = state.form.key
             ListRow(
                 key?.substringAfterLast('/') ?: "Automatic",
-                if (key == null) "The host’s own key if it is here, then a password" else "SSH key on this phone",
+                if (key == null) "Tries this host’s key, then asks for a password" else "SSH key on this phone",
                 Lucide.KeyRound,
                 divider = false,
                 onClick = actions.pickKey

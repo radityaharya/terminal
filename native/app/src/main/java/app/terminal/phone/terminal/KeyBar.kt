@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.fadingEdges
 import com.composables.icons.lucide.Keyboard
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
@@ -50,8 +51,8 @@ import kotlinx.coroutines.launch
 
 private const val KEYS_IN_ROW = 5
 
-/** Up to the last arrow, these are in sight beside the button on every phone. */
-private const val KEYS_IN_SIGHT = 8
+/** Up to the last arrow, and half of the next one, which says that there are more. */
+private const val KEYS_IN_SIGHT = 8.5f
 private const val REPEAT_AFTER = 350L
 private const val REPEAT_EVERY = 45L
 
@@ -66,8 +67,9 @@ fun KeyBar(
 ) {
     Row(modifier.fillMaxWidth().background(colors.panel).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f)) {
-            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(40.dp, 56.dp)
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(38.dp, 56.dp)
+            val scroll = rememberScrollState()
+            Row(Modifier.fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
                 for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = width))
             }
         }

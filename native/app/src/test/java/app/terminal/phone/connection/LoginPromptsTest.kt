@@ -65,7 +65,11 @@ class LoginPromptsTest {
         secrets.set("login", "web/$PASSWORD", "old")
         val login = prompts.Conversation("web") {}
         assertEquals("old", ask(login, PASSWORD, ::unasked))
-        assertEquals("new", ask(login, PASSWORD) { it.answer("new", remember = true) })
+        val said = ask(login, PASSWORD) {
+            assertEquals("The one remembered on this phone didn’t work.", it.problem)
+            it.answer("new", remember = true)
+        }
+        assertEquals("new", said)
         login.succeeded()
         assertEquals("new", secrets.get("login", "web/$PASSWORD"))
     }

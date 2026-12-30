@@ -67,7 +67,10 @@ class HostsScreensTest {
     private fun draw(name: String, state: HostsState, query: String = "") = compose.draw(name) { HostsContent(state, query) }
 
     @Test
-    fun filled() = draw("hosts-filled", state())
+    fun filled() = draw(
+        "hosts-filled",
+        state(of = servers + List(6) { Saved(id = "n$it", name = "node-0$it", host = "192.0.2.7$it", user = "deploy", group = "Rack") })
+    )
 
     @Test
     fun filtered_and_folded() = draw("hosts-filtered", state(group = "Personal"))
