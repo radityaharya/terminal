@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
+import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
@@ -34,12 +36,26 @@ fun LoginSheet(prompt: Prompt) {
     if (prompt.kind == Prompt.Kind.Trust) Trust(prompt) else Secret(prompt)
 }
 
+private val HOST_KEY = Regex("""Its (\S+) key is (SHA256:\S+?)\.?\s""")
+
 @Composable
 private fun Trust(prompt: Prompt) {
-    Sheet(prompt::giveUp, "New server") {
-        Text(prompt.text.substringBefore("Connect and remember it").trim(), style = Type.body, color = colors.mutedForeground)
-        ActionButton("Trust", { prompt.answer("yes") }, Modifier.fillMaxWidth())
-        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
+    val key = HOST_KEY.find(prompt.text)
+    val host = prompt.text.lineSequence().first().trim()
+    Sheet(prompt::giveUp, "Connect for the first time?", host) {
+        if (key != null) {
+            Card {
+                Text("Fingerprint of its ${key.groupValues[1]} key", style = Type.small, color = colors.mutedForeground)
+                SelectionContainer { Text(key.groupValues[2], style = Type.mono, color = colors.foreground) }
+            }
+            Text(
+                "If you can, compare it with what the server shows. You are only asked once.",
+                style = Type.small,
+                color = colors.mutedForeground
+            )
+        }
+        ActionButton("Trust and connect", { prompt.answer("yes") }, Modifier.fillMaxWidth())
+        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Secondary)
     }
 }
 
@@ -56,11 +72,16 @@ private fun Secret(prompt: Prompt) {
         Prompt.Kind.Passphrase -> "Unlock key"
         else -> "Log in"
     }
-    Sheet(prompt::giveUp, title, prompt.text.removeSuffix(":")) {
+    val label = when (prompt.kind) {
+        Prompt.Kind.Password -> "Password"
+        Prompt.Kind.Passphrase -> "Passphrase"
+        else -> "Answer"
+    }
+    Sheet(prompt::giveUp, title, prompt.text.removeSuffix(":").replace(Regex("['’]s password$"), "")) {
         Field(
             text,
             { text = it },
-            if (prompt.kind == Prompt.Kind.Passphrase) "Passphrase" else "Answer".takeIf { !hidden } ?: "Password",
+            label,
             Modifier.focusRequester(focus),
             options = KeyboardOptions(
                 autoCorrectEnabled = false,

@@ -1,227 +1,222 @@
 package app.terminal.phone.terminal
 
 import android.content.ClipboardManager
-import android.content.Context
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
-import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.ListRow
-import app.terminal.phone.ui.Sheet
+import app.terminal.phone.connection.Connections
+import app.terminal.phone.graphViewModel
+import app.terminal.phone.keys.PickKey
+import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.terminalColors
-import com.composables.icons.lucide.ArrowLeft
-import com.composables.icons.lucide.EllipsisVertical
-import com.composables.icons.lucide.Lucide
 import org.connectbot.terminal.Terminal
-import org.connectbot.terminal.VTermKey
+
+/** What is under the keys: nothing, Android's keyboard or our panel. */
+private enum class Input { None, Keyboard, Panel }
+
+private sealed interface Over {
+    data object Menu : Over
+
+    data object New : Over
+
+    data object Find : Over
+
+    data object SignIn : Over
+
+    data class Link(val address: String) : Over
+}
 
 @Composable
-fun TerminalScreen(key: String, nav: Nav) {
-    val graph = LocalGraph.current
-    val session = graph.sessions.find(key) ?: return
-    var menu by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val focus = remember { FocusRequester() }
-    var find by remember { mutableStateOf(false) }
-    // So that a keyboard with keys types into the terminal at once, not onto the buttons above it.
-    LaunchedEffect(key) { runCatching { focus.requestFocus() } }
-    var link by remember { mutableStateOf<String?>(null) }
-    var keyboard by remember { mutableStateOf(false) }
-    val look = terminalColors()
-    LaunchedEffect(look) { session.emulator.applyColorScheme(look.ansi, look.foreground.toArgb(), look.background.toArgb()) }
-    val paste = {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.let(session.emulator::pasteText)
-        Unit
+fun TerminalScreen(first: String, nav: Nav) {
+    val model = graphViewModel(first) { TerminalViewModel(it, first) }
+    val session = model.session
+    if (session == null) {
+        LaunchedEffect(Unit) { nav.back() }
+        return
     }
-
-    Column(
-        Modifier.fillMaxSize().background(look.background).statusBarsPadding()
-            // Above the keyboard, or above the gesture bar when it is down.
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-    ) {
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = nav::back) { Icon(Lucide.ArrowLeft, "Back", tint = look.foreground) }
-            Text(
-                session.title,
-                Modifier.weight(1f),
-                color = look.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium
-            )
-            if (session.status ==
-                Status.Connecting
-            ) {
-                Text("Connecting…", color = look.foreground.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium)
-            }
-            IconButton(onClick = { menu = true }) { Icon(Lucide.EllipsisVertical, "Menu", tint = look.foreground) }
+    var over by remember { mutableStateOf<Over?>(null) }
+    Column(Modifier.fillMaxSize().background(colors.panel).statusBarsPadding().navigationBarsPadding()) {
+        TerminalTabs(model.tabs, session.key, nav::back, model::show, onNew = { over = Over.New }, onMenu = { over = Over.Menu })
+        key(session.key) {
+            TerminalPane(session, onLink = { over = Over.Link(it) }, onSignIn = { over = Over.SignIn }, onClose = model::close)
         }
-        Terminal(
-            terminalEmulator = session.emulator,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp),
-            typeface = graph.terminalFont.typeface,
-            initialFontSize = graph.settings.fontSize.sp,
-            backgroundColor = look.background,
-            foregroundColor = look.foreground,
-            keyboardEnabled = true,
-            showSoftKeyboard = keyboard,
-            focusRequester = focus,
-            onTerminalTap = { keyboard = true },
-            // The person may put the keyboard away with Back; the next tap brings it again.
-            onImeVisibilityChanged = { keyboard = it },
-            modifierManager = session.latches,
-            onPasteRequest = paste,
-            onHyperlinkClick = { link = it }
-        )
-        if (session.sudo) SudoBar(session)
-        Keys(session, paste)
     }
+    val dismiss = { over = null }
+    when (val shown = over) {
+        null -> Unit
 
-    if (find) FindSheet(session) { find = false }
-    link?.let { LinkSheet(session, it) { link = null } }
+        Over.Find -> FindSheet(session, dismiss)
 
-    if (menu) {
-        Sheet({ menu = false }) {
-            val go = { run: () -> Unit ->
-                menu = false
-                run()
+        is Over.Link -> LinkSheet(session, shown.address, dismiss)
+
+        Over.New -> NewTerminalSheet(session.server, model.servers, dismiss) {
+            dismiss()
+            model.open(it)
+        }
+
+        Over.SignIn -> PickKey(model.signInKey(session.server), dismiss) {
+            dismiss()
+            model.signInWith(session, it)
+        }
+
+        Over.Menu -> TerminalMenu(
+            session.title,
+            "${session.server.address} · ${session.status.label}",
+            dismiss,
+            onFind = { over = Over.Find },
+            onTool = {
+                dismiss()
+                nav.feature(session.server.id, it)
+            },
+            onClose = {
+                dismiss()
+                model.close()
             }
-            val others = graph.sessions.all.filter { it.key != key }
-            if (others.isNotEmpty()) {
-                Group("Switch to") {
-                    others.forEachIndexed { index, other ->
-                        ListRow(other.title, other.status.label, divider = index > 0, onClick = {
-                            go {
-                                nav.back()
-                                nav.terminal(other.key)
-                            }
-                        })
+        )
+    }
+}
+
+/** One terminal with its keys. */
+@Composable
+private fun TerminalPane(session: Session, onLink: (String) -> Unit, onSignIn: () -> Unit, onClose: () -> Unit) {
+    var input by rememberSaveable { mutableStateOf(Input.None) }
+    val focus = remember { FocusRequester() }
+    val paste = rememberPaste(session)
+    val connected = session.status == Status.Connected
+    LaunchedEffect(connected) {
+        input = if (connected) Input.Keyboard else Input.None
+        // So that a keyboard with keys types into the terminal at once, not onto the buttons above it.
+        if (connected) focus.requestFocus()
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            TerminalView(
+                session,
+                focus,
+                keyboard = input == Input.Keyboard,
+                onTap = { if (connected) input = Input.Keyboard },
+                // The person may put the keyboard away with Back; the next tap brings it again.
+                onKeyboard = { shown -> if (!shown && input == Input.Keyboard) input = Input.None },
+                paste,
+                onLink
+            )
+            when (session.status) {
+                Status.Connecting -> ConnectingPane(session.server.title, session.server.address, session.progress, onClose)
+
+                Status.Over -> EndedCard(
+                    session.ending,
+                    Connections.isRefusal(session.ending),
+                    session::reconnect,
+                    onSignIn,
+                    onClose,
+                    Modifier.align(Alignment.BottomCenter)
+                )
+
+                Status.Connected -> Unit
+            }
+        }
+        if (connected) {
+            if (session.sudo) SudoBar(session)
+            KeyBar(
+                isLatched = {
+                    when (it) {
+                        KeyAction.LatchCtrl -> session.latches.ctrl
+                        KeyAction.LatchAlt -> session.latches.alt
+                        else -> false
                     }
-                }
-            }
-            Group("This server") {
-                ListRow("New terminal", divider = false, onClick = { go { nav.newTerminal(session.server.id) } })
-                ListRow("Find in this terminal", onClick = { go { find = true } })
-                ListRow("Files", onClick = { go { nav.feature(session.server.id, "files") } })
-                ListRow("Docker", onClick = { go { nav.feature(session.server.id, "docker") } })
-                ListRow("Monitor", onClick = { go { nav.feature(session.server.id, "monitor") } })
-                ListRow("AI", onClick = { go { nav.feature(session.server.id, "ai") } })
-                ListRow("Close this terminal", onClick = {
-                    go {
-                        nav.back()
-                        graph.sessions.close(key)
-                    }
-                })
-            }
+                },
+                panelOpen = input == Input.Panel,
+                onPanel = { input = if (input == Input.Panel) Input.Keyboard else Input.Panel },
+                onKey = { session.perform(it, paste) }
+            )
+            UnderKeys(input == Input.Panel) { KeyPanel({ session.perform(it, paste) }) }
         }
     }
 }
 
 @Composable
-private fun Keys(session: Session, paste: () -> Unit) {
-    val view = LocalView.current
-    val latches = session.latches
-    fun modifiers() = (if (latches.alt) 2 else 0) or (if (latches.ctrl) 4 else 0)
+private fun TerminalView(
+    session: Session,
+    focus: FocusRequester,
+    keyboard: Boolean,
+    onTap: () -> Unit,
+    onKeyboard: (Boolean) -> Unit,
+    onPaste: () -> Unit,
+    onLink: (String) -> Unit
+) {
+    val graph = LocalGraph.current
+    val look = terminalColors()
+    LaunchedEffect(look) { session.emulator.applyColorScheme(look.ansi, look.foreground.toArgb(), look.background.toArgb()) }
+    Terminal(
+        terminalEmulator = session.emulator,
+        modifier = Modifier.fillMaxSize().background(look.background).padding(horizontal = 6.dp),
+        typeface = graph.terminalFont.typeface,
+        initialFontSize = graph.settings.fontSize.sp,
+        backgroundColor = look.background,
+        foregroundColor = look.foreground,
+        keyboardEnabled = true,
+        showSoftKeyboard = keyboard,
+        focusRequester = focus,
+        onTerminalTap = onTap,
+        onImeVisibilityChanged = onKeyboard,
+        modifierManager = session.latches,
+        onPasteRequest = onPaste,
+        onHyperlinkClick = onLink
+    )
+}
 
-    @Composable
-    fun key(label: String, on: Boolean = false, run: () -> Unit) {
-        Box(
-            Modifier.height(48.dp).widthIn(min = 48.dp)
-                .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
-                .clickable {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    run()
-                }
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                label,
-                color = if (on) MaterialTheme.colorScheme.onPrimary else terminalColors().foreground,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
-            )
+/**
+ * The room under the keys: as high as Android's keyboard is, and kept that high for `panel`, so
+ * that going from one to the other moves nothing above them.
+ */
+@Composable
+private fun UnderKeys(open: Boolean, panel: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val height = (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0)
+    var tallest by rememberSaveable { mutableIntStateOf(0) }
+    if (height > tallest) tallest = height
+    val room: Dp = with(density) { if (open) maxOf(tallest.toDp(), PANEL) else height.toDp() }
+    Box(Modifier.fillMaxWidth().height(room)) { if (open) panel() }
+}
+
+private val PANEL = 280.dp
+
+@Composable
+private fun rememberPaste(session: Session): () -> Unit {
+    val context = LocalContext.current
+    return remember(session) {
+        {
+            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+            clip?.getItemAt(0)?.coerceToText(context)?.let { session.emulator.pasteText(it.toString()) }
         }
-    }
-
-    fun press(code: Int) {
-        session.emulator.dispatchKey(modifiers(), code)
-        latches.clearTransients()
-    }
-
-    fun type(char: Char, with: Int = 0) {
-        session.emulator.dispatchCharacter(modifiers() or with, char)
-        latches.clearTransients()
-    }
-
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        key("esc") { press(VTermKey.ESCAPE) }
-        key("tab") { press(VTermKey.TAB) }
-        key("ctrl", latches.ctrl) { latches.ctrl = !latches.ctrl }
-        key("←") { press(VTermKey.LEFT) }
-        key("↓") { press(VTermKey.DOWN) }
-        key("↑") { press(VTermKey.UP) }
-        key("→") { press(VTermKey.RIGHT) }
-        key("^C") { type('c', 4) }
-        for (char in "/-|~") key(char.toString()) { type(char) }
-        key("alt", latches.alt) { latches.alt = !latches.alt }
-        key("^D") { type('d', 4) }
-        key("^Z") { type('z', 4) }
-        key("^R") { type('r', 4) }
-        key("paste") { paste() }
-        key("home") { press(VTermKey.HOME) }
-        key("end") { press(VTermKey.END) }
-        key("pgup") { press(VTermKey.PAGEUP) }
-        key("pgdn") { press(VTermKey.PAGEDOWN) }
     }
 }

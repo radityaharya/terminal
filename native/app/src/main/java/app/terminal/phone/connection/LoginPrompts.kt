@@ -5,7 +5,7 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.terminal.phone.settings.Keystore
+import app.terminal.phone.settings.Secrets
 import java.util.concurrent.CompletableFuture
 import uniffi.terminal_core.Login
 
@@ -36,7 +36,7 @@ class Prompt(val text: String, val kind: Kind, private val reply: CompletableFut
 }
 
 /** Brings the questions of a login to the person, and answers those they had remembered. */
-class LoginPrompts(private val secrets: Keystore) {
+class LoginPrompts(private val secrets: Secrets) {
     private val main = Handler(Looper.getMainLooper())
 
     /** The question that is open right now. The app shows it over whatever screen is up. */

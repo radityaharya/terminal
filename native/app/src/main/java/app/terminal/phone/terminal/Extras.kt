@@ -2,6 +2,7 @@ package app.terminal.phone.terminal
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -43,11 +44,11 @@ fun SudoBar(session: Session) {
     var saved by remember { mutableStateOf(graph.secrets.get(SERVICE, session.server.id)) }
     var changing by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Modifier.fillMaxWidth().background(colors.panel).padding(start = 16.dp, end = 4.dp),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("sudo", Modifier.weight(1f), style = Type.small, color = colors.mutedForeground)
+        Text("sudo asks for a password", Modifier.weight(1f), style = Type.small, color = colors.mutedForeground)
         saved?.let { password -> TextButton(onClick = { session.send("$password\r") }) { Text("Fill in password") } }
         TextButton(onClick = { changing = true }) { Text(if (saved == null) "Save password" else "Change") }
     }

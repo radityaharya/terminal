@@ -12,7 +12,9 @@ import javax.crypto.spec.GCMParameterSpec
 import uniffi.terminal_core.Vault
 
 /** Secrets, sealed by a key that never leaves the phone's keystore. */
-class Keystore(context: Context) : Vault {
+class Keystore(context: Context) :
+    Vault,
+    Secrets {
     private val saved = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
     private fun key(): SecretKey {
@@ -46,10 +48,9 @@ class Keystore(context: Context) : Vault {
         edit.commit()
     }.getOrDefault(false)
 
-    fun has(service: String, start: String) = saved.all.keys.any { it.startsWith("$service $start") }
+    override fun has(service: String, start: String) = saved.all.keys.any { it.startsWith("$service $start") }
 
-    /** Removes every secret whose name begins with `start`. */
-    fun removeAll(service: String, start: String) {
+    override fun removeAll(service: String, start: String) {
         val edit = saved.edit()
         saved.all.keys.filter { it.startsWith("$service $start") }.forEach(edit::remove)
         edit.apply()

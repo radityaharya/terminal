@@ -32,7 +32,9 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.draw(name: String, content:
     }
     for (next in listOf("dark", "light")) {
         runOnUiThread { graph.settings.set("appearance", next) }
+        waitForIdle()
         mainClock.advanceTimeBy(1_000)
+        waitForIdle()
         onAllNodes(isRoot()).onLast().captureRoboImage("build/screens/$name-$next.png")
     }
 }

@@ -259,8 +259,8 @@ fn explain(error: &str, keys: &[String], missing: &[String]) -> String {
     }
     let names: Vec<_> = keys.iter().map(|path| path.rsplit('/').next().unwrap_or(path)).collect();
     let why = match (names.is_empty(), missing.is_empty()) {
-        (true, true) => "There is no SSH key on this phone to log in with. Add one under Sign in.".into(),
-        (true, false) => format!("Its key isn’t on this phone: {}. Add it under Sign in.", missing.join(", ")),
+        (true, true) => "There is no SSH key on this phone to log in with.".into(),
+        (true, false) => format!("Its key isn’t on this phone: {}.", missing.join(", ")),
         (false, true) => format!("The server didn’t accept {}.", names.join(", ")),
         (false, false) => format!("The server didn’t accept {}, and its own key isn’t on this phone: {}.", names.join(", "), missing.join(", ")),
     };
