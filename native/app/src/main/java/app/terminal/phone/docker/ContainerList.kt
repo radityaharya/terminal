@@ -25,12 +25,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
+import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.listPadding
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide

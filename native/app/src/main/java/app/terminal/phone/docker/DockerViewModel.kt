@@ -127,9 +127,7 @@ internal class DockerViewModel(
         val change = containerChange(container, action)
         when (action) {
             DockerAction.START -> changes.run(change)
-
             DockerAction.STOP, DockerAction.RESTART -> changes.ask(change)
-
             DockerAction.REMOVE -> changes.ask(change.then { leave(DockerPage.Container(container.id)) })
         }
     }

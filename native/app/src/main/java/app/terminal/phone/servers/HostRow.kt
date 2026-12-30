@@ -29,34 +29,9 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.slice
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Lucide
-
-private val CORNER = 16.dp
-
-/** One slice of a card that a lazy list draws row by row: rounded and lined only where the card ends. */
-@Composable
-fun Modifier.slice(first: Boolean, last: Boolean): Modifier {
-    val fill = colors.card
-    val line = colors.border
-    fun corner(end: Boolean): Dp = if (end) CORNER else 0.dp
-    return clip(RoundedCornerShape(corner(first), corner(first), corner(last), corner(last)))
-        .background(fill)
-        .drawWithContent {
-            drawContent()
-            val width = 1.dp.toPx()
-            val beyond = CORNER.toPx() * 2
-            val top = if (first) width / 2 else -beyond
-            val bottom = if (last) size.height - width / 2 else size.height + beyond
-            drawRoundRect(
-                line,
-                Offset(width / 2, top),
-                Size(size.width - width, bottom - top),
-                CornerRadius(CORNER.toPx()),
-                Stroke(width)
-            )
-        }
-}
 
 /**
  * A host in the list. Tapping it connects; `onTools` adds the button for all else, which a long

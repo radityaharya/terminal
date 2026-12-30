@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.terminal.phone.servers.HostRow
 import app.terminal.phone.servers.HostTile
-import app.terminal.phone.servers.slice
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Empty
@@ -39,6 +38,7 @@ import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.TerminalColors
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.slice
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCw
 import com.composables.icons.lucide.X

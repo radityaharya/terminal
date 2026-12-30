@@ -133,7 +133,8 @@ class AcpChat(
         val wasRunning = running
         val found = when {
             code == null -> Problem(
-                if (wasRunning) "The connection to $machine was lost. The last command may have finished, stopped or still be running." else "The connection to $machine was lost.",
+                "The connection to $machine was lost." +
+                    if (wasRunning) " The last command may have finished, stopped or still be running." else "",
                 null,
                 Fix.Reconnect
             )

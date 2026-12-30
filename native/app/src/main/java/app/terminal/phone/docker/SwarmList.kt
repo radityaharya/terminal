@@ -22,6 +22,7 @@ import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
+import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
@@ -31,6 +32,7 @@ import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Tone
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.listPadding
 import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerNode
 import uniffi.terminal_core.DockerService

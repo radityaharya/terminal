@@ -51,6 +51,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice

@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.docker.CardRow
+import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.SearchBar

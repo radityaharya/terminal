@@ -15,9 +15,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.docker.CardRow
 import app.terminal.phone.docker.Working
 import app.terminal.phone.ui.Badge
+import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Chips
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow

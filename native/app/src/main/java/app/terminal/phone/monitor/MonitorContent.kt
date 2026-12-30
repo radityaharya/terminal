@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.docker.BottomBar
+import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Segmented

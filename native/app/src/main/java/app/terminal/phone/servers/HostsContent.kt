@@ -34,6 +34,7 @@ import app.terminal.phone.ui.ScrollingFab
 import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.slice
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide

@@ -57,8 +57,10 @@ private const val MAX_ROUNDS = 50
 private const val COMMAND_TIMEOUT_MS = 60_000L
 private const val RESULT_LIMIT = 16_000
 private const val SHOWN_LIMIT = 4_000
-private const val REFUSED = "The person refused to run this command. Don’t try to get the same effect another way. Ask what they want instead."
-private const val NO_ANSWER = "The command didn’t finish within 60 seconds, so no output came back. It may still be running on the server."
+private const val REFUSED =
+    "The person refused to run this command. Don’t try to get the same effect another way. Ask what they want instead."
+private const val NO_ANSWER =
+    "The command didn’t finish within 60 seconds, so no output came back. It may still be running on the server."
 
 /** Keeps both ends of a long text, where a command’s error usually is. */
 fun shortened(text: String, limit: Int): String {
