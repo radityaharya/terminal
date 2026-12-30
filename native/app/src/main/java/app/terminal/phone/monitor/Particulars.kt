@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -22,9 +25,12 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Thermometer
 import java.util.Locale
 import kotlin.math.roundToInt
 import uniffi.terminal_core.MonitorSample
+import uniffi.terminal_core.MonitorTemperature
 
 /** A name on the left and its number on the right. */
 @Composable
@@ -48,9 +54,9 @@ internal fun ServerFacts(sample: MonitorSample) {
         Reading("Up", sample.uptime?.let(::formatUptime) ?: "Unknown")
         val load = sample.load.joinToString("  ") { "%.2f".format(Locale.ROOT, it) }
         Reading("Load", load.ifEmpty { "Unknown" })
-        sample.temperatures.maxByOrNull { it.celsius }?.let {
-            val degrees = "${it.celsius.roundToInt()} °C"
-            Reading("Warmest", if (it.hot) "$degrees · hot" else degrees, if (it.hot) colors.destructive else colors.foreground)
+        // What is hot is said at the top of the page.
+        sample.temperatures.takeIf { readings -> readings.none { it.hot } }?.maxByOrNull { it.celsius }?.let {
+            Reading("Warmest", degrees(it.celsius))
         }
     }
 }
@@ -79,12 +85,31 @@ internal fun ProcessorCard(sample: MonitorSample) {
     }
 }
 
+/** Says what is too hot and how hot, above everything else. */
+@Composable
+internal fun HotCard(hot: List<MonitorTemperature>) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.warningSoft).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Lucide.Thermometer, null, Modifier.size(20.dp), tint = colors.warning)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Running hot", style = Type.strong, color = colors.warning)
+            for (reading in hot) Text("${reading.name} is at ${degrees(reading.celsius)}", style = Type.small, color = colors.foreground)
+        }
+    }
+}
+
+private fun degrees(celsius: Double) = "${celsius.roundToInt()} °C"
+
+/** What the gauge above doesn’t say: what the rest of the memory is for, and the swap. */
 @Composable
 internal fun MemoryCard(sample: MonitorSample) {
     Card("Memory") {
-        Reading("In use", formatBytes(sample.memory.used.toDouble()))
-        Reading("Free", formatBytes(sample.memoryFree.toDouble()))
-        Reading("Total", formatBytes(sample.memory.total.toDouble()))
+        // Linux keeps files in memory it isn't using, and hands that back when a program asks.
+        val spare = sample.memory.total.toDouble() - sample.memory.used.toDouble()
+        Reading("Cache, freed when needed", formatBytes(spare - sample.memoryFree.toDouble()))
+        Reading("Not used at all", formatBytes(sample.memoryFree.toDouble()))
         if (sample.swap.total > 0UL) {
             Reading("Swap", "${formatBytes(sample.swap.used.toDouble())} of ${formatBytes(sample.swap.total.toDouble())}")
             Bar(fraction(sample.swap.used, sample.swap.total))
@@ -124,10 +149,10 @@ internal fun NetworkCard(sample: MonitorSample) {
 internal fun TemperatureCard(sample: MonitorSample) {
     Card("Temperatures") {
         for (reading in sample.temperatures) {
-            val degrees = "${reading.celsius.roundToInt()} °C"
+            val shown = degrees(reading.celsius)
             Reading(
                 reading.name,
-                if (reading.hot) "$degrees · hot" else degrees,
+                if (reading.hot) "$shown · hot" else shown,
                 if (reading.hot) colors.destructive else colors.foreground
             )
         }

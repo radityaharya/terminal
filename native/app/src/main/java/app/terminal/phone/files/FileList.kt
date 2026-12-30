@@ -54,8 +54,7 @@ internal fun FileList(
     empty: @Composable () -> Unit
 ) {
     Refreshable(listing.refreshing, { onEvent(FilesEvent.Refresh) }) {
-        // Room under the last row for the button that floats over it.
-        LazyColumn(Modifier.fillMaxSize(), listState, PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), listState, PaddingValues(bottom = 8.dp)) {
             listing.problem?.let { problem ->
                 item("problem") {
                     Box(Modifier.padding(16.dp, 8.dp)) { Notice(problem, retry = { onEvent(FilesEvent.Refresh) }) }

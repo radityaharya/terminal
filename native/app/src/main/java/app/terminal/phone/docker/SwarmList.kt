@@ -79,6 +79,7 @@ internal fun SwarmList(
     onCopy: (String) -> Unit
 ) {
     var node by remember { mutableStateOf<DockerNode?>(null) }
+    var chosen by remember { mutableStateOf<Resource?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         changing.failed?.let { (change, why) ->
             item(key = "change-failed") {
@@ -111,12 +112,13 @@ internal fun SwarmList(
 
                     DockerSwarmState.WORKER -> item(key = "worker") { Worker(state.swarm) }
 
-                    DockerSwarmState.MANAGER -> manager(state, changing, { node = it }, onService, onChange)
+                    DockerSwarmState.MANAGER -> manager(state, changing, { node = it }, onService) { chosen = it }
                 }
             }
         }
     }
     node?.let { NodeSheet(it, { node = null }, onChange) }
+    chosen?.let { ResourceSheet(it, { chosen = null }, onChange) }
 }
 
 @Composable
@@ -151,7 +153,7 @@ private fun LazyListScope.manager(
     changing: Changing,
     onNode: (DockerNode) -> Unit,
     onService: (DockerService) -> Unit,
-    onChange: (Change) -> Unit
+    onKept: (Resource) -> Unit
 ) {
     val swarm = state.swarm
     section("Nodes", swarm.nodes, { it.id }, "No nodes") { node ->
@@ -175,20 +177,9 @@ private fun LazyListScope.manager(
             }
         )
     }
-    section("Stacks", swarm.stacks, { it.name }, "No stacks") { stack ->
-        ListRow(
-            title = stack.name,
-            subtitle = if (stack.services == 1u) "1 service" else "${stack.services} services",
-            divider = false,
-            trailing = {
-                val working = changing.busy[stack.name]
-                if (working != null) {
-                    Working(working)
-                } else {
-                    ActionButton("Remove", { onChange(removeStackChange(stack)) }, kind = ButtonKind.Outline)
-                }
-            }
-        )
+    section("Stacks", swarm.stacks, { it.name }, "No stacks") { item ->
+        val resource = stack(item, swarm.services)
+        KeptRow(resource, changing) { onKept(resource) }
     }
     for ((title, stored, kind) in listOf(
         Triple("Secrets", state.secrets, DockerItem.SECRET),
@@ -196,21 +187,22 @@ private fun LazyListScope.manager(
     )) {
         if (stored == null) continue
         section(title, stored, { it.id }, "No ${title.lowercase()}") { item ->
-            ListRow(
-                title = item.name,
-                subtitle = "Made ${item.created}",
-                divider = false,
-                trailing = {
-                    val working = changing.busy[item.id]
-                    if (working != null) {
-                        Working(working)
-                    } else {
-                        ActionButton("Remove", { onChange(removeStoredChange(item, kind)) }, kind = ButtonKind.Outline)
-                    }
-                }
-            )
+            val resource = stored(item, kind)
+            KeptRow(resource, changing) { onKept(resource) }
         }
     }
+}
+
+@Composable
+private fun KeptRow(resource: Resource, changing: Changing, onClick: () -> Unit) {
+    val working = changing.busy[resource.id]
+    ListRow(
+        title = resource.title,
+        subtitle = resource.subtitle,
+        divider = false,
+        onClick = onClick,
+        trailing = working?.let { { Working(it) } }
+    )
 }
 
 @Composable
@@ -235,7 +227,6 @@ internal fun NodeSheet(node: DockerNode, onDismiss: () -> Unit, onChange: (Chang
                 icon = Lucide.Trash2
             )
         }
-        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 

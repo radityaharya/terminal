@@ -32,6 +32,8 @@ internal fun Overview(state: MonitorState.Ready, onRetry: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         state.stale?.let { why -> item(key = "stale") { Notice(why, warning = true, retry = onRetry) } }
+        val hot = state.sample.temperatures.filter { it.hot }
+        if (hot.isNotEmpty()) item(key = "hot") { HotCard(hot) }
         item(key = "gauges") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (row in gauges(state).chunked(2)) {

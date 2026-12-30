@@ -142,7 +142,9 @@ class FilesScreensTest {
     @Test
     fun message() = browser(
         "sheet-message",
-        FILLED.copy(sheet = FileSheet.Message("data.sqlite is 8.6 MB. Files over 2 MB can’t be shown here.", ENTRIES.last()))
+        FILLED.copy(
+            sheet = FileSheet.Message("Can’t show this", "data.sqlite is 8.6 MB. Files over 2 MB can’t be shown here.", ENTRIES.last())
+        )
     )
 
     private fun editor(name: String, state: EditorState, text: String = state.saved, dirty: Boolean = false) {
@@ -183,6 +185,24 @@ class FilesScreensTest {
 
     @Test
     fun editorLeave() = editor("leave", script.copy(askLeave = true), dirty = true)
+
+    private fun finding(name: String, state: EditorState, query: String) {
+        val field = TextFieldState(state.saved)
+        compose.draw("editor-$name") {
+            Screen("Files", scroll = false, header = false) {
+                EditorContent(state, field, false, EditorActions(), startFind = query)
+            }
+        }
+    }
+
+    @Test
+    fun editorFind() = finding("find", script, "docker")
+
+    @Test
+    fun editorFindUnwrapped() = finding("find-unwrapped", script.copy(wrap = false), "machine")
+
+    @Test
+    fun editorFindReading() = finding("find-reading", script.copy(reading = true), "service")
 
     @Test
     fun markdown() = editor(

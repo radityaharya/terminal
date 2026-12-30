@@ -67,15 +67,18 @@ internal fun ContainerDetail(server: String, container: DockerContainer?, joined
             Names("Volumes", it.volumes)
             Names("Networks", it.networks)
         }
-        ActionButton(
-            "Remove container",
-            { calls.act(DockerAction.REMOVE) },
-            Modifier.fillMaxWidth().padding(top = 12.dp),
-            ButtonKind.Destructive,
-            enabled = !container.isRunning && working == null,
-            icon = Lucide.Trash2
-        )
-        if (container.isRunning) Text("Stop it before removing it.", style = Type.small, color = colors.mutedForeground)
+        // Offered only once it can be done.
+        if (container.isRunning) {
+            Text("You can remove it once it is stopped.", Modifier.padding(top = 4.dp), style = Type.small, color = colors.mutedForeground)
+        } else if (working == null) {
+            ActionButton(
+                "Remove container",
+                { calls.act(DockerAction.REMOVE) },
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                ButtonKind.Destructive,
+                icon = Lucide.Trash2
+            )
+        }
     }
 }
 
@@ -84,14 +87,15 @@ internal fun ContainerDetail(server: String, container: DockerContainer?, joined
 private fun Actions(container: DockerContainer, busy: Boolean, calls: DetailCalls) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionButton("Logs", calls.logs, Modifier.weight(1f).heightIn(min = 56.dp), icon = Lucide.ScrollText)
-        ActionButton(
-            "Shell",
-            calls.shell,
-            Modifier.weight(1f).heightIn(min = 56.dp),
-            ButtonKind.Secondary,
-            enabled = container.state == "running",
-            icon = Lucide.SquareTerminal
-        )
+        if (container.state == "running") {
+            ActionButton(
+                "Shell",
+                calls.shell,
+                Modifier.weight(1f).heightIn(min = 56.dp),
+                ButtonKind.Secondary,
+                icon = Lucide.SquareTerminal
+            )
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (container.isRunning) {

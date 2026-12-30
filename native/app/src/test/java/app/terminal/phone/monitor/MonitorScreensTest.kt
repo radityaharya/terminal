@@ -48,7 +48,7 @@ private fun sample(cpu: Double, memory: ULong, disk: ULong) = MonitorSample(
     load = listOf(0.42, 0.35, 0.3),
     uptime = 273_600.0,
     memory = MonitorSpace(memory, 16uL * GB),
-    memoryFree = 2uL * GB,
+    memoryFree = minOf(2uL * GB, (16uL * GB - memory) / 4uL),
     swap = MonitorSpace(GB / 4uL, 4uL * GB),
     disks = listOf(
         MonitorDisk("/", MonitorSpace(disk, 100uL * GB)),
@@ -99,6 +99,9 @@ class MonitorScreensTest {
 
     @Test
     fun overview_high() = page("monitor-overview-high", "overview") { Overview(ready(97.0, 15uL * GB, 95uL * GB), {}) }
+
+    @Test
+    fun memory() = compose.draw("monitor-memory") { MemoryCard(sample(34.0, 9uL * GB, 61uL * GB)) }
 
     @Test
     fun loading() = page("monitor-loading", "overview") { Sampled(MonitorState.Loading, {}) {} }

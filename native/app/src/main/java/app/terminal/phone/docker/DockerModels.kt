@@ -86,9 +86,12 @@ internal data class ContainerGroup(val project: String?, val members: List<Docke
     val running get() = members.count { it.isRunning }
 }
 
-/** Projects by name, then the rest. Only those that pass `filter` are listed. */
-internal fun grouped(containers: List<DockerContainer>, filter: Health?): List<ContainerGroup> = containers
-    .filter { filter == null || it.health == filter }
+private fun DockerContainer.matches(query: String) = query.isEmpty() ||
+    listOf(label, name, image).any { it.contains(query, ignoreCase = true) }
+
+/** Projects by name, then the rest. Only those that pass `filter` and match `query` are listed. */
+internal fun grouped(containers: List<DockerContainer>, filter: Health?, query: String = ""): List<ContainerGroup> = containers
+    .filter { (filter == null || it.health == filter) && it.matches(query) }
     .groupBy { it.project }
     .map { (project, members) -> ContainerGroup(project, members.sortedBy { it.label }) }
     .sortedWith(compareBy<ContainerGroup> { it.project == null }.thenBy { it.key })

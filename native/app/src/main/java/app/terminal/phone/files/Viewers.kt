@@ -32,7 +32,7 @@ internal class Viewers(
     private val scope: CoroutineScope,
     private val remote: Remote,
     private val memory: FilesMemory,
-    private val say: (String, FileEntry?) -> Unit
+    private val say: (title: String, text: String, download: FileEntry?) -> Unit
 ) {
     private val mutable = MutableStateFlow<Viewer?>(null)
     val open = mutable.asStateFlow()
@@ -93,13 +93,13 @@ internal class Viewers(
                 mutable.value = read()
             } catch (failed: CoreException) {
                 mutable.value = null
-                say(problemText(failed, what), null)
+                say("Couldn’t open it", problemText(failed, what), null)
             }
         }
     }
 
     private fun refuse(why: String, download: FileEntry?): Viewer? {
-        say(why, download)
+        say("Can’t show this", why, download)
         return null
     }
 

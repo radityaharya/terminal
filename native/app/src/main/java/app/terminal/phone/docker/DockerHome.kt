@@ -1,6 +1,8 @@
 package app.terminal.phone.docker
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Chips
 import app.terminal.phone.ui.Refreshable
@@ -23,10 +25,13 @@ internal fun DockerHome(
     onBack: () -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    /** What stays under the thumb below the list. */
+    bottom: @Composable () -> Unit = {},
     list: @Composable () -> Unit
 ) {
     Screen("Docker", onBack = onBack, subtitle = server, scroll = false) {
         Chips(TABS, tab, onTab, margin = 16.dp)
-        Refreshable(refreshing, onRefresh) { list() }
+        Box(Modifier.weight(1f)) { Refreshable(refreshing, onRefresh) { list() } }
+        bottom()
     }
 }

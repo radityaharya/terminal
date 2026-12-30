@@ -70,7 +70,7 @@ internal sealed interface FileSheet {
     data class Replace(val names: List<String>) : FileSheet
 
     /** Something that couldn’t be done. `download` offers the file instead of showing it. */
-    data class Message(val text: String, val download: FileEntry? = null) : FileSheet
+    data class Message(val title: String, val text: String, val download: FileEntry? = null) : FileSheet
 }
 
 internal data class BrowserState(
