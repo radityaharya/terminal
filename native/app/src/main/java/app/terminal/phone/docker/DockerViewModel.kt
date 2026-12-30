@@ -122,19 +122,13 @@ internal class DockerViewModel(
         it.copy(collapsed = if (group in it.collapsed) it.collapsed - group else it.collapsed + group)
     }
 
-    /** What can be undone is done at once. The rest asks first. */
+    /** Whatever ends a running container asks first: no Undo gives back the time it was down. */
     fun act(container: DockerContainer, action: DockerAction) {
         val change = containerChange(container, action)
         when (action) {
             DockerAction.START -> changes.run(change)
 
-            DockerAction.STOP -> changes.run(
-                change.then {
-                    Toasts.show("Stopped ${container.label}", "Undo") { changes.run(containerChange(container, DockerAction.START)) }
-                }
-            )
-
-            DockerAction.RESTART -> changes.ask(change)
+            DockerAction.STOP, DockerAction.RESTART -> changes.ask(change)
 
             DockerAction.REMOVE -> changes.ask(change.then { leave(DockerPage.Container(container.id)) })
         }
