@@ -149,6 +149,12 @@ pub(crate) fn add(home: &Path, name: &str, text: &str, passphrase: Option<&str>)
     files::read(&path).map(shown).ok_or_else(|| failed("The key was written but can’t be read back."))
 }
 
+/// Makes a new key on this phone. Its private half has never been anywhere else.
+pub(crate) fn make(home: &Path, name: &str) -> Result<PhoneKey, CoreError> {
+    let key = PrivateKey::random(&mut russh::keys::key::safe_rng(), russh::keys::Algorithm::Ed25519).map_err(failed)?;
+    add(home, name, &key.to_openssh(LineEnding::LF).map_err(failed)?, None)
+}
+
 /// The file of `path` if it is one of the app's own.
 fn own(home: &Path, path: &str) -> Option<PathBuf> {
     files::allowed_name(path).map(|name| home.join(".ssh").join(name))

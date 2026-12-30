@@ -143,6 +143,22 @@ fn keys_of_every_kind_log_in_however_they_were_copied() {
 }
 
 #[test]
+fn a_key_made_here_logs_in_once_the_server_has_it() {
+    let Some(server) = Sshd::start() else { return };
+    let home = server.at("home");
+    let core = Core::new(home.clone());
+    let key = keys::make(home.as_ref(), "My phone").unwrap();
+    assert_eq!((key.name.as_str(), key.kind.as_str(), key.encrypted), ("My-phone", "ssh-ed25519", false));
+    let mode = std::fs::metadata(key.path.replacen('~', &home, 1)).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let target = || server.target(vec![key.path.replacen('~', &home, 1)]);
+    assert!(core.connect(target(), Box::new(Knows("", channel().0))).is_err());
+    server.allow(&key.public_line);
+    assert!(core.connect(target(), Box::new(Knows("", channel().0))).is_ok());
+    assert_ne!(keys::make(home.as_ref(), "My phone").unwrap().fingerprint, key.fingerprint);
+}
+
+#[test]
 fn a_login_without_the_right_key_says_so() {
     let Some(server) = Sshd::start() else { return };
     let home = server.at("home");

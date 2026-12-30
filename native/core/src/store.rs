@@ -161,6 +161,11 @@ impl Profiles {
         keys::add(&self.home, &name, &text, passphrase.as_deref())
     }
 
+    /// A new Ed25519 key. Servers let it in once they have its public line.
+    pub fn make_key(&self, name: String) -> Result<PhoneKey, CoreError> {
+        keys::make(&self.home, &name)
+    }
+
     pub fn remove_key(&self, path: String) -> Result<(), CoreError> {
         keys::remove(&self.home, &path)?;
         self.choose(|chosen| chosen.retain(|_, other| *other != path))
