@@ -1,9 +1,5 @@
 package app.terminal.phone.docker
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
+import app.terminal.phone.browse
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Toasts
@@ -140,16 +137,8 @@ private fun Browse(port: Int?, onDone: () -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(port) {
         if (port != null) {
-            browse(context, port)
+            if (!context.browse("http://127.0.0.1:$port")) Toasts.show("No browser here. The port is open at 127.0.0.1:$port")
             onDone()
         }
-    }
-}
-
-private fun browse(context: Context, port: Int) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:$port")))
-    } catch (missing: ActivityNotFoundException) {
-        Toasts.show("No browser here. The port is open at 127.0.0.1:$port")
     }
 }

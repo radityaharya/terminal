@@ -1,8 +1,5 @@
 package app.terminal.phone.settings
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
@@ -13,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.terminal.phone.Nav
+import app.terminal.phone.browse
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -44,13 +42,7 @@ fun SettingsScreen(nav: Nav) {
             set = model::set,
             font = model::setFont,
             pickFont = { pickFont.launch(arrayOf("font/*", "application/octet-stream")) },
-            open = { path ->
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(HOME + path)))
-                } catch (none: ActivityNotFoundException) {
-                    Toasts.show("No browser to open the page with")
-                }
-            },
+            open = { path -> if (!context.browse(HOME + path)) Toasts.show("No browser to open the page with") },
             licence = { model.showLicence { context.assets.open("LICENSE.txt").bufferedReader().use { it.readText() } } }
         )
     )

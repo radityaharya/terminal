@@ -176,7 +176,7 @@ class Session(
     }
 
     private companion object {
-        const val MEASURE_SECONDS = 2L
+        const val MEASURE_SECONDS = 10L
         val SUDO = Regex("""^\[sudo[^]]*] password for [^:]+: ?$|^\(current\) UNIX password: ?$""")
     }
 }

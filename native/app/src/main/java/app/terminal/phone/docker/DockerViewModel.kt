@@ -164,16 +164,10 @@ internal class DockerViewModel(
 
     /** Opens a server port on this phone, or reuses the one already open. */
     fun openPort(remote: Int) {
-        val open = forwards.all.firstOrNull { it.serverId == serverId && it.remote.toInt() == remote }
-        if (open != null) {
-            mutable.update { it.copy(browse = open.local.toInt()) }
-            return
-        }
         viewModelScope.launch {
             try {
-                val forward = withContext(Dispatchers.IO) { connect().forward(remote.toUShort(), 0u) }
-                forwards.all.add(Forwards.Open(serverId, forward.remotePort(), forward.localPort(), forward))
-                mutable.update { it.copy(browse = forward.localPort().toInt()) }
+                val opened = withContext(Dispatchers.IO) { forwards.open(serverId, remote, connect = connect) }
+                mutable.update { it.copy(browse = opened.local.toInt()) }
             } catch (failed: CoreException) {
                 Toasts.show(failed.message ?: "Couldn’t open port $remote")
             }

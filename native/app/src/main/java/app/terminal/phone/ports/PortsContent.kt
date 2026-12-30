@@ -69,12 +69,13 @@ internal fun PortsContent(
     Screen(
         "Ports",
         onBack = onBack,
+        subtitle = state.server,
         bottom = {
             Row(verticalAlignment = Alignment.Top) {
                 Field(
                     port,
                     { typing -> port = typing.filter { it.isDigit() }.take(5) },
-                    "Port on ${state.server}".let { if (it.length > 40) "Port on the server" else it },
+                    "Port on the host",
                     Modifier.weight(1f),
                     options = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                     hint = "Such as 3000",
