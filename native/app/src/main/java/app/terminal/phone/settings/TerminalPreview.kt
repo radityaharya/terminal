@@ -37,7 +37,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Typeface as FontTypeface
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -114,7 +113,8 @@ fun TerminalPreview(
                 .border(1.dp, colors.border, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
                 .clearAndSetSemantics { contentDescription = description }
         ) {
-            for (line in lines) Text(line, style = text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+            // Lines wrap as they do in a terminal, so that large text is never cut off.
+            for (line in lines) Text(line, style = text)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$ ", style = text)
                 Cursor(style, text, cursorColor)

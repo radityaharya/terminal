@@ -40,6 +40,7 @@ import com.composables.icons.lucide.RefreshCw
 
 private const val SMALLEST = 6
 private const val LARGEST = 48
+private val SCROLLBACKS = listOf(1_000, 10_000, 100_000)
 
 class SettingsActions(
     val keys: () -> Unit = {},
@@ -102,10 +103,10 @@ private fun TerminalSection(state: SettingsState, actions: SettingsActions) {
                 }
             }
             SwitchRow("Blinking cursor", state.style.blink) { actions.set("cursorBlink", it) }
-            Choice("Scrollback", "%,d lines".format(state.scrollback)) {
-                Picker(listOf("1000" to "1,000", "10000" to "10,000", "100000" to "100,000"), "${state.scrollback}") {
-                    actions.set("scrollbackLines", it.toInt())
-                }
+            Choice("Scrollback", "Lines kept") {
+                // One set on another device is offered too, so that something is always chosen.
+                val choices = (SCROLLBACKS + state.scrollback).distinct().sorted().map { "$it" to "%,d".format(it) }
+                Picker(choices, "${state.scrollback}") { actions.set("scrollbackLines", it.toInt()) }
                 Text(
                     "Cursor and scrollback apply to terminals you open from now on.",
                     style = Type.tiny,

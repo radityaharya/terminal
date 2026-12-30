@@ -74,16 +74,22 @@ class KeysScreensTest {
     fun unread() = screen("keys-unread", KeysState(emptyList(), problem = "Couldn’t read the keys on this phone."))
 
     @Test
-    fun detail() = compose.draw("keys-detail") { KeyDetail(items[0], null, KeyActions()) }
+    fun detail() = compose.draw("keys-detail") { KeyDetail(items[0], KeyActions()) }
 
     @Test
     @Config(qualifiers = "w393dp-h1400dp-420dpi")
-    fun detail_whole() = compose.draw("keys-detail-whole") { KeyDetail(items[0], Copied.Command, KeyActions()) }
+    fun detail_whole() = compose.draw("keys-detail-whole") { KeyDetail(items[1], KeyActions()) }
 
-    private fun add(name: String, draft: Draft) = compose.draw(name) { AddKeyContent(draft, {}, {}, {}, {}, {}, {}) }
+    @Test
+    fun install() = compose.draw("keys-install") { InstallKeySheet(items[0].key) {} }
+
+    private fun add(name: String, draft: Draft) = compose.draw(name) { AddKeyContent(draft) }
 
     @Test
     fun add_start() = add("keys-add", Draft())
+
+    @Test
+    fun add_making() = add("keys-add-making", Draft(name = "phone-key", making = true))
 
     @Test
     fun add_ready() = add("keys-add-ready", Draft(KeyText.Ready("ssh-ed25519", items[0].key.fingerprint), "id_ed25519"))

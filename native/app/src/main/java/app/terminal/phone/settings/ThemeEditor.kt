@@ -38,7 +38,8 @@ fun ThemeEditor(id: String, nav: Nav) {
     )
     painting?.let { spot ->
         val value = editing.groups.flatMap { it.second }.first { it.spot == spot }.value
-        ColorSheet(spot.label, value, onDismiss = { painting = null }) {
+        val own = editing.groups.flatMap { it.second }.map { it.value.lowercase() }.distinct()
+        ColorSheet(spot.label, value, own, onDismiss = { painting = null }) {
             model.paint(spot, it)
             painting = null
         }

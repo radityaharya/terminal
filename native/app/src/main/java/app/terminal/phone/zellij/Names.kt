@@ -44,6 +44,7 @@ internal fun statusText(session: ZellijSession): String {
         clients == 1 -> "Attached"
         else -> "Running"
     }
-    val made = ageText(session.age)?.let { " · made $it ago" }.orEmpty()
+    // On a line of its own, as the row’s button leaves no room to have it beside the state.
+    val made = ageText(session.age)?.let { "\nMade $it ago" }.orEmpty()
     return state + made
 }

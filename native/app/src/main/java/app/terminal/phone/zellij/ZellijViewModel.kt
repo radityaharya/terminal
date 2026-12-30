@@ -135,7 +135,7 @@ class ZellijViewModel(server: String, private val connect: () -> ConnectionInter
 
 private fun doneText(outcome: ZellijOutcome, name: String, deleting: Boolean) = when {
     deleting -> "Deleted $name"
-    outcome is ZellijOutcome.Done && outcome.kept -> "Ended $name. You can bring it back."
+    outcome is ZellijOutcome.Done && outcome.kept -> "Ended $name. You can restore it."
     else -> "Ended $name"
 }
 

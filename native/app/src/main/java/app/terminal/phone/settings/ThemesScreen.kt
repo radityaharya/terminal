@@ -42,6 +42,7 @@ fun ThemesScreen(nav: Nav) {
         onBack = nav::back,
         onUse = model::use,
         onMenu = { menu = it },
+        onNew = { model.create(nav::editTheme) },
         onImport = { import.launch(arrayOf("application/json", "application/octet-stream")) }
     )
     state.themes.firstOrNull { it.id == menu }?.let { theme ->

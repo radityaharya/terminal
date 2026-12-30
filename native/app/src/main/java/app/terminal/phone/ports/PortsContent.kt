@@ -119,11 +119,21 @@ internal fun PortsContent(
             }
         }
         val common = COMMON.filterNot { it.first in taken || it.first in recent }
-        if (common.isNotEmpty()) {
-            Group("Common ports") {
-                common.forEachIndexed { index, (remote, who) ->
-                    ListRow("Port $remote", who, Lucide.Network, divider = index > 0, onClick = { open(remote) })
-                }
+        if (common.isNotEmpty()) Guesses(common, open)
+    }
+}
+
+/** Ports worth trying. Nothing has been asked of the server about them, and the words say so. */
+@Composable
+private fun Guesses(ports: List<Pair<Int, String>>, onOpen: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = 4.dp, top = 8.dp)) {
+            Text("Try one of these", style = Type.label, color = colors.foreground)
+            Text("Usual ports, not found on this server.", style = Type.small, color = colors.mutedForeground)
+        }
+        Group {
+            ports.forEachIndexed { index, (remote, who) ->
+                ListRow("Port $remote", who, Lucide.Network, divider = index > 0, onClick = { onOpen(remote) })
             }
         }
     }

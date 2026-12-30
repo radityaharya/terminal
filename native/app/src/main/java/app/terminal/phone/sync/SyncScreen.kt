@@ -11,8 +11,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
+import app.terminal.phone.ui.Toasts
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -32,6 +34,7 @@ fun SyncScreen(nav: Nav) {
     val model = graphViewModel { SyncViewModel(it) }
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val graph = LocalGraph.current
     var sheet by rememberSaveable { mutableStateOf<SyncSheet?>(null) }
     LaunchedEffect(Unit) { model.refresh() }
     val setup = state as? SyncUiState.Setup
@@ -58,6 +61,7 @@ fun SyncScreen(nav: Nav) {
                 },
                 connect = model::connect,
                 unlock = model::unlock,
+                retyped = model::retyped,
                 makePassphrase = model::madePassphrase,
                 confirm = model::confirm
             )
@@ -72,6 +76,10 @@ fun SyncScreen(nav: Nav) {
                 chooseKeys = model::chooseKeys,
                 chooseKey = model::chooseKey,
                 addKeys = nav::keys,
+                copy = {
+                    graph.copy(it)
+                    Toasts.show("Address copied")
+                },
                 open = { sheet = it }
             )
         )

@@ -30,7 +30,9 @@ sealed interface EditorState {
         val changed: Boolean,
         val style: TerminalStyle,
         val problem: String? = null
-    ) : EditorState
+    ) : EditorState {
+        val nameProblem = themeNameProblem(name)
+    }
 }
 
 private data class Draft(val theme: JSONObject?, val side: String, val changed: Boolean = false, val problem: String? = null)
@@ -71,6 +73,7 @@ class ThemeEditorViewModel(private val graph: AppGraph, private val id: String, 
 
     fun save(done: () -> Unit) {
         val theme = draft.value.theme ?: return
+        if (themeNameProblem(theme.getString("name")) != null) return
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {

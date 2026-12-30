@@ -37,7 +37,7 @@ class SyncScreensTest {
     )
 
     @Test
-    fun join() = setup("sync-join", SyncUiState.Setup(SetupStep.Passphrase(make = false), problem = "Wrong passphrase."))
+    fun join() = setup("sync-join", SyncUiState.Setup(SetupStep.Passphrase(make = false), wrongPassphrase = "Wrong passphrase."))
 
     @Test
     fun make() = setup("sync-make", SyncUiState.Setup(SetupStep.Passphrase(make = true)))
@@ -52,7 +52,7 @@ class SyncScreensTest {
     fun loading() = compose.draw("sync-loading") { LoadingContent {} }
 
     private val on = OnState(
-        bucket = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/terminal-sync",
+        address = "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/terminal-sync",
         lastSync = "2 minutes ago",
         keys = true,
         localKeys = listOf(
@@ -115,6 +115,13 @@ class SyncScreensTest {
     @Test
     fun bucket_keys_failed() = compose.draw("sync-bucket-keys-failed") {
         BucketKeysContent(Result.failure(IllegalStateException("Not connected. Changes are kept and synced later.")), null, null, {}, {})
+    }
+
+    @Test
+    fun bucket_name() {
+        assertEquals("terminal-sync", on.bucket)
+        assertEquals("wrong_passphrase", SyncState.code(Exception("""v1={"code":"wrong_passphrase"}""")))
+        assertEquals(null, SyncState.code(Exception("Something broke.")))
     }
 
     @Test
