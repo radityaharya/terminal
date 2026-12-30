@@ -90,6 +90,30 @@ class LoginPromptsTest {
         )
     }
 
+    @Test
+    fun `two servers that ask at once take turns`() {
+        val web = CompletableFuture.supplyAsync { prompts.Conversation("web") {}.ask("web password:", false) }
+        while (prompts.current == null) ShadowLooper.idleMainLooper()
+        val db = CompletableFuture.supplyAsync { prompts.Conversation("db") {}.ask("db password:", false) }
+        while (!web.isDone || !db.isDone) {
+            ShadowLooper.idleMainLooper()
+            prompts.current?.let { it.answer(it.text) }
+        }
+        assertEquals("web password:" to "db password:", web.get() to db.get())
+    }
+
+    @Test
+    fun `cancelling ends the open question and asks no more`() {
+        val login = prompts.Conversation("web") {}
+        val said = CompletableFuture.supplyAsync { login.ask(PASSWORD, false) }
+        while (prompts.current == null) ShadowLooper.idleMainLooper()
+        login.cancel()
+        assertNull(said.get(5, TimeUnit.SECONDS))
+        assertNull(CompletableFuture.supplyAsync { login.ask("again:", false) }.get(5, TimeUnit.SECONDS))
+        ShadowLooper.idleMainLooper()
+        assertNull(prompts.current)
+    }
+
     private companion object {
         const val PASSWORD = "deploy@web’s password:"
     }

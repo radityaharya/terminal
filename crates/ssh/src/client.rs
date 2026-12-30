@@ -340,7 +340,7 @@ pub async fn connect(jumps: &[Hop], target: &Hop, env: &Env, front: Arc<dyn Fron
         let files = server.known_files(env);
         let mut config = client::Config::default();
         config.preferred = preferred(&known::kinds(&name, &files));
-        config.keepalive_interval = server.options.alive_interval.filter(|seconds| *seconds > 0).map(Duration::from_secs);
+        config.keepalive_interval = server.options.alive_interval.or(env.alive_interval).filter(|seconds| *seconds > 0).map(Duration::from_secs);
         config.keepalive_max = server.options.alive_count.unwrap_or(3);
         let refused = Arc::new(Mutex::new(None));
         let strict = server.options.strict.unwrap_or(Strict::Ask);
@@ -375,7 +375,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let text = "Host web\n ProxyJump gate,mid\nHost mid\n HostName 10.0.0.2\nHost gate\n ProxyJump outer\n";
         std::fs::write(folder.path().join("config"), text).unwrap();
-        let env = Env { folder: folder.path().into(), config: folder.path().join("config"), system_known_hosts: None, agent: None };
+        let env = Env { folder: folder.path().into(), config: folder.path().join("config"), system_known_hosts: None, agent: None, alive_interval: None };
         let hop = |host: &str| Hop { host: host.into(), user: "me".into(), ..Hop::default() };
         let hosts = |jumps: &[Hop]| route(jumps, &hop("web"), &env).unwrap().into_iter().map(|server| server.host).collect::<Vec<_>>();
         assert_eq!(hosts(&[]), ["outer", "gate", "10.0.0.2", "web"]);

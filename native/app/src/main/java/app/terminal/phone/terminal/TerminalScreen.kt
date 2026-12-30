@@ -76,7 +76,16 @@ fun TerminalScreen(first: String, nav: Nav) {
 
         Over.Find -> FindSheet(session, dismiss)
 
-        is Over.Link -> LinkSheet(session, shown.address, dismiss)
+        is Over.Link -> LinkSheet(
+            shown.address,
+            session.server.title,
+            onForward = { port -> model.forward(session, port) },
+            onCopy = {
+                dismiss()
+                model.copy(shown.address)
+            },
+            dismiss
+        )
 
         Over.New -> NewTerminalSheet(session.server, model.servers, dismiss) {
             dismiss()
@@ -95,7 +104,7 @@ fun TerminalScreen(first: String, nav: Nav) {
             onFind = { over = Over.Find },
             onTool = {
                 dismiss()
-                nav.feature(session.server.id, it)
+                nav.tool(session.server.id, it)
             },
             onClose = {
                 dismiss()

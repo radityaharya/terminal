@@ -7,10 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import app.terminal.phone.connection.Connections
-import app.terminal.phone.ports.Forwards
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.settings.Settings
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import org.connectbot.terminal.CursorShape
 import org.connectbot.terminal.CursorStyle
@@ -46,7 +47,6 @@ class Session(
     private val command: String?,
     settings: Settings,
     private val connections: Connections,
-    private val forwards: Forwards,
     onCopy: (String) -> Unit,
     private val onStatus: () -> Unit
 ) {
@@ -69,12 +69,18 @@ class Session(
     var sudo by mutableStateOf(false)
         private set
 
+    /** Open until the terminal was laid out, as a shell that starts wider has its first lines cut. */
+    private val measured = CountDownLatch(1)
+
     val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
         defaultForeground = Color.White,
         defaultBackground = Color.Black,
         cursorStyle = settings.cursor(),
         onKeyboardInput = { terminal?.send(it) },
-        onResize = { terminal?.resize(it.columns.toUShort(), it.rows.toUShort()) },
+        onResize = {
+            measured.countDown()
+            terminal?.resize(it.columns.toUShort(), it.rows.toUShort())
+        },
         maxScrollbackLines = settings.scrollback,
         autoDetectUrls = true,
         onClipboardCopy = onCopy
@@ -83,8 +89,8 @@ class Session(
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile private var terminal: Terminal? = null
-
-    @Volatile private var closed = false
+    private var login: Connections.Login? = null
+    private var closed = false
 
     init {
         connect()
@@ -104,32 +110,32 @@ class Session(
         terminal?.send(text.toByteArray())
     }
 
-    /** Opens a port of this session's server on the phone and returns the phone's. Blocks. */
-    fun forward(port: Int): Int {
-        val forward = connections.get(server).forward(port.toUShort(), 0u)
-        forwards.all.add(Forwards.Open(server.id, port.toUShort(), forward.localPort(), forward))
-        return forward.localPort().toInt()
-    }
-
+    @Synchronized
     fun close() {
         closed = true
+        login?.cancel()
         terminal?.stop()
     }
 
     private fun connect() {
+        val attempt = Connections.Login { said -> main.post { progress = said.trim() } }
+        login = attempt
         thread(name = "login") {
             try {
-                val connection = connections.get(server) { said -> main.post { progress = said.trim() } }
+                val connection = connections.get(server, attempt)
+                measured.await(MEASURE_SECONDS, TimeUnit.SECONDS)
                 val size = emulator.dimensions
                 val opened = connection.shell(command, size.columns.toUShort(), size.rows.toUShort(), Output())
-                if (closed) opened.stop() else onConnected(opened)
+                onConnected(opened)
             } catch (failed: Exception) {
                 onOver(failed.message ?: "Couldn’t connect.")
             }
         }
     }
 
+    @Synchronized
     private fun onConnected(opened: Terminal) {
+        if (closed) return opened.stop()
         terminal = opened
         main.post {
             status = Status.Connected
@@ -170,6 +176,7 @@ class Session(
     }
 
     private companion object {
+        const val MEASURE_SECONDS = 2L
         val SUDO = Regex("""^\[sudo[^]]*] password for [^:]+: ?$|^\(current\) UNIX password: ?$""")
     }
 }

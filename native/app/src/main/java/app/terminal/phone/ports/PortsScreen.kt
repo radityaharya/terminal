@@ -1,15 +1,13 @@
 package app.terminal.phone.ports
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.terminal.phone.LocalGraph
 import app.terminal.phone.Nav
+import app.terminal.phone.browse
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 
@@ -31,10 +29,7 @@ fun PortsScreen(server: Saved, nav: Nav) {
     val graph = LocalGraph.current
 
     fun show(remote: Int, local: Int) {
-        val intent = Intent(Intent.ACTION_VIEW, "http://127.0.0.1:$local".toUri())
-        try {
-            context.startActivity(intent)
-        } catch (missing: ActivityNotFoundException) {
+        if (!context.browse("http://127.0.0.1:$local")) {
             model.problem(remote, "No app on this phone opens web addresses. The port is open at 127.0.0.1:$local.")
         }
     }

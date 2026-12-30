@@ -51,11 +51,16 @@ class AppGraph(context: Context) {
     val servers = Servers(home, settings, profiles)
     val prompts = LoginPrompts(secrets)
     val connections = Connections(app, Core(home.path), profiles, prompts)
-    val forwards = Forwards()
-    val sessions = Sessions(settings, connections, forwards, ::copy) { open -> KeepAlive.update(app, open) }
+    val forwards: Forwards = Forwards { keepAlive() }
+    val sessions: Sessions = Sessions(settings, connections, ::copy) { keepAlive() }
 
     init {
         sync.show(profiles.syncStatus())
+    }
+
+    /** Android may stop the app once it is out of sight, unless a notification says what is open. */
+    private fun keepAlive() {
+        main.post { KeepAlive.update(app, sessions.connected, forwards.all.size) }
     }
 
     fun copy(text: String) {

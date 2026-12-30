@@ -74,7 +74,7 @@ impl Server {
 
     fn env(&self) -> Env {
         let folder = self.folder.path().to_owned();
-        Env { config: folder.join("config"), system_known_hosts: None, agent: None, folder }
+        Env { config: folder.join("config"), system_known_hosts: None, agent: None, alive_interval: None, folder }
     }
 
     fn hop(&self, key: &str) -> Hop {

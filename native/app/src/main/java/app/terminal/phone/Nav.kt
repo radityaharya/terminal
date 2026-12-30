@@ -13,11 +13,11 @@ class Nav(private val controller: NavHostController, private val graph: AppGraph
 
     private fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
 
-    fun hosts() = tab("hosts")
+    fun hosts() = tab(Tab.Hosts)
 
     /** Switches tabs. Each keeps where it was scrolled to, and Back from any of them leads to Hosts. */
-    fun tab(route: String) = controller.navigate(route) {
-        popUpTo("hosts") { saveState = true }
+    fun tab(tab: Tab) = controller.navigate(tab.route) {
+        popUpTo(Tab.Hosts.route) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
@@ -34,10 +34,9 @@ class Nav(private val controller: NavHostController, private val graph: AppGraph
 
     fun newHost(address: String = "") = go("edit/new?address=${Uri.encode(address)}")
 
-    /** `name` is one of files, docker, monitor, zellij, ports, ai, opencode. */
-    fun feature(id: String, name: String) {
+    fun tool(id: String, tool: Tool) {
         hosts.use(id)
-        go("server/$id/$name")
+        go("host/$id/${tool.name}")
     }
 
     /**

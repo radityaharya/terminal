@@ -48,8 +48,8 @@ class SessionActions(
     val close: (SessionCard) -> Unit = {},
     val reconnect: (key: String) -> Unit = {},
     /** Shows the Ports screen of a server. */
-    val ports: (serverId: String) -> Unit = {},
-    val stop: (OpenPort) -> Unit = {},
+    val browse: (HostPort) -> Unit = {},
+    val stop: (HostPort) -> Unit = {},
     val connect: (serverId: String) -> Unit = {},
     val hosts: () -> Unit = {}
 )
@@ -72,7 +72,7 @@ fun SessionListContent(
             }
             items(state.sessions, key = { it.key }) { Card(it, look, actions) }
             if (state.ports.isNotEmpty()) item("ports") { Heading("Open ports") }
-            itemsIndexed(state.ports, key = { _, port -> "port/${port.local}" }) { index, port ->
+            itemsIndexed(state.ports, key = { _, port -> "port/${port.port.local}" }) { index, port ->
                 PortRow(port, index == 0, index == state.ports.lastIndex, actions)
             }
         }
@@ -183,26 +183,27 @@ private fun Line(text: String, ink: Color) {
 }
 
 @Composable
-private fun PortRow(port: OpenPort, first: Boolean, last: Boolean, actions: SessionActions) {
+private fun PortRow(open: HostPort, first: Boolean, last: Boolean, actions: SessionActions) {
     Column(Modifier.fillMaxWidth().slice(first, last)) {
         if (!first) HorizontalDivider(color = colors.border)
         Row(
-            Modifier.fillMaxWidth().clickable { actions.ports(port.serverId) }.heightIn(min = 68.dp)
-                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 68.dp)
+                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(Modifier.weight(1f)) {
-                Text("127.0.0.1:${port.local}", style = Type.mono, color = colors.foreground, maxLines = 1)
+                Text(open.port.address, style = Type.mono, color = colors.foreground, maxLines = 1)
                 Text(
-                    "Port ${port.remote} on ${port.host}",
+                    "Port ${open.port.remote} on ${open.host}",
                     style = Type.small,
                     color = colors.mutedForeground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            ActionButton("Stop", { actions.stop(port) }, kind = ButtonKind.Outline)
+            ActionButton("Open", { actions.browse(open) }, kind = ButtonKind.Secondary)
+            IconAction(Lucide.X, "Stop port ${open.port.remote}", { actions.stop(open) }, colors.mutedForeground)
         }
     }
 }

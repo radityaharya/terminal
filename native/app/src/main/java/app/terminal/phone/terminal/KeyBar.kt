@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -49,8 +50,8 @@ import kotlinx.coroutines.launch
 
 private const val KEYS_IN_ROW = 5
 
-/** Eight fit beside the button on a common phone, up to the last arrow. */
-private val KEY_WIDTH = 43.dp
+/** Up to the last arrow, these are in sight beside the button on every phone. */
+private const val KEYS_IN_SIGHT = 8
 private const val REPEAT_AFTER = 350L
 private const val REPEAT_EVERY = 45L
 
@@ -64,11 +65,11 @@ fun KeyBar(
     modifier: Modifier = Modifier
 ) {
     Row(modifier.fillMaxWidth().background(colors.panel).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = KEY_WIDTH))
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(40.dp, 56.dp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = width))
+            }
         }
         IconAction(if (panelOpen) Lucide.Keyboard else Lucide.LayoutGrid, if (panelOpen) "Back to the keyboard" else "More keys", onPanel)
     }

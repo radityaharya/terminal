@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.terminal.phone.AppGraph
+import app.terminal.phone.ports.OpenPort
 import app.terminal.phone.servers.Host
 import app.terminal.phone.servers.HostMemory
 import app.terminal.phone.servers.asHost
@@ -29,12 +30,12 @@ data class SessionCard(
     val note: String = ""
 )
 
-/** A port of a server that is open on this phone at `local`. */
-data class OpenPort(val serverId: String, val host: String, val remote: Int, val local: Int)
+/** An open port with the host it belongs to. */
+data class HostPort(val serverId: String, val host: String, val port: OpenPort)
 
 data class SessionListState(
     val sessions: List<SessionCard> = emptyList(),
-    val ports: List<OpenPort> = emptyList(),
+    val ports: List<HostPort> = emptyList(),
     /** Offered while nothing is open. */
     val recent: List<Host> = emptyList()
 )
@@ -79,7 +80,7 @@ class SessionListViewModel(private val graph: AppGraph, private val memory: Host
             )
         },
         graph.forwards.all.map {
-            OpenPort(it.serverId, graph.servers.find(it.serverId)?.title.orEmpty(), it.remote.toInt(), it.local.toInt())
+            HostPort(it.serverId, graph.servers.find(it.serverId)?.title.orEmpty(), OpenPort(it.remote.toInt(), it.local.toInt()))
         },
         if (graph.sessions.all.isEmpty()) recentOf(graph.servers.all, memory.lastUsed()).map { it.asHost() } else emptyList()
     )
@@ -90,7 +91,7 @@ class SessionListViewModel(private val graph: AppGraph, private val memory: Host
         graph.sessions.find(key)?.reconnect()
     }
 
-    fun stop(port: OpenPort) {
-        graph.forwards.all.firstOrNull { it.local.toInt() == port.local }?.let(graph.forwards::stop)
+    fun stop(port: HostPort) {
+        graph.forwards.all.firstOrNull { it.local.toInt() == port.port.local }?.let(graph.forwards::stop)
     }
 }

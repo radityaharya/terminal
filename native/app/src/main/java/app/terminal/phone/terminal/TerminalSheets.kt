@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.Tool
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
@@ -35,23 +36,11 @@ import com.composables.icons.lucide.SquareTerminal
 
 private const val SEARCH_FROM = 6
 
-/** What can be done from a terminal. `onTool` gets the name of a feature, as [app.terminal.phone.Nav.feature] takes it. */
+/** What can be done from a terminal. */
 @Composable
-fun TerminalMenu(title: String, detail: String, onDismiss: () -> Unit, onFind: () -> Unit, onTool: (String) -> Unit, onClose: () -> Unit) {
-    fun tool(label: String, icon: ImageVector, name: String) = Tile(label, icon) { onTool(name) }
+fun TerminalMenu(title: String, detail: String, onDismiss: () -> Unit, onFind: () -> Unit, onTool: (Tool) -> Unit, onClose: () -> Unit) {
     Sheet(onDismiss, title, detail) {
-        Tiles(
-            listOf(
-                Tile("Find", Lucide.Search, onFind),
-                tool("Files", Lucide.Folder, "files"),
-                tool("AI", Lucide.Sparkles, "ai"),
-                tool("Monitor", Lucide.Activity, "monitor"),
-                tool("Docker", Lucide.Container, "docker"),
-                tool("Ports", Lucide.Network, "ports"),
-                tool("Zellij", Lucide.Layers, "zellij"),
-                tool("OpenCode", Lucide.Bot, "opencode")
-            )
-        )
+        Tiles(listOf(Tile("Find", Lucide.Search, onFind)) + Tool.tiles(onTool))
         ActionButton("Close this terminal", onClose, Modifier.fillMaxWidth(), ButtonKind.Destructive)
     }
 }

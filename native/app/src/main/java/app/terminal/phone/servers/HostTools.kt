@@ -3,6 +3,7 @@ package app.terminal.phone.servers
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.terminal.phone.Tool
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Group
@@ -35,8 +36,7 @@ data class Tools(
 
 class ToolActions(
     val dismiss: () -> Unit = {},
-    /** `name` is the last part of a tool's route, such as `files`. */
-    val tool: (id: String, name: String) -> Unit = { _, _ -> },
+    val tool: (id: String, tool: Tool) -> Unit = { _, _ -> },
     val terminal: (key: String) -> Unit = {},
     val newTerminal: (id: String) -> Unit = {},
     val edit: (id: String) -> Unit = {},
@@ -55,20 +55,9 @@ fun HostToolsSheet(tools: Tools, actions: ToolActions) {
             run()
         }
     }
-    val tool = { name: String -> then { actions.tool(host.id, name) } }
     Sheet(actions.dismiss, host.title, host.address) {
-        Tiles(
-            listOf(
-                Tile("New terminal", Lucide.SquareTerminal, then { actions.newTerminal(host.id) }),
-                Tile("Files", Lucide.Folder, tool("files")),
-                Tile("Docker", Lucide.Container, tool("docker")),
-                Tile("Monitor", Lucide.Activity, tool("monitor")),
-                Tile("Zellij", Lucide.Layers, tool("zellij")),
-                Tile("Ports", Lucide.Network, tool("ports")),
-                Tile("AI", Lucide.Sparkles, tool("ai")),
-                Tile("OpenCode", Lucide.Bot, tool("opencode"))
-            )
-        )
+        val terminal = Tile("New terminal", Lucide.SquareTerminal, then { actions.newTerminal(host.id) })
+        Tiles(listOf(terminal) + Tool.tiles { tool -> then { actions.tool(host.id, tool) }() })
         if (tools.terminals.size > 1) {
             Group("Open terminals") {
                 tools.terminals.forEachIndexed { index, (key, title) ->

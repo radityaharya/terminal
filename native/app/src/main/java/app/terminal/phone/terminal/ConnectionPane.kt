@@ -80,7 +80,7 @@ fun EndedCard(
     ) {
         Text(if (refused) "Couldn’t sign in" else "Not connected", style = Type.heading, color = colors.foreground)
         Text(why, style = Type.small, color = colors.mutedForeground)
-        if (refused) ActionButton("Change how to sign in", onSignIn, Modifier.fillMaxWidth(), icon = Lucide.KeyRound)
+        if (refused) ActionButton("Choose a key", onSignIn, Modifier.fillMaxWidth(), icon = Lucide.KeyRound)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Close", onClose, Modifier.weight(1f), ButtonKind.Secondary)
             ActionButton(

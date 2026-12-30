@@ -13,18 +13,19 @@ import android.os.IBinder
 import app.terminal.phone.MainActivity
 import app.terminal.phone.R
 
-/** Says that terminals are open, which is what lets their connections live while the app is away. */
+/** Says that terminals or ports are open, which is what lets their connections live while the app is away. */
 class KeepAlive : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val open = intent?.getIntExtra(OPEN, 0) ?: 0
+        val terminals = intent?.getIntExtra(TERMINALS, 0) ?: 0
+        val ports = intent?.getIntExtra(PORTS, 0) ?: 0
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Open terminals", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Open connections", NotificationManager.IMPORTANCE_LOW))
         val back = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.notification)
-            .setContentTitle(if (open == 1) "1 terminal open" else "$open terminals open")
+            .setContentTitle(describe(terminals, ports))
             .setContentIntent(back)
             .setOngoing(true)
             .build()
@@ -33,7 +34,7 @@ class KeepAlive : Service() {
         } else {
             startForeground(1, notification)
         }
-        if (open == 0) {
+        if (terminals + ports == 0) {
             running = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -43,27 +44,35 @@ class KeepAlive : Service() {
     }
 
     companion object {
-        private const val OPEN = "open"
+        private const val TERMINALS = "terminals"
+        private const val PORTS = "ports"
         private const val CHANNEL = "terminals"
 
         /** Asked to start and not yet told to end. Only touched on the main thread. */
         private var running = false
 
         /**
-         * Holds the process up while `open` terminals are open. At none the service stops itself:
+         * Holds the process up while terminals or ports are open. At none the service stops itself:
          * stopping it from outside, before it has shown its notification, makes Android end the app.
          */
-        fun update(context: Context, open: Int) {
-            val intent = Intent(context, KeepAlive::class.java).putExtra(OPEN, open)
+        fun update(context: Context, terminals: Int, ports: Int) {
+            val intent = Intent(context, KeepAlive::class.java).putExtra(TERMINALS, terminals).putExtra(PORTS, ports)
+            val open = terminals + ports > 0
             // Starting is only allowed while the app is on screen.
             runCatching {
-                if (open > 0) {
+                if (open) {
                     context.startForegroundService(intent)
                 } else if (running) {
                     context.startService(intent)
                 }
             }
-            if (open > 0) running = true
+            if (open) running = true
+        }
+
+        /** Such as “2 terminals and 1 port open”. */
+        fun describe(terminals: Int, ports: Int): String {
+            fun count(number: Int, word: String) = "$number $word${if (number == 1) "" else "s"}".takeIf { number > 0 }
+            return listOfNotNull(count(terminals, "terminal"), count(ports, "port")).joinToString(" and ") + " open"
         }
     }
 }

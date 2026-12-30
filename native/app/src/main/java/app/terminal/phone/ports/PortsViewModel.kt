@@ -60,20 +60,14 @@ class PortsViewModel(
 
     /** Opens the port here, or takes the one already open, and hands its port on this phone to `show`. */
     fun open(remote: Int, show: (Int) -> Unit, local: Int = 0) {
-        val existing = forwards.all.firstOrNull { it.serverId == serverId && it.remote.toInt() == remote }
-        if (existing != null) {
-            show(existing.local.toInt())
-            return
-        }
         if (own.value.opening != null) return
         own.update { it.copy(opening = remote, problem = null) }
         viewModelScope.launch {
             try {
-                val forward = withContext(Dispatchers.IO) { connect().forward(remote.toUShort(), local.toUShort()) }
-                forwards.all.add(Forwards.Open(serverId, forward.remotePort(), forward.localPort(), forward))
+                val opened = withContext(Dispatchers.IO) { forwards.open(serverId, remote, local, connect) }
                 recents.add(serverId, remote)
                 own.update { it.copy(recent = recents.of(serverId)) }
-                show(forward.localPort().toInt())
+                show(opened.local.toInt())
             } catch (failed: CoreException) {
                 own.update { it.copy(problem = PortProblem(remote, failed.message ?: "Couldn’t open port $remote.")) }
             } finally {

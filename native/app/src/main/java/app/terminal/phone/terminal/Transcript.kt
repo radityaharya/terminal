@@ -8,7 +8,9 @@ private const val LONGEST = 2_000
 class Transcript(private val most: Int) {
     private val lines = ArrayDeque<String>()
     private var partial = ""
-    private val decoder = Charsets.UTF_8.newDecoder()
+
+    /** The start of a character whose other bytes are still on their way. */
+    private var cut = ByteArray(0)
 
     /** The line being written, such as a prompt. */
     @get:Synchronized
@@ -20,7 +22,10 @@ class Transcript(private val most: Int) {
 
     @Synchronized
     fun add(data: ByteArray) {
-        var text = partial + String(data, Charsets.UTF_8)
+        val bytes = cut + data
+        val whole = bytes.size - unfinished(bytes)
+        cut = bytes.copyOfRange(whole, bytes.size)
+        var text = partial + String(bytes, 0, whole, Charsets.UTF_8)
         var end = text.indexOf('\n')
         while (end >= 0) {
             lines.addLast(clean(text.substring(0, end)))
@@ -38,4 +43,20 @@ class Transcript(private val most: Int) {
 
     // What a carriage return wrote over is gone from the screen too.
     private fun clean(line: String) = line.replace(ESCAPES, "").trimEnd('\r').substringAfterLast('\r').replace(CONTROLS, "").take(LONGEST)
+
+    /** How many bytes at the end are a character that isn't all there. */
+    private fun unfinished(bytes: ByteArray): Int {
+        for (back in 1..minOf(3, bytes.size)) {
+            val byte = bytes[bytes.size - back].toInt() and 0xFF
+            val length = when {
+                byte >= 0xF0 -> 4
+                byte >= 0xE0 -> 3
+                byte >= 0xC0 -> 2
+                byte >= 0x80 -> continue
+                else -> 1
+            }
+            return if (length > back) back else 0
+        }
+        return 0
+    }
 }

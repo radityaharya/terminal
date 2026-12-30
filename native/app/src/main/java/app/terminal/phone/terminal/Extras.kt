@@ -1,6 +1,5 @@
 package app.terminal.phone.terminal
 
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import app.terminal.phone.LocalGraph
+import app.terminal.phone.browse
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Field
@@ -31,9 +32,8 @@ import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import uniffi.terminal_core.CoreException
 
 private const val SERVICE = "sudo"
 
@@ -99,50 +99,34 @@ fun FindSheet(session: Session, onClose: () -> Unit) {
     }
 }
 
-/** A tapped link. One that points at the server's own machine goes through a forwarded port. */
+private val HERE = listOf("localhost", "127.0.0.1", "0.0.0.0")
+
+/** A tapped link. One that points at the server's own machine goes through a port that `onForward` opens. */
 @Composable
-fun LinkSheet(session: Session, link: String, onClose: () -> Unit) {
-    val graph = LocalGraph.current
+fun LinkSheet(link: String, server: String, onForward: suspend (Int) -> Int, onCopy: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
-    val uri = remember(link) { Uri.parse(if ("://" in link) link else "http://$link") }
-    val local = uri.host in listOf("localhost", "127.0.0.1", "0.0.0.0")
+    val uri = remember(link) { (if ("://" in link) link else "http://$link").toUri() }
     val web = uri.scheme == "http" || uri.scheme == "https"
-    fun open(target: Uri) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, target)) }
-            .onSuccess { onClose() }
-            .onFailure { error = "No app on this phone opens that." }
-    }
-    Sheet(onClose) {
+    val open = { target: Uri -> if (context.browse(target.toString())) onDismiss() else error = "No app on this phone opens that." }
+    Sheet(onDismiss, "Open link?") {
         Text(link, style = Type.mono, color = colors.foreground)
         error?.let { Notice(it) }
-        if (local && web) {
-            ActionButton("Open through ${session.server.title}", {
+        if (web && uri.host in HERE) {
+            ActionButton("Open through $server", {
                 scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            session.forward(
-                                uri.port.takeIf { it > 0 } ?: if (uri.scheme ==
-                                    "https"
-                                ) {
-                                    443
-                                } else {
-                                    80
-                                }
-                            )
-                        }
+                    try {
+                        val port = onForward(uri.port.takeIf { it > 0 } ?: if (uri.scheme == "https") 443 else 80)
+                        open(uri.buildUpon().encodedAuthority("127.0.0.1:$port").build())
+                    } catch (failed: CoreException) {
+                        error = failed.message
                     }
-                        .onSuccess { port -> open(uri.buildUpon().encodedAuthority("127.0.0.1:$port").build()) }
-                        .onFailure { error = it.message }
                 }
-            })
+            }, Modifier.fillMaxWidth())
         } else if (web) {
-            ActionButton("Open", { open(uri) })
+            ActionButton("Open", { open(uri) }, Modifier.fillMaxWidth())
         }
-        ActionButton("Copy", {
-            graph.copy(link)
-            onClose()
-        }, kind = ButtonKind.Outline)
+        ActionButton("Copy", onCopy, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

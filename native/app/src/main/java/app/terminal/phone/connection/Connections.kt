@@ -13,6 +13,25 @@ import uniffi.terminal_core.Profiles
 
 /** One login per server, shared by its terminals and tools. */
 class Connections(private val app: Context, private val core: Core, private val profiles: Profiles, private val prompts: LoginPrompts) {
+    /** One try at logging in, for whoever may lose interest in it. */
+    class Login(val onSay: (String) -> Unit = {}) {
+        private var conversation: LoginPrompts.Conversation? = null
+        private var cancelled = false
+
+        @Synchronized
+        internal fun begin(conversation: LoginPrompts.Conversation) {
+            this.conversation = conversation
+            if (cancelled) conversation.cancel()
+        }
+
+        /** Asks the person nothing more, which ends a login that needs to. */
+        @Synchronized
+        fun cancel() {
+            cancelled = true
+            conversation?.cancel()
+        }
+    }
+
     private val open = ConcurrentHashMap<String, Connection>()
     private val locks = ConcurrentHashMap<String, Any>()
 
@@ -20,9 +39,10 @@ class Connections(private val app: Context, private val core: Core, private val 
      * The connection to a server, logging in if there is none. Blocks: call it off the main thread.
      * Throws [CoreException] with a sentence for the person.
      */
-    fun get(server: Saved, onSay: (String) -> Unit = {}): Connection = synchronized(locks.getOrPut(server.id) { Any() }) {
+    fun get(server: Saved, login: Login = Login()): Connection = synchronized(locks.getOrPut(server.id) { Any() }) {
         open[server.id]?.takeIf { !it.closed() }?.let { return it }
-        val conversation = prompts.Conversation(server.id, onSay)
+        val conversation = prompts.Conversation(server.id, login.onSay)
+        login.begin(conversation)
         try {
             core.connect(profiles.server(server.id), conversation).also {
                 open[server.id] = it

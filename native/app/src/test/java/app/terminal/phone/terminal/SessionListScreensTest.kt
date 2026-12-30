@@ -3,8 +3,10 @@ package app.terminal.phone.terminal
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.terminal.phone.PHONE
+import app.terminal.phone.Tab
 import app.terminal.phone.TabBar
 import app.terminal.phone.draw
+import app.terminal.phone.ports.OpenPort
 import app.terminal.phone.servers.Host
 import app.terminal.phone.ui.terminalColors
 import org.junit.Assert.assertEquals
@@ -52,7 +54,7 @@ class SessionListScreensTest {
                     note = "The shell ended."
                 )
             ),
-            ports = listOf(OpenPort("1", "web-01", 3000, 41233), OpenPort("2", "nas", 8080, 38001))
+            ports = listOf(HostPort("1", "web-01", OpenPort(3000, 41233)), HostPort("2", "nas", OpenPort(8080, 38001)))
         )
     )
 
@@ -63,7 +65,7 @@ class SessionListScreensTest {
     )
 
     @Test
-    fun tabs() = compose.draw("sessions-tabs") { TabBar("sessions", 3) {} }
+    fun tabs() = compose.draw("sessions-tabs") { TabBar(Tab.Sessions, 3) {} }
 
     @Test
     fun nothing() = draw("sessions-none", SessionListState())

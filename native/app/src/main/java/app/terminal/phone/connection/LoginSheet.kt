@@ -55,7 +55,7 @@ private fun Trust(prompt: Prompt) {
             )
         }
         ActionButton("Trust and connect", { prompt.answer("yes") }, Modifier.fillMaxWidth())
-        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Secondary)
+        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }
 
@@ -68,9 +68,8 @@ private fun Secret(prompt: Prompt) {
     val send = { prompt.answer(text, remember = keep && prompt.canRemember) }
     LaunchedEffect(prompt) { focus.requestFocus() }
     val title = when (prompt.kind) {
-        Prompt.Kind.Password -> "Password"
         Prompt.Kind.Passphrase -> "Unlock key"
-        else -> "Log in"
+        else -> "Sign in"
     }
     val label = when (prompt.kind) {
         Prompt.Kind.Password -> "Password"
@@ -101,5 +100,6 @@ private fun Secret(prompt: Prompt) {
             }
         }
         ActionButton("Continue", send, Modifier.fillMaxWidth())
+        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

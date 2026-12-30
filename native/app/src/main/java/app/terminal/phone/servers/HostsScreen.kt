@@ -58,7 +58,7 @@ fun HostsScreen(nav: Nav, listState: LazyListState) {
         ),
         ToolActions(
             dismiss = { model.showTools(null) },
-            tool = nav::feature,
+            tool = nav::tool,
             terminal = nav::terminal,
             newTerminal = { nav.newTerminal(it) },
             edit = nav::editServer,

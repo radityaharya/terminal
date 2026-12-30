@@ -55,6 +55,8 @@ pub struct Env {
     pub config: PathBuf,
     pub system_known_hosts: Option<PathBuf>,
     pub agent: Option<PathBuf>,
+    /// Seconds between signs of life, where the config sets none.
+    pub alive_interval: Option<u64>,
 }
 
 impl Env {
@@ -65,6 +67,7 @@ impl Env {
             folder,
             system_known_hosts: Some("/etc/ssh/ssh_known_hosts".into()),
             agent: std::env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty()).map(PathBuf::from),
+            alive_interval: None,
         }
     }
 }
