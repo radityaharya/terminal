@@ -1,6 +1,7 @@
 package app.terminal.phone.files
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,8 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.docker.Tool
+import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.Empty
-import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
@@ -43,23 +45,25 @@ internal fun CompareContent(compare: Viewer.Compare, onBack: () -> Unit) {
     val removed = lines?.count { it.first == '-' } ?: 0
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         val summary = if (lines == null) null else "${plural(added, "line")} added, $removed removed"
-        TitleBar("Compare", onBack, summary) {
-            IconAction(
-                Lucide.WrapText,
-                if (wrap) "Stop wrapping lines" else "Wrap lines",
-                { wrap = !wrap },
-                if (wrap) colors.foreground else colors.mutedForeground
-            )
-        }
+        TitleBar("Compare", onBack, summary)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("− ${shownName(compare.oldPath)}", style = Type.mono, color = colors.destructive)
             Text("+ ${shownName(compare.newPath)}", style = Type.mono, color = colors.success)
         }
         HorizontalDivider(color = colors.border)
-        when {
-            lines == null -> Column(Modifier.padding(16.dp)) { Notice("These files differ too much to line up on a phone.") }
-            added == 0 && removed == 0 -> Empty("The two are the same")
-            else -> Lines(lines, wrap)
+        Box(Modifier.weight(1f)) {
+            when {
+                lines == null -> Column(Modifier.padding(16.dp)) { Notice("These files differ too much to line up on a phone.") }
+                added == 0 && removed == 0 -> Empty("The two are the same")
+                else -> Lines(lines, wrap)
+            }
+        }
+        if (lines != null && added + removed > 0) {
+            BottomBar {
+                Row(Modifier.fillMaxWidth()) {
+                    Tool(Lucide.WrapText, if (wrap) "Wrap: on" else "Wrap: off", on = wrap) { wrap = !wrap }
+                }
+            }
         }
     }
 }

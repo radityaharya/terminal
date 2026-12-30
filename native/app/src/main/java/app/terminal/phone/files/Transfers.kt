@@ -64,7 +64,7 @@ internal class Transfers(
             }
             failed += large.map { "${it.name} is ${sizeText(it.size.toLong())}. Files over 20 MB can’t be downloaded here." }
             when {
-                failed.isNotEmpty() -> say(failed.joinToString("\n"))
+                failed.isNotEmpty() -> say("Couldn’t download", failed.joinToString("\n"))
                 !stop.asked -> Toasts.show("Saved ${fitting.singleOrNull()?.name ?: "${fitting.size} files"} to your phone")
             }
         }
@@ -113,7 +113,7 @@ internal class Transfers(
             }
             changed()
             when {
-                failed.isNotEmpty() -> say(failed.joinToString("\n"))
+                failed.isNotEmpty() -> say("Couldn’t upload", failed.joinToString("\n"))
                 !stop.asked -> Toasts.show("Uploaded ${files.singleOrNull()?.name ?: "${files.size} files"}")
             }
         }
@@ -148,7 +148,7 @@ internal class Transfers(
         state.update { it.copy(busy = Busy("$doing $name$length$count…", done, cancellable = true)) }
     }
 
-    private fun say(text: String) = state.update { it.copy(sheet = FileSheet.Message(text)) }
+    private fun say(title: String, text: String) = state.update { it.copy(sheet = FileSheet.Message(title, text)) }
 }
 
 private class Stop {

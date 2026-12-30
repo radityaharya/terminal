@@ -12,6 +12,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.terminal_core.DockerContainer
 import uniffi.terminal_core.DockerImage
+import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerNetwork
 import uniffi.terminal_core.DockerNode
 import uniffi.terminal_core.DockerService
@@ -62,7 +63,7 @@ internal val CONTAINERS = listOf(
     container("مخدم", null, null, "nginx:1.27", ports = listOf("0.0.0.0:80->80/tcp", "0.0.0.0:443->443/tcp"))
 )
 
-private val NONE = ContainerCalls({}, {}, {}, {}, {}, {}, {})
+private val NONE = ContainerCalls({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> })
 private val DETAIL = DetailCalls({}, {}, {}, {}, {}, {})
 private val LOG = LogCalls({}, {}, {}, {}, {}, {})
 
@@ -74,7 +75,7 @@ class DockerScreensTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun list(name: String, state: DockerState, changing: Changing = Changing()) = compose.draw(name) {
-        DockerHome("web-01", "containers", {}, {}, false, {}) { ContainerList(state, changing, NONE) }
+        ContainersContent("web-01", state, changing, NONE, {}, {}, {})
     }
 
     @Test
@@ -95,6 +96,16 @@ class DockerScreensTest {
         "docker-containers-filtered",
         DockerState(containers = Containers.Ready(CONTAINERS.take(3)), filter = Health.Unhealthy)
     )
+
+    @Test
+    fun searched() = list("docker-containers-search", DockerState(containers = Containers.Ready(CONTAINERS), query = "postgres"))
+
+    @Test
+    fun searched_to_nothing() =
+        list("docker-containers-search-none", DockerState(containers = Containers.Ready(CONTAINERS), query = "redis"))
+
+    @Test
+    fun container_menu() = compose.draw("docker-container-menu") { ContainerMenu(CONTAINERS[0], false, NONE) {} }
 
     @Test
     fun loading() = list("docker-loading", DockerState())
@@ -129,6 +140,11 @@ class DockerScreensTest {
     }
 
     @Test
+    fun detail_exited() = compose.draw("docker-detail-exited") {
+        ContainerDetail("web-01", CONTAINERS[4], null, Changing(), DETAIL)
+    }
+
+    @Test
     fun project_sheet() = compose.draw("docker-project-sheet") { ProjectSheet(grouped(CONTAINERS, null)[1], {}, {}) }
 
     @Test
@@ -140,6 +156,20 @@ class DockerScreensTest {
     fun node_sheet() = compose.draw("docker-node-sheet") {
         NodeSheet(DockerNode("2", "node-2.example.com", false, false, false, "drain", "down"), {}, {})
     }
+
+    @Test
+    fun stack_sheet() = compose.draw("docker-stack-sheet") {
+        val web = DockerService("s1", "shop_web", "shop", "shop/web:2.4.1", "replicated", 3u, 3u, emptyList())
+        ResourceSheet(stack(DockerStack("shop", 2u), listOf(web, web.copy(name = "shop_worker"))), {}, {})
+    }
+
+    @Test
+    fun secret_sheet() = compose.draw("docker-secret-sheet") {
+        ResourceSheet(stored(DockerStored("x", "db_password", "3 days ago"), DockerItem.SECRET), {}, {})
+    }
+
+    @Test
+    fun image_sheet() = compose.draw("docker-image-sheet") { ImageSheet("registry.example.com/shop/web:2.4.1", {}, {}) }
 
     @Test
     fun images() = compose.draw("docker-images") {
@@ -186,19 +216,29 @@ class DockerScreensTest {
         DockerHome("web-01", "swarm", {}, {}, false, {}) { SwarmList(state, Changing(), {}, {}, {}, {}) }
     }
 
-    @Test
-    fun service() = compose.draw("docker-service") {
+    private fun service(name: String, replicas: Int?) = compose.draw(name) {
         val tasks = listOf(
             DockerTask("t1", "shop_web.1", "node-1.example.com", "shop/web:2.4.1", "running", "running", "2 hours ago", null),
             DockerTask("t2", "shop_web.2", "node-2.example.com", "shop/web:2.4.1", "running", "failed", "1 minute ago", "no such image")
         )
-        ServiceContent("web-01", "shop_web", ServiceState(tasks), Changing(), ServiceCalls({}, {}, {}, {}, {}, {}, {}, {}, {}))
+        val calls = ServiceCalls({}, {}, {}, {}, {}, {}, {}, {}, {})
+        ServiceContent("web-01", "shop_web", ServiceState(tasks), Changing(), calls, replicas)
     }
+
+    @Test
+    fun service() = service("docker-service", null)
+
+    @Test
+    fun service_scaling() = service("docker-service-scale", 4)
 
     private fun lines(): LogLines {
         val buffer = LogBuffer()
         for (index in 1..60) {
-            val level = if (index % 13 == 0) "ERROR upstream timed out while reading from 192.0.2.44" else "INFO request served"
+            val level = when {
+                index % 13 == 0 -> "ERROR upstream timed out while reading from 192.0.2.44"
+                index % 17 == 0 -> "WARN slow query took 2.1 s"
+                else -> "INFO request served"
+            }
             buffer.write("2026-12-30T10:00:${"%02d".format(index % 60)}Z $level id=$index path=/api/orders?page=$index\n".toByteArray())
         }
         return buffer.snapshot()
@@ -206,6 +246,11 @@ class DockerScreensTest {
 
     @Test
     fun logs() = compose.draw("docker-logs") { LogsContent("web", LogsState(lines(), LogPhase.Following), LOG) }
+
+    @Test
+    fun logs_paused() = compose.draw("docker-logs-paused") {
+        LogsContent("web", LogsState(lines(), LogPhase.Following), LOG, startPaused = true)
+    }
 
     @Test
     fun logs_find() = compose.draw("docker-logs-find") {

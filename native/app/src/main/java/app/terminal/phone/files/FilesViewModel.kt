@@ -201,5 +201,6 @@ internal class FilesViewModel(
         }
     }
 
-    private fun message(text: String, download: FileEntry?) = mutable.update { it.copy(sheet = FileSheet.Message(text, download)) }
+    private fun message(title: String, text: String, download: FileEntry?) =
+        mutable.update { it.copy(sheet = FileSheet.Message(title, text, download)) }
 }

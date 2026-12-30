@@ -46,7 +46,7 @@ internal class FileChanges(
         work("Creating $name…", "create $name") {
             val made = remote { if (folder) createFolder(path) else createFile(path) }
             when {
-                !made -> say("Something called $name is already there.")
+                !made -> say("Name already taken", "Something called $name is already there.")
                 !folder -> viewer.openText(path)
             }
         }
@@ -58,7 +58,7 @@ internal class FileChanges(
             if (remote { renameFile(entry.path, to) }) {
                 Toasts.show("Renamed to $name")
             } else {
-                say("Something called $name is already there.")
+                say("Name already taken", "Something called $name is already there.")
             }
         }
     }
@@ -104,12 +104,12 @@ internal class FileChanges(
             if (skipped.isEmpty()) {
                 Toasts.show("${if (move) "Moved" else "Copied"} $what")
             } else {
-                say("Already there, so left as it was: ${skipped.joinToString { it.first.name }}.")
+                say("Name already taken", "Already there, so left as it was: ${skipped.joinToString { it.first.name }}.")
             }
         }
     }
 
-    private fun say(text: String) = state.update { it.copy(sheet = FileSheet.Message(text)) }
+    private fun say(title: String, text: String) = state.update { it.copy(sheet = FileSheet.Message(title, text)) }
 
     /** Runs a change with its progress in words, says why it failed, and reads the folder again. */
     private fun work(progress: String, what: String, change: suspend () -> Unit) {
@@ -119,7 +119,7 @@ internal class FileChanges(
             try {
                 change()
             } catch (failed: CoreException) {
-                say(problemText(failed, what))
+                say("That didn’t work", problemText(failed, what))
             } finally {
                 state.update { it.copy(busy = null) }
                 changed()

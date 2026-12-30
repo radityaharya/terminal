@@ -1,6 +1,7 @@
 package app.terminal.phone.files
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -10,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Confirm
@@ -60,8 +62,8 @@ internal fun FilesSheet(sheet: FileSheet, state: BrowserState, onEvent: (FilesEv
 
         is FileSheet.Replace -> ReplaceSheet(sheet.names, onEvent, close)
 
-        is FileSheet.Message -> Sheet(close) {
-            Text(sheet.text, style = Type.body, color = colors.foreground)
+        is FileSheet.Message -> Sheet(close, sheet.title) {
+            Text(sheet.text, Modifier.padding(horizontal = 4.dp), style = Type.body, color = colors.foreground)
             val download = sheet.download
             if (download != null) {
                 ActionButton("Download instead", { onEvent(FilesEvent.Download(listOf(download))) }, Modifier.fillMaxWidth())

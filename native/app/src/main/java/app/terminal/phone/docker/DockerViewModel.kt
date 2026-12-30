@@ -50,6 +50,8 @@ internal data class DockerState(
     val tab: String = "containers",
     val containers: Containers = Containers.Loading,
     val filter: Health? = null,
+    /** What the search under the list holds. */
+    val query: String = "",
     val collapsed: Set<String> = emptySet(),
     val joined: Joined? = null,
     /** A port of this phone to show in the browser, until the screen has done so. */
@@ -119,6 +121,8 @@ internal class DockerViewModel(
 
     /** Choosing the filter that is on takes it off. */
     fun filter(health: Health) = mutable.update { it.copy(filter = health.takeIf { _ -> it.filter != health }) }
+
+    fun search(query: String) = mutable.update { it.copy(query = query) }
 
     fun toggle(group: String) = mutable.update {
         it.copy(collapsed = if (group in it.collapsed) it.collapsed - group else it.collapsed + group)

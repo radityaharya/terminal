@@ -1,6 +1,5 @@
 package app.terminal.phone.files
 
-import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +46,4 @@ internal class Highlighter(name: String, private val colors: Palette) {
     }
 
     fun line(text: String): AnnotatedString = AnnotatedString.Builder(text).apply { paint(text, ::addStyle) }.toAnnotatedString()
-
-    val typing = OutputTransformation { paint(asCharSequence()) { style, start, end -> addStyle(style, start, end) } }
 }

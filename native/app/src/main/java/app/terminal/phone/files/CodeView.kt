@@ -1,5 +1,6 @@
 package app.terminal.phone.files
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,14 +15,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +36,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -62,9 +68,17 @@ internal fun monoWidth(characters: Int): Dp {
 
 private fun digits(lines: Int) = lines.coerceAtLeast(10).toString().length
 
+/** How a match is marked: the chosen one stands out from the rest. */
+@Composable
+internal fun matchStyles(): (chosen: Boolean) -> SpanStyle {
+    val chosen = SpanStyle(background = colors.warning, color = colors.background)
+    val other = SpanStyle(background = colors.warningSoft)
+    return { if (it) chosen else other }
+}
+
 /** The file in a field, with the number of each line beside it. */
 @Composable
-internal fun CodeEditor(text: TextFieldState, highlighter: Highlighter, wrap: Boolean) {
+internal fun CodeEditor(text: TextFieldState, highlighter: Highlighter, wrap: Boolean, found: Found? = null) {
     // Where each line starts, to number only those and not the wrapped rest of them.
     val starts by remember(text) {
         derivedStateOf {
@@ -81,6 +95,23 @@ internal fun CodeEditor(text: TextFieldState, highlighter: Highlighter, wrap: Bo
     val measurer = rememberTextMeasurer()
     val gutter = monoWidth(digits(starts.size)) + 20.dp
     val numbers = Type.mono.copy(color = colors.mutedForeground, textAlign = TextAlign.End)
+    val styles = matchStyles()
+    val painted = remember(highlighter, found, styles) {
+        OutputTransformation {
+            highlighter.paint(asCharSequence()) { style, start, end -> addStyle(style, start, end) }
+            found?.marks(0, length) { start, end, chosen -> addStyle(styles(chosen), start, end) }
+        }
+    }
+    val result = layout?.invoke()
+    val current = found?.current
+    val character = with(LocalDensity.current) { monoWidth(10).toPx() } / 10
+    LaunchedEffect(current, result != null) {
+        val shown = layout?.invoke() ?: return@LaunchedEffect
+        if (current == null || current >= shown.layoutInput.text.length) return@LaunchedEffect
+        val top = shown.getLineTop(shown.getLineForOffset(current))
+        scroll.animateScrollTo((top - scroll.viewportSize / 3).toInt())
+        if (!wrap) sideways.animateScrollTo((shown.getHorizontalPosition(current, true) - character * 8).toInt())
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val visible = maxHeight
         Box(
@@ -104,7 +135,7 @@ internal fun CodeEditor(text: TextFieldState, highlighter: Highlighter, wrap: Bo
                 modifier = if (wrap) field else field.horizontalScroll(sideways),
                 textStyle = Type.mono.copy(color = colors.foreground),
                 cursorBrush = SolidColor(colors.foreground),
-                outputTransformation = highlighter.typing,
+                outputTransformation = painted,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                 onTextLayout = { result -> layout = result },
                 decorator = { inner -> Box(Modifier.padding(vertical = 12.dp)) { inner() } }
@@ -113,26 +144,43 @@ internal fun CodeEditor(text: TextFieldState, highlighter: Highlighter, wrap: Bo
     }
 }
 
-/** A line of the file, or a piece of a very long one, which has no number. */
-internal data class CodeLine(val number: Int?, val text: String)
+/** A line of the file, or a piece of a very long one, which has no number. `start` is where it is in the file. */
+internal data class CodeLine(val number: Int?, val text: String, val start: Int)
 
-internal fun codeLines(text: String): List<CodeLine> = text.lines().flatMapIndexed { index, line ->
-    if (line.length <= PIECE) {
-        listOf(CodeLine(index + 1, line))
-    } else {
-        line.chunked(PIECE).mapIndexed { piece, part -> CodeLine(if (piece == 0) index + 1 else null, part) }
+internal fun codeLines(text: String): List<CodeLine> {
+    var start = 0
+    return text.split('\n').flatMapIndexed { index, raw ->
+        val from = start
+        start += raw.length + 1
+        val line = raw.removeSuffix("\r")
+        if (line.length <= PIECE) {
+            listOf(CodeLine(index + 1, line, from))
+        } else {
+            line.chunked(PIECE).mapIndexed { piece, part -> CodeLine(if (piece == 0) index + 1 else null, part, from + piece * PIECE) }
+        }
     }
 }
 
 /** A file of any size, read line by line. */
 @Composable
-internal fun CodeView(text: String, highlighter: Highlighter, wrap: Boolean) {
+internal fun CodeView(text: String, highlighter: Highlighter, wrap: Boolean, found: Found? = null) {
     val lines = remember(text) { codeLines(text) }
     val gutter = monoWidth(digits(lines.lastOrNull { it.number != null }?.number ?: 1)) + 20.dp
     val longest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
-    Sideways(wrap, gutter + monoWidth(longest) + 24.dp) { width ->
+    val styles = matchStyles()
+    val list = rememberLazyListState()
+    val sideways = rememberScrollState()
+    val character = with(LocalDensity.current) { monoWidth(10).toPx() } / 10
+    val current = found?.current
+    LaunchedEffect(current, wrap) {
+        if (current == null) return@LaunchedEffect
+        val at = lines.indexOfLast { it.start <= current }.coerceAtLeast(0)
+        list.scrollToItem(at, -list.layoutInfo.viewportSize.height / 3)
+        if (!wrap) sideways.animateScrollTo((character * (current - lines[at].start - 8)).toInt())
+    }
+    Sideways(wrap, gutter + monoWidth(longest) + 24.dp, sideways) { width ->
         SelectionContainer {
-            LazyColumn(width.fillMaxHeight(), contentPadding = PaddingValues(vertical = 12.dp)) {
+            LazyColumn(width.fillMaxHeight(), list, PaddingValues(vertical = 12.dp)) {
                 itemsIndexed(lines) { _, line ->
                     Row(Modifier.fillMaxWidth()) {
                         Text(
@@ -142,8 +190,9 @@ internal fun CodeView(text: String, highlighter: Highlighter, wrap: Boolean) {
                             color = colors.mutedForeground,
                             textAlign = TextAlign.End
                         )
+                        val painted = remember(line, highlighter) { highlighter.line(line.text) }
                         Text(
-                            remember(line, highlighter) { highlighter.line(line.text) },
+                            if (found == null) painted else marked(painted, line, found, styles),
                             Modifier.padding(start = 4.dp, end = 12.dp),
                             style = Type.mono,
                             color = colors.foreground,
@@ -156,13 +205,17 @@ internal fun CodeView(text: String, highlighter: Highlighter, wrap: Boolean) {
     }
 }
 
+private fun marked(painted: AnnotatedString, line: CodeLine, found: Found, styles: (Boolean) -> SpanStyle) =
+    AnnotatedString.Builder(painted).apply {
+        found.marks(line.start, line.start + line.text.length) { start, end, chosen -> addStyle(styles(chosen), start, end) }
+    }.toAnnotatedString()
+
 /** Gives `content` the screen’s width when lines wrap, and otherwise room for the longest one, scrolled sideways. */
 @Composable
-internal fun Sideways(wrap: Boolean, needed: Dp, content: @Composable (Modifier) -> Unit) {
+internal fun Sideways(wrap: Boolean, needed: Dp, scroll: ScrollState = rememberScrollState(), content: @Composable (Modifier) -> Unit) {
     if (wrap) {
         content(Modifier.fillMaxWidth())
     } else {
-        val scroll = rememberScrollState()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val width = maxOf(needed, maxWidth)
             Box(Modifier.horizontalScroll(scroll)) { content(Modifier.widthIn(min = width).width(width)) }

@@ -18,6 +18,7 @@ import app.terminal.phone.browse
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Toasts
+import uniffi.terminal_core.DockerContainer
 
 @Composable
 fun DockerScreen(server: Saved, nav: Nav) {
@@ -43,7 +44,7 @@ fun DockerScreen(server: Saved, nav: Nav) {
     }
 
     when (page) {
-        DockerPage.Home -> Home(server, model, state, changing, copy, back)
+        DockerPage.Home -> Home(server, nav, model, state, changing, copy, back)
 
         is DockerPage.Container -> {
             val container = (state.containers as? Containers.Ready)?.list?.find { it.id == page.id }
@@ -55,11 +56,7 @@ fun DockerScreen(server: Saved, nav: Nav) {
                 DetailCalls(
                     back = back,
                     logs = { container?.let { model.open(DockerPage.ContainerLog(it.id, it.label)) } },
-                    shell = {
-                        container?.let { shown ->
-                            model.shellCommand(shown.id) { nav.newTerminal(server.id, it, "Shell · ${shown.label}") }
-                        }
-                    },
+                    shell = { container?.let { openShell(server, nav, model, it) } },
                     act = { action -> container?.let { model.act(it, action) } },
                     openPort = model::openPort,
                     retryChange = model.changes::run
@@ -84,30 +81,48 @@ fun DockerScreen(server: Saved, nav: Nav) {
 }
 
 @Composable
-private fun Home(server: Saved, model: DockerViewModel, state: DockerState, changing: Changing, copy: (String) -> Unit, back: () -> Unit) {
+private fun Home(
+    server: Saved,
+    nav: Nav,
+    model: DockerViewModel,
+    state: DockerState,
+    changing: Changing,
+    copy: (String) -> Unit,
+    back: () -> Unit
+) {
     var project by remember { mutableStateOf<ContainerGroup?>(null) }
     when (state.tab) {
-        "containers" -> DockerHome(server.title, state.tab, model::show, back, state.refreshing, model::refresh) {
-            ContainerList(
-                state,
-                changing,
-                ContainerCalls(
-                    filter = model::filter,
-                    toggle = model::toggle,
-                    open = { model.open(DockerPage.Container(it.id)) },
-                    project = { project = it },
-                    copy = copy,
-                    retry = model::retry,
-                    retryChange = model.changes::run
-                )
-            )
-        }
+        "containers" -> ContainersContent(
+            server.title,
+            state,
+            changing,
+            ContainerCalls(
+                filter = model::filter,
+                toggle = model::toggle,
+                open = { model.open(DockerPage.Container(it.id)) },
+                project = { project = it },
+                copy = copy,
+                retry = model::retry,
+                retryChange = model.changes::run,
+                search = model::search,
+                logs = { model.open(DockerPage.ContainerLog(it.id, it.label)) },
+                shell = { openShell(server, nav, model, it) },
+                act = model::act
+            ),
+            model::show,
+            back,
+            model::refresh
+        )
 
         "swarm" -> SwarmTab(server, state.tab, model::show, back, copy) { id, name -> model.open(DockerPage.Service(id, name)) }
 
         else -> ResourcesTab(server, state.tab, model::show, back, copy)
     }
     project?.let { group -> ProjectSheet(group, { project = null }) { model.actOnProject(group, it) } }
+}
+
+private fun openShell(server: Saved, nav: Nav, model: DockerViewModel, container: DockerContainer) {
+    model.shellCommand(container.id) { nav.newTerminal(server.id, it, "Shell · ${container.label}") }
 }
 
 @Composable

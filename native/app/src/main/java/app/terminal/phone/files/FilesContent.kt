@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Empty
-import app.terminal.phone.ui.Fab
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Skeleton
@@ -35,35 +34,23 @@ internal fun FilesContent(
     now: Long = remember(state.listing) { System.currentTimeMillis() }
 ) {
     // A folder with nothing in it offers the same in its middle.
-    val idle = state.selected.isEmpty() && state.picking == null && state.search == null &&
-        (state.listing as? Listing.Filled)?.entries?.isNotEmpty() == true
-    Screen(
-        "Files",
-        scroll = false,
-        header = false,
-        fab = if (idle && state.busy == null) {
-            {
-                Box(Modifier.navigationBarsPadding()) {
-                    Fab(Lucide.Plus, "New or upload") { onEvent(FilesEvent.Show(FileSheet.Add)) }
-                }
-            }
+    val listed = state.search != null || (state.listing as? Listing.Filled)?.entries?.isNotEmpty() == true
+    Screen("Files", scroll = false, header = false) {
+        if (state.selected.isNotEmpty()) {
+            SelectionBar(state, onEvent)
         } else {
-            null
+            // While finding, Back ends that first, even at home.
+            val back = { if (state.canGoUp || state.search != null) onEvent(FilesEvent.Back) else onLeave() }
+            FolderBar(state, back, onEvent)
         }
-    ) {
-        when {
-            state.selected.isNotEmpty() -> SelectionBar(state, onEvent)
-            state.search != null -> FindBar(state.search.query, onEvent)
-            else -> FolderBar(state, onBack = { if (state.canGoUp) onEvent(FilesEvent.Back) else onLeave() }, onEvent)
-        }
-        if (state.search == null && state.folder.isNotEmpty()) Breadcrumb(state.folder, state.home, onEvent)
+        if (state.folder.isNotEmpty()) Breadcrumb(state.folder, state.home, onEvent)
         Box(Modifier.weight(1f).fillMaxWidth()) { Folder(state, listState, now, onEvent) }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            state.busy?.let { BusyStrip(it) { onEvent(FilesEvent.CancelTransfer) } }
-            when {
-                state.selected.isNotEmpty() -> SelectionActions(state.selection, onEvent)
-                state.picking != null -> PickingBar(state.picking, state.folder, onEvent)
-            }
+        state.busy?.let { BusyStrip(it) { onEvent(FilesEvent.CancelTransfer) } }
+        when {
+            state.selected.isNotEmpty() -> SelectionActions(state.selection, onEvent)
+            state.picking != null -> PickingBar(state.picking, state.folder, onEvent)
+            listed -> BrowseBar(state, onEvent)
+            else -> Box(Modifier.navigationBarsPadding())
         }
     }
     state.sheet?.let { FilesSheet(it, state, onEvent) }

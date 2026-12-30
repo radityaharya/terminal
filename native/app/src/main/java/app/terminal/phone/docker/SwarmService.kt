@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -29,6 +28,7 @@ import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Stepper
 import app.terminal.phone.ui.Tone
@@ -77,7 +77,14 @@ internal fun ServicePage(server: Saved, page: DockerPage.Service, onLogs: () -> 
 
 /** One service: how many of its tasks run, what can change it, and its tasks. */
 @Composable
-internal fun ServiceContent(server: String, name: String, state: ServiceState, changing: Changing, calls: ServiceCalls) {
+internal fun ServiceContent(
+    server: String,
+    name: String,
+    state: ServiceState,
+    changing: Changing,
+    calls: ServiceCalls,
+    startReplicas: Int? = null
+) {
     Screen(
         name,
         onBack = calls.back,
@@ -94,7 +101,7 @@ internal fun ServiceContent(server: String, name: String, state: ServiceState, c
         } else {
             val busy = changing.busy.values.firstOrNull()
             Tasks(tasks, busy)
-            Controls(tasks, busy != null, calls)
+            Controls(tasks, busy != null, calls, startReplicas)
         }
     }
 }
@@ -137,43 +144,59 @@ private fun Tasks(tasks: List<DockerTask>, working: String?) {
 }
 
 @Composable
-private fun Controls(tasks: List<DockerTask>, busy: Boolean, calls: ServiceCalls) {
+private fun Controls(tasks: List<DockerTask>, busy: Boolean, calls: ServiceCalls, startReplicas: Int?) {
     val wanted = tasks.count { it.desired == "running" }
     // Null while it follows what the swarm wants now.
-    var chosen by rememberSaveable { mutableStateOf<Int?>(null) }
-    var image by rememberSaveable { mutableStateOf(tasks.firstOrNull()?.image.orEmpty()) }
+    var chosen by rememberSaveable { mutableStateOf(startReplicas) }
+    var imaging by rememberSaveable { mutableStateOf(false) }
+    val image = tasks.firstOrNull()?.image.orEmpty()
     val replicas = chosen ?: wanted
-    Card("Change") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Replicas", Modifier.weight(1f), style = Type.strong, color = colors.foreground)
+
+    /** A row that does something, which it can't while another change runs. */
+    fun press(action: () -> Unit) = if (busy) null else action
+    Group("Change") {
+        ListRow("Replicas", divider = false, trailing = {
             Stepper(replicas, 0..maxOf(MOST_REPLICAS, wanted), "One replica fewer", "One replica more") { chosen = it }
+        })
+        if (replicas != wanted && !busy) {
+            ActionButton(
+                "Scale to $replicas",
+                { calls.scale(replicas.toUInt()) },
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            )
         }
+        ListRow("Image", subtitle = image, onClick = press { imaging = true })
+        ListRow("Replace tasks", subtitle = "Makes each one again, a few at a time", onClick = press(calls.replace))
+        ListRow("Roll back", subtitle = "Returns to before the last change", onClick = press(calls.rollback))
+    }
+    if (!busy) {
         ActionButton(
-            if (replicas == wanted) "Scale" else "Scale to $replicas",
-            { calls.scale(replicas.toUInt()) },
-            Modifier.fillMaxWidth(),
-            ButtonKind.Secondary,
-            enabled = replicas != wanted && !busy
+            "Remove service",
+            calls.remove,
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            ButtonKind.Destructive,
+            icon = Lucide.Trash2
         )
-        Field(image, { image = it }, "Image", exact = true)
+    }
+    if (imaging) ImageSheet(image, { imaging = false }, calls.update)
+}
+
+@Composable
+internal fun ImageSheet(current: String, onDismiss: () -> Unit, onUpdate: (String) -> Unit) {
+    var image by rememberSaveable { mutableStateOf(current) }
+    Sheet(onDismiss, "Image", "Its tasks are replaced with ones made from this.") {
+        // Two lines, so that the tag at the end of a long name shows. A name has no line breaks.
+        Field(image, { image = it.replace("\n", "") }, "Image name and tag", lines = 2, exact = true)
         ActionButton(
             "Update image",
-            { calls.update(image.trim()) },
+            {
+                onDismiss()
+                onUpdate(image.trim())
+            },
             Modifier.fillMaxWidth(),
-            ButtonKind.Secondary,
-            enabled = image.isNotBlank() && !busy
+            enabled = image.isNotBlank()
         )
-        ActionButton("Replace tasks", calls.replace, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
-        ActionButton("Roll back", calls.rollback, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
     }
-    ActionButton(
-        "Remove service",
-        calls.remove,
-        Modifier.fillMaxWidth(),
-        ButtonKind.Destructive,
-        enabled = !busy,
-        icon = Lucide.Trash2
-    )
 }
 
 private fun taskLine(task: DockerTask): String {

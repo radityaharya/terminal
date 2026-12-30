@@ -91,11 +91,15 @@ internal fun ResourceList(
     chosen?.let { resource -> ResourceSheet(resource, { chosen = null }, onRemove) }
 }
 
+/** What something is, and the way to remove it, last. */
 @Composable
 internal fun ResourceSheet(resource: Resource, onDismiss: () -> Unit, onRemove: (Change) -> Unit) {
     Sheet(onDismiss, resource.title, resource.subtitle) {
-        resource.details.forEach {
-            Text(it, Modifier.padding(horizontal = 4.dp), style = Type.mono, color = colors.mutedForeground)
+        resource.details.forEach { detail ->
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                Text(detail.words, style = Type.small, color = colors.mutedForeground)
+                detail.names.forEach { Text(it, style = Type.mono, color = colors.foreground) }
+            }
         }
         resource.removal?.let { removal ->
             ActionButton(
@@ -109,6 +113,5 @@ internal fun ResourceSheet(resource: Resource, onDismiss: () -> Unit, onRemove: 
                 icon = Lucide.Trash2
             )
         }
-        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

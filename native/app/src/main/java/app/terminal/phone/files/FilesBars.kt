@@ -3,10 +3,12 @@ package app.terminal.phone.files
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,8 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.ui.ActionButton
+import app.terminal.phone.ui.BottomBar
+import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.TitleBar
@@ -38,10 +44,11 @@ import com.composables.icons.lucide.CopyCheck
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.X
 
-/** Back, the folder’s name over the server’s, and the two things reached for most. */
+/** Back, the folder’s name over the server’s, and the view menu. */
 @Composable
 internal fun FolderBar(state: BrowserState, onBack: () -> Unit, onEvent: (FilesEvent) -> Unit) {
     val title = when (state.folder) {
@@ -51,7 +58,6 @@ internal fun FolderBar(state: BrowserState, onBack: () -> Unit, onEvent: (FilesE
     }
     TitleBar(title, onBack, state.server, large = true) {
         if (state.listing is Listing.Filled) {
-            IconAction(Lucide.Search, "Find by name", { onEvent(FilesEvent.Find("")) })
             IconAction(Lucide.EllipsisVertical, "View and go to", { onEvent(FilesEvent.Show(FileSheet.View)) })
         }
     }
@@ -69,22 +75,53 @@ internal fun SelectionBar(state: BrowserState, onEvent: (FilesEvent) -> Unit) {
     }
 }
 
+/** Finding by name and adding, under the thumb. Nothing floats over the rows. */
 @Composable
-internal fun FindBar(query: String, onEvent: (FilesEvent) -> Unit) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+internal fun BrowseBar(state: BrowserState, onEvent: (FilesEvent) -> Unit) {
+    val search = state.search
+    BottomBar {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (search != null) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(focus) { focus.requestFocus() }
+                SearchBar(
+                    search.query,
+                    { onEvent(FilesEvent.Find(it)) },
+                    "Find by name",
+                    Modifier.weight(1f).focusRequester(focus),
+                    onGo = { onEvent(FilesEvent.FindInside) }
+                )
+                // Words, as the field has an X of its own that only empties it.
+                ActionButton("Done", { onEvent(FilesEvent.Find(null)) }, kind = ButtonKind.Outline)
+            } else {
+                FindButton(Modifier.weight(1f)) { onEvent(FilesEvent.Find("")) }
+                if (state.busy == null) AddButton { onEvent(FilesEvent.Show(FileSheet.Add)) }
+            }
+        }
+    }
+}
+
+/** Looks like the search field it opens. */
+@Composable
+private fun FindButton(modifier: Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 4.dp, end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier.height(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.muted)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        IconAction(Lucide.ArrowLeft, "Stop finding", { onEvent(FilesEvent.Find(null)) })
-        SearchBar(
-            query,
-            { onEvent(FilesEvent.Find(it)) },
-            "Find by name",
-            Modifier.focusRequester(focus),
-            onGo = { onEvent(FilesEvent.FindInside) }
-        )
+        Icon(Lucide.Search, null, Modifier.size(20.dp), tint = colors.mutedForeground)
+        Text("Find by name", style = Type.body, color = colors.mutedForeground)
+    }
+}
+
+@Composable
+private fun AddButton(onClick: () -> Unit) {
+    Box(
+        Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(colors.brand).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Lucide.Plus, "New or upload", Modifier.size(26.dp), tint = colors.brandForeground)
     }
 }
 
