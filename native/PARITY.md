@@ -26,7 +26,7 @@ its own: see “Look” in `ARCHITECTURE.md`.
 | Files | Multi-select, move, copy, rename, delete, find, sort, upload, download, pictures, PDF, compare | shown; uploads tested in Rust |
 | Docker | Containers by project, images, volumes, networks, logs, actions, shells, Swarm | emulator with a real Docker: list, stop, start, logs; the rest shown with made-up data |
 | Monitor | CPU, memory, disks, network, temperatures, processes, systemd services | emulator: overview and processes; services shown with made-up data |
-| Zellij | List, attach, panes, resurrect | shown without Zellij; the rest built |
+| Zellij | List, attach, panes, resurrect | emulator with Zellij 0.46.2: start, list, end, delete |
 | Ports | Open a server's port on the phone | emulator: opened a port; forwarding tested in Rust |
 | AI | OpenAI-compatible chat that runs commands you allow | built |
 | AI | OpenCode: chat, tool calls, diffs, permissions, earlier sessions, models | shown; needs OpenCode 2.6 like the desktop |
