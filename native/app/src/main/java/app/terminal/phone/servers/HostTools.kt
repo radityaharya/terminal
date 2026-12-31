@@ -103,7 +103,7 @@ fun HostToolsSheet(tools: Tools, actions: ToolActions) {
 @Composable
 fun HostTitle(mark: Mark, title: String, detail: String) {
     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HostRule(mark, title, style = Type.name.copy(fontSize = 22.sp, lineHeight = 28.sp))
+        HostRule(mark, title, style = Type.headline)
         Text(
             detail,
             style = Type.mono.copy(fontSize = 13.sp),

@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import app.terminal.phone.ui.inkOn
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 
@@ -49,24 +48,23 @@ fun HostRow(
     onTools: (() -> Unit)? = null,
     /** The one the keyboard's Go would take, which is highlighted. */
     chosen: Boolean = false,
-    /** From the edge to the name, less in a sheet that has a margin of its own. */
+    /** From the edge to the badge, less in a sheet that has a margin of its own. */
     inset: Dp = 20.dp
 ) {
-    val fill = if (chosen) host.mark.fill() else Color.Transparent
-    val name = if (chosen) inkOn(fill) else host.mark.ink()
-    val quiet = if (chosen) name else colors.mutedForeground
+    val quiet = colors.mutedForeground
     Row(
-        modifier.fillMaxWidth().background(fill)
+        modifier.fillMaxWidth().background(if (chosen) colors.muted else Color.Transparent)
             .combinedClickable(onClickLabel = "Connect", onLongClick = onTools, onLongClickLabel = "Tools", onClick = onClick)
             .heightIn(min = 48.dp).padding(start = inset),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        HostBadge(host.mark, Modifier.padding(end = 13.dp))
         if (LocalDensity.current.fontScale < LARGE_TEXT) {
-            Name(host.title, name, Modifier.widthIn(max = 200.dp))
+            Name(host.title, Modifier.widthIn(max = 180.dp))
             Address(host, quiet, Modifier.weight(1f).padding(start = 12.dp), TextAlign.End)
         } else {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Name(host.title, name)
+                Name(host.title)
                 Address(host, quiet)
             }
         }
@@ -75,8 +73,8 @@ fun HostRow(
 }
 
 @Composable
-private fun Name(title: String, ink: Color, modifier: Modifier = Modifier) {
-    Text(title, modifier, ink, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Name(title: String, modifier: Modifier = Modifier) {
+    Text(title, modifier, colors.foreground, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -98,7 +96,7 @@ private fun Address(host: Host, ink: Color, modifier: Modifier = Modifier, align
 private fun Since(host: Host, ink: Color, onTools: () -> Unit) {
     Box(
         Modifier.clickable(role = Role.Button, onClick = onTools).semantics { contentDescription = "Tools for ${host.title}" }
-            .heightIn(min = 48.dp).widthIn(min = 62.dp).padding(end = 20.dp),
+            .heightIn(min = 48.dp).widthIn(min = 58.dp).padding(end = 20.dp),
         contentAlignment = Alignment.CenterEnd
     ) {
         when (host.link) {
@@ -110,7 +108,7 @@ private fun Since(host: Host, ink: Color, onTools: () -> Unit) {
 
             Link.Connecting -> Cursor(colors.warning, "Connecting")
 
-            Link.Connected -> Cursor(colors.success, "Connected")
+            Link.Connected -> Cursor(host.mark.fill(), "Connected")
         }
     }
 }

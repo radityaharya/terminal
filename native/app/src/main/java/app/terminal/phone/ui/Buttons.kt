@@ -181,7 +181,7 @@ fun QuietAction(label: String, onClick: () -> Unit, color: Color = colors.mutedF
     Box(
         Modifier.heightIn(
             min = 48.dp
-        ).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        ).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) { Text(label, style = Type.label, color = color) }
 }

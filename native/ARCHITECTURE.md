@@ -28,10 +28,10 @@ Kotlin and Compose over the Rust core. `./check.sh` formats, compiles and lints.
 
 One surface: the app takes its colours from the terminal's, in `ui/Theme.kt`, so that it and what runs in it are one thing in any theme. No colour is written down elsewhere.
 
-- Three marks carry it: a name in the host's colour (`Mark.ink`), a title on a rule (`HostRule`) for what belongs to a host, and highlighted text (`HostTag`) for where you are
-- A list row is one line: name, aside, and how long ago. No icons or badges for hosts
+- Three marks carry it: a host's two letters on a tint of its colour (`HostBadge`), a title on a rule (`HostRule`) for what belongs to a host, and highlighted text (`HostTag`) for where you are
+- A list row is one line: name, aside, and how long ago. No icons for hosts
 - No boxes around lists and no borders. Rows run from edge to edge; a raised tone sets a bar or a sheet apart
-- What a machine is called or says is in the terminal's font, everything else in the phone's
+- What a machine says, and its address, is in the terminal's font. Names and everything else are in the phone's
 - Radius 5 for highlighted text, 8 for keys, 12 for buttons, 20 for groups, 22 for sheets. Touch targets are at least 48dp, keys above the keyboard 44dp wide, or 38dp for the arrows that also slide
 - State is never colour alone: there is a word with it, or a name for a screen reader. Sentences are plain, short and in sentence case
 
