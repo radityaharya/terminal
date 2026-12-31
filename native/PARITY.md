@@ -18,6 +18,7 @@ Every screen and feature of the desktop app needs an equivalent here. The look f
 | Keys | Add from a file or the clipboard, choose per host, copy the public half, delete | emulator: key login; eleven kinds of key tested against sshd; shown |
 | Login | First connection, password, passphrase and codes in a sheet; remembered passwords in Android's Keystore | emulator: first connection; shown |
 | Terminal | Tabs, eight keys in sight, a panel of shortcuts, symbols and function keys, reconnect in place | emulator: shell, key panel, reconnect after a lost connection; shown |
+| Terminal | Nerd Font icons with any font, also as a fallback for your own | emulator |
 | Terminal | Scrollback, selection, links, find, sudo password fill | emulator: find, sudo fill; the rest built |
 | Terminal | A `localhost` link opens through a forwarded port | built |
 | Terminal | A notification keeps sessions connected in the background | emulator: still connected after 90 s away |

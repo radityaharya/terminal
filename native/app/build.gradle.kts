@@ -24,6 +24,16 @@ android {
         versionName = "0.3.1"
         ndk { abiFilters += System.getenv("ABI") ?: "arm64-v8a" }
     }
+    buildTypes {
+        // Android runs a debug build without most of what makes lists smooth, so phones get this one.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // It isn't in a store. The same key as the debug build lets one install over the other.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     buildFeatures { compose = true }
     // The screen tests run on this computer, with the core built for it: `cargo build` in core first.
     testOptions.unitTests {
@@ -46,6 +56,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+    // Compiles what Compose needs at the start ahead of time, also when no store installs the app.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.navigation:navigation-compose:2.10.2")
     implementation("org.connectbot:termlib:0.5.1")
     // What the bindings call Rust with.

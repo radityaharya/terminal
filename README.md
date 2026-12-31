@@ -158,4 +158,4 @@ cd src-tauri && cargo test
 
 ## License
 
-[MIT](LICENSE). [ghostty-web](vendor/ghostty-web/LICENSE) and [Ghostty](vendor/ghostty-web/LICENSE-Ghostty) are MIT too. The fonts in `public/fonts` are under the SIL Open Font License.
+[MIT](LICENSE). [ghostty-web](vendor/ghostty-web/LICENSE) and [Ghostty](vendor/ghostty-web/LICENSE-Ghostty) are MIT too. The fonts in `public/fonts` and the Android app are under the SIL Open Font License; its terminal font is the JetBrains Mono patched by [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).

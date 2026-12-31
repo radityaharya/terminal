@@ -27,6 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key as keyOf
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -72,7 +77,15 @@ fun TerminalScreen(first: String, nav: Nav) {
         return
     }
     var over by remember { mutableStateOf<Over?>(null) }
-    Column(Modifier.fillMaxSize().background(colors.panel).statusBarsPadding().navigationBarsPadding()) {
+    Column(
+        Modifier.fillMaxSize().background(colors.panel).statusBarsPadding().navigationBarsPadding()
+            // Before Android 13 Back is a key like any other, and the terminal would keep it.
+            .onPreviewKeyEvent { event ->
+                val back = event.keyOf == Key.Back
+                if (back && event.type == KeyEventType.KeyUp) nav.back()
+                back
+            }
+    ) {
         TerminalTabs(model.tabs, session.key, nav::back, model::show, onNew = { over = Over.New }, onMenu = { over = Over.Menu })
         key(session.key) {
             TerminalPane(session, onLink = { over = Over.Link(it) }, offeredKey = { model.offeredKey(session.server) }, onKey = {

@@ -93,7 +93,7 @@ val Sans = FontFamily(
     Font(R.font.instrument_medium, FontWeight.Medium),
     Font(R.font.instrument_semibold, FontWeight.SemiBold)
 )
-val Mono = FontFamily(Font(R.font.jetbrains_medium, FontWeight.Medium))
+val Mono = FontFamily(Font(R.font.jetbrains_nerd, FontWeight.Medium))
 
 /** The type scale. Nothing is smaller than 12. */
 object Type {

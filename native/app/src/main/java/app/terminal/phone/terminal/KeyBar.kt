@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
@@ -67,9 +68,9 @@ fun KeyBar(
 ) {
     Row(modifier.fillMaxWidth().background(colors.panel).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f)) {
-            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(38.dp, 56.dp)
+            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(34.dp, 56.dp)
             val scroll = rememberScrollState()
-            Row(Modifier.fadingEdges(scroll).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fadingEdges(scroll, 14.dp).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
                 for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = width))
             }
         }
@@ -170,7 +171,7 @@ private fun KeyCap(key: TerminalKey, latched: Boolean, onKey: (KeyAction) -> Uni
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(key.label, style = Type.mono, color = ink, maxLines = 1)
+            Text(key.label, style = Type.mono.copy(fontSize = 13.sp), color = ink, maxLines = 1, softWrap = false)
             if (tall) {
                 Text(
                     key.hint.orEmpty(),

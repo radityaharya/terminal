@@ -24,19 +24,22 @@ data class Saved(
     /** `#rrggbb` or empty. */
     val color: String = ""
 ) {
-    val title get() = name.ifBlank { host }.plain()
-    val address: String
-        get() {
-            val usual = port == 0 || port == 22
-            // Without brackets the port of an IPv6 address would read as part of it.
-            val where = if (!usual && ':' in host) "[$host]" else host
-            val login = if (user.isEmpty()) where else "$user@$where"
-            return (if (usual) login else "$login:$port").plain()
-        }
+    // Made once: a list reads them for every row and for every comparison while it sorts.
+    val title: String = name.ifBlank { host }.plain()
+    val address: String = run {
+        val usual = port == 0 || port == 22
+        // Without brackets the port of an IPv6 address would read as part of it.
+        val where = if (!usual && ':' in host) "[$host]" else host
+        val login = if (user.isEmpty()) where else "$user@$where"
+        (if (usual) login else "$login:$port").plain()
+    }
 }
 
-/** Without the hidden characters that turn text around, so a name can't pass itself off as another. */
-private fun String.plain() = replace(Regex("[\\p{Cc}\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+/** Characters that aren't seen but turn text around. */
+private val HIDDEN = Regex("[\\p{Cc}\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
+/** Without what lets a name pass itself off as another. */
+private fun String.plain() = replace(HIDDEN, "")
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 private fun JSONArray.strings() = (0 until length()).map { getString(it) }

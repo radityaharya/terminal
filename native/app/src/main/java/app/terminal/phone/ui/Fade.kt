@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -17,11 +18,11 @@ import androidx.compose.ui.unit.dp
 internal val FADE = 32.dp
 
 /** Put before `horizontalScroll(scroll)`, so that the person sees that there is more to scroll to. */
-fun Modifier.fadingEdges(scroll: ScrollState) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+fun Modifier.fadingEdges(scroll: ScrollState, over: Dp = FADE) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
     .drawWithContent {
         drawContent()
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val width = FADE.toPx()
+        val width = over.toPx()
         fun fade(from: Float, to: Float) = drawRect(
             Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = from, endX = to),
             topLeft = Offset(minOf(from, to), 0f),
