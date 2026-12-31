@@ -114,7 +114,7 @@ internal fun PortsContent(
         if (recent.isNotEmpty()) {
             Group("Opened before") {
                 recent.forEachIndexed { index, remote ->
-                    ListRow("Port $remote", icon = Lucide.History, divider = index > 0, onClick = { open(remote) })
+                    ListRow("Port $remote", icon = Lucide.History, onClick = { open(remote) })
                 }
             }
         }
@@ -133,7 +133,7 @@ private fun Guesses(ports: List<Pair<Int, String>>, onOpen: (Int) -> Unit) {
         }
         Group {
             ports.forEachIndexed { index, (remote, who) ->
-                ListRow("Port $remote", who, Lucide.Network, divider = index > 0, onClick = { onOpen(remote) })
+                ListRow("Port $remote", who, Lucide.Network, onClick = { onOpen(remote) })
             }
         }
     }

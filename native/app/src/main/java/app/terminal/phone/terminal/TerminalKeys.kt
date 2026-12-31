@@ -39,17 +39,13 @@ object TerminalKeys {
 
     private fun symbols(chars: String) = chars.map { TerminalKey(it.toString(), KeyAction.Type(it)) }
 
-    private val stop = control('c', "stop")
-
-    /** Above the keyboard, the most used first. */
+    /** Above the keyboard, before the arrows. */
     val bar = listOf(
         press("esc", VTermKey.ESCAPE, "Escape"),
         press("tab", VTermKey.TAB, "Tab"),
         TerminalKey("ctrl", KeyAction.LatchCtrl, "Control"),
-        TerminalKey("alt", KeyAction.LatchAlt, "Alt"),
-        stop.copy(hint = null),
-        TerminalKey("paste", KeyAction.Paste, "Paste")
-    ) + symbols("/-|~")
+        TerminalKey("alt", KeyAction.LatchAlt, "Alt")
+    )
 
     val left = press("←", VTermKey.LEFT, "Left", repeats = true)
     val down = press("↓", VTermKey.DOWN, "Down", repeats = true)
@@ -61,7 +57,7 @@ object TerminalKeys {
         KeySection(
             "Shortcuts",
             listOf(
-                stop,
+                control('c', "stop"),
                 control('d', "exit"),
                 control('z', "pause"),
                 control('r', "history"),

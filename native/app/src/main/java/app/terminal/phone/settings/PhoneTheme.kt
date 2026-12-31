@@ -11,21 +11,21 @@ object PhoneTheme {
     private class Side(val foreground: String, val background: String, val selection: String, val ansi: List<String>)
 
     private val dark = Side(
-        "#e4e8ed",
-        "#0c0e11",
-        "#2b3440",
+        "#eae8e3",
+        "#17181a",
+        "#33363b",
         listOf(
-            "#1f2329", "#ef6b73", "#7fc98b", "#e5c07b", "#6fa8f5", "#c58af9", "#62c6cf", "#c6ccd4",
-            "#6b7380", "#ff8a90", "#9be0a5", "#f4d596", "#92bffb", "#d9adff", "#86dde4", "#ffffff"
+            "#232528", "#e68c8a", "#9abf89", "#d2b678", "#8db2e0", "#b9a3da", "#85bfbc", "#c9c7c1",
+            "#8a8985", "#f0a5a2", "#b2d3a2", "#e3cb93", "#a8c7ec", "#cdbbe8", "#a0d3d0", "#ffffff"
         )
     )
     private val light = Side(
-        "#2f3142",
-        "#f3f5f8",
-        "#cfd8ea",
+        "#1d1d1b",
+        "#f7f7f5",
+        "#d5dcea",
         listOf(
-            "#2f3142", "#c8102e", "#2c7a1f", "#96600a", "#1a5fd8", "#7b34d6", "#0f7c83", "#6c6f85",
-            "#6c6f85", "#e0304c", "#3a9430", "#b37512", "#3b7bf0", "#9450ea", "#18979f", "#2f3142"
+            "#1d1d1b", "#a52934", "#396126", "#6e5200", "#285999", "#634298", "#1c605e", "#62625e",
+            "#62625e", "#b93542", "#457031", "#7a5c00", "#3366a8", "#7350a8", "#24706d", "#1d1d1b"
         )
     )
 

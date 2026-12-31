@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,21 +33,23 @@ import androidx.compose.ui.unit.sp
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.edged
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Settings2
 import com.composables.icons.lucide.X
 
-val PROMPT_HEIGHT = 60.dp
+/** With the margins around it. */
+val PROMPT_HEIGHT = 68.dp
 
 /** The line at the foot of Home that finds a host or takes an address, under the thumb and above the keyboard. */
 @Composable
 fun HostPrompt(query: String, actions: HostsActions) {
-    HorizontalDivider(color = colors.border)
     Row(
-        Modifier.fillMaxWidth().background(colors.background).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .height(PROMPT_HEIGHT).padding(end = 6.dp),
+        Modifier.fillMaxWidth().background(colors.background)
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(horizontal = 12.dp, vertical = 8.dp)
+            .edged().height(52.dp).padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BasicTextField(
@@ -57,7 +58,7 @@ fun HostPrompt(query: String, actions: HostsActions) {
             Modifier.weight(1f).semantics { contentDescription = HINT },
             singleLine = true,
             textStyle = Type.mono.copy(fontSize = 15.sp, color = colors.foreground),
-            cursorBrush = SolidColor(colors.success),
+            cursorBrush = SolidColor(colors.foreground),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 autoCorrectEnabled = false,
@@ -76,13 +77,13 @@ fun HostPrompt(query: String, actions: HostsActions) {
     }
 }
 
-private const val HINT = "host or user@address"
+private const val HINT = "host or user@host"
 
 @Composable
 private fun Line(empty: Boolean, field: @Composable () -> Unit) {
     // As high as the bar, so that a tap anywhere on it starts typing.
-    Row(Modifier.fillMaxHeight().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Lucide.ChevronRight, null, Modifier.padding(end = 8.dp).size(22.dp), tint = colors.success)
+    Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Lucide.ChevronRight, null, Modifier.padding(start = 4.dp, end = 16.dp).size(20.dp), tint = colors.foreground)
         Box(Modifier.weight(1f)) {
             if (empty) {
                 Text(

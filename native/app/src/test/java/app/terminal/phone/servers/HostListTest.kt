@@ -62,9 +62,8 @@ class HostListTest {
     }
 
     @Test
-    fun ago_is_short() {
-        val minute = 60_000L
-        val spans = listOf(-5L, 0L, 5 * minute, 125 * minute, 50 * 60 * minute, 15 * 1440 * minute, 45 * 1440 * minute, 800 * 1440 * minute)
-        assertEquals(listOf("now", "now", "5m", "2h", "2d", "2w", "1mo", "2y"), spans.map { ago(it) })
+    fun a_row_says_which_machine_and_no_more() {
+        val places = listOf("root@192.0.2.1:2222", "db.example.com", "me@2001:db8::1").map { Host("", "", it).place }
+        assertEquals(listOf("192.0.2.1", "db.example.com", "2001:db8::1"), places)
     }
 }

@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,32 +21,34 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.terminal.phone.terminal.HostPort
 import app.terminal.phone.terminal.OpenPorts
 import app.terminal.phone.terminal.OpenTerminal
 import app.terminal.phone.terminal.OpenTerminals
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CornerDownLeft
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Plus
-import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.UserRound
 import com.composables.icons.lucide.Zap
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +66,8 @@ class HostsActions(
     val sync: () -> Unit = {},
     val settings: () -> Unit = {},
     val terminal: (key: String) -> Unit = {},
+    /** Connects a terminal that ended again and shows it. */
+    val reconnect: (key: String) -> Unit = {},
     val close: (OpenTerminal) -> Unit = {},
     /** Opens a port in the phone's browser. */
     val browse: (HostPort) -> Unit = {},
@@ -80,7 +86,7 @@ fun HostsContent(
 ) {
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (query.isEmpty()) Everything(state, actions, listState, peek) else Found(state, actions)
+            if (query.isEmpty()) Everything(state, actions, listState, peek) else Found(state, query.trim(), actions)
         }
         HostPrompt(query, actions)
     }
@@ -94,10 +100,18 @@ private fun Everything(
     listState: LazyListState,
     peek: (key: String) -> Flow<List<AnnotatedString>>
 ) {
+    // A terminal that was just opened is what the person comes back for.
+    var known by rememberSaveable { mutableIntStateOf(state.terminals.size) }
+    LaunchedEffect(state.terminals.size) {
+        if (state.terminals.size > known) listState.scrollToItem(0)
+        known = state.terminals.size
+    }
     LazyColumn(Modifier.fillMaxSize(), listState, PaddingValues(bottom = 16.dp)) {
+        // Always there: a list keeps the place of its first item, so one that came before it would be out of sight.
+        item("top") { Spacer(Modifier.height(4.dp)) }
         if (state.terminals.isNotEmpty()) {
             item("terminals") {
-                OpenTerminals(state.terminals, peek, actions.terminal, { actions.tools(it.serverId) }, actions.close)
+                OpenTerminals(state.terminals, peek, actions.terminal, actions.reconnect, { actions.tools(it.serverId) }, actions.close)
             }
         }
         if (state.ports.isNotEmpty()) item("ports") { OpenPorts(state.ports, actions.browse, actions.stop) }
@@ -119,7 +133,7 @@ private fun LazyListScope.sections(sections: List<Section>, actions: HostsAction
 
 /** What matches, from the prompt up: the best match is the one closest to the thumb. */
 @Composable
-private fun Found(state: HostsState, actions: HostsActions) {
+private fun Found(state: HostsState, query: String, actions: HostsActions) {
     LazyColumn(Modifier.fillMaxSize(), reverseLayout = true) {
         state.quick?.let { quick -> item("quick") { QuickRow(quick, actions.quickConnect) } }
         when (val list = state.list) {
@@ -128,7 +142,8 @@ private fun Found(state: HostsState, actions: HostsActions) {
                     host,
                     { actions.connect(host.id) },
                     onTools = { actions.tools(host.id) },
-                    chosen = index == 0 && state.quick !is Quick.Connect
+                    chosen = index == 0 && state.quick !is Quick.Connect,
+                    query = query
                 )
             }
 
@@ -150,22 +165,21 @@ private fun Heading(section: Section, onFold: (Section) -> Unit) {
             .semantics { stateDescription = if (folded) "Folded" else "Open" }
     }
     Row(
-        Modifier.fillMaxWidth().then(press).heightIn(min = 48.dp).padding(start = 20.dp, end = 20.dp, top = 12.dp),
+        Modifier.fillMaxWidth().then(press).heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, top = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             section.title ?: "Hosts",
             Modifier.weight(1f),
-            style = Type.label.copy(fontSize = 13.sp),
+            style = Type.label,
             color = colors.mutedForeground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         // Only what is out of sight needs a number and a way back.
         if (folded == true) {
-            Text(section.count.toString(), style = Type.mono.copy(fontSize = 12.sp), color = colors.mutedForeground)
-            Icon(Lucide.ChevronRight, null, Modifier.size(16.dp), tint = colors.mutedForeground)
+            Text(if (section.count == 1) "1 host" else "${section.count} hosts", style = Type.small, color = colors.mutedForeground)
         }
     }
 }
@@ -181,9 +195,9 @@ private fun QuickRow(quick: Quick, onConnect: (Quick.Connect) -> Unit) {
         (connect.savedAs?.let { "Saved as $it" } ?: "New, and saved to your hosts") + port
     }
     Row(
-        Modifier.fillMaxWidth().background(colors.card)
+        Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.muted)
             .then(if (connect == null) Modifier else Modifier.clickable { onConnect(connect) })
-            .heightIn(min = 68.dp).padding(horizontal = 20.dp, vertical = 10.dp),
+            .heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -210,20 +224,23 @@ private fun QuickRow(quick: Quick, onConnect: (Quick.Connect) -> Unit) {
 
 @Composable
 private fun NoHosts(actions: HostsActions) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 120.dp)) {
-        Empty("No hosts yet", "Add one, or bring them from your computer with sync.") {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("Add a host", { actions.add("") }, Modifier.fillMaxWidth(), icon = Lucide.Plus)
-                ActionButton("Set up sync", actions.sync, Modifier.fillMaxWidth(), ButtonKind.Secondary, icon = Lucide.RefreshCw)
-            }
-        }
+    Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 160.dp)) {
+        Text("No hosts yet", style = Type.title, color = colors.foreground)
+        Text(
+            "Add your first one, or bring them from your computer with sync.",
+            Modifier.padding(top = 4.dp, bottom = 24.dp),
+            style = Type.body,
+            color = colors.mutedForeground
+        )
+        ActionButton("Add a host", { actions.add("") }, Modifier.fillMaxWidth())
+        ActionButton("Set up sync", actions.sync, Modifier.padding(top = 8.dp).fillMaxWidth(), ButtonKind.Outline)
     }
 }
 
 @Composable
 private fun NoMatch(query: String, onAdd: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -235,6 +252,6 @@ private fun NoMatch(query: String, onAdd: (String) -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        ActionButton("Add it", { onAdd(query) }, kind = ButtonKind.Secondary, icon = Lucide.Plus)
+        ActionButton("Add it", { onAdd(query) }, kind = ButtonKind.Outline)
     }
 }

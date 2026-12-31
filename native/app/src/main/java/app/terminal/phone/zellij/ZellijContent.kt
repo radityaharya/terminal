@@ -162,8 +162,6 @@ private fun SessionCard(session: ZellijSession, actions: ZellijActions) {
         ListRow(
             title = session.name,
             subtitle = statusText(session),
-            divider = false,
-            tile = true,
             onClick = start.takeIf { session.usable },
             trailing = { if (session.usable) SessionActions(session, actions, start) }
         )

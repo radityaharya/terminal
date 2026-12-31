@@ -49,6 +49,8 @@ import app.terminal.phone.ports.PortsScreen
 import app.terminal.phone.servers.EditHostScreen
 import app.terminal.phone.servers.HostMemory
 import app.terminal.phone.servers.HostsScreen
+import app.terminal.phone.servers.LocalHost
+import app.terminal.phone.servers.Mark
 import app.terminal.phone.servers.PROMPT_HEIGHT
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.settings.SettingsScreen
@@ -155,12 +157,15 @@ private const val TERMINAL = "terminal/{key}"
 private val NavBackStackEntry.isTerminal get() = destination.route == TERMINAL
 
 @Composable
-private fun ToolScreen(tool: Tool, server: Saved, nav: Nav) = when (tool) {
-    Tool.Files -> FilesScreen(server, nav)
-    Tool.Docker -> DockerScreen(server, nav)
-    Tool.Monitor -> MonitorScreen(server, nav)
-    Tool.Ports -> PortsScreen(server, nav)
-    Tool.Zellij -> ZellijScreen(server, nav)
-    Tool.Ai -> AiScreen(server, nav)
-    Tool.OpenCode -> OpenCodeScreen(server, nav)
-}
+private fun ToolScreen(tool: Tool, server: Saved, nav: Nav) =
+    CompositionLocalProvider(LocalHost provides Mark.of(server.title, server.color)) {
+        when (tool) {
+            Tool.Files -> FilesScreen(server, nav)
+            Tool.Docker -> DockerScreen(server, nav)
+            Tool.Monitor -> MonitorScreen(server, nav)
+            Tool.Ports -> PortsScreen(server, nav)
+            Tool.Zellij -> ZellijScreen(server, nav)
+            Tool.Ai -> AiScreen(server, nav)
+            Tool.OpenCode -> OpenCodeScreen(server, nav)
+        }
+    }

@@ -38,10 +38,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.X
 
 /** A search field in one line, with a button to empty it. `trailing` is shown while there is text. */
@@ -56,7 +56,12 @@ fun SearchBar(
 ) {
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().semantics { contentDescription = hint },
-        singleLine = true, textStyle = Type.body.copy(color = colors.foreground), cursorBrush = SolidColor(colors.foreground),
+        singleLine = true,
+        textStyle = Type.mono.copy(
+            fontSize = 15.sp,
+            color = colors.foreground
+        ),
+        cursorBrush = SolidColor(colors.foreground),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
@@ -65,18 +70,16 @@ fun SearchBar(
         keyboardActions = KeyboardActions { onGo() },
         decorationBox = { field ->
             Row(
-                Modifier.fillMaxWidth().height(
-                    52.dp
-                ).clip(RoundedCornerShape(16.dp)).background(colors.muted).padding(start = 16.dp, end = 4.dp),
+                Modifier.fillMaxWidth().height(52.dp).edged().padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Lucide.Search, null, Modifier.size(20.dp), tint = colors.mutedForeground)
+                Icon(Lucide.ChevronRight, null, Modifier.size(20.dp), tint = colors.foreground)
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
                         Text(
                             hint,
-                            style = Type.body,
+                            style = Type.mono.copy(fontSize = 15.sp),
                             color = colors.mutedForeground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -153,7 +156,7 @@ fun Field(
             } else {
                 null
             },
-            shape = RoundedCornerShape(12.dp), keyboardOptions = options,
+            shape = RoundedCornerShape(14.dp), keyboardOptions = options,
             keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions { onDone() },
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.foreground,

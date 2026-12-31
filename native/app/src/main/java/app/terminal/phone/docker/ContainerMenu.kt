@@ -19,14 +19,14 @@ import uniffi.terminal_core.DockerContainer
 internal fun ContainerMenu(container: DockerContainer, busy: Boolean, calls: ContainerCalls, onDismiss: () -> Unit) {
     Sheet(onDismiss, container.label, shortImage(container.image)) {
         @Composable
-        fun choice(icon: ImageVector, label: String, divider: Boolean = true, onClick: () -> Unit) {
-            ListRow(label, icon = icon, divider = divider, trailing = {}, onClick = {
+        fun choice(icon: ImageVector, label: String, onClick: () -> Unit) {
+            ListRow(label, icon = icon, trailing = {}, onClick = {
                 onDismiss()
                 onClick()
             })
         }
         Group {
-            choice(Lucide.ScrollText, "Logs", divider = false) { calls.logs(container) }
+            choice(Lucide.ScrollText, "Logs") { calls.logs(container) }
             if (container.state == "running") choice(Lucide.SquareTerminal, "Shell") { calls.shell(container) }
             if (!busy && container.isRunning) {
                 choice(Lucide.RotateCw, "Restart") { calls.act(container, DockerAction.RESTART) }

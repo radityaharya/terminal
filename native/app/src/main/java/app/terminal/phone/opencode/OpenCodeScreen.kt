@@ -510,7 +510,6 @@ private fun OptionSheet(chat: AcpChat, option: ConfigOption, onDismiss: () -> Un
                 ListRow(
                     title = choice.label,
                     subtitle = if (choice.value == option.value) "Chosen" else null,
-                    divider = index > 0,
                     onClick = {
                         if (choice.value != option.value) chat.setOption(option.id, choice.value)
                         onDismiss()

@@ -149,7 +149,6 @@ private fun Ports(ports: List<Port>, running: Boolean, onOpen: (Int) -> Unit) {
                     open != null -> "Opens in this phone’s browser"
                     else -> null
                 },
-                divider = index > 0,
                 trailing = {
                     if (open != null) ActionButton("Open", { onOpen(open) }, kind = ButtonKind.Outline)
                 }
@@ -161,5 +160,5 @@ private fun Ports(ports: List<Port>, running: Boolean, onOpen: (Int) -> Unit) {
 @Composable
 private fun Names(title: String, names: List<String>) {
     if (names.isEmpty()) return
-    Group(title) { names.forEachIndexed { index, name -> ListRow(title = name, divider = index > 0) } }
+    Group(title) { names.forEachIndexed { index, name -> ListRow(title = name) } }
 }

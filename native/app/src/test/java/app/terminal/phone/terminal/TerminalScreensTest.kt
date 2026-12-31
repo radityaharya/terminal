@@ -84,20 +84,20 @@ class TerminalScreensTest {
     }
 
     @Test
-    fun lost() = compose.draw("terminal-lost") { Stage(tabs) { EndedCard("The connection was lost.", Remedy.Reconnect, EndedActions()) } }
+    fun lost() = compose.draw("terminal-lost") { Stage(tabs) { Ending("The connection was lost.", Remedy.Reconnect, EndedActions()) } }
 
     @Test
     fun refused() = compose.draw("terminal-refused") {
         Stage(tabs) {
             val why = "deploy@192.0.2.10: permission denied (publickey). There is no SSH key on this phone to log in with."
-            EndedCard(why, Remedy.AddKey, EndedActions())
+            Ending(why, Remedy.AddKey, EndedActions())
         }
     }
 
     @Test
     fun key_unknown_to_the_server() = compose.draw("terminal-key-refused") {
         Stage(tabs) {
-            EndedCard(
+            Ending(
                 "deploy@192.0.2.10: permission denied (publickey). The server didn’t accept my-phone.",
                 Remedy.InstallKey,
                 EndedActions()
@@ -107,7 +107,7 @@ class TerminalScreensTest {
 
     @Test
     fun menu() = compose.draw("terminal-menu") {
-        TerminalMenu(Mark.of("web-01"), "web-01", "deploy@192.0.2.10 · Connected", {}, {}, {}, {})
+        TerminalMenu(Mark.of("web-01"), "web-01", "deploy@192.0.2.10 · Connected", {}, {}, {}, {}, {})
     }
 
     @Test
@@ -139,12 +139,11 @@ class TerminalScreensTest {
 
     @Test
     fun a_slide_on_the_arrows_goes_where_the_thumb_goes() {
-        assertEquals(null, arrowFor(Offset(5f, -5f), 13f))
-        assertEquals(
-            listOf("←", "→", "↑", "↓"),
-            listOf(-20f to 3f, 20f to 3f, 3f to -20f, 3f to 20f).map { (x, y) ->
-                arrowFor(Offset(x, y), 13f)?.label
-            }
-        )
+        assertEquals(null, slideOf(Offset(5f, -5f), 13f))
+        assertEquals("←" to 1, slideOf(Offset(-20f, 3f), 13f)?.let { it.key.label to it.times })
+        assertEquals("↓" to 1, slideOf(Offset(3f, 20f), 13f)?.let { it.key.label to it.times })
+        val fast = slideOf(Offset(3f, -50f), 13f)!!
+        assertEquals("a fast one loses no steps", "↑" to 3, fast.key.label to fast.times)
+        assertEquals("the rest is kept for the next", Offset(3f, -39f), fast.used)
     }
 }

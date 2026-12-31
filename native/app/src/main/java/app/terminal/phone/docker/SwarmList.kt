@@ -22,7 +22,6 @@ import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Card
-import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
@@ -138,13 +137,13 @@ private fun <T> LazyListScope.section(title: String, items: List<T>, key: (T) ->
     }
     if (items.isEmpty()) {
         item(key = "none-$title") {
-            CardRow(first = true, last = true) {
+            Column(Modifier.fillMaxWidth()) {
                 Text(none, Modifier.fillMaxWidth().padding(16.dp), style = Type.small, color = colors.mutedForeground)
             }
         }
     }
     items.forEachIndexed { index, item ->
-        item(key = "$title-${key(item)}") { CardRow(first = index == 0, last = index == items.lastIndex) { row(item) } }
+        item(key = "$title-${key(item)}") { Column(Modifier.fillMaxWidth()) { row(item) } }
     }
 }
 
@@ -157,7 +156,7 @@ private fun LazyListScope.manager(
 ) {
     val swarm = state.swarm
     section("Nodes", swarm.nodes, { it.id }, "No nodes") { node ->
-        ListRow(title = node.name, subtitle = nodeLine(node), divider = false, onClick = { onNode(node) }, trailing = {
+        ListRow(title = node.name, subtitle = nodeLine(node), onClick = { onNode(node) }, trailing = {
             val working = changing.busy[node.id]
             if (working != null) {
                 Working(working)
@@ -170,7 +169,6 @@ private fun LazyListScope.manager(
         ListRow(
             title = service.name,
             subtitle = listOfNotNull(shortImage(service.image), service.stack).joinToString(" · "),
-            divider = false,
             onClick = { onService(service) },
             trailing = {
                 Badge("${service.running} of ${service.wanted}", if (service.running >= service.wanted) Tone.Good else Tone.Warning)
@@ -199,7 +197,6 @@ private fun KeptRow(resource: Resource, changing: Changing, onClick: () -> Unit)
     ListRow(
         title = resource.title,
         subtitle = resource.subtitle,
-        divider = false,
         onClick = onClick,
         trailing = working?.let { { Working(it) } }
     )

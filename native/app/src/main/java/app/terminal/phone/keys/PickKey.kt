@@ -61,7 +61,6 @@ fun PickKeyContent(keys: List<PhoneKey>?, value: String?, onDismiss: () -> Unit,
                 ListRow(
                     "Automatic",
                     "The host’s own key if it is here, then a password",
-                    divider = false,
                     onClick = { pick(null) },
                     trailing = { RadioButton(value == null, { pick(null) }) }
                 )

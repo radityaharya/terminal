@@ -70,7 +70,7 @@ fun OnContent(state: SyncUiState.On, actions: OnActions) {
             ListRow("Change the passphrase", icon = Lucide.Lock, onClick = { actions.open(SyncSheet.Passphrase) })
         }
         Group {
-            ListRow("Turn off on this phone", "Nothing is deleted, here or there", Lucide.Power, divider = false, onClick = {
+            ListRow("Turn off on this phone", "Nothing is deleted, here or there", Lucide.Power, onClick = {
                 actions.open(SyncSheet.TurnOff)
             })
             ListRow(
@@ -193,7 +193,6 @@ private fun Keys(on: OnState, actions: OnActions) {
         ListRow(
             "Sync SSH keys",
             "Keys you pick are encrypted on this phone and copied to your bucket.",
-            divider = false,
             onClick = { flip { actions.chooseKeys(!on.keys) } },
             trailing = { Switch(on.keys, { flip { actions.chooseKeys(it) } }) }
         )

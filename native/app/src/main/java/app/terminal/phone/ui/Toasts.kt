@@ -51,7 +51,7 @@ fun BoxScope.ToastHost(modifier: Modifier = Modifier) {
     }
     AnimatedVisibility(
         toast != null,
-        modifier.align(Alignment.BottomCenter).padding(16.dp),
+        modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
         slideInVertically { it } + fadeIn(),
         slideOutVertically { it } + fadeOut()
     ) {
@@ -59,7 +59,7 @@ fun BoxScope.ToastHost(modifier: Modifier = Modifier) {
             Row(
                 Modifier.fillMaxWidth().clip(
                     RoundedCornerShape(14.dp)
-                ).background(colors.primary).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                ).background(colors.primary).heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(it.text, Modifier.weight(1f).padding(vertical = 12.dp), style = Type.label, color = colors.primaryForeground)

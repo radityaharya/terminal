@@ -40,6 +40,10 @@ class Latches : ModifierManager {
     }
 }
 
+/** Why a terminal is over when nobody asked for it, and when its shell was left. */
+const val LOST = "The connection was lost."
+const val LEFT = "The shell ended."
+
 enum class Status(val label: String) { Connecting("Connecting…"), Connected("Connected"), Over("Ended") }
 
 /** One terminal on a server. It lives on while other screens are shown. */
@@ -176,8 +180,8 @@ class Session(
 
         override fun closed(code: Int?) = onOver(
             when (code) {
-                null -> "The connection was lost."
-                0 -> "The shell ended."
+                null -> LOST
+                0 -> LEFT
                 else -> "The shell ended with code $code."
             }
         )

@@ -98,6 +98,7 @@ fun TerminalScreen(first: String, nav: Nav) {
         }
     }
     val dismiss = { over = null }
+    val paste = rememberPaste(session)
     when (val shown = over) {
         null -> Unit
 
@@ -137,6 +138,10 @@ fun TerminalScreen(first: String, nav: Nav) {
             onTool = {
                 dismiss()
                 nav.tool(session.server.id, it)
+            },
+            onPaste = {
+                dismiss()
+                paste()
             },
             // A terminal that has ended holds nothing that closing would stop.
             onClose = {
@@ -203,7 +208,7 @@ private fun TerminalPane(
         }
         // The keys and what is behind Android's own bar are one piece.
         Spacer(
-            Modifier.fillMaxWidth().background(if (connected) colors.panel else colors.background)
+            Modifier.fillMaxWidth().background(colors.panel)
                 .windowInsetsBottomHeight(WindowInsets.navigationBars)
         )
     }
@@ -227,7 +232,7 @@ private fun Ended(
             Remedy.Reconnect
         }
     }
-    remedy?.let { EndedCard(session.ending, it, EndedActions(session::reconnect, { onKey(null) }, { onKey(key) }, onClose), modifier) }
+    remedy?.let { Ending(session.ending, it, EndedActions(session::reconnect, { onKey(null) }, { onKey(key) }, onClose), modifier) }
 }
 
 @Composable
@@ -250,7 +255,7 @@ private fun TerminalView(
     }
     Terminal(
         terminalEmulator = session.emulator,
-        modifier = Modifier.fillMaxSize().background(look.background).padding(horizontal = 6.dp),
+        modifier = Modifier.fillMaxSize().background(look.background).padding(horizontal = 16.dp),
         typeface = graph.terminalFont.typeface,
         initialFontSize = graph.settings.fontSize.sp,
         backgroundColor = look.background,

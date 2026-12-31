@@ -1,10 +1,17 @@
 package app.terminal.phone.servers
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import app.terminal.phone.LocalGraph
 import app.terminal.phone.PHONE
 import app.terminal.phone.draw
 import app.terminal.phone.graph
@@ -12,6 +19,7 @@ import app.terminal.phone.ports.OpenPort
 import app.terminal.phone.terminal.HostPort
 import app.terminal.phone.terminal.OpenTerminal
 import app.terminal.phone.terminal.Status
+import app.terminal.phone.ui.TerminalTheme
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -52,7 +60,7 @@ private fun state(query: String = "", of: List<Saved> = servers, folded: Set<Str
 private val open = listOf(
     OpenTerminal("a", "1", "web-01", Mark.of("web-01", "#e95420")),
     OpenTerminal("b", "5", "nas", Mark.of("nas"), Status.Connecting, "Logging in…"),
-    OpenTerminal("c", "4", "build", Mark.of("build"), Status.Over, "The connection was lost.")
+    OpenTerminal("c", "4", "build", Mark.of("build"), Status.Over, "Tap to reconnect")
 )
 
 private fun screen(key: String) = flowOf(
@@ -100,6 +108,18 @@ class HostsScreensTest {
 
     @Test
     fun with_open_terminals() = draw("hosts-open", state(open = setOf("1", "5", "4")).copy(terminals = open))
+
+    @Test
+    fun a_terminal_that_opens_is_in_sight() {
+        var now by mutableStateOf(state())
+        compose.setContent {
+            CompositionLocalProvider(LocalGraph provides graph) { TerminalTheme { HostsContent(now, "", peek = ::screen) } }
+        }
+        compose.waitForIdle()
+        now = state(open = setOf("1")).copy(terminals = open.take(1))
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Close web-01").assertIsDisplayed()
+    }
 
     @Test
     fun with_open_ports() =

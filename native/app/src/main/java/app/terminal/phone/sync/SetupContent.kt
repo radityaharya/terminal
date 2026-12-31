@@ -174,7 +174,6 @@ private fun Connect(busy: Boolean, problem: String?, actions: SetupActions, star
             "Set up by hand",
             "With a bucket address and API token",
             Lucide.SlidersHorizontal,
-            divider = false,
             onClick = { byHand = !byHand },
             trailing = {
                 Icon(
@@ -252,7 +251,7 @@ private fun Review(preview: SyncPreview, busy: Boolean, actions: SetupActions) {
     } else {
         Group {
             lines.forEachIndexed { index, (icon, title, detail) ->
-                ListRow(title, detail, icon, divider = index > 0, tile = true)
+                ListRow(title, detail, icon)
             }
         }
     }

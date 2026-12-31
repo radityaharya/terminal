@@ -265,8 +265,6 @@ fun BucketKeysContent(
                         key.name.ifEmpty { shortPrint(key.fingerprint) },
                         about,
                         Lucide.KeyRound,
-                        divider = index > 0,
-                        tile = true,
                         onClick = if (key.kind.isEmpty() || saving != null) null else ({ onSave(key) })
                     )
                 }

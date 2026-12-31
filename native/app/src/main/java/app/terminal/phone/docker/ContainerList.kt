@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
@@ -155,7 +154,7 @@ private fun LazyListScope.ready(
             val members = group.members
             members.forEachIndexed { index, container ->
                 item(key = "container-${container.id}") {
-                    CardRow(first = index == 0, last = index == members.lastIndex) {
+                    Column(Modifier.fillMaxWidth()) {
                         ContainerRow(container, changing.busy[container.id], { calls.open(container) }) { onMore(container) }
                     }
                 }

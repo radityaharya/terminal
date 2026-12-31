@@ -6,39 +6,36 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.Ellipsis
-import com.composables.icons.lucide.Lucide
 
 /** From this text size on, a name and an address no longer fit beside each other. */
 private const val LARGE_TEXT = 1.3f
 
 /**
- * A host in one line, like a listing. Tapping it connects; its right end, or a long press anywhere,
- * opens all else that can be done with it.
+ * A host in one line: its name, and where it is. Tapping it connects; its badge, or a long press
+ * anywhere, opens all else that can be done with it.
  */
 @Composable
 fun HostRow(
@@ -46,74 +43,61 @@ fun HostRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onTools: (() -> Unit)? = null,
-    /** The one the keyboard's Go would take, which is highlighted. */
+    /** The one the keyboard's Go would take. */
     chosen: Boolean = false,
-    /** From the edge to the badge, less in a sheet that has a margin of its own. */
-    inset: Dp = 20.dp
+    /** What was searched for, which is marked in the name. The address then has its user and port. */
+    query: String = ""
 ) {
-    val quiet = colors.mutedForeground
+    val shape = RoundedCornerShape(16.dp)
+    val look = if (chosen) Modifier.padding(horizontal = 12.dp).clip(shape).background(colors.muted) else Modifier
+    val margin = if (chosen) 12.dp else 24.dp
+    val wide = LocalDensity.current.fontScale >= LARGE_TEXT
     Row(
-        modifier.fillMaxWidth().background(if (chosen) colors.muted else Color.Transparent)
+        modifier.fillMaxWidth().then(look)
             .combinedClickable(onClickLabel = "Connect", onLongClick = onTools, onLongClickLabel = "Tools", onClick = onClick)
-            .heightIn(min = 48.dp).padding(start = inset),
+            .heightIn(min = 48.dp).padding(end = margin),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        HostBadge(host.mark, Modifier.padding(end = 13.dp))
-        if (LocalDensity.current.fontScale < LARGE_TEXT) {
-            Name(host.title, Modifier.widthIn(max = 180.dp))
-            Address(host, quiet, Modifier.weight(1f).padding(start = 12.dp), TextAlign.End)
+        val tools = if (onTools == null) {
+            Modifier
         } else {
-            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Name(host.title)
-                Address(host, quiet)
-            }
+            Modifier.clickable(role = Role.Button, onClick = onTools).semantics { contentDescription = "Tools for ${host.title}" }
         }
-        if (onTools == null) Spacer(Modifier.width(inset)) else Since(host, quiet, onTools)
+        Box(tools.height(48.dp).padding(start = margin, end = 12.dp), contentAlignment = Alignment.Center) { HostBadge(host.mark) }
+        val address = if (query.isEmpty()) host.place else host.address
+        if (wide) {
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Name(host, query)
+                Address(host, address)
+            }
+        } else {
+            Name(host, query, Modifier.widthIn(max = 200.dp))
+            Address(host, address, Modifier.weight(1f).padding(start = 12.dp), TextAlign.End)
+        }
     }
 }
 
 @Composable
-private fun Name(title: String, modifier: Modifier = Modifier) {
+private fun Name(host: Host, query: String, modifier: Modifier = Modifier) {
+    val found = if (query.isEmpty()) -1 else host.title.indexOf(query, ignoreCase = true)
+    val ink = host.mark.fill()
+    val title = buildAnnotatedString {
+        append(host.title)
+        if (found >= 0) addStyle(SpanStyle(ink, fontWeight = FontWeight.Bold), found, found + query.length)
+    }
     Text(title, modifier, colors.foreground, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-private fun Address(host: Host, ink: Color, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
+private fun Address(host: Host, address: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) {
     Text(
         // A host without a name goes by its address already.
-        if (host.address == host.title) "" else host.address,
+        if (host.address == host.title) "" else address,
         modifier,
-        style = Type.aside,
-        color = ink,
+        style = Type.small,
+        color = colors.mutedForeground,
         textAlign = align,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
-}
-
-/** A cursor while there is a way in, and otherwise how long ago there was one. It is the button for the tools. */
-@Composable
-private fun Since(host: Host, ink: Color, onTools: () -> Unit) {
-    Box(
-        Modifier.clickable(role = Role.Button, onClick = onTools).semantics { contentDescription = "Tools for ${host.title}" }
-            .heightIn(min = 48.dp).widthIn(min = 58.dp).padding(end = 20.dp),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        when (host.link) {
-            Link.None -> if (host.used.isEmpty()) {
-                Icon(Lucide.Ellipsis, null, Modifier.size(16.dp), tint = ink)
-            } else {
-                Text(host.used, style = Type.aside, color = ink, maxLines = 1)
-            }
-
-            Link.Connecting -> Cursor(colors.warning, "Connecting")
-
-            Link.Connected -> Cursor(host.mark.fill(), "Connected")
-        }
-    }
-}
-
-@Composable
-private fun Cursor(color: Color, meaning: String) {
-    Box(Modifier.size(8.dp, 16.dp).background(color).semantics { contentDescription = meaning })
 }

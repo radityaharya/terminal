@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -35,23 +35,38 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import com.composables.icons.lucide.ArrowDown
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ArrowRight
+import com.composables.icons.lucide.ArrowUp
+import com.composables.icons.lucide.Lucide
 import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val ARROWS = listOf(TerminalKeys.left, TerminalKeys.down, TerminalKeys.up, TerminalKeys.right)
-private val ARROW_WIDTH = 38.dp
+internal val ARROWS = listOf(TerminalKeys.left, TerminalKeys.down, TerminalKeys.up, TerminalKeys.right)
 
 /** How far a thumb slides for each step. */
 private val STEP = 13.dp
 
-/** The arrow for a slide from where the last step was, or null while it is too short for one. */
-internal fun arrowFor(slide: Offset, step: Float): TerminalKey? = when {
-    maxOf(abs(slide.x), abs(slide.y)) < step -> null
-    abs(slide.x) >= abs(slide.y) -> if (slide.x < 0) TerminalKeys.left else TerminalKeys.right
-    else -> if (slide.y < 0) TerminalKeys.up else TerminalKeys.down
+/** What a slide of the thumb comes to: an arrow, how many times, and the part of the slide that this used up. */
+internal data class Slide(val key: TerminalKey, val times: Int, val used: Offset)
+
+/** The steps in a slide from where the last one ended, or null while it is too short for any. */
+internal fun slideOf(moved: Offset, step: Float): Slide? {
+    val sideways = abs(moved.x) >= abs(moved.y)
+    val along = if (sideways) moved.x else moved.y
+    val times = (abs(along) / step).toInt()
+    if (times == 0) return null
+    val key = when {
+        sideways -> if (along < 0) TerminalKeys.left else TerminalKeys.right
+        else -> if (along < 0) TerminalKeys.up else TerminalKeys.down
+    }
+    // What is left over along the way counts for the next step. What strayed across it doesn't.
+    val used = sign(along) * times * step
+    return Slide(key, times, if (sideways) Offset(used, moved.y) else Offset(moved.x, used))
 }
 
 /**
@@ -71,7 +86,7 @@ fun ArrowRail(onKey: (KeyAction) -> Unit, modifier: Modifier = Modifier) {
         awaitEachGesture {
             val first = awaitFirstDown()
             first.consume()
-            val key = ARROWS[(first.position.x / ARROW_WIDTH.toPx()).toInt().coerceIn(ARROWS.indices)]
+            val key = ARROWS[(first.position.x / size.width * ARROWS.size).toInt().coerceIn(ARROWS.indices)]
             pressed = key
             var sent = false
             val holding = scope.launch {
@@ -84,17 +99,18 @@ fun ArrowRail(onKey: (KeyAction) -> Unit, modifier: Modifier = Modifier) {
             }
             try {
                 var from = first.position
-                while (true) {
+                do {
                     val change = awaitPointerEvent().changes.first { it.id == first.id }
-                    if (!change.pressed) break
                     change.consume()
-                    val slid = arrowFor(change.position - from, STEP.toPx()) ?: continue
-                    holding.cancel()
-                    sent = true
-                    pressed = slid
-                    from = change.position
-                    send(slid)
-                }
+                    // A quick thumb is well past the last step by the time it lifts, so that counts too.
+                    slideOf(change.position - from, STEP.toPx())?.let { slide ->
+                        holding.cancel()
+                        sent = true
+                        pressed = slide.key
+                        from += slide.used
+                        repeat(slide.times) { send(slide.key) }
+                    }
+                } while (change.pressed)
                 if (!sent) send(key)
             } finally {
                 holding.cancel()
@@ -103,26 +119,29 @@ fun ArrowRail(onKey: (KeyAction) -> Unit, modifier: Modifier = Modifier) {
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            // The target is as high as the bar, and higher than what is drawn.
-            modifier.height(52.dp).then(gestures).padding(vertical = 7.dp).clip(RoundedCornerShape(10.dp)).background(colors.muted)
-        ) {
-            for (key in ARROWS) Arrow(key, key == pressed) { send(key) }
-        }
+        Row(modifier.height(48.dp).then(gestures)) { for (key in ARROWS) Arrow(key, key == pressed, Modifier.weight(1f)) { send(key) } }
     }
 }
 
+private val ICONS = mapOf(
+    TerminalKeys.left to Lucide.ArrowLeft,
+    TerminalKeys.down to Lucide.ArrowDown,
+    TerminalKeys.up to Lucide.ArrowUp,
+    TerminalKeys.right to Lucide.ArrowRight
+)
+
 @Composable
-private fun Arrow(key: TerminalKey, pressed: Boolean, onPress: () -> Unit) {
+private fun Arrow(key: TerminalKey, pressed: Boolean, modifier: Modifier, onPress: () -> Unit) {
     Box(
-        Modifier.width(ARROW_WIDTH).fillMaxHeight().background(if (pressed) colors.input else Color.Transparent).clearAndSetSemantics {
-            role = Role.Button
-            contentDescription = key.name
-            onClick {
-                onPress()
-                true
-            }
-        },
+        modifier.fillMaxHeight().padding(horizontal = 2.dp, vertical = 6.dp).clip(RoundedCornerShape(8.dp))
+            .background(if (pressed) colors.input else Color.Transparent).clearAndSetSemantics {
+                role = Role.Button
+                contentDescription = key.name
+                onClick {
+                    onPress()
+                    true
+                }
+            },
         contentAlignment = Alignment.Center
-    ) { Text(key.label, style = Type.mono, color = colors.foreground) }
+    ) { Icon(ICONS.getValue(key), null, Modifier.size(18.dp), tint = colors.foreground) }
 }

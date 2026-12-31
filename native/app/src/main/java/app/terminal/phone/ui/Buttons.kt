@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -33,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -60,17 +65,17 @@ fun Chips(
     val scroll = rememberScrollState()
     Row(
         modifier.fillMaxWidth().fadingEdges(scroll).horizontalScroll(scroll).padding(horizontal = margin),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
     ) {
+        val line = colors.foreground
         for ((key, label) in options) {
             val on = key == value
             Box(
-                Modifier.broughtIntoView(on).heightIn(min = 48.dp).selectable(on, role = Role.Tab) {
-                    onChange(key)
-                }.padding(vertical = 5.dp).clip(RoundedCornerShape(50))
-                    .background(if (on) colors.primary else colors.muted).padding(horizontal = 16.dp, vertical = 9.dp),
+                Modifier.broughtIntoView(on).heightIn(min = 48.dp).selectable(on, role = Role.Tab) { onChange(key) }.drawBehind {
+                    if (on) drawRect(line, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx()))
+                },
                 contentAlignment = Alignment.Center
-            ) { Text(label, style = Type.label, color = if (on) colors.primaryForeground else colors.foreground, maxLines = 1) }
+            ) { Text(label, style = Type.label, color = if (on) colors.foreground else colors.mutedForeground, maxLines = 1) }
         }
     }
 }
@@ -118,14 +123,15 @@ fun ActionButton(
     }
     Button(
         onClick,
-        modifier.heightIn(min = 48.dp),
+        modifier.heightIn(min = 52.dp),
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = text),
-        border = if (kind == ButtonKind.Outline) BorderStroke(1.dp, colors.input) else null
+        border = if (kind == ButtonKind.Outline) BorderStroke(1.dp, colors.border) else null
     ) {
         if (icon != null) Icon(icon, null, Modifier.padding(end = 8.dp).size(18.dp))
-        Text(label, style = Type.strong)
+        Text(label, style = Type.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -150,38 +156,36 @@ fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (Str
     }
 }
 
-class Tile(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+/** Something to go to or to do, by name. */
+class Word(val label: String, val main: Boolean = false, val danger: Boolean = false, val onClick: () -> Unit)
 
-/** Things to go to in two columns, so all of them are in sight and in reach of the thumb. */
+/** Names in two columns, all in reach of the thumb. `quiet` for what is done seldom, under a line of its own. */
 @Composable
-fun Tiles(tiles: List<Tile>) {
+fun Words(words: List<Word>, quiet: Boolean = false) {
     Column {
-        for (row in tiles.chunked(2)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (tile in row) {
-                    Row(
-                        Modifier.weight(1f).heightIn(min = 50.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClick = tile.onClick).padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        if (quiet) HorizontalDivider(Modifier.padding(bottom = 8.dp), color = colors.border)
+        for (row in words.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (word in row) {
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClick = word.onClick),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        Icon(tile.icon, null, Modifier.size(20.dp), tint = colors.mutedForeground)
-                        Text(tile.label, style = Type.body, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            word.label,
+                            style = if (word.main) Type.heading else Type.strong,
+                            color = when {
+                                word.danger -> colors.destructive
+                                quiet -> colors.mutedForeground
+                                else -> colors.foreground
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 if (row.size == 1) Box(Modifier.weight(1f))
             }
         }
     }
-}
-
-/** Something done seldom, as a word at the foot of a sheet. */
-@Composable
-fun QuietAction(label: String, onClick: () -> Unit, color: Color = colors.mutedForeground) {
-    Box(
-        Modifier.heightIn(
-            min = 48.dp
-        ).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(label, style = Type.label, color = color) }
 }

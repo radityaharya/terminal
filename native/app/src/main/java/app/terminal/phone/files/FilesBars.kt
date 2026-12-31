@@ -56,7 +56,7 @@ internal fun FolderBar(state: BrowserState, onBack: () -> Unit, onEvent: (FilesE
         state.home -> "Home"
         else -> shownName(nameOf(state.folder))
     }
-    TitleBar(title, onBack, state.server, large = true) {
+    TitleBar(title, onBack, state.server) {
         if (state.listing is Listing.Filled) {
             IconAction(Lucide.EllipsisVertical, "View and go to", { onEvent(FilesEvent.Show(FileSheet.View)) })
         }

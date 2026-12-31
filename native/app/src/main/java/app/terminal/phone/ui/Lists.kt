@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -29,8 +29,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.Lucide
 
 enum class Tone { Neutral, Good, Warning, Bad, Brand }
 
@@ -60,11 +58,11 @@ fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable
     PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize(), content = content)
 }
 
-/** A flat raised card. */
+/** A card with an edge, for one thing that stands on its own. */
 @Composable
 fun Card(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card).padding(16.dp),
+        Modifier.fillMaxWidth().edged().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (title != null) Text(title, style = Type.heading, color = colors.foreground)
@@ -72,78 +70,55 @@ fun Card(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** A titled card that holds [ListRow]s. */
+/** [ListRow]s under a title. They run to the edges of the page or sheet, past its margins. */
 @Composable
 fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) Text(title, Modifier.padding(start = 4.dp, top = 8.dp), style = Type.label, color = colors.mutedForeground)
+    Column {
+        if (title != null) Text(title, Modifier.padding(top = 12.dp, bottom = 4.dp), style = Type.label, color = colors.mutedForeground)
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card),
+            Modifier.bleed(16.dp).fillMaxWidth(),
             content = content
         )
     }
 }
 
-/** One row of a [Group]. `divider` draws the line above it: pass `false` for the first. */
+/** One row of a [Group]: a name, and one thing about it at the end or, when that takes a sentence, below. */
 @Composable
 fun ListRow(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    divider: Boolean = true,
     subtitleColor: Color = colors.mutedForeground,
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
-    /** Puts the icon in a tile, for a row that is a thing of its own such as a server or a key. */
-    tile: Boolean = false,
     iconTint: Color = colors.foreground,
+    value: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    if (divider) HorizontalDivider(color = colors.border)
     val press = if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier
     Row(
-        Modifier.fillMaxWidth().then(press).heightIn(min = if (tile) 68.dp else 56.dp).padding(
-            start = 16.dp,
-            top = 10.dp,
-            bottom = 10.dp,
-            end = if (trailing ==
-                null
-            ) {
-                16.dp
-            } else {
-                8.dp
-            }
-        ),
+        Modifier.fillMaxWidth().then(press).heightIn(min = 48.dp)
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = if (trailing == null) 16.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (icon != null &&
-            tile
-        ) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.muted), contentAlignment = Alignment.Center) {
-                Icon(icon, null, Modifier.size(20.dp), tint = iconTint)
-            }
-        } else if (icon != null) {
-            Icon(icon, null, Modifier.size(20.dp), tint = iconTint)
-        }
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = iconTint)
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.strong, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrEmpty()) {
-                Text(
-                    subtitle,
-                    style = Type.small,
-                    color = subtitleColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(subtitle, style = Type.small, color = subtitleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (trailing !=
-            null
-        ) {
-            trailing()
-        } else if (onClick != null) {
-            Icon(Lucide.ChevronRight, null, Modifier.size(18.dp), tint = colors.mutedForeground)
+        if (value != null) {
+            Text(
+                value,
+                Modifier.widthIn(max = 200.dp),
+                style = Type.small,
+                color = subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        trailing?.invoke()
     }
 }

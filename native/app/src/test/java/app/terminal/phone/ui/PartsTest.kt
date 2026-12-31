@@ -28,9 +28,9 @@ class PartsTest {
             SearchBar("", {}, "Search or ssh user@host")
             Chips(listOf("all" to "All", "work" to "Work", "home" to "Home"), "all", {})
             Group("Rows") {
-                ListRow("web-01", "deploy@192.0.2.10", Lucide.Server, divider = false, tile = true, onClick = {
+                ListRow("web-01", "deploy@192.0.2.10", Lucide.Server, onClick = {
                 }, trailing = { Badge("Running", Tone.Good) })
-                ListRow("db-01", "deploy@192.0.2.11", Lucide.Server, tile = true, onClick = {})
+                ListRow("db-01", "deploy@192.0.2.11", Lucide.Server, onClick = {})
             }
             Field("deploy", {}, "User", exact = true)
             Field("secret", {}, "Password", secret = true)

@@ -2,8 +2,8 @@ package app.terminal.phone.terminal
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,10 +41,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import app.terminal.phone.ui.fadingEdges
 import com.composables.icons.lucide.Keyboard
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
@@ -56,7 +54,7 @@ private const val KEYS_IN_ROW = 5
 internal const val REPEAT_AFTER = 350L
 internal const val REPEAT_EVERY = 45L
 
-/** The keys a phone's keyboard lacks, in one line above it. The arrows never scroll away. The last button swaps in [KeyPanel]. */
+/** The keys a phone's keyboard lacks, in one line above it. The last one swaps in [KeyPanel]. */
 @Composable
 fun KeyBar(
     isLatched: (KeyAction) -> Boolean,
@@ -65,14 +63,20 @@ fun KeyBar(
     onKey: (KeyAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    HorizontalDivider(color = colors.border)
-    Row(modifier.fillMaxWidth().background(colors.panel).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-        val scroll = rememberScrollState()
-        Row(Modifier.weight(1f).fadingEdges(scroll, 20.dp).horizontalScroll(scroll).padding(start = 4.dp)) {
-            for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = 44.dp), flat = true)
+    // Nine cells of the same width, so that every key is in sight and none ever moves.
+    Row(
+        modifier.fillMaxWidth().background(colors.panel).height(48.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.weight(1f), flat = true)
+        ArrowRail(onKey, Modifier.weight(ARROWS.size.toFloat()))
+        Box(
+            Modifier.weight(1f).height(48.dp).clickable(role = Role.Button, onClick = onPanel),
+            contentAlignment = Alignment.Center
+        ) {
+            val (icon, label) = if (panelOpen) Lucide.Keyboard to "Back to the keyboard" else Lucide.LayoutGrid to "More keys"
+            Icon(icon, label, Modifier.size(18.dp), tint = colors.foreground)
         }
-        ArrowRail(onKey)
-        IconAction(if (panelOpen) Lucide.Keyboard else Lucide.LayoutGrid, if (panelOpen) "Back to the keyboard" else "More keys", onPanel)
     }
 }
 
@@ -129,7 +133,7 @@ private fun KeyCap(
         latched -> colors.brand
         down -> colors.input
         flat -> Color.Transparent
-        else -> colors.muted
+        else -> colors.key
     }
     val ink = if (latched) colors.brandForeground else colors.foreground
     // The target is larger than the cap, so that a thumb that lands between two keys still hits one.
@@ -169,14 +173,14 @@ private fun KeyCap(
                     }
                 )
             }
-            .padding(horizontal = 2.dp, vertical = if (flat) 9.dp else 3.dp)
-            .clip(RoundedCornerShape(if (flat) 5.dp else 8.dp))
+            .padding(horizontal = 2.dp, vertical = if (flat) 6.dp else 3.dp)
+            .clip(RoundedCornerShape(if (flat) 8.dp else 6.dp))
             .background(fill)
-            .padding(horizontal = if (flat) 6.dp else 2.dp),
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(key.label, style = Type.mono.copy(fontSize = 13.sp), color = ink, maxLines = 1, softWrap = false)
+            Text(key.label, style = if (flat) Type.label else Type.mono, color = ink, maxLines = 1, softWrap = false)
             if (tall) {
                 Text(
                     key.hint.orEmpty(),

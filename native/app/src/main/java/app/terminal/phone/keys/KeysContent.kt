@@ -77,8 +77,6 @@ fun KeysContent(
                                 item.key.name,
                                 "${item.key.about}\n${usedBy(item.usedBy)}",
                                 Lucide.KeyRound,
-                                divider = index > 0,
-                                tile = true,
                                 onClick = { onOpen(item) }
                             )
                         }
@@ -102,8 +100,6 @@ private fun LazyListScope.fromSync(from: FromSync, onSync: () -> Unit, onRetry: 
                     "Bring keys from your computer",
                     "Key sync is off on this phone",
                     Lucide.RefreshCw,
-                    divider = false,
-                    tile = true,
                     onClick = onSync
                 )
             }
@@ -120,8 +116,6 @@ private fun LazyListScope.fromSync(from: FromSync, onSync: () -> Unit, onRetry: 
                         key.name.ifEmpty { shortPrint(key.fingerprint) },
                         if (from.saving == key.fingerprint) "Saving…" else "${kindName(key.kind)}\nTap to save on this phone",
                         Lucide.Download,
-                        divider = index > 0,
-                        tile = true,
                         onClick = { onSave(key) },
                         trailing = {}
                     )

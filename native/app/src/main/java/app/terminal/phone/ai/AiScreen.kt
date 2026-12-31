@@ -258,7 +258,6 @@ private fun AiSettings(onDismiss: () -> Unit) {
                         ListRow(
                             title = name,
                             subtitle = if (name == model) "Chosen" else null,
-                            divider = index > 0,
                             onClick = { model = name }
                         )
                     }

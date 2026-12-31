@@ -105,6 +105,10 @@ class HostsViewModel(private val graph: AppGraph, private val memory: HostMemory
     /** What is on a terminal's screen, for as long as someone looks. */
     fun peek(key: String): Flow<List<AnnotatedString>> = graph.sessions.find(key)?.let { peekAt(it.emulator) } ?: emptyFlow()
 
+    fun reconnect(key: String) {
+        graph.sessions.find(key)?.reconnect()
+    }
+
     fun close(key: String) = graph.sessions.close(key)
 
     fun stop(port: HostPort) {

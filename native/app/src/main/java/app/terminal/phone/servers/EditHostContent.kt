@@ -72,7 +72,6 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
                 key?.substringAfterLast('/') ?: "Automatic",
                 if (key == null) "Tries this host’s key, then asks for a password" else "SSH key on this phone",
                 Lucide.KeyRound,
-                divider = false,
                 onClick = actions.pickKey
             )
         }
@@ -83,7 +82,6 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
                 jump?.title ?: "Nothing",
                 jump?.address ?: "Goes straight to it",
                 Lucide.Waypoints,
-                divider = false,
                 onClick = actions.pickJump
             )
         }
@@ -172,7 +170,7 @@ private fun Label(state: EditHostState, edit: (HostForm) -> Unit) {
 fun JumpSheet(hosts: List<Host>, chosen: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     Sheet(onDismiss, "Connect through", "A host that can reach this one.") {
         Group {
-            ListRow("Nothing", divider = false, onClick = { onPick("") }, trailing = { RadioButton(chosen.isEmpty(), { onPick("") }) })
+            ListRow("Nothing", onClick = { onPick("") }, trailing = { RadioButton(chosen.isEmpty(), { onPick("") }) })
             for (host in hosts) {
                 ListRow(host.title, host.address, onClick = { onPick(host.id) }, trailing = {
                     RadioButton(chosen == host.id, { onPick(host.id) })

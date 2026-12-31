@@ -1,6 +1,7 @@
 package app.terminal.phone.connection
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -54,8 +55,7 @@ private fun Trust(prompt: Prompt) {
                 color = colors.mutedForeground
             )
         }
-        ActionButton("Trust and connect", { prompt.answer("yes") }, Modifier.fillMaxWidth())
-        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        Buttons("Trust it", { prompt.answer("yes") }, prompt::giveUp)
     }
 }
 
@@ -93,14 +93,21 @@ private fun Secret(prompt: Prompt) {
         )
         if (prompt.canRemember) {
             Row(
-                Modifier.fillMaxWidth().clickable { keep = !keep }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().clickable { keep = !keep }.heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Remember on this phone", Modifier.weight(1f), style = Type.body, color = colors.foreground)
                 Switch(keep, { keep = it })
             }
         }
-        ActionButton("Continue", send, Modifier.fillMaxWidth())
-        ActionButton("Cancel", prompt::giveUp, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        Buttons("Log in", send, prompt::giveUp)
+    }
+}
+
+@Composable
+private fun Buttons(action: String, onAction: () -> Unit, onCancel: () -> Unit) {
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton("Cancel", onCancel, Modifier.weight(1f), ButtonKind.Outline)
+        ActionButton(action, onAction, Modifier.weight(1f))
     }
 }

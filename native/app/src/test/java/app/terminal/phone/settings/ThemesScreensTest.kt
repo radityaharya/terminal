@@ -23,7 +23,7 @@ class ThemesScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val default get() = JSONObject(graph.profiles.defaultTheme())
+    private val default get() = JSONObject(graph.profiles.defaultTheme()).also(PhoneTheme::paint)
 
     private fun theme(id: String, name: String, background: String, green: String, inUse: Boolean = false): ThemeItem {
         val json = default

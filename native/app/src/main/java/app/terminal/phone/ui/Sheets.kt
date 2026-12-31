@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,7 +39,7 @@ fun Sheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.card,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         // Half open, a sheet hides the button it is about.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         dragHandle = { Handle() }
@@ -46,11 +47,11 @@ fun Sheet(
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(
                 rememberScrollState()
-            ).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            ).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (title != null) {
-                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, style = Type.headline, color = colors.foreground, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (detail != null) Text(detail, style = Type.small, color = colors.mutedForeground)
                 }
@@ -78,16 +79,18 @@ fun Confirm(
     onConfirm: () -> Unit
 ) {
     Sheet(onDismiss, title, detail) {
-        ActionButton(
-            action,
-            {
-                onDismiss()
-                onConfirm()
-            },
-            Modifier.fillMaxWidth(),
-            if (destructive) ButtonKind.Destructive else ButtonKind.Primary,
-            icon = icon
-        )
-        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Cancel", onDismiss, Modifier.weight(1f), ButtonKind.Outline)
+            ActionButton(
+                action,
+                {
+                    onDismiss()
+                    onConfirm()
+                },
+                Modifier.weight(1f),
+                if (destructive) ButtonKind.Destructive else ButtonKind.Primary,
+                icon = icon
+            )
+        }
     }
 }

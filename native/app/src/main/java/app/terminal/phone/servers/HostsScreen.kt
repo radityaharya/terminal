@@ -64,6 +64,10 @@ fun HostsScreen(nav: Nav, listState: LazyListState) {
             sync = nav::sync,
             settings = nav::settings,
             terminal = nav::terminal,
+            reconnect = {
+                model.reconnect(it)
+                nav.terminal(it)
+            },
             // A terminal that has ended holds nothing that closing would stop.
             close = { if (it.status == Status.Over) model.close(it.key) else closing = it },
             browse = { if (!context.browse("http://${it.port.address}")) Toasts.show("No app on this phone opens web addresses.") },

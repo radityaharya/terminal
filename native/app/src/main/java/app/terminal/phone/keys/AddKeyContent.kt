@@ -91,12 +91,10 @@ private fun Ways(actions: AddKeyActions) {
             "Make a new key on this phone",
             "Best if you have none. You then add it to your server.",
             Lucide.KeyRound,
-            divider = false,
-            tile = true,
             onClick = actions.make
         )
-        ListRow("Choose file", "A private key saved on this phone", Lucide.FileKey, tile = true, onClick = actions.choose)
-        ListRow("Paste", "A private key you copied", Lucide.ClipboardPaste, tile = true, onClick = actions.paste)
+        ListRow("Choose file", "A private key saved on this phone", Lucide.FileKey, onClick = actions.choose)
+        ListRow("Paste", "A private key you copied", Lucide.ClipboardPaste, onClick = actions.paste)
     }
 }
 

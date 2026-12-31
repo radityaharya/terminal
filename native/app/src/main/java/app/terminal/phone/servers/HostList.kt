@@ -10,12 +10,13 @@ data class Host(
     val address: String,
     val group: String = "",
     val mark: Mark = Mark.of(title),
-    val link: Link = Link.None,
-    /** How long ago it was last opened, such as “2h”. */
-    val used: String = ""
-)
+    val link: Link = Link.None
+) {
+    /** The machine alone, without the user and port. */
+    val place get() = address.substringAfter('@').let { if (it.count { c -> c == ':' } == 1) it.substringBefore(':') else it }
+}
 
-fun Saved.asHost(link: Link = Link.None, used: String = "") = Host(id, title, address, group.trim(), Mark.of(title, color), link, used)
+fun Saved.asHost(link: Link = Link.None) = Host(id, title, address, group.trim(), Mark.of(title, color), link)
 
 /** A part of the list with a heading. `collapsed` is null when the part can't be folded away. */
 data class Section(val key: String, val title: String?, val hosts: List<Host>, val count: Int, val collapsed: Boolean? = null)
@@ -66,12 +67,11 @@ fun hostList(
     lastUsed: Map<String, Long>,
     /** Those with a terminal open, which are above the list already. */
     open: Set<String> = emptySet(),
-    now: Long = System.currentTimeMillis(),
     link: (Saved) -> Link
 ): HostList {
     if (servers.isEmpty()) return HostList.NoHosts
     val byName = servers.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-    fun rows(of: List<Saved>) = of.map { it.asHost(link(it), lastUsed[it.id]?.let { at -> ago(now - at) }.orEmpty()) }
+    fun rows(of: List<Saved>) = of.map { it.asHost(link(it)) }
 
     if (query.isNotBlank()) {
         val found = search(byName, query.trim())
@@ -97,24 +97,6 @@ fun hostList(
         }
     }
     return HostList.Sections(sections)
-}
-
-private const val HOUR = 60L
-private const val DAY = 24 * HOUR
-
-/** A span of time in as few letters as it takes. */
-fun ago(millis: Long): String {
-    val minutes = millis.coerceAtLeast(0) / 60_000
-    val days = minutes / DAY
-    return when {
-        minutes < 1 -> "now"
-        minutes < HOUR -> "${minutes}m"
-        minutes < DAY -> "${minutes / HOUR}h"
-        days < 7 -> "${days}d"
-        days < 30 -> "${days / 7}w"
-        days < 365 -> "${days / 30}mo"
-        else -> "${days / 365}y"
-    }
 }
 
 /** Names that start with what was typed come first, then those that have it, then addresses and groups. */

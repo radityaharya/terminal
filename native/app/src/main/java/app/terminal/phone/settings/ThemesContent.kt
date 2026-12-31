@@ -191,8 +191,8 @@ fun ThemeMenu(theme: ThemeItem, onDismiss: () -> Unit, onEdit: () -> Unit, onCop
     }
     Sheet(onDismiss, theme.name, if (theme.builtIn) "Comes with the app. Make a copy to change its colours." else null) {
         Group {
-            if (!theme.builtIn) ListRow("Edit colours", icon = Lucide.Pencil, divider = false, onClick = then(onEdit))
-            ListRow("Make a copy to edit", icon = Lucide.Copy, divider = !theme.builtIn, onClick = then(onCopy))
+            if (!theme.builtIn) ListRow("Edit colours", icon = Lucide.Pencil, onClick = then(onEdit))
+            ListRow("Make a copy to edit", icon = Lucide.Copy, onClick = then(onCopy))
             ListRow("Export to a file", icon = Lucide.Download, onClick = then(onExport))
         }
         if (!theme.builtIn) {
@@ -201,7 +201,6 @@ fun ThemeMenu(theme: ThemeItem, onDismiss: () -> Unit, onEdit: () -> Unit, onCop
                     "Delete",
                     "You can undo this.",
                     Lucide.Trash2,
-                    divider = false,
                     iconTint = colors.destructive,
                     onClick = then(onDelete)
                 )

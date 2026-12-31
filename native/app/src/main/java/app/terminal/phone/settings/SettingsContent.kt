@@ -33,10 +33,6 @@ import app.terminal.phone.ui.TerminalColors
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.terminalColors
-import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.KeyRound
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.RefreshCw
 
 private const val SMALLEST = 6
 private const val LARGEST = 48
@@ -55,30 +51,21 @@ class SettingsActions(
     val licence: () -> Unit = {}
 )
 
-private fun keyCount(keys: Int?) = when (keys) {
-    null -> "Counting…"
-    0 -> "None yet. Add one to sign in with a key."
-    1 -> "1 key on this phone"
-    else -> "$keys keys on this phone"
-}
-
 @Composable
 fun SettingsContent(state: SettingsState, version: String, actions: SettingsActions) {
     Screen("Settings", actions.back) {
         Group {
-            ListRow("SSH keys", keyCount(state.keys), Lucide.KeyRound, divider = false, tile = true, onClick = actions.keys)
+            ListRow("SSH keys", value = state.keys?.let { if (it == 0) "None" else "$it" }.orEmpty(), onClick = actions.keys)
             ListRow(
                 "Sync",
-                if (state.sync == "Off") "Off. Keep hosts the same on your devices." else state.sync,
-                Lucide.RefreshCw,
-                tile = true,
+                value = state.sync,
                 subtitleColor = if (state.syncTrouble) colors.destructive else colors.mutedForeground,
                 onClick = actions.sync
             )
         }
         TerminalSection(state, actions)
         Group("Appearance") {
-            Choice("App colours", divider = false) {
+            Choice("App colours") {
                 Picker(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), state.appearance) {
                     actions.set("appearance", it)
                 }
@@ -92,10 +79,10 @@ fun SettingsContent(state: SettingsState, version: String, actions: SettingsActi
 private fun TerminalSection(state: SettingsState, actions: SettingsActions) {
     val palette = terminalColors()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Terminal", Modifier.padding(start = 4.dp, top = 8.dp), style = Type.label, color = colors.mutedForeground)
+        Text("Terminal", Modifier.padding(top = 12.dp), style = Type.label, color = colors.mutedForeground)
         TerminalPreview(palette, state.style)
         Group {
-            ListRow("Theme", state.theme, divider = false, onClick = actions.themes, trailing = { ThemeDots(palette) })
+            ListRow("Theme", value = state.theme, onClick = actions.themes)
             FontChoice(state, actions)
             SizeRow(state.style.size) { actions.set("fontSize", it.toDouble()) }
             Choice("Cursor") {
@@ -148,8 +135,7 @@ private fun Picker(options: List<Pair<String, String>>, value: String, onChange:
 
 /** A setting whose choices are all in view, under its name. */
 @Composable
-private fun Choice(title: String, value: String? = null, divider: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    if (divider) HorizontalDivider(color = colors.border)
+private fun Choice(title: String, value: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row {
             Text(title, Modifier.weight(1f), style = Type.strong, color = colors.foreground)
@@ -162,12 +148,11 @@ private fun Choice(title: String, value: String? = null, divider: Boolean = true
 @Composable
 private fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val tick = rememberTick()
-    HorizontalDivider(color = colors.border)
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) {
             tick()
             onChange(it)
-        }.heightIn(min = 60.dp).padding(horizontal = 16.dp),
+        }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, Modifier.weight(1f), style = Type.strong, color = colors.foreground)
@@ -177,9 +162,8 @@ private fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable
 private fun SizeRow(size: Int, onChange: (Int) -> Unit) {
-    HorizontalDivider(color = colors.border)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("Text size", Modifier.weight(1f), style = Type.strong, color = colors.foreground)
@@ -187,28 +171,13 @@ private fun SizeRow(size: Int, onChange: (Int) -> Unit) {
     }
 }
 
-/** The theme's background and three of its colours, and the way on. */
-@Composable
-private fun ThemeDots(palette: TerminalColors) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.clip(CircleShape).background(palette.background).border(1.dp, colors.border, CircleShape)
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            for (index in listOf(1, 2, 4)) Box(Modifier.size(12.dp).clip(CircleShape).background(Color(palette.ansi[index])))
-        }
-        Icon(Lucide.ChevronRight, null, Modifier.padding(end = 8.dp).size(18.dp), tint = colors.mutedForeground)
-    }
-}
-
 @Composable
 private fun About(version: String, actions: SettingsActions) {
     Group("About") {
-        ListRow("Terminal", "Version $version", divider = false)
-        ListRow("What’s new", "The releases on GitHub", onClick = { actions.open("/releases") })
-        ListRow("Report a problem", "Opens a new issue on GitHub", onClick = { actions.open("/issues/new") })
-        ListRow("Source code", "github.com/radityaharya/terminal", onClick = { actions.open("") })
-        ListRow("Licence", "The terms of this app", onClick = actions.licence)
+        ListRow("Version", value = version)
+        ListRow("What’s new", onClick = { actions.open("/releases") })
+        ListRow("Report a problem", onClick = { actions.open("/issues/new") })
+        ListRow("Source code", onClick = { actions.open("") })
+        ListRow("Licence", onClick = actions.licence)
     }
 }

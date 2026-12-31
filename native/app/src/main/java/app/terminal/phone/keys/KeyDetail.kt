@@ -28,7 +28,7 @@ fun KeyDetail(item: KeyItem, actions: KeyActions) {
             Text("No host has this key picked.", style = Type.small, color = colors.mutedForeground)
         } else {
             Group {
-                item.usedBy.forEachIndexed { index, server -> ListRow(server, icon = Lucide.Server, divider = index > 0) }
+                item.usedBy.forEachIndexed { index, server -> ListRow(server, icon = Lucide.Server) }
             }
         }
         Section("Fingerprint")

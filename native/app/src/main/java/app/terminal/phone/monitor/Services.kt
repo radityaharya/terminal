@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.docker.Working
 import app.terminal.phone.ui.Badge
-import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Chips
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
@@ -129,12 +128,11 @@ private fun LazyListScope.section(
     }
     services.forEachIndexed { index, service ->
         item(key = service.key) {
-            CardRow(first = index == 0, last = index == services.lastIndex) {
+            Column(Modifier.fillMaxWidth()) {
                 val (word, tone) = service.state.badge
                 ListRow(
                     title = service.title,
                     subtitle = if (service.user) "Yours · ${service.description}" else service.description,
-                    divider = false,
                     onClick = { onOpen(service) },
                     trailing = {
                         val verb = busy[service.key]

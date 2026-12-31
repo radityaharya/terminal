@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,7 +46,7 @@ val LocalBare = compositionLocalOf { false }
 
 /**
  * A whole page: a title, a Back arrow when `onBack` is given, buttons on the right, and the content
- * in a scrolling column with 16dp padding and 12dp gaps. Pass `scroll = false` for a LazyColumn or
+ * in a scrolling column with 24dp padding and 12dp gaps. Pass `scroll = false` for a LazyColumn or
  * anything that fills the page itself; the content then gets no padding.
  */
 @Composable
@@ -67,12 +66,12 @@ fun Screen(
     content: @Composable ColumnScope.() -> Unit
 ) = Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
-        if (header) TitleBar(title, onBack, subtitle, large = true, actions = actions)
+        if (header) TitleBar(title, onBack, subtitle, actions = actions)
         if (scroll) {
             Column(
                 Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = 24.dp,
+                    end = 24.dp,
                     top = 8.dp,
                     bottom = if (fab ==
                         null
@@ -86,11 +85,10 @@ fun Screen(
                 content = content
             )
             if (bottom != null) {
-                HorizontalDivider(color = colors.border)
                 Column(
                     Modifier.fillMaxWidth().background(
-                        colors.panel
-                    ).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(16.dp, 12.dp),
+                        colors.background
+                    ).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(24.dp, 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     content = bottom
                 )

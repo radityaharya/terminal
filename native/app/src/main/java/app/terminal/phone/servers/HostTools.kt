@@ -1,47 +1,24 @@
 package app.terminal.phone.servers
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.terminal.phone.Tool
-import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.ListRow
-import app.terminal.phone.ui.QuietAction
 import app.terminal.phone.ui.Sheet
-import app.terminal.phone.ui.Tile
-import app.terminal.phone.ui.Tiles
 import app.terminal.phone.ui.Type
+import app.terminal.phone.ui.Word
+import app.terminal.phone.ui.Words
 import app.terminal.phone.ui.colors
-import app.terminal.phone.ui.inkOn
-import com.composables.icons.lucide.Activity
-import com.composables.icons.lucide.Bot
-import com.composables.icons.lucide.ClipboardCopy
-import com.composables.icons.lucide.Container
-import com.composables.icons.lucide.CopyPlus
-import com.composables.icons.lucide.Eraser
-import com.composables.icons.lucide.Folder
-import com.composables.icons.lucide.Layers
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Network
-import com.composables.icons.lucide.Pencil
-import com.composables.icons.lucide.Sparkles
-import com.composables.icons.lucide.SquareTerminal
-import com.composables.icons.lucide.Trash2
 
 /** What the tools sheet of a host is about. */
 data class Tools(
@@ -72,44 +49,39 @@ fun HostToolsSheet(tools: Tools, actions: ToolActions) {
             run()
         }
     }
-    Sheet(actions.dismiss, header = { HostTitle(host.mark, host.title, host.address) }) {
-        ActionButton(
-            if (host.link == Link.Connected) "New terminal" else "Open terminal",
-            then { actions.newTerminal(host.id) },
-            Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            icon = Lucide.SquareTerminal,
-            tint = host.mark.fill()
+    Sheet(actions.dismiss, header = { HostTitle(host.mark, host.title, host.address, then { actions.edit(host.id) }) }) {
+        Words(
+            listOf(Word("New terminal", main = true, onClick = then { actions.newTerminal(host.id) })) +
+                Tool.words { then { actions.tool(host.id, it) }() }
         )
         if (tools.terminals.size > 1) {
-            Group("Open terminals") {
-                tools.terminals.forEachIndexed { index, (key, title) ->
-                    ListRow(title, icon = Lucide.SquareTerminal, divider = index > 0, onClick = then { actions.terminal(key) })
-                }
-            }
+            Words(tools.terminals.map { (key, title) -> Word(title, onClick = then { actions.terminal(key) }) }, quiet = true)
         }
-        Tiles(
-            Tool.tiles { tool -> then { actions.tool(host.id, tool) }() } + listOfNotNull(
-                Tile("Edit", Lucide.Pencil, then { actions.edit(host.id) }),
-                Tile("Duplicate", Lucide.CopyPlus, then { actions.duplicate(host.id) }),
-                Tile("Copy ssh", Lucide.ClipboardCopy, then { actions.copyCommand(host.id) }),
-                Tile("Forget login", Lucide.Eraser, then { actions.forgetPassword(host.id) }).takeIf { tools.remembersPassword }
-            )
+        Words(
+            listOfNotNull(
+                Word("Duplicate", onClick = then { actions.duplicate(host.id) }),
+                Word("Copy ssh", onClick = then { actions.copyCommand(host.id) }),
+                Word("Forget login", onClick = then { actions.forgetPassword(host.id) }).takeIf { tools.remembersPassword },
+                Word("Delete host", danger = true, onClick = then { actions.delete(host.id) })
+            ),
+            quiet = true
         )
-        QuietAction("Delete host", then { actions.delete(host.id) }, colors.destructive)
     }
 }
 
 /** The top of a sheet about a host. */
 @Composable
-fun HostTitle(mark: Mark, title: String, detail: String) {
-    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HostRule(mark, title, style = Type.headline)
-        Text(
-            detail,
-            style = Type.mono.copy(fontSize = 13.sp),
-            color = colors.mutedForeground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+fun HostTitle(mark: Mark, title: String, detail: String, onEdit: (() -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        HostBadge(mark, size = 40.dp, here = true)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.headline, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = Type.small, color = colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onEdit != null) {
+            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onEdit), contentAlignment = Alignment.Center) {
+                Text("Edit", style = Type.label, color = colors.mutedForeground)
+            }
+        }
     }
 }

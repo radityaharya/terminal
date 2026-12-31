@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.SearchBar
@@ -87,7 +86,7 @@ internal fun Processes(
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
             itemsIndexed(processes, key = { _, process -> "${process.pid}-${process.started}" }) { index, process ->
-                CardRow(first = index == 0, last = index == processes.lastIndex) { ProcessRow(process, sort) { open = process } }
+                Column(Modifier.fillMaxWidth()) { ProcessRow(process, sort) { open = process } }
             }
         }
     }

@@ -94,7 +94,7 @@ class ScreensTest {
         app.onNodeWithText("Save").performClick()
         app.waitUntil(5_000) { graph.servers.all.any { it.host == "192.0.2.20" && it.port == 2222 } }
         app.waitForIdle()
-        app.onNodeWithContentDescription("host or user@address").performTextInput("tester@")
+        app.onNodeWithContentDescription("host or user@host").performTextInput("tester@")
         shot("22-search")
         app.onNodeWithContentDescription("Clear").performClick()
         app.waitForIdle()

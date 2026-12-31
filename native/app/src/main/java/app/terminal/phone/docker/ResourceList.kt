@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.CardRow
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
@@ -72,12 +71,11 @@ internal fun ResourceList(
                     }
                 }
                 itemsIndexed(state.list, key = { _, resource -> resource.id }) { index, resource ->
-                    CardRow(first = index == 0, last = index == state.list.lastIndex) {
+                    Column(Modifier.fillMaxWidth()) {
                         val working = changing.busy[resource.id]
                         ListRow(
                             title = resource.title,
                             subtitle = resource.subtitle,
-                            divider = false,
                             onClick = { chosen = resource },
                             trailing = {
                                 if (working != null) Working(working) else resource.tag?.let { Badge(it) }

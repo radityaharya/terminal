@@ -129,7 +129,6 @@ private fun Tasks(tasks: List<DockerTask>, working: String?) {
             ListRow(
                 title = task.name,
                 subtitle = taskLine(task),
-                divider = index > 0,
                 trailing = {
                     val tone = when (task.state) {
                         "running", "complete" -> Tone.Good
@@ -155,7 +154,7 @@ private fun Controls(tasks: List<DockerTask>, busy: Boolean, calls: ServiceCalls
     /** A row that does something, which it can't while another change runs. */
     fun press(action: () -> Unit) = if (busy) null else action
     Group("Change") {
-        ListRow("Replicas", divider = false, trailing = {
+        ListRow("Replicas", trailing = {
             Stepper(replicas, 0..maxOf(MOST_REPLICAS, wanted), "One replica fewer", "One replica more") { chosen = it }
         })
         if (replicas != wanted && !busy) {

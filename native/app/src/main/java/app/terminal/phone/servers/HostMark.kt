@@ -1,32 +1,29 @@
 package app.terminal.phone.servers
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.inkOn
 import app.terminal.phone.ui.readable
+import app.terminal.phone.ui.toned
 
 /** What a host is known by at a glance: two letters in its colour. */
 data class Mark(
@@ -70,9 +67,15 @@ fun lettersOf(title: String): String {
 private fun String.letter(index: Int): String =
     if (codePointCount(0, length) <= index) "" else String(Character.toChars(codePointAt(offsetByCodePoints(0, index))))
 
-/** The host's own colour, or else one of the terminal's that its family shares. */
+/** The host's own colour, or else one of the terminal's that its family shares, as loud as those of other hosts. */
 @Composable
-fun Mark.fill(): Color = parsed(color) ?: colors.accents[Math.floorMod(family.hashCode(), colors.accents.size)]
+fun Mark.fill(): Color {
+    val palette = colors
+    return remember(this, palette) {
+        parsed(color)?.let { toned(it, palette.background.luminance() < 0.4f) }
+            ?: palette.accents[Math.floorMod(family.hashCode(), palette.accents.size)]
+    }
+}
 
 private fun parsed(color: String): Color? = try {
     color.ifEmpty { null }?.let { Color(android.graphics.Color.parseColor(it)) }
@@ -81,50 +84,32 @@ private fun parsed(color: String): Color? = try {
 }
 
 private const val TINT = 0.18f
-private const val LETTERS_OF_SIZE = 0.46f
+private const val LETTERS_OF_SIZE = 0.49f
 
-/** The mark itself: its letters on a dark tint of their colour. `faded` for what has ended. The name is always beside it, so it says nothing itself. */
+/**
+ * The mark itself: its letters on a tint of their colour, or on all of it for where the person is, with `here`.
+ * The name is always beside it, so it says nothing itself.
+ */
 @Composable
-fun HostBadge(mark: Mark, modifier: Modifier = Modifier, size: Dp = 30.dp, faded: Boolean = false) {
+fun HostBadge(mark: Mark, modifier: Modifier = Modifier, size: Dp = 28.dp, here: Boolean = false, faded: Boolean = false) {
     val fill = if (faded) colors.mutedForeground else mark.fill()
     val palette = colors
-    val tint = remember(fill, palette) { lerp(palette.background, fill, TINT) }
-    val ink = remember(fill, palette) { readable(fill, tint, palette.foreground) }
+    val back = if (here) fill else remember(fill, palette) { lerp(palette.background, fill, TINT) }
+    val ink = if (here) inkOn(fill) else remember(fill, palette) { readable(fill, back, palette.foreground) }
     val letters = with(LocalDensity.current) { (size * LETTERS_OF_SIZE).toSp() }
     Box(
-        modifier.size(size).clip(RoundedCornerShape(7.dp)).background(tint).clearAndSetSemantics {},
+        modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(back).clearAndSetSemantics {},
         contentAlignment = Alignment.Center
-    ) { Text(mark.letters, style = Type.mono.copy(fontSize = letters, lineHeight = letters), color = ink, maxLines = 1, softWrap = false) }
-}
-
-/** The name of a host as highlighted text: this is where you are. */
-@Composable
-fun HostTag(mark: Mark, title: String, modifier: Modifier = Modifier) {
-    val fill = mark.fill()
-    Text(
-        title,
-        modifier.clip(RoundedCornerShape(5.dp)).background(fill).padding(horizontal = 9.dp, vertical = 4.dp),
-        style = Type.name,
-        color = inkOn(fill),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
-}
-
-/** The title of what belongs to a host, on a line that runs on to the edge as between the panes of a terminal. */
-@Composable
-fun HostRule(mark: Mark, title: String, modifier: Modifier = Modifier, style: TextStyle = Type.strong, faded: Boolean = false) {
-    val line = if (faded) colors.mutedForeground else mark.fill()
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        HostBadge(mark, faded = faded)
+    ) {
         Text(
-            title,
-            Modifier.widthIn(max = 220.dp),
-            color = if (faded) colors.mutedForeground else colors.foreground,
-            style = style,
+            mark.letters,
+            style = Type.strong.copy(fontWeight = FontWeight.SemiBold, fontSize = letters, lineHeight = letters),
+            color = ink,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false
         )
-        Box(Modifier.weight(1f).height(1.dp).background(line.copy(alpha = 0.32f)))
     }
 }
+
+/** The host that the screen is about, for its title. */
+val LocalHost = staticCompositionLocalOf<Mark?> { null }

@@ -6,12 +6,15 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -40,32 +44,58 @@ import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.KeyRound
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.RotateCw
-import com.composables.icons.lucide.Server
+import app.terminal.phone.ui.edged
 
 /** Fills the terminal until there is one, and reads like it: the command, and what came of it so far. */
 @Composable
 fun ConnectingPane(mark: Mark, address: String, said: List<String>, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(colors.background).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(colors.mutedForeground)) { append("ssh ") }
-                append(address)
-            },
-            Modifier.padding(bottom = 12.dp),
-            style = Type.mono,
-            color = colors.foreground
-        )
-        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val steps = said.ifEmpty { listOf("Connecting…") }
-            steps.forEachIndexed { index, step ->
-                Text(step, style = Type.mono, color = if (index == steps.lastIndex) colors.foreground else colors.mutedForeground)
+    Column(modifier.fillMaxSize().background(colors.background)) {
+        Column(Modifier.weight(1f).padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(colors.mutedForeground)) { append("ssh ") }
+                    append(address)
+                },
+                Modifier.padding(bottom = 12.dp),
+                style = Type.mono,
+                color = colors.foreground
+            )
+            Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val steps = said.ifEmpty { listOf("Connecting…") }
+                steps.forEachIndexed { index, step ->
+                    Text(step, style = Type.mono, color = if (index == steps.lastIndex) colors.foreground else colors.mutedForeground)
+                }
+                BlinkingCursor(mark.fill())
             }
-            BlinkingCursor(mark.fill())
         }
-        ActionButton("Cancel", onCancel, Modifier.padding(start = 8.dp), ButtonKind.Secondary)
+        SayBar(null) { BarWord("Cancel", onCancel, quiet = true) }
+    }
+}
+
+/** What a terminal has to say while it takes no keys, in the place of the keys. */
+@Composable
+private fun SayBar(problem: String?, words: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(colors.panel).heightIn(min = 52.dp).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
+        Text(
+            problem.orEmpty(),
+            Modifier.weight(1f),
+            style = Type.label,
+            color = colors.destructive,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        words()
+    }
+}
+
+@Composable
+private fun BarWord(label: String, onClick: () -> Unit, quiet: Boolean = false) {
+    Box(Modifier.heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, style = Type.label, color = if (quiet) colors.mutedForeground else colors.foreground)
     }
 }
 
@@ -108,30 +138,24 @@ class EndedActions(
 
 /** Says why a terminal is over, under what it had shown, with the way back in. */
 @Composable
-fun EndedCard(why: String, remedy: Remedy, actions: EndedActions, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(20.dp)
-    val lost = remedy == Remedy.Reconnect
-    Column(
-        modifier.fillMaxWidth().padding(12.dp).clip(shape).background(colors.card).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(if (lost) "Not connected" else "Couldn’t sign in", style = Type.heading, color = colors.foreground)
-        Text(why, style = Type.small, color = colors.mutedForeground)
-        val whole = Modifier.fillMaxWidth()
-        if (remedy == Remedy.AddKey) ActionButton("Add a key", actions.pickKey, whole, icon = Lucide.KeyRound)
-        if (remedy == Remedy.InstallKey) {
-            ActionButton("Put this key on the host", actions.installKey, whole, icon = Lucide.KeyRound)
-            ActionButton("Use another key", actions.pickKey, whole, ButtonKind.Outline)
+fun Ending(why: String, remedy: Remedy, actions: EndedActions, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        if (remedy != Remedy.Reconnect) {
+            Column(Modifier.fillMaxWidth().padding(12.dp).edged().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Couldn’t sign in", style = Type.heading, color = colors.foreground)
+                Text(why, Modifier.padding(bottom = 8.dp), style = Type.small, color = colors.mutedForeground)
+                val whole = Modifier.fillMaxWidth()
+                if (remedy == Remedy.AddKey) {
+                    ActionButton("Add a key", actions.pickKey, whole)
+                } else {
+                    ActionButton("Put this key on the host", actions.installKey, whole)
+                    ActionButton("Use another key", actions.pickKey, whole, ButtonKind.Outline)
+                }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Close", actions.close, Modifier.weight(1f), ButtonKind.Secondary)
-            ActionButton(
-                if (lost) "Reconnect" else "Try again",
-                actions.reconnect,
-                Modifier.weight(1f),
-                if (lost) ButtonKind.Primary else ButtonKind.Secondary,
-                icon = Lucide.RotateCw
-            )
+        SayBar(if (why == LOST) "Connection lost" else why.removeSuffix(".").takeIf { remedy == Remedy.Reconnect }) {
+            BarWord("Close", actions.close, quiet = true)
+            BarWord(if (remedy == Remedy.Reconnect) "Reconnect" else "Try again", actions.reconnect)
         }
     }
 }
