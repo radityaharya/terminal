@@ -32,7 +32,7 @@ internal fun PictureContent(name: String, image: ImageBitmap, onBack: () -> Unit
     var scale by remember(image) { mutableFloatStateOf(1f) }
     var offset by remember(image) { mutableStateOf(Offset.Zero) }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TitleBar(shownName(name), onBack, "${image.width} × ${image.height}")
+        TitleBar(shownName(name), onBack, note = "${image.width} × ${image.height}")
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             val width = constraints.maxWidth
             val height = constraints.maxHeight

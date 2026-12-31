@@ -55,7 +55,7 @@ internal fun PdfContent(name: String, bytes: ByteArray, onBack: () -> Unit) {
     val list = rememberLazyListState()
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         val pages = (shown as? Pdf.Open)?.renderer?.pageCount
-        TitleBar(shownName(name), onBack, pages?.let { "Page ${list.firstVisibleItemIndex + 1} of $it" })
+        TitleBar(shownName(name), onBack, note = pages?.let { "Page ${list.firstVisibleItemIndex + 1} of $it" })
         when (shown) {
             Pdf.Opening -> Loading("Opening…")
 

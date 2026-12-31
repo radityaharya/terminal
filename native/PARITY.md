@@ -22,12 +22,12 @@ its own: see “Look” in `ARCHITECTURE.md`.
 | Terminal | Scrollback, selection, links, find, sudo password fill | emulator: find, sudo fill; the rest built |
 | Terminal | A `localhost` link opens through a forwarded port | built |
 | Terminal | A notification keeps sessions connected in the background | emulator: still connected after 90 s away |
-| Files | Browse, edit with highlighting, Markdown preview, new file and folder | emulator: browse; shown |
+| Files | Browse, edit with highlighting, Markdown preview, new file and folder | emulator: browse, find, edit and save, new file; shown |
 | Files | Multi-select, move, copy, rename, delete, find, sort, upload, download, pictures, PDF, compare | shown; uploads tested in Rust |
-| Docker | Containers by project, images, volumes, networks, logs, actions, shells, Swarm | shown with made-up data |
-| Monitor | CPU, memory, disks, network, temperatures, processes, systemd services | shown with made-up data |
+| Docker | Containers by project, images, volumes, networks, logs, actions, shells, Swarm | emulator with a real Docker: list, stop, start, logs; the rest shown with made-up data |
+| Monitor | CPU, memory, disks, network, temperatures, processes, systemd services | emulator: overview and processes; services shown with made-up data |
 | Zellij | List, attach, panes, resurrect | shown without Zellij; the rest built |
-| Ports | Open a server's port on the phone | screen shown; forwarding tested in Rust only |
+| Ports | Open a server's port on the phone | emulator: opened a port; forwarding tested in Rust |
 | AI | OpenAI-compatible chat that runs commands you allow | built |
 | AI | OpenCode: chat, tool calls, diffs, permissions, earlier sessions, models | shown; needs OpenCode 2.6 like the desktop |
 | Sync | Setup by QR or address, passphrase, status, keys, start over | setup screen shown; no bucket was used |
