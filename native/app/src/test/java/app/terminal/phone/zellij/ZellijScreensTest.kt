@@ -31,7 +31,8 @@ class ZellijScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun zellij(name: String, state: ZellijState) = compose.draw("zellij-$name") { ZellijContent(state) }
+    private fun zellij(name: String, state: ZellijState, typed: String = "") =
+        compose.draw("zellij-$name") { ZellijContent(state, typed = typed) }
 
     private val ready = ZellijState("web-01", Zellij.Ready(LIST))
 
@@ -57,7 +58,7 @@ class ZellijScreensTest {
     fun busy() = zellij("busy", ready.copy(busy = "Saving and ending main…", problem = "“deploy” has ended already."))
 
     @Test
-    fun new() = zellij("sheet-new", ready.copy(sheet = ZellijSheet.New("session-2")))
+    fun naming() = zellij("naming", ready, "main")
 
     @Test
     fun more() = zellij("sheet-more", ready.copy(sheet = ZellijSheet.More(SESSIONS[0])))
@@ -71,6 +72,9 @@ class ZellijScreensTest {
         assertEquals("5 min", ageText("5m 2s"))
         assertEquals("1 day", ageText("1day"))
         assertEquals(null, ageText(""))
+        assertEquals("2d", shortAge("2days 3h 5m 1s"))
+        assertEquals("3mo", shortAge("3months 1day"))
+        assertEquals("5m", shortAge("5m 2s"))
         assertEquals("session-2", freeName(listOf("session-1")))
     }
 }

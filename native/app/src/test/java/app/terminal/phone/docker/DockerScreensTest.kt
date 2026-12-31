@@ -108,6 +108,9 @@ class DockerScreensTest {
     fun container_menu() = compose.draw("docker-container-menu") { ContainerMenu(CONTAINERS[0], false, NONE) {} }
 
     @Test
+    fun filter() = compose.draw("docker-filter") { FilterSheet(CONTAINERS, Health.Unhealthy, {}, {}) }
+
+    @Test
     fun loading() = list("docker-loading", DockerState())
 
     @Test
@@ -145,7 +148,7 @@ class DockerScreensTest {
     }
 
     @Test
-    fun project_sheet() = compose.draw("docker-project-sheet") { ProjectSheet(grouped(CONTAINERS, null)[1], {}, {}) }
+    fun project_sheet() = compose.draw("docker-project-sheet") { ProjectSheet(grouped(CONTAINERS, null)[1], {}, {}, {}) }
 
     @Test
     fun networks_end() = compose.draw("docker-chips-end") {

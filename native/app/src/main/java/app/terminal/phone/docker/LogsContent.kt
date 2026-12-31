@@ -1,11 +1,14 @@
 package app.terminal.phone.docker
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -27,13 +30,9 @@ import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.ArrowDown
 import com.composables.icons.lucide.ArrowDownToLine
-import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Search
-import com.composables.icons.lucide.WrapText
 import kotlinx.coroutines.launch
 
 internal class LogCalls(
@@ -93,9 +92,15 @@ internal fun LogsContent(name: String, state: LogsState, calls: LogCalls, startP
             val phase = state.phase
             when {
                 state.lines.size > 0 -> LogLinesView(state.lines, LogLook(state.find, wrap, fullTime), list, calls.copyLine)
-                phase is LogPhase.Failed -> Box(Modifier.padding(16.dp)) { Notice(phase.why, retry = calls.retry) }
+
+                phase is LogPhase.Failed -> Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Notice(phase.why, retry = calls.retry)
+                }
+
                 phase == LogPhase.Ended -> Empty("Nothing in the log", "It ended without writing a line.")
+
                 phase == LogPhase.Connecting -> Loading("Opening the log…")
+
                 else -> Empty("Waiting for lines…")
             }
         }
@@ -120,15 +125,14 @@ internal fun LogsContent(name: String, state: LogsState, calls: LogCalls, startP
                     ActionButton(
                         if (new > 0) "Jump to newest · $new new" else "Jump to newest",
                         jump,
-                        Modifier.fillMaxWidth(),
-                        icon = Lucide.ArrowDown
+                        Modifier.fillMaxWidth()
                     )
                 }
                 Row(Modifier.fillMaxWidth()) {
-                    Tool(Lucide.Search, "Find") { calls.find("") }
-                    Tool(Lucide.WrapText, if (wrap) "Wrap: on" else "Wrap: off", on = wrap) { wrap = !wrap }
-                    Tool(Lucide.Clock, if (fullTime) "Full time: on" else "Full time: off", on = fullTime) { fullTime = !fullTime }
-                    Tool(Lucide.Copy, "Copy all", onClick = calls.copy)
+                    Tool("Find") { calls.find("") }
+                    Tool("Wrap", on = wrap) { wrap = !wrap }
+                    Tool("Full time", on = fullTime) { fullTime = !fullTime }
+                    Tool("Copy all", onClick = calls.copy)
                 }
             }
         }

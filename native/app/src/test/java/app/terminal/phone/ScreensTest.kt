@@ -104,7 +104,7 @@ class ScreensTest {
         tap("Theme")
         shot("05-themes")
         app.onAllNodesWithText("Default").onLast().performTouchInput { longClick() }
-        tap("Make a copy to edit")
+        tap("Copy and edit")
         shot("05b-theme-editor")
         back()
         back()

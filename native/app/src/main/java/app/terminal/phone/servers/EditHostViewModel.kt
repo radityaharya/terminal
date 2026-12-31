@@ -56,8 +56,6 @@ fun HostForm.missing(mayLackUser: Boolean): String? {
     }
 }
 
-data class Saving(val id: String, val connect: Boolean)
-
 /** `id` is `new` to add a host. */
 class EditHostViewModel(private val graph: AppGraph, id: String, address: String) : ViewModel() {
     private val old = graph.servers.find(id)
@@ -80,8 +78,8 @@ class EditHostViewModel(private val graph: AppGraph, id: String, address: String
     var form by mutableStateOf(start.copy(address = address.ifEmpty { start.address }).split())
         private set
 
-    /** Set once, when the host is saved. */
-    var saved by mutableStateOf<Saving?>(null)
+    /** Whether the host was saved. */
+    var saved by mutableStateOf(false)
         private set
 
     val changed get() = form != start
@@ -106,9 +104,9 @@ class EditHostViewModel(private val graph: AppGraph, id: String, address: String
         form = next
     }
 
-    fun save(connect: Boolean) {
+    fun save() {
         val filled = form.split()
-        if (filled.missing(mayLackUser) != null || saved != null) return
+        if (filled.missing(mayLackUser) != null || saved) return
         val server = (old ?: Saved()).copy(
             name = filled.name.trim(),
             host = filled.address.trim(),
@@ -125,7 +123,7 @@ class EditHostViewModel(private val graph: AppGraph, id: String, address: String
                 }
                 // The next use logs in with what was saved.
                 graph.connections.forget(server.id)
-                saved = Saving(server.id, connect)
+                saved = true
             } catch (failed: CoreException) {
                 Toasts.show(failed.message ?: "Couldn’t save that.")
             }

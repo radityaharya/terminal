@@ -109,8 +109,8 @@ fun TerminalPreview(
     val description = "Preview of the terminal"
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
-            modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.background)
-                .border(1.dp, colors.border, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(palette.background)
+                .border(1.dp, colors.border, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 14.dp)
                 .clearAndSetSemantics { contentDescription = description }
         ) {
             // Lines wrap as they do in a terminal, so that large text is never cut off.

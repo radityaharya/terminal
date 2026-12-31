@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.keys.PickKey
@@ -19,14 +20,10 @@ fun EditHostScreen(id: String, address: String, nav: Nav) {
     val model = graphViewModel(key = "edit-$id") { EditHostViewModel(it, id, address) }
     var picking by rememberSaveable { mutableStateOf(Picking.Nothing) }
     var leaving by remember { mutableStateOf(false) }
-    val back = { if (model.changed && model.saved == null) leaving = true else nav.back() }
+    val back = { if (model.changed && !model.saved) leaving = true else nav.back() }
 
-    BackHandler(enabled = model.changed && model.saved == null) { leaving = true }
-    LaunchedEffect(model.saved) {
-        val saved = model.saved ?: return@LaunchedEffect
-        nav.back()
-        if (saved.connect) nav.newTerminal(saved.id)
-    }
+    BackHandler(enabled = model.changed && !model.saved) { leaving = true }
+    LaunchedEffect(model.saved) { if (model.saved) nav.back() }
 
     EditHostContent(
         EditHostState(model.form, model.adding, model.mayLackUser, model.groups, model.jumps),

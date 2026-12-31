@@ -1,12 +1,12 @@
 package app.terminal.phone.docker
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import app.terminal.phone.ui.Chips
 import app.terminal.phone.ui.Refreshable
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Tabs
 
 private val TABS = listOf(
     "containers" to "Containers",
@@ -27,10 +27,11 @@ internal fun DockerHome(
     onRefresh: () -> Unit,
     /** What stays under the thumb below the list. */
     bottom: @Composable () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
     list: @Composable () -> Unit
 ) {
-    Screen("Docker", onBack = onBack, subtitle = server, scroll = false) {
-        Chips(TABS, tab, onTab, margin = 16.dp)
+    Screen("Docker", onBack = onBack, subtitle = server, actions = actions, scroll = false) {
+        Tabs(TABS, tab, onTab)
         Box(Modifier.weight(1f)) { Refreshable(refreshing, onRefresh) { list() } }
         bottom()
     }

@@ -1,10 +1,8 @@
 package app.terminal.phone.docker
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,9 +18,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
+import app.terminal.phone.ui.Dot
+import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
@@ -30,13 +28,11 @@ import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
+import app.terminal.phone.ui.Standing
 import app.terminal.phone.ui.Stepper
 import app.terminal.phone.ui.Tone
-import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.ScrollText
-import com.composables.icons.lucide.Trash2
+import app.terminal.phone.ui.ink
 import uniffi.terminal_core.DockerTask
 
 private const val MOST_REPLICAS = 999
@@ -89,7 +85,7 @@ internal fun ServiceContent(
         name,
         onBack = calls.back,
         subtitle = server,
-        bottom = { ActionButton("Logs", calls.logs, Modifier.fillMaxWidth(), icon = Lucide.ScrollText) }
+        bottom = { ActionButton("Logs", calls.logs, Modifier.fillMaxWidth()) }
     ) {
         changing.failed?.let { (change, why) ->
             Notice(change.failure(why), retry = { calls.retry(change) })
@@ -109,34 +105,23 @@ internal fun ServiceContent(
 @Composable
 private fun Tasks(tasks: List<DockerTask>, working: String?) {
     val wanted = tasks.filter { it.desired == "running" }
-    val running = wanted.count { it.state == "running" }
-    Card {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                "$running of ${wanted.size} tasks running",
-                Modifier.weight(1f),
-                style = Type.heading,
-                color = colors.foreground
-            )
-            if (working != null) Working(working)
-        }
-    }
+    Standing(working ?: "${wanted.count { it.state == "running" }} of ${wanted.size} running")
     Group("Tasks") {
-        if (tasks.isEmpty()) {
-            Text("No tasks yet", Modifier.padding(16.dp), style = Type.small, color = colors.mutedForeground)
-        }
-        tasks.forEachIndexed { index, task ->
+        if (tasks.isEmpty()) Empty("No tasks yet")
+        for (task in tasks) {
+            val tone = when (task.state) {
+                "running", "complete" -> Tone.Good
+                "failed", "rejected" -> Tone.Bad
+                else -> Tone.Neutral
+            }
+            val state = task.state.replaceFirstChar(Char::uppercase)
             ListRow(
-                title = task.name,
-                subtitle = taskLine(task),
-                trailing = {
-                    val tone = when (task.state) {
-                        "running", "complete" -> Tone.Good
-                        "failed", "rejected" -> Tone.Bad
-                        else -> Tone.Neutral
-                    }
-                    Badge(task.state.replaceFirstChar(Char::uppercase), tone)
-                }
+                task.name,
+                taskLine(task),
+                value = state.takeUnless { tone == Tone.Good },
+                subtitleColor = if (tone == Tone.Bad) colors.destructive else colors.mutedForeground,
+                since = shortAge(task.since),
+                dot = Dot(tone.ink(), state)
             )
         }
     }
@@ -173,8 +158,7 @@ private fun Controls(tasks: List<DockerTask>, busy: Boolean, calls: ServiceCalls
             "Remove service",
             calls.remove,
             Modifier.fillMaxWidth().padding(top = 12.dp),
-            ButtonKind.Destructive,
-            icon = Lucide.Trash2
+            ButtonKind.Destructive
         )
     }
     if (imaging) ImageSheet(image, { imaging = false }, calls.update)
@@ -202,5 +186,5 @@ private fun taskLine(task: DockerTask): String {
     val node = task.node.ifEmpty { "No node yet" }
     // What it is meant to be is only worth a word when it is meant to end.
     val desired = task.desired.takeUnless { it == "running" }?.let { "wanted $it" }
-    return listOfNotNull(node, task.since.ifEmpty { null }, desired, task.error).joinToString(" · ")
+    return listOfNotNull(node, desired, task.error).joinToString(" · ")
 }

@@ -3,11 +3,11 @@ package app.terminal.phone.docker
 import app.terminal.phone.ui.Tone
 import uniffi.terminal_core.DockerContainer
 
-/** What the summary at the top counts, and filters by. Every container is in exactly one. */
-internal enum class Health(val word: String, val tone: Tone) {
-    Running("Running", Tone.Good),
-    Stopped("Stopped", Tone.Neutral),
-    Unhealthy("Unhealthy", Tone.Bad)
+/** What the containers can be filtered by. Every container is in exactly one. */
+internal enum class Health(val word: String) {
+    Running("Running"),
+    Stopped("Stopped"),
+    Unhealthy("Unhealthy")
 }
 
 internal val DockerContainer.health: Health
@@ -46,6 +46,15 @@ internal val DockerContainer.since: String
         return if ("($code)" in STOPPED_ON_PURPOSE) "Stopped $ago" else "Exit code $code, $ago"
     }
 
+private val AGE = Regex("""(\d+|an?|About an?|Less than a) (second|minute|hour|day|week|month|year)s?""")
+
+/** Docker's words for how long, such as “Up 3 days” or “2 weeks ago”, short enough for the end of a row. */
+internal fun shortAge(words: String): String? {
+    val (count, unit) = AGE.find(words)?.destructured ?: return null
+    val number = count.toIntOrNull() ?: if (count.startsWith("Less")) 0 else 1
+    return "$number" + if (unit == "month") "mo" else unit.take(1)
+}
+
 /** What a person calls it: its Compose service, or its name. */
 internal val DockerContainer.label: String get() = service ?: name
 
@@ -73,17 +82,11 @@ internal fun ports(words: List<String>): List<Port> = words.map { word ->
     Port(published.toIntOrNull(), inside.toIntOrNull(), "$published → $inside/$protocol")
 }.distinct()
 
-/** The ports in one short line, for a row. */
-internal fun portSummary(words: List<String>): String {
-    val published = ports(words).filter { '→' in it.text || "->" in it.text }
-    val shown = published.take(3).joinToString("  ") { it.text.substringBefore('/').replace(" → ", "→") }
-    return if (published.size > 3) "$shown  +${published.size - 3}" else shown
-}
-
 /** Containers of one Compose project, or those of none when `project` is null. */
 internal data class ContainerGroup(val project: String?, val members: List<DockerContainer>) {
     val key get() = project.orEmpty()
     val running get() = members.count { it.isRunning }
+    val unhealthy get() = members.count { it.health == Health.Unhealthy }
 }
 
 private fun DockerContainer.matches(query: String) = query.isEmpty() ||

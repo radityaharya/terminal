@@ -1,15 +1,7 @@
 package app.terminal.phone.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
@@ -19,27 +11,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.composables.icons.lucide.Lucide
 
 /** Whether the screen leaves its content to set its own margins. */
 val LocalBare = compositionLocalOf { false }
@@ -59,12 +40,10 @@ fun Screen(
     header: Boolean = true,
     /** The main action, kept in reach of the thumb and above the keyboard. */
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
-    /** A [Fab], over the lower right corner. Leave room under a list of your own: 96dp. */
-    fab: (@Composable () -> Unit)? = null,
     /** A line under the title, such as which server this is. */
     subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit
-) = Box(Modifier.fillMaxSize()) {
+) {
     Column(Modifier.fillMaxSize().background(colors.background).statusBarsPadding()) {
         if (header) TitleBar(title, onBack, subtitle, actions = actions)
         if (scroll) {
@@ -73,13 +52,7 @@ fun Screen(
                     start = 24.dp,
                     end = 24.dp,
                     top = 8.dp,
-                    bottom = if (fab ==
-                        null
-                    ) {
-                        24.dp
-                    } else {
-                        96.dp
-                    }
+                    bottom = 24.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
@@ -98,24 +71,5 @@ fun Screen(
                 CompositionLocalProvider(LocalBare provides true) { content() }
             }
         }
-    }
-    if (fab != null) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { fab() }
-}
-
-/** A [Fab] that makes way while the person scrolls down, so that it covers no row for long. */
-@Composable
-fun ScrollingFab(icon: ImageVector, label: String, list: LazyListState, onClick: () -> Unit) {
-    val shown by remember(list) { derivedStateOf { !list.canScrollBackward || list.lastScrolledBackward } }
-    AnimatedVisibility(shown, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) { Fab(icon, label, onClick) }
-}
-
-/** The one main thing to do on a list, under the thumb. */
-@Composable
-fun Fab(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(60.dp).clip(RoundedCornerShape(20.dp)).background(colors.brand).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, label, Modifier.size(26.dp), tint = colors.brandForeground)
     }
 }

@@ -9,6 +9,8 @@ import uniffi.terminal_core.Login
 
 /** Something a login wants to know before it can go on. */
 class Prompt(
+    /** The id of the host the person is connecting to, which may ask through another one. */
+    val serverId: String,
     val text: String,
     val kind: Kind,
     private val reply: CompletableFuture<Reply?>,
@@ -79,7 +81,7 @@ class LoginPrompts(private val secrets: Secrets) {
             } else {
                 "That didn’t work. Try again."
             }
-            val reply = put(Prompt(text, kindOf(text, echo), CompletableFuture(), problem), ::opened) ?: return null
+            val reply = put(Prompt(serverId, text, kindOf(text, echo), CompletableFuture(), problem), ::opened) ?: return null
             if (reply.remember) toRemember[name] = reply.text else toRemember.remove(name)
             return reply.text
         }

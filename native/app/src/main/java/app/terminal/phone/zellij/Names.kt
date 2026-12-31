@@ -1,5 +1,6 @@
 package app.terminal.phone.zellij
 
+import uniffi.terminal_core.ZellijMode
 import uniffi.terminal_core.ZellijSession
 
 /** Why a new name can’t be used, or null when it can. */
@@ -44,7 +45,15 @@ internal fun statusText(session: ZellijSession): String {
         clients == 1 -> "Attached"
         else -> "Running"
     }
-    // On a line of its own, as the row’s button leaves no room to have it beside the state.
-    val made = ageText(session.age)?.let { "\nMade $it ago" }.orEmpty()
+    val made = ageText(session.age)?.let { ", made $it ago" }.orEmpty()
     return state + made
 }
+
+/** The same for the end of a row, such as “2d”. */
+internal fun shortAge(age: String): String? {
+    val (count, unit) = AGE.find(age.trim())?.destructured ?: return null
+    return count + if (unit.startsWith("mo")) "mo" else unit.take(1)
+}
+
+/** How to go to it. */
+internal val ZellijSession.mode get() = if (ended) ZellijMode.REVIVE else ZellijMode.ATTACH

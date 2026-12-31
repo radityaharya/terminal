@@ -1,39 +1,33 @@
 package app.terminal.phone.docker
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
-import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Sheet
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Play
-import com.composables.icons.lucide.RotateCw
-import com.composables.icons.lucide.ScrollText
-import com.composables.icons.lucide.Square
-import com.composables.icons.lucide.SquareTerminal
+import app.terminal.phone.ui.Word
+import app.terminal.phone.ui.Words
 import uniffi.terminal_core.DockerAction
 import uniffi.terminal_core.DockerContainer
 
 /** What is done most with a container, without opening it. While `busy`, nothing more can change it. */
 @Composable
 internal fun ContainerMenu(container: DockerContainer, busy: Boolean, calls: ContainerCalls, onDismiss: () -> Unit) {
-    Sheet(onDismiss, container.label, shortImage(container.image)) {
-        @Composable
-        fun choice(icon: ImageVector, label: String, onClick: () -> Unit) {
-            ListRow(label, icon = icon, trailing = {}, onClick = {
-                onDismiss()
-                onClick()
-            })
-        }
-        Group {
-            choice(Lucide.ScrollText, "Logs") { calls.logs(container) }
-            if (container.state == "running") choice(Lucide.SquareTerminal, "Shell") { calls.shell(container) }
-            if (!busy && container.isRunning) {
-                choice(Lucide.RotateCw, "Restart") { calls.act(container, DockerAction.RESTART) }
-                choice(Lucide.Square, "Stop") { calls.act(container, DockerAction.STOP) }
-            } else if (!busy) {
-                choice(Lucide.Play, "Start") { calls.act(container, DockerAction.START) }
-            }
-        }
+    fun word(label: String, run: () -> Unit) = Word(label) {
+        onDismiss()
+        run()
     }
+    Sheet(onDismiss, container.label, shortImage(container.image)) {
+        Words(
+            listOfNotNull(
+                word("Logs") { calls.logs(container) },
+                word("Shell") { calls.shell(container) }.takeIf { container.state == "running" }
+            )
+        )
+        if (!busy) Words(changesTo(container).map { (label, action) -> word(label) { calls.act(container, action) } }, quiet = true)
+    }
+}
+
+/** What can change it as it is now. */
+internal fun changesTo(container: DockerContainer) = if (container.isRunning) {
+    listOf("Restart" to DockerAction.RESTART, "Stop" to DockerAction.STOP)
+} else {
+    listOf("Start" to DockerAction.START)
 }

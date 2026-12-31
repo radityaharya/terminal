@@ -1,7 +1,6 @@
 package app.terminal.phone.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -69,15 +67,7 @@ private fun Handle() {
 
 /** Asks before something is changed or ended on a server. */
 @Composable
-fun Confirm(
-    title: String,
-    detail: String,
-    action: String,
-    onDismiss: () -> Unit,
-    destructive: Boolean = true,
-    icon: ImageVector? = null,
-    onConfirm: () -> Unit
-) {
+fun Confirm(title: String, detail: String, action: String, onDismiss: () -> Unit, destructive: Boolean = true, onConfirm: () -> Unit) {
     Sheet(onDismiss, title, detail) {
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Cancel", onDismiss, Modifier.weight(1f), ButtonKind.Outline)
@@ -88,8 +78,7 @@ fun Confirm(
                     onConfirm()
                 },
                 Modifier.weight(1f),
-                if (destructive) ButtonKind.Destructive else ButtonKind.Primary,
-                icon = icon
+                if (destructive) ButtonKind.Destructive else ButtonKind.Primary
             )
         }
     }

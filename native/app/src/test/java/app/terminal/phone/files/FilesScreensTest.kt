@@ -128,7 +128,7 @@ class FilesScreensTest {
     fun view() = browser("sheet-view", FILLED.copy(sheet = FileSheet.View))
 
     @Test
-    fun actions() = browser("sheet-actions", FILLED.copy(sheet = FileSheet.Actions(ENTRIES[5])))
+    fun selectedOne() = browser("selected-one", FILLED.copy(selected = setOf("/home/deploy/app/README.md")))
 
     @Test
     fun rename() = browser("sheet-rename", FILLED.copy(sheet = FileSheet.Rename(ENTRIES[6])))

@@ -1,7 +1,6 @@
 package app.terminal.phone.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * Filters in a line that scrolls sideways, each a key and its label. It fades out at an edge with more
@@ -80,6 +78,15 @@ fun Chips(
     }
 }
 
+/** The parts of a page, one of them shown, on a line under its title. */
+@Composable
+fun Tabs(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
+    Column {
+        Chips(options, value, onChange, margin = 24.dp)
+        HorizontalDivider(color = colors.border)
+    }
+}
+
 /** Keeps the chosen chip clear of the faded edges, also after the page was drawn anew. */
 @Composable
 private fun Modifier.broughtIntoView(chosen: Boolean): Modifier {
@@ -96,6 +103,15 @@ private fun Modifier.broughtIntoView(chosen: Boolean): Modifier {
 @Composable
 fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, tint: Color = colors.foreground) {
     IconButton(onClick = onClick) { Icon(icon, label, Modifier.size(20.dp), tint = tint) }
+}
+
+/** A quiet word that does something, where a button would weigh too much. */
+@Composable
+fun TextAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 48.dp).clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, style = Type.heading, color = if (enabled) colors.foreground else colors.mutedForeground, maxLines = 1) }
 }
 
 enum class ButtonKind { Primary, Secondary, Outline, Destructive }
@@ -135,36 +151,16 @@ fun ActionButton(
     }
 }
 
-/** A row of choices, one of them taken. */
-@Composable
-fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.muted).padding(3.dp)) {
-        for ((key, label) in options) {
-            Box(
-                Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(9.dp)).background(
-                    if (key ==
-                        value
-                    ) {
-                        colors.card
-                    } else {
-                        Color.Transparent
-                    }
-                ).clickable { onChange(key) },
-                contentAlignment = Alignment.Center
-            ) { Text(label, style = Type.label, color = if (key == value) colors.foreground else colors.mutedForeground, maxLines = 1) }
-        }
-    }
-}
-
 /** Something to go to or to do, by name. */
 class Word(val label: String, val main: Boolean = false, val danger: Boolean = false, val onClick: () -> Unit)
 
-/** Names in two columns, all in reach of the thumb. `quiet` for what is done seldom, under a line of its own. */
+/** Names in columns, all in reach of the thumb. `quiet` for what is done seldom, under a line of its own. */
 @Composable
-fun Words(words: List<Word>, quiet: Boolean = false) {
+fun Words(words: List<Word>, quiet: Boolean = false, columns: Int = 2) {
+    val across = if (isLargeText()) minOf(columns, 2) else columns
     Column {
         if (quiet) HorizontalDivider(Modifier.padding(bottom = 8.dp), color = colors.border)
-        for (row in words.chunked(2)) {
+        for (row in words.chunked(across)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (word in row) {
                     Box(
@@ -184,7 +180,7 @@ fun Words(words: List<Word>, quiet: Boolean = false) {
                         )
                     }
                 }
-                if (row.size == 1) Box(Modifier.weight(1f))
+                repeat(across - row.size) { Box(Modifier.weight(1f)) }
             }
         }
     }

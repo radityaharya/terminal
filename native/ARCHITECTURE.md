@@ -29,6 +29,8 @@ Kotlin and Compose over the Rust core. `./check.sh` formats, compiles and lints.
 The app takes its colours from the terminal's, in `ui/Theme.kt`, so that it and what runs in it are one thing in any theme. No colour is written down elsewhere. Colours that hosts were given are toned to the same strength.
 
 - Lists are plain rows on the page: a name, and one thing about it at the end. At most two things on a screen have an edge (`edged()`): what is open, and where one types
+- A state is a block like the terminal's cursor before the name (`Dot`), and a word at the end when something is wrong
+- What opens more is a long press, and `…` at the top for the page itself. What one types is at the foot (`SearchBar`)
 - Words, not icons, in menus and settings. An icon only where there is no room for a word, such as Back
 - A host is known by its `HostBadge`: tinted in a list, solid for where the person is
 - Atkinson Hyperlegible for everything, because 0 and O, 1 and l have to differ in names of servers. The terminal's font only for what a terminal says or is told
@@ -36,7 +38,7 @@ The app takes its colours from the terminal's, in `ui/Theme.kt`, so that it and 
 - Radius 14 for buttons, 16 for things with an edge, 24 for sheets
 - State is never colour alone: there is a word with it, or a name for a screen reader. Sentences are plain, short and in sentence case
 
-Home, the terminal, their sheets and the login are drawn this way. The other screens have its colours, type and rows and still some of their older layouts.
+AI and OpenCode are not drawn this way yet: they have its colours and type, and their older layouts.
 
 ## Feel
 

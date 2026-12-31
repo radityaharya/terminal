@@ -71,7 +71,7 @@ internal class FilesViewModel(
 
             is FilesEvent.CopyPath -> {
                 copy(event.path)
-                mutable.update { it.copy(sheet = null) }
+                mutable.update { it.copy(selected = emptySet()) }
             }
 
             is FilesEvent.PathGiven -> pathGiven(event)

@@ -1,6 +1,7 @@
 package app.terminal.phone.docker
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,7 +119,7 @@ private fun Home(
 
         else -> ResourcesTab(server, state.tab, model::show, back, copy)
     }
-    project?.let { group -> ProjectSheet(group, { project = null }) { model.actOnProject(group, it) } }
+    project?.let { group -> ProjectSheet(group, { project = null }, { model.toggle(group.key) }) { model.actOnProject(group, it) } }
 }
 
 private fun openShell(server: Saved, nav: Nav, model: DockerViewModel, container: DockerContainer) {

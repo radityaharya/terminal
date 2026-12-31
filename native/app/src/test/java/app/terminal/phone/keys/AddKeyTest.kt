@@ -58,7 +58,7 @@ class AddKeyTest {
     fun aKeyIsMadeOnThePhone() {
         var made: PhoneKey? = null
         show { AddKey({}, { error("A made key has its own way out") }, onMade = { made = it }) }
-        compose.onNodeWithText("Make a new key on this phone").performClick()
+        compose.onNodeWithText("Make a new key").performClick()
         compose.onNodeWithText("Make key").performClick()
         compose.waitUntil(5_000) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -74,6 +74,6 @@ class AddKeyTest {
     @Test
     fun pickingWithNoKeysStartsByAddingOne() {
         show { PickKey(null, {}, {}) }
-        waitFor("Make a new key on this phone")
+        waitFor("Make a new key")
     }
 }

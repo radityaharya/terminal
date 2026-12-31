@@ -1,5 +1,6 @@
 package app.terminal.phone.keys
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,8 +14,6 @@ import app.terminal.phone.Nav
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.Toasts
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
 
 /** The private keys on this phone. */
 @Composable
@@ -74,8 +73,7 @@ fun KeysScreen(nav: Nav) {
             "Delete ${item.key.name}?",
             "The private key is removed from this phone for good.$used",
             "Delete",
-            { deleting = null },
-            icon = Lucide.Trash2
+            { deleting = null }
         ) { model.delete(item.key) }
     }
 }

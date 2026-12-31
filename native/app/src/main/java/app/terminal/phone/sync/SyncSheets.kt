@@ -39,8 +39,6 @@ import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Toasts
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.KeyRound
-import com.composables.icons.lucide.Lucide
 import kotlinx.coroutines.launch
 import uniffi.terminal_core.Picture
 
@@ -258,13 +256,12 @@ fun BucketKeysContent(
                 keys.forEachIndexed { index, key ->
                     val about = when {
                         key.fingerprint == saving -> "Saving…"
-                        key.kind.isEmpty() -> "Damaged, so it can’t be saved"
-                        else -> "${kindName(key.kind)} · ${shortPrint(key.fingerprint)}"
+                        key.kind.isEmpty() -> "Damaged"
+                        else -> kindName(key.kind)
                     }
                     ListRow(
                         key.name.ifEmpty { shortPrint(key.fingerprint) },
-                        about,
-                        Lucide.KeyRound,
+                        value = about,
                         onClick = if (key.kind.isEmpty() || saving != null) null else ({ onSave(key) })
                     )
                 }

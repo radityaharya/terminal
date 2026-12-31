@@ -120,7 +120,7 @@ internal class DockerViewModel(
     fun back() = mutable.update { it.copy(pages = it.pages.dropLast(1).ifEmpty { it.pages }) }
 
     /** Choosing the filter that is on takes it off. */
-    fun filter(health: Health) = mutable.update { it.copy(filter = health.takeIf { _ -> it.filter != health }) }
+    fun filter(health: Health?) = mutable.update { it.copy(filter = health) }
 
     fun search(query: String) = mutable.update { it.copy(query = query) }
 

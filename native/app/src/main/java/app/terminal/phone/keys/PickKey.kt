@@ -1,7 +1,6 @@
 package app.terminal.phone.keys
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,15 +9,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.terminal.phone.LocalGraph
-import app.terminal.phone.settings.rememberTick
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.Choices
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.terminal_core.PhoneKey
@@ -48,32 +43,12 @@ fun PickKey(value: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
 
 @Composable
 fun PickKeyContent(keys: List<PhoneKey>?, value: String?, onDismiss: () -> Unit, onAdd: () -> Unit, onPick: (String?) -> Unit) {
-    val tick = rememberTick()
-    fun pick(path: String?) {
-        tick()
-        onPick(path)
-    }
-    Sheet(onDismiss, "Sign in with") {
+    Sheet(onDismiss, "Sign in with", "Automatic tries the host’s own key if it is here, then asks for a password.") {
         if (keys == null) {
             Skeleton(3)
         } else {
-            Group {
-                ListRow(
-                    "Automatic",
-                    "The host’s own key if it is here, then a password",
-                    onClick = { pick(null) },
-                    trailing = { RadioButton(value == null, { pick(null) }) }
-                )
-                for (key in keys) {
-                    ListRow(
-                        key.name,
-                        key.about,
-                        onClick = { pick(key.path) },
-                        trailing = { RadioButton(value == key.path, { pick(key.path) }) }
-                    )
-                }
-            }
+            Choices(listOf("" to "Automatic") + keys.map { it.path to it.name }, value.orEmpty()) { onPick(it.ifEmpty { null }) }
         }
-        ActionButton("Add a key", onAdd, Modifier.fillMaxWidth(), ButtonKind.Secondary, icon = Lucide.Plus)
+        ActionButton("Add a key", onAdd, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

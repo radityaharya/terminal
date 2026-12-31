@@ -2,11 +2,13 @@ package app.terminal.phone.monitor
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,18 +17,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.docker.Working
-import app.terminal.phone.ui.Badge
-import app.terminal.phone.ui.Chips
+import app.terminal.phone.ui.BottomBar
+import app.terminal.phone.ui.Dot
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.ROW_MARGIN
 import app.terminal.phone.ui.Refreshable
 import app.terminal.phone.ui.SearchBar
+import app.terminal.phone.ui.SectionTitle
 import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Tone
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.ink
 import uniffi.terminal_core.MonitorService
 import uniffi.terminal_core.MonitorServiceState
 import uniffi.terminal_core.MonitorVerb
@@ -47,32 +51,24 @@ internal fun ServiceList(state: ServicesState, onOpen: (MonitorService) -> Unit,
     var onlyFailed by rememberSaveable { mutableStateOf(false) }
     val services = state.services
     Column(Modifier.fillMaxSize()) {
-        if (services is Services.Ready) {
-            val failed = services.list.count { it.state == MonitorServiceState.FAILED }
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                SearchBar(query, { query = it }, "Find a service")
-                Chips(
-                    listOf("all" to "All ${services.list.size}", "failed" to "Failed $failed"),
-                    if (onlyFailed) "failed" else "all",
-                    { onlyFailed = it == "failed" }
-                )
-            }
-        }
-        Refreshable((services as? Services.Ready)?.refreshing == true, onRefresh) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                when (services) {
-                    Services.Loading -> item(key = "loading") { Skeleton(6) }
+        Box(Modifier.weight(1f)) {
+            Refreshable((services as? Services.Ready)?.refreshing == true, onRefresh) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
+                    when (services) {
+                        Services.Loading -> item(key = "loading") { Skeleton(6, Modifier.padding(horizontal = ROW_MARGIN)) }
 
-                    is Services.Failed -> item(key = "failure") { Notice(services.why, retry = onRefresh) }
+                        is Services.Failed -> item(key = "failure") { Notice(services.why, retry = onRefresh) }
 
-                    Services.None -> item(key = "none") {
-                        Empty("No services here", "This server doesn’t run systemd, so there is nothing to start or stop.")
+                        Services.None -> item(key = "none") {
+                            Empty("No services here", "This server doesn’t run systemd, so there is nothing to start or stop.")
+                        }
+
+                        is Services.Ready -> ready(services, state.busy, query.trim(), onlyFailed, { onlyFailed = it }, onOpen, onRefresh)
                     }
-
-                    is Services.Ready -> ready(services, state.busy, query.trim(), onlyFailed, onOpen, onRefresh)
                 }
             }
         }
+        if (services is Services.Ready) BottomBar { SearchBar(query, { query = it }, "service") }
     }
 }
 
@@ -81,6 +77,7 @@ private fun LazyListScope.ready(
     busy: Map<String, MonitorVerb>,
     query: String,
     onlyFailed: Boolean,
+    onOnlyFailed: (Boolean) -> Unit,
     onOpen: (MonitorService) -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -92,54 +89,50 @@ private fun LazyListScope.ready(
     if (shown.isEmpty()) {
         item(key = "empty") {
             when {
-                query.isNotEmpty() -> Empty("Nothing matches", "Try another name.")
+                query.isNotEmpty() -> Empty("Nothing matches “$query”")
                 onlyFailed -> Empty("No failed services", "Everything that systemd runs is working.")
                 else -> Empty("No services")
             }
         }
     }
     val (failed, rest) = shown.partition { it.state == MonitorServiceState.FAILED }
-    section("Failed", failed, busy, onOpen)
-    section(if (failed.isEmpty()) null else "Others", rest, busy, onOpen)
+    if (failed.isNotEmpty()) {
+        item(key = "title-failed") {
+            SectionTitle("${failed.size} failed", if (onlyFailed) "Show all" else "Show only these", onClick = {
+                onOnlyFailed(!onlyFailed)
+            })
+        }
+        rows(failed, busy, onOpen)
+        if (rest.isNotEmpty()) item(key = "title-others") { SectionTitle("Others") }
+    }
+    rows(rest, busy, onOpen)
     if (!services.root && shown.isNotEmpty()) {
         item(key = "sudo") {
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp)) {
-                Text(
-                    "Changing a system service needs sudo without a password.",
-                    style = Type.small,
-                    color = colors.mutedForeground
-                )
-            }
+            Text(
+                "Changing a system service needs sudo without a password.",
+                Modifier.padding(horizontal = ROW_MARGIN, vertical = 12.dp),
+                style = Type.small,
+                color = colors.mutedForeground
+            )
         }
     }
 }
 
-private fun LazyListScope.section(
-    title: String?,
-    services: List<MonitorService>,
-    busy: Map<String, MonitorVerb>,
-    onOpen: (MonitorService) -> Unit
-) {
-    if (services.isEmpty()) return
-    if (title != null) {
-        item(key = "title-$title") {
-            Text(title, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = Type.label, color = colors.mutedForeground)
-        }
+private fun LazyListScope.rows(services: List<MonitorService>, busy: Map<String, MonitorVerb>, onOpen: (MonitorService) -> Unit) =
+    items(services, key = { it.key }) { service ->
+        val (word, tone) = service.state.badge
+        val working = busy[service.key]?.working
+        ListRow(
+            service.title,
+            value = working ?: word.takeUnless { tone == Tone.Good } ?: if (service.user) "Yours" else null,
+            subtitleColor = if (working ==
+                null
+            ) {
+                tone.ink().takeUnless { tone == Tone.Good } ?: colors.mutedForeground
+            } else {
+                colors.mutedForeground
+            },
+            dot = Dot(tone.ink(), word),
+            onClick = { onOpen(service) }
+        )
     }
-    services.forEachIndexed { index, service ->
-        item(key = service.key) {
-            Column(Modifier.fillMaxWidth()) {
-                val (word, tone) = service.state.badge
-                ListRow(
-                    title = service.title,
-                    subtitle = if (service.user) "Yours · ${service.description}" else service.description,
-                    onClick = { onOpen(service) },
-                    trailing = {
-                        val verb = busy[service.key]
-                        if (verb != null) Working(verb.working) else Badge(word, tone)
-                    }
-                )
-            }
-        }
-    }
-}

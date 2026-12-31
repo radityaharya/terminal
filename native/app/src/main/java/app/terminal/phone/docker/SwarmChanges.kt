@@ -1,7 +1,5 @@
 package app.terminal.phone.docker
 
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
 import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerNode
 import uniffi.terminal_core.DockerStack
@@ -22,8 +20,7 @@ internal fun removeNodeChange(node: DockerNode) = Change(
     "It leaves the swarm. It can join again later.",
     "Remove",
     "Removing…",
-    listOf(node.id),
-    icon = Lucide.Trash2
+    listOf(node.id)
 ) {
     it.dockerRemove(DockerItem.NODE, node.id)
 }
@@ -33,8 +30,7 @@ internal fun removeStackChange(stack: DockerStack) = Change(
     "Its services, secrets, configs and networks are removed. Volumes stay.",
     "Remove",
     "Removing…",
-    listOf(stack.name),
-    icon = Lucide.Trash2
+    listOf(stack.name)
 ) { it.dockerRemove(DockerItem.STACK, stack.name) }
 
 internal fun removeStoredChange(stored: DockerStored, kind: DockerItem) = Change(
@@ -42,6 +38,5 @@ internal fun removeStoredChange(stored: DockerStored, kind: DockerItem) = Change
     "Services that use it can stop working. Docker refuses while one still uses it.",
     "Remove",
     "Removing…",
-    listOf(stored.id),
-    icon = Lucide.Trash2
+    listOf(stored.id)
 ) { it.dockerRemove(kind, stored.id) }

@@ -1,21 +1,17 @@
 package app.terminal.phone.keys
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
@@ -23,12 +19,6 @@ import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.CircleCheck
-import com.composables.icons.lucide.ClipboardPaste
-import com.composables.icons.lucide.FileKey
-import com.composables.icons.lucide.KeyRound
-import com.composables.icons.lucide.Lock
-import com.composables.icons.lucide.Lucide
 import uniffi.terminal_core.KeyText
 
 /** What the sheet knows about the key that is being added. */
@@ -87,14 +77,9 @@ fun AddKeyContent(draft: Draft, actions: AddKeyActions = AddKeyActions()) {
 @Composable
 private fun Ways(actions: AddKeyActions) {
     Group {
-        ListRow(
-            "Make a new key on this phone",
-            "Best if you have none. You then add it to your server.",
-            Lucide.KeyRound,
-            onClick = actions.make
-        )
-        ListRow("Choose file", "A private key saved on this phone", Lucide.FileKey, onClick = actions.choose)
-        ListRow("Paste", "A private key you copied", Lucide.ClipboardPaste, onClick = actions.paste)
+        ListRow("Make a new key", "Best if you have none. You then add it to your server.", onClick = actions.make)
+        ListRow("Choose file", "A private key saved on this phone", onClick = actions.choose)
+        ListRow("Paste", "A private key you copied", onClick = actions.paste)
     }
 }
 
@@ -105,7 +90,7 @@ private fun Making(draft: Draft, actions: AddKeyActions) {
     ActionButton(
         if (draft.busy) "Making…" else "Make key",
         actions.create,
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        Modifier.fillMaxWidth(),
         enabled = ready
     )
     ActionButton("Back", actions.back, Modifier.fillMaxWidth(), ButtonKind.Outline)
@@ -141,32 +126,21 @@ private fun Taken(seen: KeyText, draft: Draft, actions: AddKeyActions) {
     ActionButton(
         if (draft.busy) "Adding…" else "Add key",
         actions.add,
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        Modifier.fillMaxWidth(),
         enabled = ready && !draft.busy
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionButton("Choose file", actions.choose, Modifier.weight(1f), ButtonKind.Outline, icon = Lucide.FileKey)
-        ActionButton("Paste", actions.paste, Modifier.weight(1f), ButtonKind.Outline, icon = Lucide.ClipboardPaste)
+        ActionButton("Choose file", actions.choose, Modifier.weight(1f), ButtonKind.Outline)
+        ActionButton("Paste", actions.paste, Modifier.weight(1f), ButtonKind.Outline)
     }
 }
 
 /** In plain words, that the key can be used. */
 @Composable
 private fun Verdict(seen: KeyText) {
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(
-                if (seen is KeyText.Locked) Lucide.Lock else Lucide.CircleCheck,
-                null,
-                Modifier.size(24.dp),
-                tint = if (seen is KeyText.Locked) colors.foreground else colors.success
-            )
-            Text(
-                if (seen is KeyText.Ready) "This ${kindName(seen.kind)} key can be used" else "This key has a passphrase",
-                style = Type.heading,
-                color = colors.foreground
-            )
-        }
-        if (seen is KeyText.Ready) Text(seen.fingerprint, style = Type.mono, color = colors.mutedForeground)
+    Column {
+        val said = if (seen is KeyText.Ready) "This ${kindName(seen.kind)} key can be used" else "This key has a passphrase"
+        Text(said, style = Type.heading, color = colors.foreground)
+        if (seen is KeyText.Ready) Text(seen.fingerprint, style = Type.small, color = colors.mutedForeground)
     }
 }

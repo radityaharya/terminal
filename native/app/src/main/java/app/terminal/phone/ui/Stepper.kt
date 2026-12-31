@@ -1,14 +1,11 @@
 package app.terminal.phone.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.settings.rememberTick
@@ -27,9 +24,9 @@ fun Stepper(value: Int, range: IntRange, less: String, more: String, onChange: (
             onChange(next)
         }
     }
-    Row(Modifier.clip(CircleShape).background(colors.muted), verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         IconAction(Lucide.Minus, less, { step(-1) }, if (value > range.first) colors.foreground else colors.mutedForeground)
-        Text("$value", Modifier.widthIn(min = 32.dp), style = Type.mono, color = colors.foreground, textAlign = TextAlign.Center)
+        Text("$value", Modifier.widthIn(min = 32.dp), style = Type.body, color = colors.foreground, textAlign = TextAlign.Center)
         IconAction(Lucide.Plus, more, { step(1) }, if (value < range.last) colors.foreground else colors.mutedForeground)
     }
 }

@@ -23,9 +23,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.LocalGraph
+import app.terminal.phone.servers.HostTitle
+import app.terminal.phone.servers.Mark
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
+import app.terminal.phone.ui.Fact
 import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
@@ -43,14 +46,12 @@ private val HOST_KEY = Regex("""Its (\S+) key is (SHA256:\S+?)\.?\s""")
 private fun Trust(prompt: Prompt) {
     val key = HOST_KEY.find(prompt.text)
     val host = prompt.text.lineSequence().first().trim()
-    Sheet(prompt::giveUp, "Connect for the first time?", host) {
+    Sheet(prompt::giveUp, header = { About(prompt, host) }) {
+        Text("Connect for the first time?", style = Type.heading, color = colors.foreground)
         if (key != null) {
-            Card {
-                Text("Fingerprint of its ${key.groupValues[1]} key", style = Type.small, color = colors.mutedForeground)
-                SelectionContainer { Text(key.groupValues[2], style = Type.mono, color = colors.foreground) }
-            }
+            SelectionContainer { Fact("Fingerprint", key.groupValues[2]) }
             Text(
-                "If you can, compare it with what the server shows. You are only asked once.",
+                "If you can, compare it with the server’s own ${key.groupValues[1]} key. You are only asked once.",
                 style = Type.small,
                 color = colors.mutedForeground
             )
@@ -67,16 +68,12 @@ private fun Secret(prompt: Prompt) {
     val hidden = prompt.kind != Prompt.Kind.Other
     val send = { prompt.answer(text, remember = keep && prompt.canRemember) }
     LaunchedEffect(prompt) { focus.requestFocus() }
-    val title = when (prompt.kind) {
-        Prompt.Kind.Passphrase -> "Unlock key"
-        else -> "Sign in"
-    }
     val label = when (prompt.kind) {
         Prompt.Kind.Password -> "Password"
         Prompt.Kind.Passphrase -> "Passphrase"
         else -> "Answer"
     }
-    Sheet(prompt::giveUp, title, prompt.text.removeSuffix(":").replace(Regex("['’]s password$"), "")) {
+    Sheet(prompt::giveUp, header = { About(prompt, prompt.text.removeSuffix(":").replace(Regex("['’]s password$"), "")) }) {
         Field(
             text,
             { text = it },
@@ -101,6 +98,18 @@ private fun Secret(prompt: Prompt) {
             }
         }
         Buttons("Log in", send, prompt::giveUp)
+    }
+}
+
+/** The host being connected to, over who asks, which is another one when it goes through that. */
+@Composable
+private fun About(prompt: Prompt, asker: String) {
+    val servers = LocalGraph.current.servers
+    val server = remember(prompt) { servers.all.find { it.id == prompt.serverId } }
+    if (server == null) {
+        Text(asker, style = Type.headline, color = colors.foreground)
+    } else {
+        HostTitle(Mark.of(server.title, server.color), server.title, asker)
     }
 }
 

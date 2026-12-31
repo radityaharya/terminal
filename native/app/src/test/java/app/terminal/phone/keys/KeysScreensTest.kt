@@ -106,8 +106,8 @@ class KeysScreensTest {
 
     @Test
     fun words() {
-        assertEquals("Used by a and b", usedBy(listOf("a", "b")))
-        assertEquals("Used by a, b and 2 more", usedBy(listOf("a", "b", "c", "d")))
+        assertEquals("a, b", usedBy(listOf("a", "b")))
+        assertEquals("4 hosts", usedBy(listOf("a", "b", "c", "d")))
         assertEquals("qGB6qa…gtZ4", shortPrint("SHA256:qGB6qafE3wtKuYeODyPtTM0S6ElODjQNh1np7bmgtZ4"))
     }
 

@@ -1,6 +1,7 @@
 package app.terminal.phone.files
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,15 +38,13 @@ import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Sheet
+import app.terminal.phone.ui.TextAction
 import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Undo2
-import com.composables.icons.lucide.WrapText
 
 internal class EditorActions(
     val back: () -> Unit = {},
@@ -132,7 +131,7 @@ internal fun EditorContent(
 private fun EditorBar(state: EditorState, text: TextFieldState, dirty: Boolean, actions: EditorActions, onFind: (() -> Unit)?) {
     val status = when {
         state.save == SaveState.Saving -> "Saving…"
-        dirty -> "● Unsaved changes"
+        dirty -> "Unsaved"
         state.save == SaveState.Saved -> "Saved"
         else -> shownName(parentPath(state.path))
     }
@@ -142,12 +141,7 @@ private fun EditorBar(state: EditorState, text: TextFieldState, dirty: Boolean, 
         // The buttons below are hidden while the keyboard is up.
         if (onFind != null) IconAction(Lucide.Search, "Find", onFind)
         if (!state.reading && (!state.preview || dirty)) {
-            ActionButton(
-                "Save",
-                actions.save,
-                Modifier.padding(start = 4.dp, end = 8.dp),
-                enabled = dirty && state.save != SaveState.Saving
-            )
+            TextAction("Save", dirty && state.save != SaveState.Saving, actions.save)
         }
     }
 }
@@ -160,15 +154,15 @@ private fun EditorTools(state: EditorState, actions: EditorActions, onFind: () -
             Text("A big file, opened for reading. Typing in it may be slow.", style = Type.small, color = colors.mutedForeground)
         }
         Row(Modifier.fillMaxWidth()) {
-            Tool(Lucide.Search, "Find", onClick = onFind)
+            Tool("Find", onClick = onFind)
             if (!state.preview) {
-                Tool(Lucide.WrapText, if (state.wrap) "Wrap: on" else "Wrap: off", on = state.wrap, onClick = actions.toggleWrap)
+                Tool("Wrap", on = state.wrap, onClick = actions.toggleWrap)
             }
             if (state.preview) {
-                Tool(Lucide.Pencil, "Edit", onClick = actions.togglePreview)
+                Tool("Edit", onClick = actions.togglePreview)
             } else {
-                if (state.reading) Tool(Lucide.Pencil, "Edit", onClick = actions.edit)
-                if (state.markdown) Tool(Lucide.Eye, "Preview", onClick = actions.togglePreview)
+                if (state.reading) Tool("Edit", onClick = actions.edit)
+                if (state.markdown) Tool("Preview", onClick = actions.togglePreview)
             }
         }
     }

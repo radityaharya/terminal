@@ -1,6 +1,8 @@
 package app.terminal.phone.sync
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,8 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Field
+import app.terminal.phone.ui.Standing
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import kotlinx.coroutines.launch
@@ -21,11 +23,7 @@ import kotlinx.coroutines.launch
 internal fun OldPassphrase(busy: Boolean, wrong: String?, actions: SetupActions) {
     var passphrase by remember { mutableStateOf("") }
     val go = { if (!busy && passphrase.isNotEmpty()) actions.unlock(passphrase) }
-    Text(
-        "This bucket already has synced data. Enter the passphrase you chose on your first device.",
-        style = Type.body,
-        color = colors.mutedForeground
-    )
+    Standing("Your passphrase", "This bucket already has synced data. Enter the passphrase you chose on your first device.")
     Field(
         passphrase,
         {
@@ -53,14 +51,13 @@ internal fun NewPassphrase(busy: Boolean, actions: SetupActions) {
     var made by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val good = passphrase.length >= SHORTEST_PASSPHRASE && passphrase == again
-    Text(
-        "Choose a passphrase. Your other devices need it to join, and nobody can recover it.",
-        style = Type.body,
-        color = colors.mutedForeground
-    )
+    Standing("Choose a passphrase", "Your other devices need it to join, and nobody can recover it.")
     val shown = made
     if (shown != null) {
-        Card("Write this down") { Text(shown, style = Type.headline, color = colors.foreground) }
+        Column {
+            Text("Write this down", style = Type.label, color = colors.mutedForeground)
+            SelectionContainer { Text(shown, style = Type.headline, color = colors.foreground) }
+        }
     } else {
         Field(
             passphrase,

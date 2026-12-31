@@ -1,27 +1,27 @@
 package app.terminal.phone.docker
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -36,18 +36,25 @@ import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 
-/** One of the buttons under a log or a file. `on` fills it, and its label says so too. */
+/** One of the words under a log or a file. One that is on or off is lined while it is on. */
 @Composable
-internal fun RowScope.Tool(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
-    Column(
-        Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (on) colors.muted else colors.panel)
-            .clickable(role = Role.Button, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
-    ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = colors.foreground)
-        Text(label, style = Type.tiny, color = colors.foreground, maxLines = 1)
+internal fun RowScope.Tool(label: String, on: Boolean? = null, onClick: () -> Unit) {
+    val line = colors.foreground
+    val press = if (on == null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.toggleable(on, role = Role.Switch) { onClick() }
+    }
+    Box(Modifier.weight(1f).heightIn(min = 48.dp).then(press), contentAlignment = Alignment.Center) {
+        Text(
+            label,
+            Modifier.drawBehind {
+                if (on == true) drawRect(line, Offset(0f, size.height + 4.dp.toPx()), Size(size.width, 2.dp.toPx()))
+            },
+            style = Type.label,
+            color = if (on == false) colors.mutedForeground else colors.foreground,
+            maxLines = 1
+        )
     }
 }
 

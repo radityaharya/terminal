@@ -31,7 +31,7 @@ its own: see “Look” in `ARCHITECTURE.md`.
 | AI | OpenAI-compatible chat that runs commands you allow | built |
 | AI | OpenCode: chat, tool calls, diffs, permissions, earlier sessions, models | shown; needs OpenCode 2.6 like the desktop |
 | Sync | Setup by QR or address, passphrase, status, keys, start over | setup screen shown; no bucket was used |
-| Settings | Live terminal preview, font, size, cursor, scrollback, appearance, theme cards and their editor, About | shown |
+| Settings | Live terminal preview, font, size, cursor, scrollback, appearance, themes and their editor, About | shown |
 
 ## Not here
 

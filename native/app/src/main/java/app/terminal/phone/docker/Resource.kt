@@ -1,7 +1,6 @@
 package app.terminal.phone.docker
 
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
+import androidx.compose.foundation.layout.size
 import uniffi.terminal_core.Connection
 import uniffi.terminal_core.DockerImage
 import uniffi.terminal_core.DockerItem
@@ -22,7 +21,9 @@ internal class Resource(
     /** A word about its use, when Docker tells. */
     val tag: String?,
     val details: List<Detail>,
-    val removal: Change?
+    val removal: Change?,
+    /** How long ago it was made, short enough for the end of a row. */
+    val since: String? = null
 )
 
 internal fun resources(kind: String, connection: Connection): List<Resource> = when (kind) {
@@ -36,7 +37,7 @@ private fun usedBy(names: List<String>) = if (names.isEmpty()) Detail("Not used 
 private fun projectDetail(name: String) = Detail("Project", listOf(name))
 
 private fun removal(id: String, title: String, detail: String, item: DockerItem) =
-    Change(title, detail, "Remove", "Removing…", listOf(id), icon = Lucide.Trash2) { it.dockerRemove(item, id) }
+    Change(title, detail, "Remove", "Removing…", listOf(id)) { it.dockerRemove(item, id) }
 
 internal fun image(image: DockerImage): Resource {
     val short = image.id.removePrefix("sha256:").take(12)
@@ -45,9 +46,10 @@ internal fun image(image: DockerImage): Resource {
         id = image.id,
         title = name,
         subtitle = "${image.size} · ${image.created}",
-        tag = null,
+        tag = image.size,
         details = listOfNotNull(Detail("ID", listOf(short)), image.tags.takeIf { it.isNotEmpty() }?.let { Detail("Tags", it) }),
-        removal = removal(image.id, "Remove $name?", "Docker refuses while a container uses it.", DockerItem.IMAGE)
+        removal = removal(image.id, "Remove $name?", "Docker refuses while a container uses it.", DockerItem.IMAGE),
+        since = shortAge(image.created)
     )
 }
 
@@ -102,5 +104,6 @@ internal fun stored(item: DockerStored, kind: DockerItem) = Resource(
             }
         )
     ),
-    removal = removeStoredChange(item, kind)
+    removal = removeStoredChange(item, kind),
+    since = shortAge(item.created)
 )

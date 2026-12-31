@@ -1,10 +1,10 @@
 package app.terminal.phone.servers
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,24 +16,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
 import app.terminal.phone.ui.Chips
-import app.terminal.phone.ui.Field
+import app.terminal.phone.ui.Choices
 import app.terminal.phone.ui.Group
-import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.LineChoice
+import app.terminal.phone.ui.LineField
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.KeyRound
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Waypoints
 
 data class EditHostState(
     val form: HostForm,
@@ -48,7 +46,7 @@ class EditHostActions(
     val edit: (HostForm) -> Unit = {},
     val pickKey: () -> Unit = {},
     val pickJump: () -> Unit = {},
-    val save: (connect: Boolean) -> Unit = {}
+    val save: () -> Unit = {}
 )
 
 @Composable
@@ -59,32 +57,32 @@ fun EditHostContent(state: EditHostState, actions: EditHostActions = EditHostAct
         onBack = actions.back,
         bottom = {
             if (missing != null) Text(missing, style = Type.small, color = colors.mutedForeground)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("Save", { actions.save(false) }, Modifier.weight(1f), ButtonKind.Secondary, missing == null)
-                ActionButton("Save and connect", { actions.save(true) }, Modifier.weight(1.6f), enabled = missing == null)
-            }
+            ActionButton("Save", actions.save, Modifier.fillMaxWidth(), enabled = missing == null)
         }
     ) {
         Where(state, actions.edit)
-        Group("Sign in") {
-            val key = state.form.key
-            ListRow(
-                key?.substringAfterLast('/') ?: "Automatic",
-                if (key == null) "Tries this host’s key, then asks for a password" else "SSH key on this phone",
-                Lucide.KeyRound,
-                onClick = actions.pickKey
-            )
+        Listed(state, actions.edit)
+        Part("Login") {
+            LineChoice(state.form.key?.substringAfterLast('/') ?: "Automatic", "Key", actions.pickKey)
+            LineChoice(state.jumps.firstOrNull { it.id == state.form.jump }?.title ?: NO_JUMP, "Through", actions.pickJump)
         }
-        Label(state, actions.edit)
-        Group("Connect through") {
-            val jump = state.jumps.firstOrNull { it.id == state.form.jump }
-            ListRow(
-                jump?.title ?: "Nothing",
-                jump?.address ?: "Goes straight to it",
-                Lucide.Waypoints,
-                onClick = actions.pickJump
-            )
-        }
+    }
+}
+
+private const val NO_JUMP = "No other host"
+
+@Composable
+private fun Part(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        Text(
+            title,
+            Modifier.padding(top = 12.dp, bottom = 4.dp).semantics {
+                heading()
+            },
+            style = Type.label,
+            color = colors.mutedForeground
+        )
+        content()
     }
 }
 
@@ -105,8 +103,8 @@ private fun Where(state: EditHostState, edit: (HostForm) -> Unit) {
             user.requestFocus()
         }
     }
-    Card {
-        Field(
+    Column {
+        LineField(
             form.address,
             { edit(form.withAddress(it)) },
             "Address",
@@ -114,48 +112,29 @@ private fun Where(state: EditHostState, edit: (HostForm) -> Unit) {
                 if (inAddress && !it.hasFocus) edit(form.split())
                 inAddress = it.hasFocus
             },
-            options = exact.copy(keyboardType = KeyboardType.Uri),
-            exact = true,
-            hint = "example.com or user@host"
+            exact.copy(keyboardType = KeyboardType.Uri),
+            "example.com or user@host"
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(
-                form.user,
-                { edit(form.copy(user = it)) },
-                "User",
-                Modifier.weight(2f).focusRequester(user),
-                options = exact,
-                exact = true,
-                hint = "root"
-            )
-            Field(
-                form.port,
-                { edit(form.copy(port = it.filter(Char::isDigit).take(5))) },
-                "Port",
-                Modifier.weight(1f),
-                options = exact.copy(keyboardType = KeyboardType.Number),
-                exact = true,
-                hint = "22",
-                problem = "1 to 65535".takeIf { form.portNumber == null }
-            )
-        }
+        LineField(form.user, { edit(form.copy(user = it)) }, "User", Modifier.focusRequester(user), exact, "root")
+        LineField(
+            form.port,
+            { edit(form.copy(port = it.filter(Char::isDigit).take(5))) },
+            "Port",
+            options = exact.copy(keyboardType = KeyboardType.Number),
+            hint = "22",
+            problem = "A port is from 1 to 65535.".takeIf { form.portNumber == null }
+        )
     }
 }
 
 /** How the host is found in the list. */
 @Composable
-private fun Label(state: EditHostState, edit: (HostForm) -> Unit) {
+private fun Listed(state: EditHostState, edit: (HostForm) -> Unit) {
     val form = state.form
     val words = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next)
-    Card {
-        Field(form.name, { edit(form.copy(name = it)) }, "Name", options = words, hint = "Optional")
-        Field(
-            form.group,
-            { edit(form.copy(group = it)) },
-            "Group",
-            options = words.copy(imeAction = ImeAction.Done),
-            hint = "Optional"
-        )
+    Part("How it is listed") {
+        LineField(form.name, { edit(form.copy(name = it)) }, "Name", options = words, hint = "Optional")
+        LineField(form.group, { edit(form.copy(group = it)) }, "Group", options = words.copy(imeAction = ImeAction.Done), hint = "Optional")
         // What is typed narrows the groups, until it is one of them.
         val typed = form.group.trim()
         val matching = state.groups.filter { typed in state.groups || it.contains(typed, ignoreCase = true) }
@@ -169,14 +148,6 @@ private fun Label(state: EditHostState, edit: (HostForm) -> Unit) {
 @Composable
 fun JumpSheet(hosts: List<Host>, chosen: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     Sheet(onDismiss, "Connect through", "A host that can reach this one.") {
-        Group {
-            ListRow("Nothing", onClick = { onPick("") }, trailing = { RadioButton(chosen.isEmpty(), { onPick("") }) })
-            for (host in hosts) {
-                ListRow(host.title, host.address, onClick = { onPick(host.id) }, trailing = {
-                    RadioButton(chosen == host.id, { onPick(host.id) })
-                })
-            }
-        }
-        ActionButton("Cancel", onDismiss, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        Choices(listOf("" to NO_JUMP) + hosts.map { it.id to it.title }, chosen, onPick)
     }
 }

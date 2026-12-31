@@ -1,5 +1,7 @@
 package app.terminal.phone.files
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.Size
 import uniffi.terminal_core.FileEntry
 
 internal enum class SortBy(val label: String) {
@@ -56,8 +58,6 @@ internal sealed interface FileSheet {
     data object Add : FileSheet
 
     data object View : FileSheet
-
-    data class Actions(val entry: FileEntry) : FileSheet
 
     data class NewItem(val folder: Boolean) : FileSheet
 

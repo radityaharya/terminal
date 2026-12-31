@@ -31,8 +31,6 @@ sealed interface Zellij {
 }
 
 sealed interface ZellijSheet {
-    data class New(val name: String) : ZellijSheet
-
     data class More(val session: ZellijSession) : ZellijSheet
 
     data class End(val session: ZellijSession) : ZellijSheet

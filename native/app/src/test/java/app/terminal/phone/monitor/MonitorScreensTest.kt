@@ -101,7 +101,7 @@ class MonitorScreensTest {
     fun overview_high() = page("monitor-overview-high", "overview") { Overview(ready(97.0, 15uL * GB, 95uL * GB), {}) }
 
     @Test
-    fun memory() = compose.draw("monitor-memory") { MemoryCard(sample(34.0, 9uL * GB, 61uL * GB)) }
+    fun memory() = compose.draw("monitor-memory") { Memory(sample(34.0, 9uL * GB, 61uL * GB)) }
 
     @Test
     fun loading() = page("monitor-loading", "overview") { Sampled(MonitorState.Loading, {}) {} }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -50,7 +51,7 @@ internal fun CodeKeyBar(onKey: (CodeKey) -> Unit) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val scroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().background(colors.panel).height(56.dp).fadingEdges(scroll).horizontalScroll(scroll),
+            Modifier.fillMaxWidth().background(colors.background).height(48.dp).fadingEdges(scroll).horizontalScroll(scroll),
             verticalAlignment = Alignment.CenterVertically
         ) {
             for (key in CODE_KEYS) Cap(key, onKey)
@@ -104,7 +105,7 @@ private fun Cap(key: CodeKey, onKey: (CodeKey) -> Unit) {
             }
             .padding(horizontal = 2.dp, vertical = 3.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (down) colors.border else colors.muted)
+            .background(if (down) colors.muted else Color.Transparent)
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {

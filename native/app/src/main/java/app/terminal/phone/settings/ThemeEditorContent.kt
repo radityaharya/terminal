@@ -8,18 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,10 +27,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.Field
+import app.terminal.phone.ui.BottomBar
+import app.terminal.phone.ui.LineField
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
-import app.terminal.phone.ui.Segmented
+import app.terminal.phone.ui.Tabs
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 
@@ -51,25 +47,23 @@ fun ThemeEditorContent(
     onSave: () -> Unit
 ) {
     Screen("Edit theme", onBack = onBack, scroll = false) {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TerminalPreview(
-                state.look.terminal,
-                state.style.copy(size = state.style.size.coerceAtMost(14)),
-                cursorColor = state.look.cursor,
-                selection = state.look.selection
-            )
-            Segmented(listOf("dark" to "Dark side", "light" to "Light side"), state.side, onSide)
-        }
-        HorizontalDivider(Modifier.padding(top = 12.dp), color = colors.border)
+        TerminalPreview(
+            state.look.terminal,
+            state.style.copy(size = state.style.size.coerceAtMost(14)),
+            Modifier.padding(horizontal = 12.dp),
+            cursorColor = state.look.cursor,
+            selection = state.look.selection
+        )
+        Tabs(listOf("dark" to "Dark side", "light" to "Light side"), state.side, onSide)
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item(key = "name") { Field(state.name, onName, "Name", problem = state.nameProblem) }
+            item(key = "name") { LineField(state.name, onName, "Name", problem = state.nameProblem) }
             for ((title, spots) in state.groups) {
                 item(key = title) {
-                    Text(title, Modifier.padding(start = 4.dp, top = 12.dp), style = Type.label, color = colors.mutedForeground)
+                    Text(title, Modifier.padding(top = 12.dp), style = Type.label, color = colors.mutedForeground)
                 }
                 items(spots.chunked(ACROSS), key = { "$title/${it.first().spot.key}/${it.first().spot.index}" }) { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,12 +73,7 @@ fun ThemeEditorContent(
                 }
             }
         }
-        HorizontalDivider(color = colors.border)
-        Column(
-            Modifier.fillMaxWidth().background(colors.panel)
-                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(16.dp, 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        BottomBar {
             state.problem?.let { Notice(it) }
             val named = state.nameProblem == null
             ActionButton(
@@ -94,7 +83,7 @@ fun ThemeEditorContent(
                     else -> "No changes yet"
                 },
                 onSave,
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 enabled = named && state.changed
             )
         }

@@ -1,7 +1,6 @@
 package app.terminal.phone.docker
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
 import app.terminal.phone.ui.Confirm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,6 @@ internal class Change(
     val working: String,
     val keys: List<String>,
     val destructive: Boolean = true,
-    val icon: ImageVector? = null,
     val done: () -> Unit = {},
     val perform: (Connection) -> Unit
 ) {
@@ -74,5 +72,5 @@ internal class ServerChanges(
 /** Asks before a change is made. */
 @Composable
 internal fun ConfirmChange(change: Change, changes: ServerChanges) {
-    Confirm(change.title, change.detail, change.action, changes::dismiss, change.destructive, change.icon) { changes.run(change) }
+    Confirm(change.title, change.detail, change.action, changes::dismiss, change.destructive) { changes.run(change) }
 }

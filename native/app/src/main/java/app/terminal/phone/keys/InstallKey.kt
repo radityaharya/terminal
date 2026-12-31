@@ -30,10 +30,7 @@ import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Copy
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Share2
 import uniffi.terminal_core.PhoneKey
 
 /** What was last copied, so that its button can say so. */
@@ -56,8 +53,7 @@ fun InstallKey(key: PhoneKey, onCopy: (String) -> Unit, onShare: (String) -> Uni
         ActionButton(
             if (copied == Copied.Command) "Copied, now run it on the server" else "Copy command",
             { copy(Copied.Command, command) },
-            Modifier.fillMaxWidth(),
-            icon = if (copied == Copied.Command) Lucide.Check else Lucide.Copy
+            Modifier.fillMaxWidth()
         )
         Section("Or add the public key yourself", "It is safe to share. It goes in ~/.ssh/authorized_keys.")
         Code(key.publicLine)
@@ -66,10 +62,9 @@ fun InstallKey(key: PhoneKey, onCopy: (String) -> Unit, onShare: (String) -> Uni
                 if (copied == Copied.PublicLine) "Copied" else "Copy key",
                 { copy(Copied.PublicLine, key.publicLine) },
                 Modifier.weight(1f),
-                ButtonKind.Secondary,
-                icon = if (copied == Copied.PublicLine) Lucide.Check else Lucide.Copy
+                ButtonKind.Outline
             )
-            ActionButton("Share", { onShare(key.publicLine) }, Modifier.weight(1f), ButtonKind.Secondary, icon = Lucide.Share2)
+            ActionButton("Share", { onShare(key.publicLine) }, Modifier.weight(1f), ButtonKind.Outline)
         }
     }
 }
@@ -97,7 +92,7 @@ private fun rememberShare(): (String) -> Unit {
 
 @Composable
 internal fun Section(title: String, detail: String? = null) {
-    Column(Modifier.padding(start = 4.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = Type.strong, color = colors.foreground)
         if (detail != null) Text(detail, style = Type.small, color = colors.mutedForeground)
     }
@@ -109,7 +104,7 @@ internal fun Code(text: String) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Text(
             text,
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.muted).padding(12.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.muted).padding(14.dp),
             style = Type.mono.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = colors.foreground,
             maxLines = 3,

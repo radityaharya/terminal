@@ -5,30 +5,28 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.terminal.phone.docker.Working
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
+import app.terminal.phone.ui.Fact
 import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Loading
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
+import app.terminal.phone.ui.Standing
+import app.terminal.phone.ui.Tone
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RotateCw
-import com.composables.icons.lucide.Square
-import com.composables.icons.lucide.SquareTerminal
 import uniffi.terminal_core.MonitorServiceReport
 import uniffi.terminal_core.MonitorServiceState
 import uniffi.terminal_core.MonitorVerb
@@ -64,21 +62,18 @@ internal fun ServiceDetailContent(
         actions = { IconAction(Lucide.RotateCw, "Refresh", onRefresh) },
         bottom = { Verbs(detail.state, working != null, onAct) }
     ) {
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val (word, tone) = detail.state.badge
-                if (working != null) Working(working.working) else Badge(word, tone)
-                Text(if (detail.service.user) "Your service" else "System service", style = Type.small, color = colors.mutedForeground)
-            }
-            Text(detail.service.description.ifBlank { "No description" }, style = Type.body, color = colors.foreground)
-        }
+        val (word, tone) = detail.state.badge
+        Standing(
+            working?.working ?: word,
+            detail.service.description.ifBlank { if (detail.service.user) "Your service" else "System service" },
+            if (tone == Tone.Bad && working == null) colors.destructive else colors.foreground
+        )
         detail.note?.let { Notice(it) }
         detail.needsSudo?.let { verb ->
             ActionButton(
                 "Open a terminal to ${verb.command} it",
                 { onTerminal(verb) },
-                Modifier.fillMaxWidth(),
-                icon = Lucide.SquareTerminal
+                Modifier.fillMaxWidth()
             )
         }
         detail.failure?.let { Notice(it, retry = onRefresh) }
@@ -96,13 +91,13 @@ internal fun ServiceDetailContent(
 private fun Verbs(state: MonitorServiceState, busy: Boolean, onAct: (MonitorVerb) -> Unit) {
     val runs = state == MonitorServiceState.RUNNING || state == MonitorServiceState.STARTING
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val each = Modifier.weight(1f).heightIn(min = 56.dp)
+        val each = Modifier.weight(1f).heightIn(min = 52.dp)
         if (runs) {
-            ActionButton("Restart", { onAct(MonitorVerb.RESTART) }, each, enabled = !busy, icon = Lucide.RotateCw)
-            ActionButton("Stop", { onAct(MonitorVerb.STOP) }, each, ButtonKind.Destructive, enabled = !busy, icon = Lucide.Square)
+            ActionButton("Restart", { onAct(MonitorVerb.RESTART) }, each, enabled = !busy)
+            ActionButton("Stop", { onAct(MonitorVerb.STOP) }, each, ButtonKind.Destructive, enabled = !busy)
         } else {
-            ActionButton("Start", { onAct(MonitorVerb.START) }, each, enabled = !busy, icon = Lucide.Play)
-            ActionButton("Restart", { onAct(MonitorVerb.RESTART) }, each, ButtonKind.Outline, enabled = !busy, icon = Lucide.RotateCw)
+            ActionButton("Start", { onAct(MonitorVerb.START) }, each, enabled = !busy)
+            ActionButton("Restart", { onAct(MonitorVerb.RESTART) }, each, ButtonKind.Outline, enabled = !busy)
         }
     }
 }
@@ -110,34 +105,24 @@ private fun Verbs(state: MonitorServiceState, busy: Boolean, onAct: (MonitorVerb
 @Composable
 private fun Details(report: MonitorServiceReport) {
     val values = report.details.associate { it.name to it.value }
-    Card("Details") {
+    Column {
+        SectionLine("Details")
         for ((name, label) in DETAIL_LABELS) {
             val value = values[name].orEmpty()
             if (value.isBlank()) continue
-            Detail(label, if (name == "MemoryCurrent") value.toULongOrNull()?.let { formatBytes(it.toDouble()) } ?: value else value)
+            Fact(label, if (name == "MemoryCurrent") value.toULongOrNull()?.let { formatBytes(it.toDouble()) } ?: value else value)
         }
     }
 }
 
-/** A short value sits beside its label, a long one such as a path under it. */
 @Composable
-private fun Detail(label: String, value: String) {
-    if (value.length > 24) {
-        Column {
-            Text(label, style = Type.small, color = colors.mutedForeground)
-            Text(value, style = Type.small, color = colors.foreground)
-        }
-    } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(label, style = Type.small, color = colors.mutedForeground)
-            Text(value, Modifier.weight(1f), style = Type.small, color = colors.foreground, textAlign = TextAlign.End)
-        }
-    }
-}
+private fun SectionLine(title: String) =
+    Text(title, Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() }, style = Type.label, color = colors.mutedForeground)
 
 @Composable
 private fun Journal(report: MonitorServiceReport) {
-    Card("Journal") {
+    Column {
+        SectionLine("Journal")
         if (report.log.isEmpty()) {
             Text(
                 if (report.denied) "Only an administrator can read this journal from here." else "Nothing in the journal yet.",

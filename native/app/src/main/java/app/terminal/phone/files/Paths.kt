@@ -1,13 +1,14 @@
 package app.terminal.phone.files
 
-/** The path, with each folder above it, from the top down, as label and path. */
-internal fun crumbsOf(path: String): List<Pair<String, String>> {
-    var built = ""
-    val parts = path.split('/').filter { it.isNotEmpty() }.map { part ->
+/** The path from the top down, or from the home folder when it is in there, as label and path. */
+internal fun crumbsOf(path: String, home: String): List<Pair<String, String>> {
+    val inHome = home.length > 1 && (path == home || path.startsWith("$home/"))
+    var built = if (inHome) home else ""
+    val parts = path.removePrefix(built).split('/').filter { it.isNotEmpty() }.map { part ->
         built += "/$part"
         part to built
     }
-    return listOf("/" to "/") + parts
+    return listOf(if (inHome) "~" to home else "/" to "/") + parts
 }
 
 internal fun childPath(folder: String, name: String) = if (folder.endsWith("/")) folder + name else "$folder/$name"

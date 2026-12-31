@@ -1,6 +1,7 @@
 package app.terminal.phone.files
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,8 +34,6 @@ import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.WrapText
 
 /** Two text files, the lines that differ marked with − and + as well as colour. */
 @Composable
@@ -44,9 +43,9 @@ internal fun CompareContent(compare: Viewer.Compare, onBack: () -> Unit) {
     val added = lines?.count { it.first == '+' } ?: 0
     val removed = lines?.count { it.first == '-' } ?: 0
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        val summary = if (lines == null) null else "${plural(added, "line")} added, $removed removed"
+        val summary = if (lines == null) null else "$added added, $removed removed"
         TitleBar("Compare", onBack, summary)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text("− ${shownName(compare.oldPath)}", style = Type.mono, color = colors.destructive)
             Text("+ ${shownName(compare.newPath)}", style = Type.mono, color = colors.success)
         }
@@ -61,7 +60,7 @@ internal fun CompareContent(compare: Viewer.Compare, onBack: () -> Unit) {
         if (lines != null && added + removed > 0) {
             BottomBar {
                 Row(Modifier.fillMaxWidth()) {
-                    Tool(Lucide.WrapText, if (wrap) "Wrap: on" else "Wrap: off", on = wrap) { wrap = !wrap }
+                    Tool("Wrap", on = wrap) { wrap = !wrap }
                 }
             }
         }

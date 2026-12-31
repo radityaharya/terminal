@@ -115,13 +115,14 @@ class TerminalScreensTest {
 
     @Test
     fun password() = compose.draw("login-password") {
-        LoginSheet(Prompt("deploy@192.0.2.10’s password:", Prompt.Kind.Password, CompletableFuture()))
+        LoginSheet(Prompt("", "deploy@192.0.2.10’s password:", Prompt.Kind.Password, CompletableFuture()))
     }
 
     @Test
     fun password_again() = compose.draw("login-again") {
         LoginSheet(
             Prompt(
+                "",
                 "deploy@192.0.2.10’s password:",
                 Prompt.Kind.Password,
                 CompletableFuture(),
@@ -134,7 +135,7 @@ class TerminalScreensTest {
     fun trust() = compose.draw("login-trust") {
         val text = "192.0.2.10 isn’t a known server.\nIts ssh-ed25519 key is SHA256:htWAE9rQd0JKk4xlK0HZBrmv+kgazG4sTalgWeBUm/w.\n" +
             "Connect and remember it? (yes/no) "
-        LoginSheet(Prompt(text, Prompt.Kind.Trust, CompletableFuture()))
+        LoginSheet(Prompt("", text, Prompt.Kind.Trust, CompletableFuture()))
     }
 
     @Test

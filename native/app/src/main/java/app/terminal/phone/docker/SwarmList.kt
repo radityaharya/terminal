@@ -1,12 +1,11 @@
 package app.terminal.phone.docker
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,25 +13,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
-import app.terminal.phone.ui.Card
+import app.terminal.phone.ui.Dot
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.ROW_MARGIN
+import app.terminal.phone.ui.SectionTitle
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
-import app.terminal.phone.ui.Tone
-import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.listPadding
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
 import uniffi.terminal_core.DockerItem
 import uniffi.terminal_core.DockerNode
 import uniffi.terminal_core.DockerService
@@ -82,13 +77,11 @@ internal fun SwarmList(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         changing.failed?.let { (change, why) ->
             item(key = "change-failed") {
-                Column(Modifier.padding(bottom = 12.dp)) {
-                    Notice(change.failure(why), retry = { onRetry(change) })
-                }
+                Notice(change.failure(why), retry = { onRetry(change) })
             }
         }
         when (state) {
-            Swarm.Loading -> item(key = "loading") { Skeleton(6) }
+            Swarm.Loading -> item(key = "loading") { Skeleton(6, Modifier.padding(horizontal = ROW_MARGIN)) }
 
             is Swarm.Failed -> item(key = "failed") { ProblemCard(state.problem, onCopy) { onRetry(null) } }
 
@@ -122,29 +115,14 @@ internal fun SwarmList(
 
 @Composable
 private fun Worker(swarm: DockerSwarm) {
-    Card("This server is a worker") {
-        Text("Only a manager can show the swarm.", style = Type.small, color = colors.mutedForeground)
-        if (swarm.managers.isNotEmpty()) {
-            Text("Managers: ${swarm.managers.joinToString()}", style = Type.small, color = colors.mutedForeground)
-        }
-    }
+    val managers = swarm.managers.joinToString()
+    Empty("A worker", "Only a manager can show the swarm." + if (managers.isEmpty()) "" else " Managers: $managers.")
 }
 
-/** A titled card of rows that stays lazy however long it is. */
-private fun <T> LazyListScope.section(title: String, items: List<T>, key: (T) -> String, none: String, row: @Composable (T) -> Unit) {
-    item(key = "title-$title") {
-        Text(title, Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp), style = Type.label, color = colors.mutedForeground)
-    }
-    if (items.isEmpty()) {
-        item(key = "none-$title") {
-            Column(Modifier.fillMaxWidth()) {
-                Text(none, Modifier.fillMaxWidth().padding(16.dp), style = Type.small, color = colors.mutedForeground)
-            }
-        }
-    }
-    items.forEachIndexed { index, item ->
-        item(key = "$title-${key(item)}") { Column(Modifier.fillMaxWidth()) { row(item) } }
-    }
+/** Rows under a title, which stay lazy however many there are. */
+private fun <T> LazyListScope.section(title: String, items: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) {
+    item(key = "title-$title") { SectionTitle(title, if (items.isEmpty()) "None" else null) }
+    items(items, key = { "$title-${key(it)}" }) { row(it) }
 }
 
 private fun LazyListScope.manager(
@@ -155,27 +133,29 @@ private fun LazyListScope.manager(
     onKept: (Resource) -> Unit
 ) {
     val swarm = state.swarm
-    section("Nodes", swarm.nodes, { it.id }, "No nodes") { node ->
-        ListRow(title = node.name, subtitle = nodeLine(node), onClick = { onNode(node) }, trailing = {
-            val working = changing.busy[node.id]
-            if (working != null) {
-                Working(working)
-            } else {
-                Badge(node.state.replaceFirstChar(Char::uppercase), if (node.state == "ready") Tone.Good else Tone.Bad)
-            }
-        })
-    }
-    section("Services", swarm.services, { it.id }, "No services") { service ->
+    section("Nodes", swarm.nodes, { it.id }) { node ->
+        val state = node.state.replaceFirstChar(Char::uppercase)
+        val ready = node.state == "ready"
         ListRow(
-            title = service.name,
-            subtitle = listOfNotNull(shortImage(service.image), service.stack).joinToString(" · "),
-            onClick = { onService(service) },
-            trailing = {
-                Badge("${service.running} of ${service.wanted}", if (service.running >= service.wanted) Tone.Good else Tone.Warning)
-            }
+            node.name,
+            value = changing.busy[node.id] ?: if (ready) nodeLine(node) else state,
+            subtitleColor = if (ready) colors.mutedForeground else colors.destructive,
+            dot = Dot(if (ready) colors.success else colors.destructive, state),
+            onClick = { onNode(node) }
         )
     }
-    section("Stacks", swarm.stacks, { it.name }, "No stacks") { item ->
+    section("Services", swarm.services, { it.id }) { service ->
+        val whole = service.running >= service.wanted
+        val count = "${service.running} of ${service.wanted}"
+        ListRow(
+            service.name,
+            value = if (whole) shortImage(service.image) else "$count running",
+            subtitleColor = if (whole) colors.mutedForeground else colors.warning,
+            dot = Dot(if (whole) colors.success else colors.warning, "$count running"),
+            onClick = { onService(service) }
+        )
+    }
+    section("Stacks", swarm.stacks, { it.name }) { item ->
         val resource = stack(item, swarm.services)
         KeptRow(resource, changing) { onKept(resource) }
     }
@@ -184,7 +164,7 @@ private fun LazyListScope.manager(
         Triple("Configs", state.configs, DockerItem.CONFIG)
     )) {
         if (stored == null) continue
-        section(title, stored, { it.id }, "No ${title.lowercase()}") { item ->
+        section(title, stored, { it.id }) { item ->
             val resource = stored(item, kind)
             KeptRow(resource, changing) { onKept(resource) }
         }
@@ -193,13 +173,8 @@ private fun LazyListScope.manager(
 
 @Composable
 private fun KeptRow(resource: Resource, changing: Changing, onClick: () -> Unit) {
-    val working = changing.busy[resource.id]
-    ListRow(
-        title = resource.title,
-        subtitle = resource.subtitle,
-        onClick = onClick,
-        trailing = working?.let { { Working(it) } }
-    )
+    val value = changing.busy[resource.id] ?: resource.subtitle.takeIf { resource.since == null }
+    ListRow(resource.title, value = value, since = resource.since, onClick = onClick)
 }
 
 @Composable
@@ -220,8 +195,7 @@ internal fun NodeSheet(node: DockerNode, onDismiss: () -> Unit, onChange: (Chang
                 "Remove from swarm",
                 { choose(removeNodeChange(node)) },
                 Modifier.fillMaxWidth(),
-                ButtonKind.Destructive,
-                icon = Lucide.Trash2
+                ButtonKind.Destructive
             )
         }
     }

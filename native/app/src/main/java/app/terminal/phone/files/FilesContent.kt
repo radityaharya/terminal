@@ -14,16 +14,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Empty
+import app.terminal.phone.ui.IconAction
 import app.terminal.phone.ui.Notice
 import app.terminal.phone.ui.Screen
 import app.terminal.phone.ui.Skeleton
+import app.terminal.phone.ui.TitleBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Plus
 
 @Composable
 internal fun FilesContent(
@@ -33,15 +33,17 @@ internal fun FilesContent(
     listState: LazyListState = rememberLazyListState(),
     now: Long = remember(state.listing) { System.currentTimeMillis() }
 ) {
-    // A folder with nothing in it offers the same in its middle.
-    val listed = state.search != null || (state.listing as? Listing.Filled)?.entries?.isNotEmpty() == true
     Screen("Files", scroll = false, header = false) {
         if (state.selected.isNotEmpty()) {
             SelectionBar(state, onEvent)
         } else {
             // While finding, Back ends that first, even at home.
             val back = { if (state.canGoUp || state.search != null) onEvent(FilesEvent.Back) else onLeave() }
-            FolderBar(state, back, onEvent)
+            TitleBar("Files", back, state.server) {
+                if (state.listing is Listing.Filled) {
+                    IconAction(Lucide.Ellipsis, "View and go to", { onEvent(FilesEvent.Show(FileSheet.View)) })
+                }
+            }
         }
         if (state.folder.isNotEmpty()) Breadcrumb(state.folder, state.home, onEvent)
         Box(Modifier.weight(1f).fillMaxWidth()) { Folder(state, listState, now, onEvent) }
@@ -49,7 +51,7 @@ internal fun FilesContent(
         when {
             state.selected.isNotEmpty() -> SelectionActions(state.selection, onEvent)
             state.picking != null -> PickingBar(state.picking, state.folder, onEvent)
-            listed -> BrowseBar(state, onEvent)
+            state.listing is Listing.Filled -> BrowseBar(state, onEvent)
             else -> Box(Modifier.navigationBarsPadding())
         }
     }
@@ -60,7 +62,7 @@ internal fun FilesContent(
 private fun Folder(state: BrowserState, listState: LazyListState, now: Long, onEvent: (FilesEvent) -> Unit) {
     val search = state.search
     when (val listing = state.listing) {
-        is Listing.Loading -> Padded { Waiting(listing.what) }
+        is Listing.Loading -> Column { Waiting(listing.what) }
 
         is Listing.Failed -> Padded { Notice(listing.message, retry = { onEvent(FilesEvent.Refresh) }) }
 
@@ -72,22 +74,9 @@ private fun Folder(state: BrowserState, listState: LazyListState, now: Long, onE
                     val term = search?.query?.trim().orEmpty()
                     when {
                         term.isNotEmpty() -> Empty("Nothing here has “$term” in its name")
-
-                        state.hiddenCount > 0 -> Empty("Only hidden files here", action = {
-                            ActionButton("Show them", { onEvent(FilesEvent.Hidden(true)) }, kind = ButtonKind.Outline)
-                        })
-
+                        state.hiddenCount > 0 -> Empty("Nothing here but hidden files")
                         state.picking != null -> Empty("This folder is empty")
-
-                        else -> Empty("This folder is empty", "Upload from this phone, or make something new here.") {
-                            ActionButton(
-                                "Add to this folder",
-                                { onEvent(FilesEvent.Show(FileSheet.Add)) },
-                                Modifier.padding(top = 8.dp).fillMaxWidth(),
-                                enabled = state.busy == null,
-                                icon = Lucide.Plus
-                            )
-                        }
+                        else -> Empty("This folder is empty", "The + below uploads from this phone or makes something new.")
                     }
                 }
             }
@@ -99,7 +88,7 @@ private fun Folder(state: BrowserState, listState: LazyListState, now: Long, onE
 private fun DeepResults(state: BrowserState, deep: Search.Deep, now: Long, onEvent: (FilesEvent) -> Unit) {
     val term = state.search?.query?.trim().orEmpty()
     when (deep) {
-        Search.Deep.Looking -> Padded { Waiting("Looking in every folder under ${shownName(nameOf(state.folder))}…") }
+        Search.Deep.Looking -> Column { Waiting("Looking in every folder under ${shownName(nameOf(state.folder))}…") }
         is Search.Deep.Failed -> Padded { Notice(deep.message, retry = { onEvent(FilesEvent.FindInside) }) }
         is Search.Deep.Found -> FoundList(state, deep.entries, term, now, onEvent)
         Search.Deep.None -> Unit
@@ -109,11 +98,11 @@ private fun DeepResults(state: BrowserState, deep: Search.Deep, now: Long, onEve
 /** What is being waited for, in words, over the shape of what is coming. */
 @Composable
 internal fun Waiting(what: String, rows: Int = 6) {
-    Text(what, Modifier.padding(start = 4.dp, bottom = 12.dp), style = Type.small, color = colors.mutedForeground)
-    Skeleton(rows)
+    Text(what, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = Type.small, color = colors.mutedForeground)
+    Skeleton(rows, Modifier.padding(horizontal = 24.dp))
 }
 
 @Composable
 private fun Padded(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().padding(16.dp), content = content)
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), content = content)
 }

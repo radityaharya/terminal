@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -13,20 +13,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.Badge
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.ListRow
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.ROW_MARGIN
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Skeleton
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
 import app.terminal.phone.ui.listPadding
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
 
 private val EMPTY = mapOf(
     "images" to ("No images" to "Images show here once one is pulled or built."),
@@ -48,20 +45,18 @@ internal fun ResourceList(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         changing.failed?.let { (change, why) ->
             item(key = "change-failed") {
-                Column(Modifier.padding(bottom = 12.dp)) { Notice(change.failure(why), retry = { onRetry(change) }) }
+                Notice(change.failure(why), retry = { onRetry(change) })
             }
         }
         when (state) {
-            Resources.Loading -> item(key = "loading") { Skeleton(6) }
+            Resources.Loading -> item(key = "loading") { Skeleton(6, Modifier.padding(horizontal = ROW_MARGIN)) }
 
             is Resources.Failed -> item(key = "failed") { ProblemCard(state.problem, onCopy) { onRetry(null) } }
 
             is Resources.Ready -> {
                 state.stale?.let { problem ->
                     item(key = "stale") {
-                        Column(Modifier.padding(bottom = 12.dp)) {
-                            Notice(problem.sentence, warning = true, retry = { onRetry(null) })
-                        }
+                        Notice(problem.sentence, warning = true, retry = { onRetry(null) })
                     }
                 }
                 if (state.list.isEmpty()) {
@@ -70,18 +65,13 @@ internal fun ResourceList(
                         Empty(title, hint)
                     }
                 }
-                itemsIndexed(state.list, key = { _, resource -> resource.id }) { index, resource ->
-                    Column(Modifier.fillMaxWidth()) {
-                        val working = changing.busy[resource.id]
-                        ListRow(
-                            title = resource.title,
-                            subtitle = resource.subtitle,
-                            onClick = { chosen = resource },
-                            trailing = {
-                                if (working != null) Working(working) else resource.tag?.let { Badge(it) }
-                            }
-                        )
-                    }
+                items(state.list, key = { it.id }) { resource ->
+                    ListRow(
+                        resource.title,
+                        value = changing.busy[resource.id] ?: resource.tag ?: resource.subtitle,
+                        since = resource.since,
+                        onClick = { chosen = resource }
+                    )
                 }
             }
         }
@@ -94,9 +84,9 @@ internal fun ResourceList(
 internal fun ResourceSheet(resource: Resource, onDismiss: () -> Unit, onRemove: (Change) -> Unit) {
     Sheet(onDismiss, resource.title, resource.subtitle) {
         resource.details.forEach { detail ->
-            Column(Modifier.padding(horizontal = 4.dp)) {
+            Column {
                 Text(detail.words, style = Type.small, color = colors.mutedForeground)
-                detail.names.forEach { Text(it, style = Type.mono, color = colors.foreground) }
+                detail.names.forEach { Text(it, style = Type.body, color = colors.foreground) }
             }
         }
         resource.removal?.let { removal ->
@@ -107,8 +97,7 @@ internal fun ResourceSheet(resource: Resource, onDismiss: () -> Unit, onRemove: 
                     onRemove(removal)
                 },
                 Modifier.fillMaxWidth(),
-                ButtonKind.Destructive,
-                icon = Lucide.Trash2
+                ButtonKind.Destructive
             )
         }
     }

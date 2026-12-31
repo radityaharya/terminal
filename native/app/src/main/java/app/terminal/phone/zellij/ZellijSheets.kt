@@ -1,35 +1,29 @@
 package app.terminal.phone.zellij
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import app.terminal.phone.ui.ActionButton
-import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Confirm
-import app.terminal.phone.ui.Field
 import app.terminal.phone.ui.Sheet
-import uniffi.terminal_core.ZellijList
-import uniffi.terminal_core.ZellijMode
+import app.terminal.phone.ui.Word
+import app.terminal.phone.ui.Words
 
 @Composable
-internal fun ZellijSheets(sheet: ZellijSheet, list: ZellijList?, actions: ZellijActions) {
+internal fun ZellijSheets(sheet: ZellijSheet, actions: ZellijActions) {
     val close = { actions.show(null) }
     when (sheet) {
-        is ZellijSheet.New -> NewSession(sheet.name, list?.sessions.orEmpty().map { it.name }, actions, close)
-
-        is ZellijSheet.More -> Sheet(close, sheet.session.name, statusText(sheet.session)) {
-            ActionButton("Attach", { actions.start(sheet.session.name, ZellijMode.ATTACH) }, Modifier.fillMaxWidth())
-            ActionButton(
-                "End session…",
-                { actions.show(ZellijSheet.End(sheet.session)) },
-                Modifier.fillMaxWidth(),
-                ButtonKind.Destructive
-            )
-            ActionButton("Cancel", close, Modifier.fillMaxWidth(), ButtonKind.Outline)
+        is ZellijSheet.More -> {
+            val session = sheet.session
+            Sheet(close, session.name, statusText(session)) {
+                Words(
+                    listOf(
+                        Word(if (session.ended) "Restore" else "Attach", main = true) { actions.start(session.name, session.mode) },
+                        if (session.ended) {
+                            Word("Delete", danger = true) { actions.show(ZellijSheet.Delete(session)) }
+                        } else {
+                            Word("End session", danger = true) { actions.show(ZellijSheet.End(session)) }
+                        }
+                    )
+                )
+            }
         }
 
         is ZellijSheet.End -> Confirm(
@@ -45,19 +39,5 @@ internal fun ZellijSheets(sheet: ZellijSheet, list: ZellijList?, actions: Zellij
             action = "Delete session",
             onDismiss = close
         ) { actions.delete(sheet.session) }
-    }
-}
-
-@Composable
-private fun NewSession(free: String, taken: List<String>, actions: ZellijActions, close: () -> Unit) {
-    var name by remember { mutableStateOf(free) }
-    val problem = nameProblem(name, taken)
-    val start = {
-        if (problem == null) actions.start(name, ZellijMode.CREATE)
-    }
-    Sheet(close, "New session") {
-        Field(name, { name = it }, "Name", problem = problem, exact = true, onDone = start)
-        ActionButton("Start and attach", start, Modifier.fillMaxWidth(), enabled = problem == null)
-        ActionButton("Cancel", close, Modifier.fillMaxWidth(), ButtonKind.Outline)
     }
 }

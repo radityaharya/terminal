@@ -1,17 +1,18 @@
 package app.terminal.phone.monitor
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,20 +25,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.ui.BottomBar
 import app.terminal.phone.ui.Empty
 import app.terminal.phone.ui.Notice
+import app.terminal.phone.ui.ROW_MARGIN
 import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.isLargeText
 import uniffi.terminal_core.MonitorProcess
 
 internal enum class Sort { Cpu, Memory }
 
-private val CPU_WIDTH = 64.dp
-private val MEMORY_WIDTH = 76.dp
+@Composable
+private fun cpuWidth() = if (isLargeText()) 84.dp else 60.dp
+
+@Composable
+private fun memoryWidth() = if (isLargeText()) 108.dp else 76.dp
 
 /** Those whose name or PID holds `query`, the biggest user of `sort` first. */
 internal fun chosen(processes: List<MonitorProcess>, sort: Sort, query: String): List<MonitorProcess> = processes
@@ -68,27 +77,18 @@ internal fun Processes(
         if (!list.isScrollInProgress) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SearchBar(query, { query = it }, "Find a process")
-        state.stale?.let { Box(Modifier.padding(top = 8.dp)) { Notice(it, warning = true, retry = onRetry) } }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Text(
-                "${processes.size} processes",
-                Modifier.weight(1f).align(Alignment.CenterVertically),
-                style = Type.tiny,
-                color = colors.mutedForeground
-            )
-            Column(Modifier.width(CPU_WIDTH)) { SortHeader("CPU", sort == Sort.Cpu) { sort = Sort.Cpu } }
-            Column(Modifier.width(MEMORY_WIDTH)) { SortHeader("Memory", sort == Sort.Memory) { sort = Sort.Memory } }
+    Column(Modifier.fillMaxSize()) {
+        state.stale?.let { Box(Modifier.padding(horizontal = 8.dp)) { Notice(it, warning = true, retry = onRetry) } }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${processes.size} running", Modifier.weight(1f), style = Type.label, color = colors.mutedForeground)
+            SortHeader("CPU", sort == Sort.Cpu, Modifier.width(cpuWidth())) { sort = Sort.Cpu }
+            SortHeader("Memory", sort == Sort.Memory, Modifier.width(memoryWidth())) { sort = Sort.Memory }
         }
-        if (processes.isEmpty()) {
-            Empty(if (query.isBlank()) "No processes" else "Nothing matches", if (query.isBlank()) null else "Try another name.")
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, PaddingValues(horizontal = 8.dp)) {
+            if (processes.isEmpty()) item(key = "none") { Empty(if (query.isBlank()) "No processes" else "Nothing matches “$query”") }
+            items(processes, key = { "${it.pid}-${it.started}" }) { process -> ProcessRow(process, sort) { open = process } }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
-            itemsIndexed(processes, key = { _, process -> "${process.pid}-${process.started}" }) { index, process ->
-                Column(Modifier.fillMaxWidth()) { ProcessRow(process, sort) { open = process } }
-            }
-        }
+        BottomBar { SearchBar(query, { query = it }, "name or PID") }
     }
 
     open?.let { process ->
@@ -105,39 +105,40 @@ internal fun Processes(
 }
 
 @Composable
-private fun SortHeader(label: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        if (on) "$label ↓" else label,
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Sort by $label", onClick = onClick)
-            .heightIn(min = 48.dp).padding(vertical = 14.dp),
-        style = Type.label,
-        color = if (on) colors.foreground else colors.mutedForeground,
-        textAlign = TextAlign.End,
-        maxLines = 1
-    )
+private fun SortHeader(label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Sort by $label", onClick = onClick)
+            .semantics { selected = on },
+        contentAlignment = Alignment.CenterEnd
+    ) { Text(label, style = Type.label, color = if (on) colors.foreground else colors.mutedForeground, maxLines = 1) }
 }
 
 @Composable
 private fun ProcessRow(process: MonitorProcess, sort: Sort, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = ROW_MARGIN, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(process.title, style = Type.strong, color = colors.foreground, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text("PID ${process.pid}", style = Type.tiny, color = colors.mutedForeground)
-        }
-        Number(percentOne(process.cpu), sort == Sort.Cpu, Modifier.width(CPU_WIDTH))
-        Number(formatBytes(process.memory.toDouble()), sort == Sort.Memory, Modifier.width(MEMORY_WIDTH))
+        Text(
+            process.title,
+            Modifier.weight(1f).padding(end = 8.dp),
+            style = Type.strong,
+            color = colors.foreground,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis
+        )
+        Number(percentOne(process.cpu), sort == Sort.Cpu, Modifier.width(cpuWidth()))
+        Number(formatBytes(process.memory.toDouble()), sort == Sort.Memory, Modifier.width(memoryWidth()))
     }
 }
 
+/** Digits are all as wide as each other, so that a column of them lines up. */
 @Composable
 private fun Number(text: String, strong: Boolean, modifier: Modifier) {
     Text(
         text,
         modifier,
-        style = Type.mono,
+        style = Type.small.copy(fontFeatureSettings = "tnum"),
         color = if (strong) colors.foreground else colors.mutedForeground,
         textAlign = TextAlign.End,
         maxLines = 1

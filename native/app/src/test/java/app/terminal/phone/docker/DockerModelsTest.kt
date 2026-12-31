@@ -1,5 +1,6 @@
 package app.terminal.phone.docker
 
+import androidx.compose.foundation.layout.size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -49,5 +50,15 @@ class DockerModelsTest {
         val lines = buffer.snapshot()
         assertEquals("hello", lines[0])
         assertEquals("rest", lines[1])
+    }
+
+    @Test
+    fun ages_fit_the_end_of_a_row() {
+        assertEquals("3d", shortAge("Up 3 days"))
+        assertEquals("1h", shortAge("Up About an hour"))
+        assertEquals("0s", shortAge("Up Less than a second"))
+        assertEquals("5mo", shortAge("5 months ago"))
+        assertEquals("5m", shortAge("Exit code 1, 5 minutes ago"))
+        assertEquals(null, shortAge("Created"))
     }
 }

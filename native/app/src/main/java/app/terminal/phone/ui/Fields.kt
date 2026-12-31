@@ -1,6 +1,7 @@
 package app.terminal.phone.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -25,13 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
@@ -44,7 +47,7 @@ import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 
-/** A search field in one line, with a button to empty it. `trailing` is shown while there is text. */
+/** The line at the foot of a page where one types what to find or to open, with a button to empty it. `trailing` is shown while there is text. */
 @Composable
 fun SearchBar(
     value: String,
@@ -52,7 +55,10 @@ fun SearchBar(
     hint: String,
     modifier: Modifier = Modifier,
     onGo: () -> Unit = {},
-    trailing: (@Composable () -> Unit)? = null
+    trailing: (@Composable () -> Unit)? = null,
+    keyboard: KeyboardType = KeyboardType.Text,
+    /** What else can be done from here, while nothing is typed. */
+    actions: (@Composable () -> Unit)? = null
 ) {
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().semantics { contentDescription = hint },
@@ -65,16 +71,16 @@ fun SearchBar(
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
+            keyboardType = keyboard,
             imeAction = ImeAction.Go
         ),
         keyboardActions = KeyboardActions { onGo() },
         decorationBox = { field ->
             Row(
                 Modifier.fillMaxWidth().height(52.dp).edged().padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Lucide.ChevronRight, null, Modifier.size(20.dp), tint = colors.foreground)
+                Icon(Lucide.ChevronRight, null, Modifier.padding(end = 16.dp).size(20.dp), tint = colors.foreground)
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
                         Text(
@@ -89,6 +95,8 @@ fun SearchBar(
                 }
                 if (value.isNotEmpty()) {
                     if (trailing != null) trailing() else IconAction(Lucide.X, "Clear", { onChange("") }, colors.mutedForeground)
+                } else {
+                    actions?.invoke()
                 }
             }
         }
@@ -166,5 +174,48 @@ fun Field(
             ),
             visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None
         )
+    }
+}
+
+/** What is typed for a [Labelled] name, with a line under it. */
+@Composable
+fun LineField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    options: KeyboardOptions = KeyboardOptions.Default,
+    hint: String = "",
+    problem: String? = null
+) {
+    Column {
+        BasicTextField(
+            value,
+            onChange,
+            modifier.fillMaxWidth().semantics { contentDescription = label },
+            singleLine = true,
+            textStyle = Type.strong.copy(color = colors.foreground),
+            cursorBrush = SolidColor(colors.foreground),
+            keyboardOptions = options,
+            decorationBox = { field ->
+                Labelled(label, Modifier.clearAndSetSemantics {}) {
+                    if (value.isEmpty()) Text(hint, style = Type.body, color = colors.mutedForeground, maxLines = 1, softWrap = false)
+                    field()
+                }
+            }
+        )
+        HorizontalDivider(color = if (problem == null) colors.border else colors.destructive)
+        if (problem != null) Text(problem, Modifier.padding(top = 4.dp), style = Type.small, color = colors.destructive)
+    }
+}
+
+/** A [Labelled] value that a press changes, with a line under it like a [LineField]. */
+@Composable
+fun LineChoice(value: String, label: String, onClick: () -> Unit) {
+    Column {
+        Labelled(label, Modifier.clickable(role = Role.Button, onClick = onClick)) {
+            Text(value, style = Type.strong, color = colors.foreground, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        }
+        HorizontalDivider(color = colors.border)
     }
 }

@@ -1,10 +1,7 @@
 package app.terminal.phone.docker
 
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Trash2
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,9 +57,8 @@ internal class ServiceViewModel(val id: String, private val connect: () -> Conne
         action: String,
         working: String,
         destructive: Boolean,
-        icon: ImageVector? = null,
         perform: (Connection) -> Unit
-    ) = Change(title, detail, action, working, listOf(id), destructive, icon, perform = perform)
+    ) = Change(title, detail, action, working, listOf(id), destructive, perform = perform)
 
     fun scale(count: UInt) = changes.ask(
         change("Scale to $count?", "Docker starts or stops tasks until there are $count.", "Scale", "Scaling…", false) {
@@ -94,8 +90,7 @@ internal class ServiceViewModel(val id: String, private val connect: () -> Conne
             "Its tasks stop and it is gone. Docker keeps its volumes.",
             "Remove",
             "Removing…",
-            true,
-            Lucide.Trash2
+            true
         ) {
             it.dockerRemove(DockerItem.SERVICE, id)
         }.then(leave)
