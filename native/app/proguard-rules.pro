@@ -13,3 +13,7 @@
 
 # So that a crash report names the place.
 -keepattributes SourceFile,LineNumberTable
+
+# Google's code scanner starts its parts by reflection. Its own rule keeps their names and not their
+# constructors, which R8 then removes: scanning a setup code ended the app.
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
