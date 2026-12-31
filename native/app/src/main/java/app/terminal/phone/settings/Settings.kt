@@ -11,7 +11,7 @@ import uniffi.terminal_core.Profiles
 class Settings(private val profiles: Profiles) {
     var now by mutableStateOf(JSONObject(profiles.settings()))
         private set
-    private val defaultTheme = JSONObject(profiles.defaultTheme())
+    private val defaultTheme = JSONObject(profiles.defaultTheme()).also(PhoneTheme::paint)
 
     /** What is saved has changed, here or through sync. */
     fun show(json: String) {

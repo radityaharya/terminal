@@ -94,11 +94,12 @@ class ScreensTest {
         app.onNodeWithText("Save").performClick()
         app.waitUntil(5_000) { graph.servers.all.any { it.host == "192.0.2.20" && it.port == 2222 } }
         app.waitForIdle()
-        app.onNodeWithContentDescription("Search or user@host").performTextInput("tester@")
+        app.onNodeWithContentDescription("host or user@address").performTextInput("tester@")
         shot("22-search")
         app.onNodeWithContentDescription("Clear").performClick()
         app.waitForIdle()
-        tap("Settings")
+        app.onNodeWithContentDescription("Settings").performClick()
+        app.waitForIdle()
         shot("04-settings")
         tap("Theme")
         shot("05-themes")
@@ -110,11 +111,9 @@ class ScreensTest {
         tap("Sync")
         shot("06-sync")
         back()
-        tap("Sessions")
-        shot("07-sessions")
         app.runOnUiThread { graph.settings.set("appearance", "light") }
         shot("08-light")
-        tap("Hosts")
+        back()
         shot("09-hosts-light")
     }
 }

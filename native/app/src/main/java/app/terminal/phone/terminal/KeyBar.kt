@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -52,12 +53,10 @@ import kotlinx.coroutines.launch
 
 private const val KEYS_IN_ROW = 5
 
-/** Up to the last arrow, and half of the next one, which says that there are more. */
-private const val KEYS_IN_SIGHT = 8.5f
-private const val REPEAT_AFTER = 350L
-private const val REPEAT_EVERY = 45L
+internal const val REPEAT_AFTER = 350L
+internal const val REPEAT_EVERY = 45L
 
-/** The keys a phone's keyboard lacks, in one line above it. The button on the right swaps in [KeyPanel]. */
+/** The keys a phone's keyboard lacks, in one line above it. The arrows never scroll away. The last button swaps in [KeyPanel]. */
 @Composable
 fun KeyBar(
     isLatched: (KeyAction) -> Boolean,
@@ -66,14 +65,13 @@ fun KeyBar(
     onKey: (KeyAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.fillMaxWidth().background(colors.panel).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val width = (maxWidth / KEYS_IN_SIGHT).coerceIn(34.dp, 56.dp)
-            val scroll = rememberScrollState()
-            Row(Modifier.fadingEdges(scroll, 14.dp).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-                for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = width))
-            }
+    HorizontalDivider(color = colors.border)
+    Row(modifier.fillMaxWidth().background(colors.panel).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        val scroll = rememberScrollState()
+        Row(Modifier.weight(1f).fadingEdges(scroll, 20.dp).horizontalScroll(scroll).padding(start = 4.dp)) {
+            for (key in TerminalKeys.bar) KeyCap(key, isLatched(key.action), onKey, Modifier.widthIn(min = 44.dp), flat = true)
         }
+        ArrowRail(onKey)
         IconAction(if (panelOpen) Lucide.Keyboard else Lucide.LayoutGrid, if (panelOpen) "Back to the keyboard" else "More keys", onPanel)
     }
 }
@@ -111,7 +109,15 @@ private fun RowScope.Filler(count: Int) {
 }
 
 @Composable
-private fun KeyCap(key: TerminalKey, latched: Boolean, onKey: (KeyAction) -> Unit, modifier: Modifier = Modifier, tall: Boolean = false) {
+private fun KeyCap(
+    key: TerminalKey,
+    latched: Boolean,
+    onKey: (KeyAction) -> Unit,
+    modifier: Modifier = Modifier,
+    tall: Boolean = false,
+    /** Without a cap of its own until it is pressed or held. */
+    flat: Boolean = false
+) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     var down by remember { mutableStateOf(false) }
@@ -119,12 +125,11 @@ private fun KeyCap(key: TerminalKey, latched: Boolean, onKey: (KeyAction) -> Uni
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         onKey(key.action)
     }
-    val fill = if (latched) {
-        colors.brand
-    } else if (down) {
-        colors.border
-    } else {
-        colors.muted
+    val fill = when {
+        latched -> colors.brand
+        down -> colors.input
+        flat -> Color.Transparent
+        else -> colors.muted
     }
     val ink = if (latched) colors.brandForeground else colors.foreground
     // The target is larger than the cap, so that a thumb that lands between two keys still hits one.
@@ -164,10 +169,10 @@ private fun KeyCap(key: TerminalKey, latched: Boolean, onKey: (KeyAction) -> Uni
                     }
                 )
             }
-            .padding(horizontal = 2.dp, vertical = 3.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .padding(horizontal = 2.dp, vertical = if (flat) 9.dp else 3.dp)
+            .clip(RoundedCornerShape(if (flat) 5.dp else 8.dp))
             .background(fill)
-            .padding(horizontal = 2.dp),
+            .padding(horizontal = if (flat) 6.dp else 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

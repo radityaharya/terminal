@@ -20,7 +20,7 @@ class TerminalViewModel(private val graph: AppGraph, first: String) : ViewModel(
 
     /** Missing once the last terminal is closed. */
     val session: Session? get() = graph.sessions.find(key)
-    val tabs: List<TerminalTab> get() = graph.sessions.all.map { TerminalTab(it.key, it.title, it.status) }
+    val tabs: List<TerminalTab> get() = graph.sessions.all.map { TerminalTab(it.key, it.title, it.status, it.mark) }
     val servers: List<Saved> get() = graph.servers.all
 
     fun show(key: String) {

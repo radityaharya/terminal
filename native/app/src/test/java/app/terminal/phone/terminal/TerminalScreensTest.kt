@@ -11,16 +11,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.PHONE
 import app.terminal.phone.connection.LoginSheet
 import app.terminal.phone.connection.Prompt
 import app.terminal.phone.draw
+import app.terminal.phone.servers.Mark
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.ui.Type
 import app.terminal.phone.ui.terminalColors
 import java.util.concurrent.CompletableFuture
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +42,9 @@ class TerminalScreensTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val tabs = listOf(
-        TerminalTab("a", "web-01", Status.Connected),
-        TerminalTab("b", "a-server-with-a-very-long-name", Status.Connected),
-        TerminalTab("c", "db-01", Status.Over)
+        TerminalTab("a", "web-01", Status.Connected, Mark.of("web-01")),
+        TerminalTab("b", "a-server-with-a-very-long-name", Status.Connected, Mark.of("a-server-with-a-very-long-name")),
+        TerminalTab("c", "db-01", Status.Over, Mark.of("db-01"))
     )
     private val servers = List(9) { Saved(id = "$it", name = "node-0$it", host = "192.0.2.1$it", user = "deploy") }
 
@@ -76,7 +79,9 @@ class TerminalScreensTest {
     fun more_keys() = compose.draw("terminal-panel") { Stage(tabs, panel = true) }
 
     @Test
-    fun connecting() = compose.draw("terminal-connecting") { ConnectingPane("web-01", "deploy@192.0.2.10", "", {}) }
+    fun connecting() = compose.draw("terminal-connecting") {
+        ConnectingPane(Mark.of("web-01"), "deploy@192.0.2.10", listOf("Connecting…", "Logging in…"), {})
+    }
 
     @Test
     fun lost() = compose.draw("terminal-lost") { Stage(tabs) { EndedCard("The connection was lost.", Remedy.Reconnect, EndedActions()) } }
@@ -101,7 +106,9 @@ class TerminalScreensTest {
     }
 
     @Test
-    fun menu() = compose.draw("terminal-menu") { TerminalMenu("web-01", "deploy@192.0.2.10 · Connected", {}, {}, {}, {}) }
+    fun menu() = compose.draw("terminal-menu") {
+        TerminalMenu(Mark.of("web-01"), "web-01", "deploy@192.0.2.10 · Connected", {}, {}, {}, {})
+    }
 
     @Test
     fun new_terminal() = compose.draw("terminal-new") { NewTerminalSheet(servers[0], servers, {}, {}) }
@@ -128,5 +135,16 @@ class TerminalScreensTest {
         val text = "192.0.2.10 isn’t a known server.\nIts ssh-ed25519 key is SHA256:htWAE9rQd0JKk4xlK0HZBrmv+kgazG4sTalgWeBUm/w.\n" +
             "Connect and remember it? (yes/no) "
         LoginSheet(Prompt(text, Prompt.Kind.Trust, CompletableFuture()))
+    }
+
+    @Test
+    fun a_slide_on_the_arrows_goes_where_the_thumb_goes() {
+        assertEquals(null, arrowFor(Offset(5f, -5f), 13f))
+        assertEquals(
+            listOf("←", "→", "↑", "↓"),
+            listOf(-20f to 3f, 20f to 3f, 3f to -20f, 3f to 20f).map { (x, y) ->
+                arrowFor(Offset(x, y), 13f)?.label
+            }
+        )
     }
 }

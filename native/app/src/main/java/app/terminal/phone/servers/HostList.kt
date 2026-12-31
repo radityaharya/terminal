@@ -9,12 +9,13 @@ data class Host(
     val title: String,
     val address: String,
     val group: String = "",
-    val icon: String = "server",
-    val color: String = "",
-    val link: Link = Link.None
+    val mark: Mark = Mark.of(title),
+    val link: Link = Link.None,
+    /** How long ago it was last opened, such as “2h”. */
+    val used: String = ""
 )
 
-fun Saved.asHost(link: Link = Link.None) = Host(id, title, address, group.trim(), icon, color, link)
+fun Saved.asHost(link: Link = Link.None, used: String = "") = Host(id, title, address, group.trim(), Mark.of(title, color), link, used)
 
 /** A part of the list with a heading. `collapsed` is null when the part can't be folded away. */
 data class Section(val key: String, val title: String?, val hosts: List<Host>, val count: Int, val collapsed: Boolean? = null)
@@ -35,13 +36,9 @@ sealed interface HostList {
     data class Sections(val sections: List<Section>) : HostList
 }
 
-/** The key of the filter that shows everything. */
-const val ALL = ""
-
 /** How many hosts “Recent” has at most. */
 private const val RECENT = 4
 private const val ALL_IN_SIGHT = 8
-private const val CHIP_LONGEST = 24
 
 /** The hosts that were last connected to, newest first. */
 fun recentOf(servers: List<Saved>, lastUsed: Map<String, Long>): List<Saved> =
@@ -49,15 +46,6 @@ fun recentOf(servers: List<Saved>, lastUsed: Map<String, Long>): List<Saved> =
 
 private fun groupsOf(servers: List<Saved>) =
     servers.map { it.group.trim() }.filter { it.isNotEmpty() }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
-
-/** The group filters, each with its key and label. None when there is nothing to choose between. */
-fun chipsFor(servers: List<Saved>): List<Pair<String, String>> {
-    val groups = groupsOf(servers)
-    if (groups.isEmpty()) return emptyList()
-    return listOf(ALL to "All") + groups.map {
-        it to if (it.length > CHIP_LONGEST) it.take(CHIP_LONGEST).trimEnd() + "…" else it
-    }
-}
 
 fun quickFor(query: String, servers: List<Saved>): Quick? {
     val target = parseSshTarget(query) ?: return null
@@ -70,18 +58,20 @@ fun quickFor(query: String, servers: List<Saved>): Quick? {
 
 private fun Int.orUsual() = if (this == 0) 22 else this
 
-/** The hosts as the list shows them: what matches the search, or the chosen group, or everything. */
+/** The hosts as the list shows them: what matches the search, or everything. */
 fun hostList(
     servers: List<Saved>,
     query: String,
-    group: String,
     collapsed: Set<String>,
     lastUsed: Map<String, Long>,
+    /** Those with a terminal open, which are above the list already. */
+    open: Set<String> = emptySet(),
+    now: Long = System.currentTimeMillis(),
     link: (Saved) -> Link
 ): HostList {
     if (servers.isEmpty()) return HostList.NoHosts
     val byName = servers.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-    fun rows(of: List<Saved>) = of.map { it.asHost(link(it)) }
+    fun rows(of: List<Saved>) = of.map { it.asHost(link(it), lastUsed[it.id]?.let { at -> ago(now - at) }.orEmpty()) }
 
     if (query.isNotBlank()) {
         val found = search(byName, query.trim())
@@ -89,16 +79,13 @@ fun hostList(
         return HostList.Sections(listOf(Section("found", null, rows(found), found.size)))
     }
     val groups = groupsOf(servers)
-    if (group in groups) {
-        val members = byName.filter { it.group.trim() == group }
-        return HostList.Sections(listOf(Section("group:$group", group, rows(members), members.size)))
-    }
+    val rest = byName.filter { it.id !in open }
     val sections = buildList {
-        val recent = recentOf(byName, lastUsed)
+        val recent = recentOf(rest, lastUsed)
         // With fewer they are all in sight anyway, and would only be there twice.
         if (servers.size > ALL_IN_SIGHT && recent.isNotEmpty()) add(Section("recent", "Recent", rows(recent), recent.size))
         for (name in groups + "") {
-            val members = byName.filter { it.group.trim() == name }
+            val members = rest.filter { it.group.trim() == name }
             if (members.isEmpty()) continue
             val key = "group:$name"
             if (groups.isEmpty()) {
@@ -110,6 +97,24 @@ fun hostList(
         }
     }
     return HostList.Sections(sections)
+}
+
+private const val HOUR = 60L
+private const val DAY = 24 * HOUR
+
+/** A span of time in as few letters as it takes. */
+fun ago(millis: Long): String {
+    val minutes = millis.coerceAtLeast(0) / 60_000
+    val days = minutes / DAY
+    return when {
+        minutes < 1 -> "now"
+        minutes < HOUR -> "${minutes}m"
+        minutes < DAY -> "${minutes / HOUR}h"
+        days < 7 -> "${days}d"
+        days < 30 -> "${days / 7}w"
+        days < 365 -> "${days / 30}mo"
+        else -> "${days / 365}y"
+    }
 }
 
 /** Names that start with what was typed come first, then those that have it, then addresses and groups. */

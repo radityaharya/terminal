@@ -1,7 +1,7 @@
 # Native app: parity with the desktop app
 
-Every screen and feature of the desktop app needs an equivalent here. The look follows
-`radityaharya/command-center` (its `DESIGN.md`), not its features.
+Every screen and feature of the desktop app needs an equivalent here. The look is
+its own: see “Look” in `ARCHITECTURE.md`.
 
 **Nothing here has run on a physical device.** How it is checked:
 
@@ -13,11 +13,11 @@ Every screen and feature of the desktop app needs an equivalent here. The look f
 
 | Area | What it has | Checked |
 | --- | --- | --- |
-| Hosts | Tap to connect, search that connects to `ssh user@host -p port`, groups, recent, tools, edit, duplicate, delete with Undo, jump host | emulator: quick connect, connect; shown |
+| Hosts | Tap to connect, search that connects to `ssh user@host -p port`, groups, recent, live previews of open terminals, open ports, tools, edit, duplicate, delete with Undo, jump host | emulator: quick connect, connect; shown |
 | Hosts | Synced hosts go where the computer's ssh config leads, and find their key by fingerprint | tested in Rust |
 | Keys | Add from a file or the clipboard, choose per host, copy the public half, delete | emulator: key login; eleven kinds of key tested against sshd; shown |
 | Login | First connection, password, passphrase and codes in a sheet; remembered passwords in Android's Keystore | emulator: first connection; shown |
-| Terminal | Tabs, eight keys in sight, a panel of shortcuts, symbols and function keys, reconnect in place | emulator: shell, key panel, reconnect after a lost connection; shown |
+| Terminal | Tabs, arrows that also slide, a panel of shortcuts, symbols and function keys, reconnect in place | emulator: shell, key panel, reconnect after a lost connection; shown |
 | Terminal | Nerd Font icons with any font, also as a fallback for your own | emulator |
 | Terminal | Scrollback, selection, links, find, sudo password fill | emulator: find, sudo fill; the rest built |
 | Terminal | A `localhost` link opens through a forwarded port | built |

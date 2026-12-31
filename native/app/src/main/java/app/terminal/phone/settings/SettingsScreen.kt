@@ -36,6 +36,7 @@ fun SettingsScreen(nav: Nav) {
         state,
         version,
         SettingsActions(
+            back = nav::back,
             keys = nav::keys,
             sync = nav::sync,
             themes = nav::themes,

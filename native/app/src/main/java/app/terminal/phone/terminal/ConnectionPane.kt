@@ -1,5 +1,9 @@
 package app.terminal.phone.terminal
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,12 +19,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.terminal.phone.servers.Mark
+import app.terminal.phone.servers.fill
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Type
@@ -30,37 +45,46 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCw
 import com.composables.icons.lucide.Server
 
-/** Fills the terminal until there is one. */
+/** Fills the terminal until there is one, and reads like it: the command, and what came of it so far. */
 @Composable
-fun ConnectingPane(title: String, address: String, progress: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxSize().background(colors.background).padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
-    ) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(colors.muted), contentAlignment = Alignment.Center) {
-            Icon(Lucide.Server, null, Modifier.size(28.dp), tint = colors.foreground)
-        }
+fun ConnectingPane(mark: Mark, address: String, said: List<String>, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().background(colors.background).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
         Text(
-            title,
-            Modifier.padding(top = 8.dp),
-            style = Type.headline,
-            color = colors.foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            address,
+            buildAnnotatedString {
+                withStyle(SpanStyle(colors.mutedForeground)) { append("ssh ") }
+                append(address)
+            },
+            Modifier.padding(bottom = 12.dp),
             style = Type.mono,
-            color = colors.mutedForeground,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            color = colors.foreground
         )
-        LinearProgressIndicator(Modifier.padding(vertical = 12.dp).size(160.dp, 4.dp), color = colors.foreground, trackColor = colors.muted)
-        Text(progress.ifEmpty { "Connecting…" }, style = Type.small, color = colors.mutedForeground, textAlign = TextAlign.Center)
-        ActionButton("Cancel", onCancel, kind = ButtonKind.Outline)
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val steps = said.ifEmpty { listOf("Connecting…") }
+            steps.forEachIndexed { index, step ->
+                Text(step, style = Type.mono, color = if (index == steps.lastIndex) colors.foreground else colors.mutedForeground)
+            }
+            BlinkingCursor(mark.fill())
+        }
+        ActionButton("Cancel", onCancel, Modifier.padding(start = 8.dp), ButtonKind.Secondary)
     }
+}
+
+@Composable
+private fun BlinkingCursor(color: Color) {
+    val shown by rememberInfiniteTransition().animateFloat(
+        1f,
+        0f,
+        infiniteRepeatable(
+            keyframes {
+                durationMillis = 1_060
+                1f at 0
+                1f at 529
+                0f at 530
+                0f at 1_059
+            }
+        )
+    )
+    Box(Modifier.padding(top = 2.dp).size(8.dp, 17.dp).graphicsLayer { alpha = shown }.background(color))
 }
 
 /** What helps after a terminal ended. */
@@ -88,7 +112,7 @@ fun EndedCard(why: String, remedy: Remedy, actions: EndedActions, modifier: Modi
     val shape = RoundedCornerShape(20.dp)
     val lost = remedy == Remedy.Reconnect
     Column(
-        modifier.fillMaxWidth().padding(12.dp).clip(shape).background(colors.card).border(1.dp, colors.border, shape).padding(16.dp),
+        modifier.fillMaxWidth().padding(12.dp).clip(shape).background(colors.card).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(if (lost) "Not connected" else "Couldn’t sign in", style = Type.heading, color = colors.foreground)

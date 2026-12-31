@@ -17,11 +17,10 @@ class HostListTest {
 
     private fun sections(
         query: String = "",
-        group: String = ALL,
         folded: Set<String> = emptySet(),
         used: Map<String, Long> = emptyMap(),
         of: List<Saved> = servers
-    ) = (hostList(of, query, group, folded, used) { Link.None } as HostList.Sections).sections
+    ) = (hostList(of, query, folded, used) { Link.None } as HostList.Sections).sections
 
     @Test
     fun recent_then_groups_with_the_rest_last() {
@@ -42,9 +41,9 @@ class HostListTest {
 
     @Test
     fun search_is_over_everything_with_names_first() {
-        assertEquals(listOf("web", "old-web"), sections("web", group = "Home").single().hosts.map { it.title })
+        assertEquals(listOf("web", "old-web"), sections("web").single().hosts.map { it.title })
         assertEquals(listOf("web"), sections("ssh root@192.0.2.1").single().hosts.map { it.title })
-        assertTrue(hostList(servers, "zzz", ALL, emptySet(), emptyMap()) { Link.None } is HostList.NoMatch)
+        assertTrue(hostList(servers, "zzz", emptySet(), emptyMap()) { Link.None } is HostList.NoMatch)
     }
 
     @Test
@@ -53,5 +52,19 @@ class HostListTest {
         assertEquals(null, (quickFor("root@192.0.2.1:2200", servers) as Quick.Connect).savedId)
         assertEquals(Quick.NeedsUser, quickFor("ssh example.com", servers))
         assertEquals(null, quickFor("web", servers))
+    }
+
+    @Test
+    fun marks_are_two_letters_whatever_the_name() {
+        val names = listOf("web-01", "db-primary", "nas", "192.0.2.40", "node12", "x", "مخدم المنزل", "🚀")
+        assertEquals(listOf("w1", "dp", "na", "40", "no", "x", "ما", "··"), names.map(::lettersOf))
+        assertEquals(Mark.of("web-01").family, Mark.of("web-02").family)
+    }
+
+    @Test
+    fun ago_is_short() {
+        val minute = 60_000L
+        val spans = listOf(-5L, 0L, 5 * minute, 125 * minute, 50 * 60 * minute, 15 * 1440 * minute, 45 * 1440 * minute, 800 * 1440 * minute)
+        assertEquals(listOf("now", "now", "5m", "2h", "2d", "2w", "1mo", "2y"), spans.map { ago(it) })
     }
 }

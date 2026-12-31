@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Filters in a line that scrolls sideways, each a key and its label. It fades out at an edge with more
@@ -101,13 +102,19 @@ fun ActionButton(
     modifier: Modifier = Modifier,
     kind: ButtonKind = ButtonKind.Primary,
     enabled: Boolean = true,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    /** Instead of the usual fill, such as the colour of the host it is about. */
+    tint: Color? = null
 ) {
-    val (fill, text) = when (kind) {
-        ButtonKind.Primary -> colors.primary to colors.primaryForeground
-        ButtonKind.Secondary -> colors.muted to colors.foreground
-        ButtonKind.Outline -> Color.Transparent to colors.foreground
-        ButtonKind.Destructive -> colors.destructiveSoft to colors.destructive
+    val (fill, text) = if (tint != null) {
+        tint to inkOn(tint)
+    } else {
+        when (kind) {
+            ButtonKind.Primary -> colors.primary to colors.primaryForeground
+            ButtonKind.Secondary -> colors.muted to colors.foreground
+            ButtonKind.Outline -> Color.Transparent to colors.foreground
+            ButtonKind.Destructive -> colors.destructiveSoft to colors.destructive
+        }
     }
     Button(
         onClick,
@@ -145,26 +152,36 @@ fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (Str
 
 class Tile(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
-/** Things to go to, four in a row, so all of them are in reach of the thumb. */
+/** Things to go to in two columns, so all of them are in sight and in reach of the thumb. */
 @Composable
 fun Tiles(tiles: List<Tile>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (row in tiles.chunked(4)) {
+    Column {
+        for (row in tiles.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (tile in row) {
-                    Column(
-                        Modifier.weight(
-                            1f
-                        ).height(76.dp).clip(RoundedCornerShape(14.dp)).background(colors.muted).clickable(onClick = tile.onClick),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 50.dp).clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClick = tile.onClick).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Icon(tile.icon, null, Modifier.size(22.dp), tint = colors.foreground)
-                        Text(tile.label, style = Type.tiny, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(tile.icon, null, Modifier.size(20.dp), tint = colors.mutedForeground)
+                        Text(tile.label, style = Type.body, color = colors.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                repeat(4 - row.size) { Box(Modifier.weight(1f)) }
+                if (row.size == 1) Box(Modifier.weight(1f))
             }
         }
     }
+}
+
+/** Something done seldom, as a word at the foot of a sheet. */
+@Composable
+fun QuietAction(label: String, onClick: () -> Unit, color: Color = colors.mutedForeground) {
+    Box(
+        Modifier.heightIn(
+            min = 48.dp
+        ).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, style = Type.label, color = color) }
 }

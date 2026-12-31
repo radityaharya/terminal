@@ -43,6 +43,7 @@ private const val LARGEST = 48
 private val SCROLLBACKS = listOf(1_000, 10_000, 100_000)
 
 class SettingsActions(
+    val back: () -> Unit = {},
     val keys: () -> Unit = {},
     val sync: () -> Unit = {},
     val themes: () -> Unit = {},
@@ -63,7 +64,7 @@ private fun keyCount(keys: Int?) = when (keys) {
 
 @Composable
 fun SettingsContent(state: SettingsState, version: String, actions: SettingsActions) {
-    Screen("Settings") {
+    Screen("Settings", actions.back) {
         Group {
             ListRow("SSH keys", keyCount(state.keys), Lucide.KeyRound, divider = false, tile = true, onClick = actions.keys)
             ListRow(

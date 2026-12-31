@@ -13,14 +13,7 @@ class Nav(private val controller: NavHostController, private val graph: AppGraph
 
     private fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
 
-    fun hosts() = tab(Tab.Hosts)
-
-    /** Switches tabs. Each keeps where it was scrolled to, and Back from any of them leads to Hosts. */
-    fun tab(tab: Tab) = controller.navigate(tab.route) {
-        popUpTo(Tab.Hosts.route) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
+    fun settings() = go("settings")
 
     fun sync() = go("sync")
 

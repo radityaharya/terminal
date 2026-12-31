@@ -41,19 +41,20 @@ object TerminalKeys {
 
     private val stop = control('c', "stop")
 
-    /** Always in reach above the keyboard, the most used first. */
+    /** Above the keyboard, the most used first. */
     val bar = listOf(
         press("esc", VTermKey.ESCAPE, "Escape"),
         press("tab", VTermKey.TAB, "Tab"),
         TerminalKey("ctrl", KeyAction.LatchCtrl, "Control"),
+        TerminalKey("alt", KeyAction.LatchAlt, "Alt"),
         stop.copy(hint = null),
-        press("←", VTermKey.LEFT, "Left", repeats = true),
-        press("↓", VTermKey.DOWN, "Down", repeats = true),
-        press("↑", VTermKey.UP, "Up", repeats = true),
-        press("→", VTermKey.RIGHT, "Right", repeats = true),
-        TerminalKey("paste", KeyAction.Paste, "Paste"),
-        TerminalKey("alt", KeyAction.LatchAlt, "Alt")
+        TerminalKey("paste", KeyAction.Paste, "Paste")
     ) + symbols("/-|~")
+
+    val left = press("←", VTermKey.LEFT, "Left", repeats = true)
+    val down = press("↓", VTermKey.DOWN, "Down", repeats = true)
+    val up = press("↑", VTermKey.UP, "Up", repeats = true)
+    val right = press("→", VTermKey.RIGHT, "Right", repeats = true)
 
     /** The panel that takes the keyboard's place. */
     val panel = listOf(

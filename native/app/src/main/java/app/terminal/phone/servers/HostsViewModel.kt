@@ -5,16 +5,25 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.terminal.phone.AppGraph
+import app.terminal.phone.ports.OpenPort
+import app.terminal.phone.terminal.HostPort
+import app.terminal.phone.terminal.OpenTerminal
+import app.terminal.phone.terminal.Session
 import app.terminal.phone.terminal.Status
+import app.terminal.phone.terminal.asOpenTerminal
+import app.terminal.phone.terminal.peekAt
 import app.terminal.phone.ui.Toasts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -22,8 +31,8 @@ import kotlinx.coroutines.withContext
 import uniffi.terminal_core.CoreException
 
 data class HostsState(
-    val chips: List<Pair<String, String>> = emptyList(),
-    val group: String = ALL,
+    val terminals: List<OpenTerminal> = emptyList(),
+    val ports: List<HostPort> = emptyList(),
     val quick: Quick? = null,
     val list: HostList = HostList.NoHosts,
     val tools: Tools? = null
@@ -41,7 +50,6 @@ class HostsViewModel(private val graph: AppGraph, private val memory: HostMemory
     /** Compose state, not part of [state], so that the field keeps up with the keyboard. */
     var query by mutableStateOf("")
         private set
-    private var group by mutableStateOf(ALL)
     private var collapsed by mutableStateOf(memory.collapsed())
     private var lastUsed by mutableStateOf(memory.lastUsed())
     private var toolsFor by mutableStateOf<String?>(null)
@@ -58,8 +66,6 @@ class HostsViewModel(private val graph: AppGraph, private val memory: HostMemory
     private fun build(): HostsState {
         looks
         val all = servers.all
-        val chips = chipsFor(all)
-        val chosen = group.takeIf { name -> chips.any { it.first == name } } ?: ALL
         val sessions = graph.sessions.all.groupBy { it.server.id }
         fun link(server: Saved): Link {
             val open = sessions[server.id].orEmpty()
@@ -76,8 +82,15 @@ class HostsViewModel(private val graph: AppGraph, private val memory: HostMemory
                 sessions[server.id].orEmpty().map { it.key to it.title }
             )
         }
-        val list = hostList(all, query, chosen, collapsed, lastUsed, ::link)
-        return HostsState(chips, chosen, quickFor(query, all), list, tools)
+        return HostsState(
+            graph.sessions.all.map(Session::asOpenTerminal),
+            graph.forwards.all.map {
+                HostPort(it.serverId, servers.find(it.serverId)?.title.orEmpty(), OpenPort(it.remote.toInt(), it.local.toInt()))
+            },
+            quickFor(query, all),
+            hostList(all, query, collapsed, lastUsed, sessions.keys, link = ::link),
+            tools
+        )
     }
 
     fun refresh() {
@@ -89,8 +102,13 @@ class HostsViewModel(private val graph: AppGraph, private val memory: HostMemory
         query = text
     }
 
-    fun filter(name: String) {
-        group = name
+    /** What is on a terminal's screen, for as long as someone looks. */
+    fun peek(key: String): Flow<List<AnnotatedString>> = graph.sessions.find(key)?.let { peekAt(it.emulator) } ?: emptyFlow()
+
+    fun close(key: String) = graph.sessions.close(key)
+
+    fun stop(port: HostPort) {
+        graph.forwards.all.firstOrNull { it.local.toInt() == port.port.local }?.let(graph.forwards::stop)
     }
 
     fun fold(section: Section) {

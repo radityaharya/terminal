@@ -4,15 +4,16 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,8 +44,10 @@ import app.terminal.phone.connection.Connections
 import app.terminal.phone.graphViewModel
 import app.terminal.phone.keys.InstallKeySheet
 import app.terminal.phone.keys.PickKey
+import app.terminal.phone.servers.fill
 import app.terminal.phone.ui.Confirm
 import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.morph
 import app.terminal.phone.ui.terminalColors
 import org.connectbot.terminal.Terminal
 import uniffi.terminal_core.PhoneKey
@@ -78,7 +81,7 @@ fun TerminalScreen(first: String, nav: Nav) {
     }
     var over by remember { mutableStateOf<Over?>(null) }
     Column(
-        Modifier.fillMaxSize().background(colors.panel).statusBarsPadding().navigationBarsPadding()
+        Modifier.fillMaxSize().background(colors.background).statusBarsPadding()
             // Before Android 13 Back is a key like any other, and the terminal would keep it.
             .onPreviewKeyEvent { event ->
                 val back = event.keyOf == Key.Back
@@ -126,6 +129,7 @@ fun TerminalScreen(first: String, nav: Nav) {
         Over.Close -> Confirm("Close ${session.title}?", "What is running in it stops.", "Close terminal", dismiss) { model.close() }
 
         Over.Menu -> TerminalMenu(
+            session.mark,
             session.title,
             "${session.server.address} · ${session.status.label}",
             dismiss,
@@ -164,7 +168,7 @@ private fun TerminalPane(
         if (connected) focus.requestFocus()
     }
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).morph(session.key)) {
             TerminalView(
                 session,
                 focus,
@@ -176,7 +180,7 @@ private fun TerminalPane(
                 onLink
             )
             when (session.status) {
-                Status.Connecting -> ConnectingPane(session.server.title, session.server.address, session.progress, onClose)
+                Status.Connecting -> ConnectingPane(session.mark, session.server.address, session.said, onClose)
                 Status.Over -> Ended(session, offeredKey, onKey, onClose, Modifier.align(Alignment.BottomCenter))
                 Status.Connected -> Unit
             }
@@ -197,6 +201,11 @@ private fun TerminalPane(
             )
             UnderKeys(input == Input.Panel) { KeyPanel({ session.perform(it, paste) }) }
         }
+        // The keys and what is behind Android's own bar are one piece.
+        Spacer(
+            Modifier.fillMaxWidth().background(if (connected) colors.panel else colors.background)
+                .windowInsetsBottomHeight(WindowInsets.navigationBars)
+        )
     }
 }
 
@@ -233,7 +242,12 @@ private fun TerminalView(
 ) {
     val graph = LocalGraph.current
     val look = terminalColors()
-    LaunchedEffect(look) { session.emulator.applyColorScheme(look.ansi, look.foreground.toArgb(), look.background.toArgb()) }
+    val cursor = session.mark.fill()
+    LaunchedEffect(look, cursor) {
+        session.emulator.applyColorScheme(look.ansi, look.foreground.toArgb(), look.background.toArgb())
+        // The sequence a program would set the cursor's colour with: here it says which host this is.
+        session.emulator.writeInput("\u001b]12;#%06x\u0007".format(cursor.toArgb() and 0xFFFFFF).toByteArray())
+    }
     Terminal(
         terminalEmulator = session.emulator,
         modifier = Modifier.fillMaxSize().background(look.background).padding(horizontal = 6.dp),

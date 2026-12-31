@@ -3,7 +3,7 @@ package app.terminal.phone.terminal
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,15 +13,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import app.terminal.phone.Tool
+import app.terminal.phone.servers.HostRow
+import app.terminal.phone.servers.HostTitle
+import app.terminal.phone.servers.Mark
 import app.terminal.phone.servers.Saved
+import app.terminal.phone.servers.asHost
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.QuietAction
 import app.terminal.phone.ui.SearchBar
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Tile
 import app.terminal.phone.ui.Tiles
+import app.terminal.phone.ui.colors
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.Container
@@ -38,10 +44,18 @@ private const val SEARCH_FROM = 6
 
 /** What can be done from a terminal. */
 @Composable
-fun TerminalMenu(title: String, detail: String, onDismiss: () -> Unit, onFind: () -> Unit, onTool: (Tool) -> Unit, onClose: () -> Unit) {
-    Sheet(onDismiss, title, detail) {
+fun TerminalMenu(
+    mark: Mark,
+    title: String,
+    detail: String,
+    onDismiss: () -> Unit,
+    onFind: () -> Unit,
+    onTool: (Tool) -> Unit,
+    onClose: () -> Unit
+) {
+    Sheet(onDismiss, header = { HostTitle(mark, title, detail) }) {
         Tiles(listOf(Tile("Find", Lucide.Search, onFind)) + Tool.tiles(onTool))
-        ActionButton("Close this terminal", onClose, Modifier.fillMaxWidth(), ButtonKind.Destructive)
+        QuietAction("Close this terminal", onClose, colors.destructive)
     }
 }
 
@@ -53,14 +67,8 @@ fun NewTerminalSheet(current: Saved, servers: List<Saved>, onDismiss: () -> Unit
     Sheet(onDismiss, "New terminal") {
         ActionButton("Another on ${current.title}", { onPick(current) }, Modifier.fillMaxWidth(), icon = Lucide.SquareTerminal)
         if (servers.size > SEARCH_FROM) SearchBar(query, { query = it }, "Another host")
-        if (others.isNotEmpty()) {
-            Group {
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    itemsIndexed(others, { _, server -> server.id }) { index, server ->
-                        ListRow(server.title, server.address, Lucide.Server, divider = index > 0, tile = true, onClick = { onPick(server) })
-                    }
-                }
-            }
+        LazyColumn(Modifier.heightIn(max = 380.dp)) {
+            items(others, { it.id }) { server -> HostRow(server.asHost(), { onPick(server) }, inset = 4.dp) }
         }
     }
 }

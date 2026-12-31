@@ -1,7 +1,6 @@
 package app.terminal.phone.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,13 +60,11 @@ fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, content: @Composable
     PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize(), content = content)
 }
 
-/** A flat bordered card. */
+/** A flat raised card. */
 @Composable
 fun Card(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(
-            RoundedCornerShape(16.dp)
-        ).background(colors.card).border(1.dp, colors.border, RoundedCornerShape(16.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (title != null) Text(title, style = Type.heading, color = colors.foreground)
@@ -81,9 +78,7 @@ fun Group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) Text(title, Modifier.padding(start = 4.dp, top = 8.dp), style = Type.label, color = colors.mutedForeground)
         Column(
-            Modifier.fillMaxWidth().clip(
-                RoundedCornerShape(16.dp)
-            ).background(colors.card).border(1.dp, colors.border, RoundedCornerShape(16.dp)),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.card),
             content = content
         )
     }

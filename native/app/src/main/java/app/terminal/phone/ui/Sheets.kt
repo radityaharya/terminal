@@ -27,16 +27,21 @@ import androidx.compose.ui.unit.dp
 /** A sheet from the bottom, for menus and for confirming what changes something. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onDismiss: () -> Unit, title: String? = null, detail: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(
+    onDismiss: () -> Unit,
+    title: String? = null,
+    detail: String? = null,
+    /** In place of the title. */
+    header: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.card,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         // Half open, a sheet hides the button it is about.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(colors.border))
-        }
+        dragHandle = { Handle() }
     ) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(
@@ -50,9 +55,15 @@ fun Sheet(onDismiss: () -> Unit, title: String? = null, detail: String? = null, 
                     if (detail != null) Text(detail, style = Type.small, color = colors.mutedForeground)
                 }
             }
+            header?.invoke()
             content()
         }
     }
+}
+
+@Composable
+private fun Handle() {
+    Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(50)).background(colors.input))
 }
 
 /** Asks before something is changed or ended on a server. */

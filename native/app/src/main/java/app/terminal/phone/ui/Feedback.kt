@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** Grey rows in the shape of what is coming, which feels shorter than a spinner. */
@@ -99,7 +100,7 @@ fun Empty(title: String, detail: String? = null, action: (@Composable () -> Unit
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(title, style = Type.heading, color = colors.foreground)
-        if (detail != null) Text(detail, style = Type.small, color = colors.mutedForeground)
+        if (detail != null) Text(detail, style = Type.small, color = colors.mutedForeground, textAlign = TextAlign.Center)
         action?.invoke()
     }
 }

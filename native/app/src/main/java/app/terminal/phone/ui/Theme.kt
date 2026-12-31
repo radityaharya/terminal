@@ -10,7 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -21,7 +22,10 @@ import app.terminal.phone.LocalGraph
 import app.terminal.phone.R
 import app.terminal.phone.settings.hexColor
 
-// The language of command-center's DESIGN.md.
+/**
+ * The colours of the interface. All of them come from the terminal's, so that the app and what runs
+ * in it are one surface, whatever theme the person picks.
+ */
 data class Palette(
     val background: Color,
     val foreground: Color,
@@ -39,7 +43,9 @@ data class Palette(
     val destructiveSoft: Color,
     val success: Color,
     val warning: Color,
-    val warningSoft: Color
+    val warningSoft: Color,
+    /** What hosts without a colour of their own are told apart by. */
+    val accents: List<Color>
 )
 
 class TerminalColors(val foreground: Color, val background: Color, val ansi: IntArray)
@@ -64,50 +70,85 @@ fun terminalColors(): TerminalColors {
         TerminalColors(
             hex(side.getString("foreground")),
             hex(side.getString("background")),
-            IntArray(16) {
-                hex(ansi.getString(it)).toArgb()
-            }
+            IntArray(ANSI) { hex(ansi.getString(it)).toArgb() }
         )
     }
 }
 
-@Composable
-private fun palette(): Palette {
-    val side = side().getJSONObject("interface")
-    val dark = isDark()
-    return remember(side.toString(), dark) {
-        fun of(name: String) = hex(side.getString(name))
-        val destructive = of("destructiveText")
-        Palette(
-            of("background"), of("foreground"), of("card"), of("panel"), of("muted"),
-            of("mutedForeground"), of("border"), of("input"), of("primary"), of("primaryForeground"),
-            of("brand"), of("brandForeground"), destructive, destructive.copy(alpha = 0.16f).compositeOver(of("background")),
-            of("success"), if (dark) Color(0xFFF5C460) else Color(0xFF8A5A00), if (dark) Color(0xFF3A2E10) else Color(0xFFFBEBC5)
-        )
-    }
+private const val ANSI = 16
+private const val READABLE = 4.5f
+
+/** How far two colours are apart, from 1 to 21, as WCAG counts it. */
+fun contrast(one: Color, other: Color): Float {
+    val (dark, light) = listOf(one.luminance(), other.luminance()).sorted()
+    return (light + 0.05f) / (dark + 0.05f)
 }
 
-val Display = FontFamily(Font(R.font.bricolage_bold, FontWeight.Bold))
-val Sans = FontFamily(
-    Font(R.font.instrument_regular, FontWeight.Normal),
-    Font(R.font.instrument_medium, FontWeight.Medium),
-    Font(R.font.instrument_semibold, FontWeight.SemiBold)
-)
+/** Whichever of black and white reads best on `fill`. */
+fun inkOn(fill: Color) = if (contrast(fill, Color.Black) >= contrast(fill, Color.White)) Color(0xFF0C0E11) else Color.White
+
+/** `color`, moved towards `ink` until it can be read on `on`. */
+internal fun readable(color: Color, on: Color, ink: Color): Color {
+    var share = 0f
+    while (share < 1f) {
+        val tried = lerp(color, ink, share)
+        if (contrast(tried, on) >= READABLE) return tried
+        share += 0.08f
+    }
+    return ink
+}
+
+internal fun paletteFrom(terminal: TerminalColors): Palette {
+    val ground = terminal.background
+    val ink = readable(terminal.foreground, ground, inkOn(ground))
+    fun raised(share: Float) = lerp(ground, ink, share)
+    fun ansi(index: Int) = Color(terminal.ansi[index])
+    val card = raised(0.055f)
+    fun signal(index: Int) = readable(ansi(index), card, ink)
+    fun soft(index: Int) = lerp(ground, ansi(index), 0.18f)
+    return Palette(
+        background = ground,
+        foreground = ink,
+        card = card,
+        panel = ground,
+        muted = raised(0.11f),
+        mutedForeground = readable(raised(0.5f), card, ink),
+        border = raised(0.1f),
+        input = raised(0.3f),
+        primary = ink,
+        primaryForeground = ground,
+        brand = ink,
+        brandForeground = ground,
+        destructive = signal(1),
+        destructiveSoft = soft(1),
+        success = signal(2),
+        warning = signal(3),
+        warningSoft = soft(3),
+        accents = listOf(1, 3, 2, 6, 4, 5).map(::ansi)
+    )
+}
+
 val Mono = FontFamily(Font(R.font.jetbrains_nerd, FontWeight.Medium))
 
-/** The type scale. Nothing is smaller than 12. */
+/** The type scale, in the phone's own font. What a machine is called or says is in [mono]. Nothing is smaller than 12. */
 object Type {
-    private fun style(family: FontFamily, weight: FontWeight, size: Int, line: Int) =
+    private fun style(weight: FontWeight, size: Int, line: Int, family: FontFamily = FontFamily.Default) =
         TextStyle(fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp)
-    val title = style(Display, FontWeight.Bold, 28, 34)
-    val headline = style(Display, FontWeight.Bold, 22, 28)
-    val heading = style(Display, FontWeight.Bold, 17, 22)
-    val body = style(Sans, FontWeight.Normal, 16, 22)
-    val strong = style(Sans, FontWeight.SemiBold, 16, 22)
-    val small = style(Sans, FontWeight.Normal, 14, 20)
-    val label = style(Sans, FontWeight.Medium, 14, 20)
-    val tiny = style(Sans, FontWeight.Normal, 12, 16)
-    val mono = style(Mono, FontWeight.Medium, 14, 20)
+    val title = style(FontWeight.SemiBold, 26, 32)
+    val headline = style(FontWeight.SemiBold, 22, 28)
+    val heading = style(FontWeight.SemiBold, 17, 22)
+    val body = style(FontWeight.Normal, 16, 22)
+    val strong = style(FontWeight.Medium, 16, 22)
+    val small = style(FontWeight.Normal, 14, 20)
+    val label = style(FontWeight.Medium, 14, 20)
+    val tiny = style(FontWeight.Normal, 12, 16)
+    val mono = style(FontWeight.Medium, 14, 20, Mono)
+
+    /** The name of a machine. */
+    val name = style(FontWeight.Medium, 15, 20, Mono)
+
+    /** What stands beside a name, in the same font. */
+    val aside = style(FontWeight.Medium, 12, 16, Mono)
 }
 
 val LocalPalette = staticCompositionLocalOf<Palette> { error("No theme") }
@@ -118,7 +159,8 @@ val colors: Palette @Composable get() = LocalPalette.current
 @Composable
 fun TerminalTheme(content: @Composable () -> Unit) {
     val dark = isDark()
-    val p = palette()
+    val terminal = terminalColors()
+    val p = remember(terminal) { paletteFrom(terminal) }
     // For the Material parts that are used: dialogs, sheets, fields and switches.
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(

@@ -1,10 +1,18 @@
 package app.terminal.phone.servers
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import app.terminal.phone.PHONE
 import app.terminal.phone.draw
 import app.terminal.phone.graph
+import app.terminal.phone.ports.OpenPort
+import app.terminal.phone.terminal.HostPort
+import app.terminal.phone.terminal.OpenTerminal
+import app.terminal.phone.terminal.Status
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +37,8 @@ private val servers = listOf(
     )
 )
 
-private val used = mapOf("1" to 3L, "5" to 2L)
+private const val HOUR = 3_600_000L
+private val used = System.currentTimeMillis().let { mapOf("1" to it - HOUR, "5" to it - 5 * HOUR, "4" to it - 200 * HOUR) }
 
 private fun link(server: Saved) = when (server.id) {
     "1" -> Link.Connected
@@ -37,8 +46,23 @@ private fun link(server: Saved) = when (server.id) {
     else -> Link.None
 }
 
-private fun state(query: String = "", group: String = ALL, of: List<Saved> = servers, folded: Set<String> = emptySet()) =
-    HostsState(chipsFor(of), group, quickFor(query, of), hostList(of, query, group, folded, used, ::link))
+private fun state(query: String = "", of: List<Saved> = servers, folded: Set<String> = emptySet(), open: Set<String> = emptySet()) =
+    HostsState(quick = quickFor(query, of), list = hostList(of, query, folded, used, open, link = ::link))
+
+private val open = listOf(
+    OpenTerminal("a", "1", "web-01", Mark.of("web-01", "#e95420")),
+    OpenTerminal("b", "5", "nas", Mark.of("nas"), Status.Connecting, "Logging in…"),
+    OpenTerminal("c", "4", "build", Mark.of("build"), Status.Over, "The connection was lost.")
+)
+
+private fun screen(key: String) = flowOf(
+    if (key == "b") {
+        emptyList()
+    } else {
+        List(5) { AnnotatedString("worker-$it   Up 3 days   0.0.0.0:300$it->3000/tcp", SpanStyle(Color(0xFF7FC98B))) } +
+            AnnotatedString("deploy@web-01:~$ ")
+    }
+)
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -64,7 +88,9 @@ class HostsScreensTest {
         assertEquals("/keys/one", graph.profiles.serverKey("keep-b"))
     }
 
-    private fun draw(name: String, state: HostsState, query: String = "") = compose.draw(name) { HostsContent(state, query) }
+    private fun draw(name: String, state: HostsState, query: String = "") = compose.draw(name) {
+        HostsContent(state, query, peek = ::screen)
+    }
 
     @Test
     fun filled() = draw(
@@ -73,7 +99,11 @@ class HostsScreensTest {
     )
 
     @Test
-    fun filtered_and_folded() = draw("hosts-filtered", state(group = "Personal"))
+    fun with_open_terminals() = draw("hosts-open", state(open = setOf("1", "5", "4")).copy(terminals = open))
+
+    @Test
+    fun with_open_ports() =
+        draw("hosts-ports", state().copy(terminals = open.take(1), ports = listOf(HostPort("1", "web-01", OpenPort(3000, 41233)))))
 
     @Test
     fun folded() = draw("hosts-folded", state(folded = setOf("Acme")))

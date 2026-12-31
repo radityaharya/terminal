@@ -1,16 +1,33 @@
 package app.terminal.phone.servers
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.terminal.phone.Tool
 import app.terminal.phone.ui.ActionButton
 import app.terminal.phone.ui.ButtonKind
 import app.terminal.phone.ui.Group
 import app.terminal.phone.ui.ListRow
+import app.terminal.phone.ui.QuietAction
 import app.terminal.phone.ui.Sheet
 import app.terminal.phone.ui.Tile
 import app.terminal.phone.ui.Tiles
+import app.terminal.phone.ui.Type
+import app.terminal.phone.ui.colors
+import app.terminal.phone.ui.inkOn
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.ClipboardCopy
@@ -55,9 +72,14 @@ fun HostToolsSheet(tools: Tools, actions: ToolActions) {
             run()
         }
     }
-    Sheet(actions.dismiss, host.title, host.address) {
-        val terminal = Tile("New terminal", Lucide.SquareTerminal, then { actions.newTerminal(host.id) })
-        Tiles(listOf(terminal) + Tool.tiles { tool -> then { actions.tool(host.id, tool) }() })
+    Sheet(actions.dismiss, header = { HostTitle(host.mark, host.title, host.address) }) {
+        ActionButton(
+            if (host.link == Link.Connected) "New terminal" else "Open terminal",
+            then { actions.newTerminal(host.id) },
+            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            icon = Lucide.SquareTerminal,
+            tint = host.mark.fill()
+        )
         if (tools.terminals.size > 1) {
             Group("Open terminals") {
                 tools.terminals.forEachIndexed { index, (key, title) ->
@@ -65,16 +87,29 @@ fun HostToolsSheet(tools: Tools, actions: ToolActions) {
                 }
             }
         }
-        Group {
-            ListRow("Edit", icon = Lucide.Pencil, divider = false, onClick = then { actions.edit(host.id) })
-            // These act at once, so they have no arrow that promises another screen.
-            ListRow("Duplicate", icon = Lucide.CopyPlus, onClick = then { actions.duplicate(host.id) }, trailing = {})
-            ListRow("Copy ssh command", icon = Lucide.ClipboardCopy, onClick = then { actions.copyCommand(host.id) }, trailing = {})
-            if (tools.remembersPassword) {
-                val forget = then { actions.forgetPassword(host.id) }
-                ListRow("Forget saved password", icon = Lucide.Eraser, onClick = forget, trailing = {})
-            }
-        }
-        ActionButton("Delete host", then { actions.delete(host.id) }, Modifier.fillMaxWidth(), ButtonKind.Destructive, icon = Lucide.Trash2)
+        Tiles(
+            Tool.tiles { tool -> then { actions.tool(host.id, tool) }() } + listOfNotNull(
+                Tile("Edit", Lucide.Pencil, then { actions.edit(host.id) }),
+                Tile("Duplicate", Lucide.CopyPlus, then { actions.duplicate(host.id) }),
+                Tile("Copy ssh", Lucide.ClipboardCopy, then { actions.copyCommand(host.id) }),
+                Tile("Forget login", Lucide.Eraser, then { actions.forgetPassword(host.id) }).takeIf { tools.remembersPassword }
+            )
+        )
+        QuietAction("Delete host", then { actions.delete(host.id) }, colors.destructive)
+    }
+}
+
+/** The top of a sheet about a host. */
+@Composable
+fun HostTitle(mark: Mark, title: String, detail: String) {
+    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HostRule(mark, title, style = Type.name.copy(fontSize = 22.sp, lineHeight = 28.sp))
+        Text(
+            detail,
+            style = Type.mono.copy(fontSize = 13.sp),
+            color = colors.mutedForeground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

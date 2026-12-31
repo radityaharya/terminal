@@ -5,9 +5,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,9 +16,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,19 +49,18 @@ import app.terminal.phone.ports.PortsScreen
 import app.terminal.phone.servers.EditHostScreen
 import app.terminal.phone.servers.HostMemory
 import app.terminal.phone.servers.HostsScreen
+import app.terminal.phone.servers.PROMPT_HEIGHT
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.settings.SettingsScreen
 import app.terminal.phone.settings.ThemeEditor
 import app.terminal.phone.settings.ThemesScreen
 import app.terminal.phone.sync.SyncScreen
-import app.terminal.phone.terminal.SessionList
-import app.terminal.phone.terminal.Status
 import app.terminal.phone.terminal.TerminalScreen
+import app.terminal.phone.ui.Staged
 import app.terminal.phone.ui.TerminalTheme
 import app.terminal.phone.ui.ToastHost
 import app.terminal.phone.ui.colors
 import app.terminal.phone.zellij.ZellijScreen
-import com.composables.icons.lucide.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -92,24 +95,30 @@ private fun App() {
     val controller = rememberNavController()
     val context = LocalContext.current.applicationContext
     val nav = remember(controller) { Nav(controller, graph, HostMemory(context)) }
-    // Up here, so that each tab stays where it was however it was left.
     val hostList = rememberLazyListState()
-    val sessionList = rememberLazyListState()
-    val tab = Tab.of(controller.currentBackStackEntryAsState().value)
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        Box(Modifier.weight(1f)) {
+    val home = controller.currentBackStackEntryAsState().value?.destination?.route == HOME
+    Box(Modifier.fillMaxSize().background(colors.background)) {
+        SharedTransitionLayout {
             NavHost(
                 controller,
-                startDestination = Tab.Hosts.route,
-                // Tabs fade into each other. Anything else slides in over what it came from.
-                enterTransition = { if (targetState.isTab) fadeIn() else slideInHorizontally(glide()) { it } },
-                exitTransition = { if (targetState.isTab) fadeOut() else slideOutHorizontally(glide()) { -it / 4 } + fadeOut(glide()) },
-                popEnterTransition = { if (initialState.isTab) fadeIn() else slideInHorizontally(glide()) { -it / 4 } + fadeIn(glide()) },
-                popExitTransition = { if (initialState.isTab) fadeOut() else slideOutHorizontally(glide()) { it } }
+                startDestination = HOME,
+                // A terminal grows out of its preview, or fades in where there is none. Other screens slide in over what they came from.
+                enterTransition = { if (targetState.isTerminal) fadeIn(glide()) else slideInHorizontally(glide()) { it } },
+                exitTransition = {
+                    if (targetState.isTerminal) {
+                        fadeOut(glide())
+                    } else {
+                        slideOutHorizontally(glide()) { -it / 4 } +
+                            fadeOut(glide())
+                    }
+                },
+                popEnterTransition = {
+                    if (initialState.isTerminal) fadeIn(glide()) else slideInHorizontally(glide()) { -it / 4 } + fadeIn(glide())
+                },
+                popExitTransition = { if (initialState.isTerminal) fadeOut(glide()) else slideOutHorizontally(glide()) { it } }
             ) {
-                composable(Tab.Hosts.route) { HostsScreen(nav, hostList) }
-                composable(Tab.Sessions.route) { SessionList(nav, sessionList) }
-                composable(Tab.Settings.route) { SettingsScreen(nav) }
+                composable(HOME) { Staged(this) { HostsScreen(nav, hostList) } }
+                composable("settings") { SettingsScreen(nav) }
                 composable("sync") { SyncScreen(nav) }
                 composable("keys") { KeysScreen(nav) }
                 composable("themes") { ThemesScreen(nav) }
@@ -130,17 +139,20 @@ private fun App() {
                     val tool = Tool.entries.find { it.name == entry.arguments?.getString("tool") }
                     if (server != null && tool != null) ToolScreen(tool, server, nav)
                 }
-                composable("terminal/{key}") { entry -> TerminalScreen(entry.arguments?.getString("key").orEmpty(), nav) }
+                composable(TERMINAL) { entry -> Staged(this) { TerminalScreen(entry.arguments?.getString("key").orEmpty(), nav) } }
             }
-            ToastHost(if (tab != null) Modifier else Modifier.navigationBarsPadding())
         }
-        if (tab != null) TabBar(tab, graph.sessions.all.count { it.status != Status.Over }, nav::tab)
+        // At home the prompt has the foot of the screen.
+        val room = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+        ToastHost(if (home) room.padding(bottom = PROMPT_HEIGHT) else room)
     }
-    BackHandler(enabled = tab != null && tab != Tab.Hosts) { nav.hosts() }
     graph.prompts.current?.let { LoginSheet(it) }
 }
 
-private val NavBackStackEntry.isTab get() = Tab.of(this) != null
+private const val HOME = "hosts"
+private const val TERMINAL = "terminal/{key}"
+
+private val NavBackStackEntry.isTerminal get() = destination.route == TERMINAL
 
 @Composable
 private fun ToolScreen(tool: Tool, server: Saved, nav: Nav) = when (tool) {

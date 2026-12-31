@@ -3,10 +3,12 @@ package app.terminal.phone.terminal
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import app.terminal.phone.connection.Connections
+import app.terminal.phone.servers.Mark
 import app.terminal.phone.servers.Saved
 import app.terminal.phone.settings.Settings
 import java.util.UUID
@@ -51,15 +53,15 @@ class Session(
     private val onStatus: () -> Unit
 ) {
     val key: String = UUID.randomUUID().toString()
+    val mark = Mark.of(server.title, server.color)
     val latches = Latches()
     val transcript = Transcript(settings.scrollback)
 
     var status by mutableStateOf(Status.Connecting)
         private set
 
-    /** What the login said last, while it is going on. */
-    var progress by mutableStateOf("")
-        private set
+    /** What the login has said, while it is going on. */
+    val said = mutableStateListOf<String>()
 
     /** Why it is over, in words. */
     var ending by mutableStateOf("")
@@ -100,7 +102,7 @@ class Session(
     fun reconnect() {
         if (status != Status.Over) return
         status = Status.Connecting
-        progress = ""
+        said.clear()
         connect()
     }
 
@@ -118,7 +120,7 @@ class Session(
     }
 
     private fun connect() {
-        val attempt = Connections.Login { said -> main.post { progress = said.trim() } }
+        val attempt = Connections.Login { said -> main.post { note(said) } }
         login = attempt
         thread(name = "login") {
             try {
@@ -144,6 +146,12 @@ class Session(
             val now = emulator.dimensions
             opened.resize(now.columns.toUShort(), now.rows.toUShort())
         }
+    }
+
+    /** A login may say the same twice, such as when it asks again. */
+    private fun note(step: String) {
+        val text = step.trim()
+        if (text.isNotEmpty() && text != said.lastOrNull()) said.add(text)
     }
 
     private fun onOver(why: String) {

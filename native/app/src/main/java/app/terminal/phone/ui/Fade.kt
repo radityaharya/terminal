@@ -32,3 +32,15 @@ fun Modifier.fadingEdges(scroll: ScrollState, over: Dp = FADE) = graphicsLayer(c
         if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) fade(0f, width)
         if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) fade(size.width, size.width - width)
     }
+
+/** Lets lines that are longer than the room for them run out softly instead of being cut. */
+fun Modifier.fadingEnd(over: Dp = FADE) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    val from = size.width - over.toPx()
+    drawRect(
+        Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = from, endX = size.width),
+        topLeft = Offset(from, 0f),
+        size = Size(over.toPx(), size.height),
+        blendMode = BlendMode.DstIn
+    )
+}
