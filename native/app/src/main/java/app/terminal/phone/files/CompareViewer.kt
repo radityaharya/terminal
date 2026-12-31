@@ -44,7 +44,7 @@ internal fun CompareContent(compare: Viewer.Compare, onBack: () -> Unit) {
     val removed = lines?.count { it.first == '-' } ?: 0
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         val summary = if (lines == null) null else "$added added, $removed removed"
-        TitleBar("Compare", onBack, summary)
+        TitleBar("Compare", onBack, note = summary)
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text("− ${shownName(compare.oldPath)}", style = Type.mono, color = colors.destructive)
             Text("+ ${shownName(compare.newPath)}", style = Type.mono, color = colors.success)

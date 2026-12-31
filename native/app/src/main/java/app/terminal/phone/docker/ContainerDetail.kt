@@ -44,7 +44,17 @@ internal fun ContainerDetail(server: String, container: DockerContainer?, joined
             Notice(change.failure(why), retry = { calls.retryChange(change) })
         }
         val (word, tone) = container.badge
-        Standing(working ?: word, container.since, if (tone == Tone.Bad && working == null) colors.destructive else colors.foreground)
+        Standing(
+            working ?: word,
+            container.since.removePrefix("Stopped "),
+            if (tone == Tone.Bad &&
+                working == null
+            ) {
+                colors.destructive
+            } else {
+                colors.foreground
+            }
+        )
         // Nothing more can change it while something does.
         if (working == null) {
             Words(changesTo(container).map { (label, action) -> Word(label) { calls.act(action) } } + remove(container, calls))

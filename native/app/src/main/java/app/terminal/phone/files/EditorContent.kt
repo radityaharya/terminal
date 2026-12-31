@@ -135,7 +135,7 @@ private fun EditorBar(state: EditorState, text: TextFieldState, dirty: Boolean, 
         state.save == SaveState.Saved -> "Saved"
         else -> shownName(parentPath(state.path))
     }
-    TitleBar(shownName(state.name), actions.back, status) {
+    TitleBar(shownName(state.name), actions.back, note = status) {
         val typing = !state.reading && !state.preview
         if (typing && text.undoState.canUndo) IconAction(Lucide.Undo2, "Undo", { text.undoState.undo() })
         // The buttons below are hidden while the keyboard is up.
