@@ -102,7 +102,7 @@ bunx tauri android build --apk --target aarch64
 
 ### The app with its own screens
 
-[`native/`](native/) is a second Android app, written in Jetpack Compose over the same Rust SSH and sync code, so it has no web view. It needs Android 10 or later on arm64, and is being built up screen by screen: [`native/PARITY.md`](native/PARITY.md) says what it has, and [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) how it is built. It has not been tried on a physical device.
+[`native/`](native/) is a second Android app, written in Jetpack Compose over the same Rust SSH and sync code, so it has no web view. It needs Android 10 or later on arm64, and is being built up screen by screen: [`native/PARITY.md`](native/PARITY.md) says what it has, and [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) how it is built.
 
 With the Android SDK and NDK installed, `cargo-ndk`, and `ANDROID_HOME` and `ANDROID_NDK_HOME` set:
 
