@@ -38,7 +38,7 @@ function File({ agent, turn, file }: { agent: AgentSession; turn: number; file: 
           </span>
           {WORD[file.kind] && <span className="shrink-0">{WORD[file.kind]}</span>}
           {count && (
-            <span className="shrink-0 font-mono text-meta">
+            <span className="shrink-0 tabular-nums text-meta">
               +{count.added} -{count.removed}
             </span>
           )}

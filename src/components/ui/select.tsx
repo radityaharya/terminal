@@ -21,7 +21,7 @@ export function Choice<T extends string | number>({ id, value, options, onChange
         id={id}
         title={options.find((option) => option.value === value)?.label}
         className={cn(
-          "flex h-9 w-52 min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-left text-ui transition-colors hover:bg-hover",
+          "flex h-9 w-52 min-w-0 items-center justify-between gap-2 rounded-lg border bg-card px-3 text-left text-ui transition-colors hover:bg-hover",
           className,
         )}
       >

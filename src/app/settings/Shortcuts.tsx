@@ -132,7 +132,7 @@ export function Shortcuts() {
           {ACTIONS[id].group !== (shown[index - 1] && ACTIONS[shown[index - 1]].group) && (
             <GroupHeading>{(ACTIONS[id] as Action).group}</GroupHeading>
           )}
-          <div data-place={id} className="flex min-h-9 flex-wrap items-center gap-2 border-b py-1">
+          <div data-place={id} className="flex min-h-9 flex-wrap items-center gap-2 py-1">
             <span className="w-[45%] text-ui">{ACTIONS[id].label}</span>
             <span className="flex min-w-0 flex-1 flex-wrap items-center">
             {keysOf(id, settings).map((keys, index) => (

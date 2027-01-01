@@ -1,12 +1,13 @@
 import { ArrowLeft, Check, Download, Import, Pencil, Plus, Trash2 } from "lucide-react"
 import { type RefObject, useEffect, useMemo, useRef } from "react"
+import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
 import { ColorField, Swatch } from "@/components/ui/color-field"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { Result } from "@/control/result"
-import { type Draft, isDark } from "@/control/store"
+import { type Draft, isDark, themesOf } from "@/control/store"
 import type { Palette, Theme, ThemeFont } from "@/ipc/bindings"
 import { ANSI_COLORS, DEFAULT_THEME, INTERFACE_GROUPS, isPlainFont, MAX_NAME, plainName, problemsOf, TERMINAL_COLORS } from "@/theme/theme"
 import { cn } from "@/lib/utils"
@@ -32,7 +33,7 @@ function List({ edited, startedNew }: { edited: RefObject<Draft | null>; started
   const newButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const control = useControl()
-  const defaultTheme = useApp((state) => state.defaultTheme)
+  const all = useApp(useShallow(themesOf))
   const { themes, theme: used } = useApp((state) => state.settings)
   const dark = useApp(isDark)
   useEffect(() => {
@@ -49,11 +50,11 @@ function List({ edited, startedNew }: { edited: RefObject<Draft | null>; started
   const remove = async (theme: Theme) => {
     const confirmed = await control.ask({
       title: `Delete \u2068${theme.name}\u2069?`,
-      detail: theme.id === used ? "The built-in theme takes its place." : "The theme in use stays as it is.",
+      detail: theme.id === used ? "The default theme takes its place." : "The theme in use stays as it is.",
       confirm: "Delete theme",
     })
     if (!confirmed) return
-    const at = themes.findIndex((other) => other.id === theme.id) + 1
+    const at = all.findIndex((other) => other.id === theme.id)
     report(await control.deleteTheme(theme.id))
     const rows = list.current?.children
     if (rows && document.activeElement === document.body) focusEdit(rows[Math.min(at, rows.length - 1)])
@@ -69,7 +70,7 @@ function List({ edited, startedNew }: { edited: RefObject<Draft | null>; started
           <Button
             ref={newButton}
             variant="outline"
-            title="Starts as a copy of the built-in theme"
+            title="Starts as a copy of the default theme"
             onClick={() => {
               startedNew.current = true
               control.editTheme(DEFAULT_THEME)
@@ -80,12 +81,12 @@ function List({ edited, startedNew }: { edited: RefObject<Draft | null>; started
         </div>
       </Toolbar>
       <div ref={list} data-rows aria-label="Themes">
-        {[defaultTheme, ...themes].map((theme) => {
-          const builtIn = theme.id === DEFAULT_THEME
+        {all.map((theme) => {
+          const builtIn = !themes.some(({ id }) => id === theme.id)
           const { interface: colors, terminal } = dark ? theme.dark : theme.light
           const edit = builtIn ? `Edit a copy of ${theme.name}` : `Edit ${theme.name}`
           return (
-            <div key={theme.id} data-row={theme.id} className="flex h-10 items-center gap-2 border-b">
+            <div key={theme.id} data-row={theme.id} className="flex h-10 items-center gap-2">
               <span className="flex shrink-0 gap-1">
                 {[colors.panel, colors.background, colors.brand, terminal.colors[1], terminal.colors[4]].map((color, index) => (
                   <Swatch key={index} color={color} />

@@ -18,7 +18,7 @@ export function ColorField({ label, value, onChange, preview }: FieldProps) {
   const [open, setOpen] = useState(false)
   const [top, setTop] = useState(0)
   return (
-    <div className="flex h-10 min-w-0 items-center justify-between gap-2 border-b">
+    <div className="flex h-10 min-w-0 items-center justify-between gap-2">
       <span className="min-w-0 truncate text-ui" title={label}>
         {label}
       </span>

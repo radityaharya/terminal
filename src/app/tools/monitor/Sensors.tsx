@@ -78,7 +78,7 @@ function Row({ name, value, detail, title = detail, warns = false }: { name: str
         {warns && <Warning />}
       </dt>
       <dd className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{detail}</dd>
-      {value !== undefined && <dd className="shrink-0 font-mono text-meta">{value}</dd>}
+      {value !== undefined && <dd className="shrink-0 tabular-nums text-meta">{value}</dd>}
     </dl>
   )
 }

@@ -30,7 +30,7 @@ export function About() {
       <header className="flex items-center gap-4 pt-4 pb-3">
         <img src={icon} alt="" className="-ml-1 size-16" />
         <div className="min-w-0">
-          <h1 className="font-display text-sub">Terminal</h1>
+          <h1 className="text-sub">Terminal</h1>
           <p className="text-ui text-muted-foreground select-text">{facts && `Version ${facts.version}`}</p>
         </div>
       </header>

@@ -51,6 +51,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
   const startup: Startup = {
     current: { revision: 1, settings: { ...settings, profiles: options.profiles ?? settings.profiles } },
     defaultTheme: madeTheme("default", "Default"),
+    moreThemes: [],
     tabs: options.tabs ?? { tabs: [], active: 0 },
     firstRun: false,
     setAside: null,

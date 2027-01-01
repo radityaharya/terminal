@@ -17,7 +17,7 @@ type Question = Extract<Request, { type: "question" }>
 
 const WORDS: Record<string, string> = { allow_once: "Allow once", allow_always: "Always allow", reject_once: "Refuse" }
 
-const card = "flex flex-col gap-3 rounded-lg border border-input bg-card p-3"
+const card = "flex flex-col gap-3 rounded-lg border bg-card p-3"
 
 /** `first` is the one Ctrl+Enter answers. */
 export function PermissionCard({ agent, request, first }: { agent: AgentSession; request: Permission; first: boolean }) {
@@ -85,7 +85,7 @@ type Answers = Record<string, string | string[] | boolean>
 
 const mark = "size-3.5 shrink-0 appearance-none border border-muted-foreground checked:border-foreground focus-visible:outline-2 focus-visible:outline-ring"
 
-const input = "h-8 w-full shrink-0 rounded-sm border border-input bg-transparent px-2 text-ui outline-none select-text focus-visible:border-ring"
+const input = "h-8 w-full shrink-0 rounded-sm border bg-transparent px-2 text-ui outline-none select-text focus-visible:border-ring"
 
 function FieldInput({ field, answers, set }: { field: Field; answers: Answers; set(key: string, value: string | string[] | boolean): void }) {
   const chosen = answers[field.key]

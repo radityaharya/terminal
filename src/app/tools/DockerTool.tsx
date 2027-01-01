@@ -39,8 +39,7 @@ const isSwarm = (kind: Kind | null): kind is SwarmKind => SWARM.some((item) => i
 /** The list last used on each server, until the app closes. */
 const used = new Map<string, Kind>()
 const HEADING = 36
-/** 52 and the line below. */
-const ROW = 53
+const ROW = 52
 /** A project starting up reports dozens of changes at once. */
 const SETTLE = 200
 /** How long a whole project can still be spared after a slip, in time to read what is about to happen. */
@@ -599,8 +598,8 @@ export function SearchField({ label, value, onChange, onDown, className, childre
     onChange("")
   }
   return (
-    <div className={cn("shrink-0 border-b p-2", className)}>
-      <div className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
+    <div className={cn("shrink-0 p-2", className)}>
+      <div className="flex h-9 items-center gap-2 rounded-lg border bg-card px-3 transition-shadow has-[input:focus]:border-ring has-[input:focus]:ring-3 has-[input:focus]:ring-brand-halo">
         <Search className="size-3.5 shrink-0 text-muted-foreground" />
         <input
           ref={field}
@@ -694,7 +693,7 @@ function Row({ row, current, onOpen }: { row: DockerRow; current: boolean; onOpe
         {row.name}
       </span>
     )
-    const className = "h-full pl-4 text-caption text-muted-foreground"
+    const className = "h-full pl-4 text-caption font-medium text-muted-foreground"
     return row.project ? (
       <ProjectButtons project={row.project} up={row.up} down={row.down} className={className}>
         {heading}
@@ -712,7 +711,7 @@ function Row({ row, current, onOpen }: { row: DockerRow; current: boolean; onOpe
     </span>
   )
   const { container } = row
-  const className = cn("h-full border-b pl-4", !lost && "hover:bg-hover", current && "bg-muted")
+  const className = cn("ml-2 h-full rounded-lg pl-2", !lost && "hover:bg-hover", current && "bg-muted")
   if (container)
     return (
       <ContainerButtons container={container} logs={() => onOpen(container)} className={className}>

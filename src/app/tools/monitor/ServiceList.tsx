@@ -140,7 +140,7 @@ export function Services({ machine, lost, services, problem, onRetry, query, ope
                 setCursor(serviceKey(service))
                 onOpen(service)
               }}
-              className="flex h-9 w-full items-center gap-2 px-4 text-left text-ui -outline-offset-2 hover:bg-hover"
+              className="ml-2 flex h-9 w-[calc(100%-8px)] items-center gap-2 rounded-lg pr-4 pl-2 text-left text-ui -outline-offset-2 hover:bg-hover"
             >
               <span className="min-w-0 flex-1 truncate">
                 <bdi>{shortName(service.name)}</bdi>

@@ -88,7 +88,7 @@ function AskWhy() {
       className="relative h-auto flex-col gap-0.5 py-1.5"
     >
       <Sparkles />
-      <span className="font-mono text-key text-destructive-text">{code}</span>
+      <span className="tabular-nums text-key text-destructive-text">{code}</span>
       <KeyHint action="askWhy" />
     </Button>
   )
@@ -258,7 +258,7 @@ export function ToolHeader({ title, detail, name, hint = detail, lead, children 
   const { label } = ACTIONS.toggleToolSize
   const large = expanded || full
   return (
-    <header className="flex h-bar shrink-0 items-center gap-1 border-b pr-2 pl-4">
+    <header className="flex h-bar shrink-0 items-center gap-1 pr-2 pl-4">
       <h2 className="text-label">{title}</h2>
       {lead}
       <span title={hint} className="flex min-w-0 flex-1 px-1 text-caption text-muted-foreground">

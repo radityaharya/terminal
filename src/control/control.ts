@@ -52,7 +52,7 @@ import { isSame, withEdits } from "./merge"
 import { isSequence } from "./shortcuts"
 import { inWords } from "./sync"
 import { type Attached, attachedIn, detached, type Group, I_AM_HERE, keyOfPane, remakes, revives, TAKE_IT_BACK, Zellij, type ZellijPlace } from "./zellij"
-import { type AppStore, busyKey, type Ended, HERE, initialState, isDark, type Machine, type Newer, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf } from "./store"
+import { type AppStore, busyKey, type Ended, HERE, initialState, isDark, type Machine, type Newer, type Notice, type Pane, paneTitle, type Pin, type Place, placeOf, profileOf, type Question, settingsInUse, settingsPage, type SettingsSection, shownDraft, type Tab, tabTitle, themeOf, type ToolId, toolPlace, type View, wayOf, themesOf } from "./store"
 import type { Resizing } from "./widths"
 
 /** A closed tab with the place it had, or a closed pane with its spot in its tab. The ids it had find what closed before it. */
@@ -1910,29 +1910,35 @@ export class Control {
   /* Themes */
 
   listThemes(): ThemeInfo[] {
-    const { settings, defaultTheme } = this.store.getState()
-    return [defaultTheme, ...settings.themes].map(({ id, name }) => ({ id, name, builtIn: id === DEFAULT_THEME, inUse: id === settings.theme }))
+    const state = this.store.getState()
+    const { themes, theme } = state.settings
+    return themesOf(state).map(({ id, name }) => ({ id, name, builtIn: !themes.some((own) => own.id === id), inUse: id === theme }))
   }
 
   private theme(id: string): Theme | undefined {
-    const { settings, defaultTheme } = this.store.getState()
-    return id === DEFAULT_THEME ? defaultTheme : settings.themes.find((theme) => theme.id === id)
+    return themesOf(this.store.getState()).find((theme) => theme.id === id)
   }
 
   async chooseTheme(id: string): Promise<Result> {
-    return this.theme(id) ? this.changeSettings({ theme: id }) : failed("notFound", "There is no such theme.")
+    const theme = this.theme(id)
+    if (!theme) return failed("notFound", "There is no such theme.")
+    const { themes } = this.store.getState().settings
+    const isThere = id === DEFAULT_THEME || themes.some((own) => own.id === id)
+    return this.changeSettings({ theme: id, ...(!isThere && { themes: [...themes, theme] }) })
   }
 
-  /** Opens a theme in the editor. The built-in one can't change, so a copy of it opens. */
+  /** Opens a theme in the editor. A built-in one can't change, so a copy of it opens. */
   editTheme(id: string): Result {
     const state = this.store.getState()
     const theme = this.theme(id)
     if (!theme) return failed("notFound", "There is no such theme.")
     // Unsaved changes to another theme come first.
     if (!state.draft?.changed) {
-      const names = this.listThemes().map(({ name }) => name)
-      const copy = id === DEFAULT_THEME ? { ...theme, id: crypto.randomUUID(), name: freeName(`${theme.name} copy`, names) } : theme
-      this.store.setState({ draft: { theme: copy, before: id === DEFAULT_THEME ? null : theme, dark: isDark(state), changed: false } })
+      const all = this.listThemes()
+      const names = all.map(({ name }) => name)
+      const builtIn = all.some((other) => other.id === id && other.builtIn)
+      const copy = builtIn ? { ...theme, id: crypto.randomUUID(), name: freeName(`${theme.name} copy`, names) } : theme
+      this.store.setState({ draft: { theme: copy, before: builtIn ? null : theme, dark: isDark(state), changed: false } })
     }
     this.openSettings("themes")
     return done()
@@ -2006,7 +2012,7 @@ export class Control {
   async deleteTheme(id: string): Promise<Result> {
     if (id === DEFAULT_THEME) return failed("invalid", "The built-in theme can’t be deleted.")
     const { themes, theme } = this.store.getState().settings
-    if (!this.theme(id)) return failed("notFound", "There is no such theme.")
+    if (!themes.some((own) => own.id === id)) return failed("notFound", "There is no such theme.")
     return this.changeSettings({ themes: themes.filter((other) => other.id !== id), theme: theme === id ? DEFAULT_THEME : theme })
   }
 
@@ -2015,11 +2021,11 @@ export class Control {
     const read = await this.attempt(() => this.backend.importTheme())
     if (!read.ok) return read
     if (!read.value) return done(null)
-    const { settings, defaultTheme } = this.store.getState()
-    const all = [defaultTheme, ...settings.themes]
+    const { settings } = this.store.getState()
+    const all = themesOf(this.store.getState())
     const same = all.find((theme) => theme.name === read.value?.name && sameLook(theme, read.value))
     const theme = same ?? { ...read.value, id: crypto.randomUUID(), name: freeName(read.value.name, all.map(({ name }) => name)) }
-    const saved = await this.changeSettings({ theme: theme.id, ...(!same && { themes: [...settings.themes, theme] }) })
+    const saved = await (same ? this.chooseTheme(same.id) : this.changeSettings({ theme: theme.id, themes: [...settings.themes, theme] }))
     if (!saved.ok) return saved
     this.notify(same ? `You already have “${theme.name}”. It’s in use now.` : `“${theme.name}” was added and is in use now.`)
     return done(theme.id)

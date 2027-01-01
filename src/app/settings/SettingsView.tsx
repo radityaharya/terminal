@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, ChevronRight, Import, X } from "lucide-react"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { useShallow } from "zustand/react/shallow"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { keysOf } from "@/control/actions"
 import { shortcutOf } from "@/control/shortcuts"
-import { type SettingsSection, settingsPage, themeOf } from "@/control/store"
+import { type SettingsSection, settingsPage, themeOf, themesOf } from "@/control/store"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
 import { useBack } from "../phone/back"
@@ -106,7 +107,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
             ))}
         </nav>
       )}
-      <header className={cn("shrink-0 border-b pr-7 pl-5", phone && "hidden")}>
+      <header className={cn("shrink-0 pr-7 pl-5", phone && "hidden")}>
         <div className={cn(column, "flex h-bar items-center gap-2")}>
           {/* The buttons' text, not their edge, lines up with the rows below. */}
           <nav aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0 [&::-webkit-scrollbar]:hidden">
@@ -139,10 +140,10 @@ export const Toolbar = ({ children }: { children: ReactNode }) => (
 )
 
 export const GroupHeading = ({ children }: { children: ReactNode }) => (
-  <h2 className="pt-5 pb-2 text-caption text-muted-foreground">{children}</h2>
+  <h2 className="pt-5 pb-2 text-caption font-medium text-muted-foreground">{children}</h2>
 )
 
-export const rowClass = "flex min-h-13 items-center border-b py-2 last:border-b-0"
+export const rowClass = "flex min-h-13 items-center py-2"
 
 export function Setting({ label, detail, children }: { label: string; detail?: string; children(id: string): ReactNode }) {
   const id = useId()
@@ -242,7 +243,7 @@ export function NumberRow({ value, onChange: change, label, detail, min, max, st
           }}
           // On release, so a held key saves once.
           onKeyUp={(event) => ["ArrowUp", "ArrowDown"].includes(event.key) && valid && commit()}
-          className="w-28 shrink-0 text-right font-mono text-meta"
+          className="w-28 shrink-0 text-right tabular-nums text-meta"
         />
       )}
     </Setting>
@@ -298,8 +299,8 @@ function DesktopOnly({ children }: { children: ReactNode }) {
 
 function Appearance() {
   const control = useControl()
-  const themes = useApp((state) => state.settings.themes)
-  const defaultTheme = useApp((state) => state.defaultTheme)
+  const themes = useApp(useShallow(themesOf))
+  const chosen = useApp((state) => state.settings.theme)
   const theme = useApp(themeOf)
   const contrast = useApp((state) => state.settings.minimumContrast)
   const font = useApp((state) => state.settings.fontFamily)
@@ -327,7 +328,9 @@ function Appearance() {
           { value: "dark", label: "Dark" },
         ]}
       />
-      <ChoiceSetting setting="theme" label="Theme" options={[defaultTheme, ...themes].map(({ id, name }) => ({ value: id, label: name }))} />
+      <Setting label="Theme">
+        {(id) => <Choice id={id} value={chosen} options={themes.map(({ id, name }) => ({ value: id, label: name }))} onChange={(next) => void control.chooseTheme(next).then((result) => control.report(result))} />}
+      </Setting>
       <Preview />
       {theme.font ? (
         <Setting label="Font" detail={`${theme.font.family}, size ${theme.font.size}. It belongs to the theme “${theme.name}”.`}>

@@ -91,7 +91,7 @@ export function Profiles() {
     <div ref={view}>
       {/* Past the padding above it, where rows would show while they scroll. */}
       <div data-pinned className="sticky -top-3 z-10 -mx-2 bg-background px-2">
-        <div className={cn(profiles.length > 0 && "border-b")}>
+        <div>
           <Toolbar>
             {profiles.length === 0 ? (
               <p className="min-w-0 flex-1 basis-60 text-ui text-muted-foreground">No profiles yet. A profile opens a server or a program in one step.</p>
@@ -129,7 +129,7 @@ export function Profiles() {
             </span>
           </GroupHeading>
           {members.map((profile) => (
-            <div key={profile.id} className="border-b">
+            <div key={profile.id}>
               {/* Wider than the line, so the icon keeps some room when the row is highlighted. */}
               <div
                 className="-mx-2 flex h-10 items-center gap-2 rounded-sm px-2 transition-colors hover:bg-hover"
@@ -139,11 +139,11 @@ export function Profiles() {
                 }}
               >
                 <button type="button" aria-label={`Open ${profile.name}`} title="Open in a new tab" className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-left" onClick={() => open(profile)}>
-                  <ProfileGlyph icon={profile.icon} color={profile.color} />
+                  <ProfileGlyph icon={profile.icon} color={profile.color} name={profile.name} />
                   <span dir="auto" className="w-[42%] shrink-0 truncate text-left text-ui" title={profile.name}>
                     {profile.name}
                   </span>
-                  <span className="min-w-0 truncate font-mono text-meta text-muted-foreground" title={addressOf(profile)}>
+                  <span className="min-w-0 truncate tabular-nums text-meta text-muted-foreground" title={addressOf(profile)}>
                     {addressOf(profile)}
                   </span>
                 </button>
@@ -264,12 +264,12 @@ function JumpHosts({ own, jumps, onChange, typed, onType, refused, onRefuse }: J
       <p className="-mt-1 text-caption text-muted-foreground">The connection goes through them in this order.</p>
       {jumps.map((jump, index) => (
         <div key={jump.type === "profile" ? jump.id : JSON.stringify(jump)} className="flex h-9 items-center gap-2 rounded-lg bg-muted pr-2 pl-3">
-          <span className="font-mono text-key text-muted-foreground">{index + 1}</span>
+          <span className="tabular-nums text-key text-muted-foreground">{index + 1}</span>
           <span dir="auto" className="min-w-0 flex-1 truncate text-left text-ui" title={nameOf(jump)}>
             {nameOf(jump)}
           </span>
           {jump.type === "address" && jump.identityFiles.length > 0 && (
-            <span className="max-w-[45%] truncate font-mono text-meta text-muted-foreground" title={jump.identityFiles.join(", ")}>
+            <span className="max-w-[45%] truncate tabular-nums text-meta text-muted-foreground" title={jump.identityFiles.join(", ")}>
               {jump.identityFiles.join(", ")}
             </span>
           )}
@@ -522,7 +522,7 @@ function ProfileDialog({ profile, title, groups, onSave, onCancel, finalFocus }:
             <Field label="Colour">
               {(id) => (
                 <div className="flex w-full items-center gap-2">
-                  <ProfileGlyph icon={draft.icon} color={draft.color} />
+                  <ProfileGlyph icon={draft.icon} color={draft.color} name={draft.name} />
                   <Choice
                     id={id}
                     className="w-full"

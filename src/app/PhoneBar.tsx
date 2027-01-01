@@ -30,7 +30,7 @@ export function PhoneBar() {
   return (
     <header onMouseDown={keepFocus} className="flex h-11 shrink-0 items-center gap-1 pr-1 pl-2">
       <button type="button" aria-label={`Tabs and servers. In front: ${title}`} onClick={() => control.openSwitcher()} className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-sm px-1 text-label active:bg-hover">
-        {tab && <ProfileGlyph icon={iconOf(pane, profile)} color={profile?.color} />}
+        {tab && <ProfileGlyph icon={iconOf(pane, profile)} color={profile?.color} name={profile?.name} here />}
         <span className="truncate">{title}</span>
         {tab && <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{place}</span>}
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" />

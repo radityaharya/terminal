@@ -10,9 +10,7 @@ declare const self: DedicatedWorkerGlobalScope
 
 // The page's fonts aren't the worker's, and text measured in another one doesn't fit its box.
 const FACES = [
-  ["Instrument Sans", "instrument-sans-400", "400"],
-  ["Instrument Sans", "instrument-sans-500", "500"],
-  ["Instrument Sans", "instrument-sans-600", "600"],
+  ["Atkinson Hyperlegible Next", "atkinson-hyperlegible-next", "200 800"],
   ["JetBrains Mono", "jetbrains-mono-500", "500"],
   ["JetBrains Mono", "jetbrains-mono-600", "600"],
 ]

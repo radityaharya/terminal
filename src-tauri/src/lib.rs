@@ -156,6 +156,8 @@ struct Startup {
     current: Current,
     /// The theme that is built in.
     default_theme: Theme,
+    /// Others that come with the app, until they are chosen and are in the settings.
+    more_themes: Vec<Theme>,
     tabs: SavedTabs,
     first_run: bool,
     /// Where a settings file that could not be read was kept.
@@ -209,6 +211,7 @@ fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Star
     Startup {
         current,
         default_theme: Theme::default_theme(),
+        more_themes: vec![Theme::classic()],
         tabs: state.saved.store.tabs(),
         first_run: loaded.first_run,
         set_aside: loaded.set_aside.map(|path| path.display().to_string()),

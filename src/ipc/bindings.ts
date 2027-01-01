@@ -487,7 +487,11 @@ export type Startup = { current: Current,
 /**
  * The theme that is built in.
  */
-defaultTheme: Theme, tabs: SavedTabs, firstRun: boolean, 
+defaultTheme: Theme, 
+/**
+ * Others that come with the app, until they are chosen and are in the settings.
+ */
+moreThemes: Array<Theme>, tabs: SavedTabs, firstRun: boolean, 
 /**
  * Where a settings file that could not be read was kept.
  */

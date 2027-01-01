@@ -221,7 +221,7 @@ const Fill = ({ name, space, warns, title, half = false, drawn }: { name: string
           <span style={{ width: `${share(space)}%` }} className={cn("block h-full", warns ? "bg-peach" : "bg-foreground")} />
         </span>
       )}
-      <span className="font-mono text-meta">{percent(share(space))} full</span>
+      <span className="tabular-nums text-meta">{percent(share(space))} full</span>
     </dd>
   </dl>
 )
@@ -239,7 +239,7 @@ function Figure({ name, value, detail, title = detail, low, line }: { name: stri
         {name}
       </dt>
       <dd className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{!low && detail}</dd>
-      <dd className="shrink-0 font-mono text-meta whitespace-pre">{value}</dd>
+      <dd className="shrink-0 tabular-nums text-meta whitespace-pre">{value}</dd>
     </dl>
   )
 }

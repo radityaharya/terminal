@@ -71,7 +71,7 @@ export function Preview() {
     ...linesOf(terminal, shown),
   ].slice(0, count)
   return (
-    <div data-pinned aria-hidden className="sticky -top-3 z-10 border-b bg-background py-2">
+    <div data-pinned aria-hidden className="sticky -top-3 z-10 bg-background py-2">
       <div
         data-sample
         style={{

@@ -42,17 +42,17 @@
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-2xl: 20px;
-  --font-sans: "Instrument Sans", system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  /* Made so that no two letters are taken for each other, which names of servers need. */
+  --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
   --shadow-float: var(--shadow-float);
   --shadow-press: var(--shadow-press);
   --text-key: 11px;
   --text-key--line-height: 16px;
   --text-key--font-weight: 500;
-  --text-caption: 12px;
+  --text-caption: 13px;
   --text-caption--line-height: 16px;
-  --text-label: 13px;
+  --text-label: 14px;
   --text-label--line-height: 18px;
   --text-label--font-weight: 500;
   --text-meta: 13px;
@@ -62,8 +62,8 @@
   --text-ui--line-height: 20px;
   --text-sub: 19px;
   --text-sub--line-height: 24px;
-  --text-sub--font-weight: 700;
-  --text-sub--letter-spacing: -0.014em;
+  --text-sub--font-weight: 600;
+  --text-sub--letter-spacing: -0.006em;
   --default-transition-duration: 120ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -249,6 +249,28 @@
   from {
     opacity: 0;
     scale: 0.98;
+  }
+}
+
+/* Whatever colours profiles were given, a list of them reads as one family: the hue stays, its lightness and strength are the same for all. */
+@utility badge {
+  --toned: oklch(from var(--fill) 0.47 min(c, 0.15) h);
+  background: color-mix(in oklab, var(--background), var(--toned) 18%);
+  color: var(--toned);
+
+  [data-theme="dark"] & {
+    --toned: oklch(from var(--fill) 0.77 min(c, 0.105) h);
+  }
+}
+
+@utility badge-here {
+  --toned: oklch(from var(--fill) 0.47 min(c, 0.15) h);
+  background: var(--toned);
+  color: #fff;
+
+  [data-theme="dark"] & {
+    --toned: oklch(from var(--fill) 0.77 min(c, 0.105) h);
+    color: #0c0e11;
   }
 }
 
