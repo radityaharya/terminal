@@ -103,7 +103,7 @@ impl Core {
         let folder = home.join(".ssh");
         let _ = std::fs::create_dir_all(&folder);
         // Mobile networks forget a quiet connection within minutes.
-        let env = Env { config: folder.join("config"), system_known_hosts: None, agent: None, alive_interval: Some(45), folder };
+        let env = Env { config: folder.join("config"), system_config: None, system_known_hosts: None, agent: None, display: None, alive_interval: Some(45), folder };
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
         Arc::new(Self { runtime: Arc::new(runtime), env })
     }

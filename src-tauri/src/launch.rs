@@ -6,7 +6,7 @@ use std::{env, fs, io};
 
 use nix::unistd::{Uid, User};
 
-use crate::config::{Jump, Profile, Target, expand_home, home};
+use crate::config::{Profile, Target, expand_home, home};
 pub use crate::config::{Hop, MOST_HOPS, route};
 use crate::session::{Launch, Remote};
 use crate::ssh;
@@ -110,6 +110,7 @@ pub fn install_shell_integration(directory: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Jump;
 
     #[test]
     fn a_server_is_logged_in_to_and_may_run_a_program_in_place_of_its_shell() {

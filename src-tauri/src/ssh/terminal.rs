@@ -162,6 +162,7 @@ async fn run(pane: Pane, tty: Arc<Tty>, sizes: watch::Receiver<Size>) -> Option<
         }
     };
     let login = async {
+        let logs_in = matches!(pane.way, Way::Login { .. });
         let client = match pane.way {
             Way::Over(client) => Ok(client),
             Way::Login { jumps, target, env } => {
@@ -176,15 +177,18 @@ async fn run(pane: Pane, tty: Arc<Tty>, sizes: watch::Receiver<Size>) -> Option<
         let typed = std::mem::take(&mut *speaker.typed.lock().await);
         guard(&speaker.tty).take();
         let _ = speaker.said.send(None);
-        client.map(|client| (client, typed))
+        client.map(|client| {
+            let command = pane.command.or_else(|| client.remote_command.clone().filter(|_| logs_in));
+            (client, command, typed)
+        })
     };
     // Ends once all has been said, which is after the login.
     let (client, ()) = tokio::join!(login, say);
-    let (client, typed) = match client {
+    let (client, command, typed) = match client {
         Ok(found) => found,
         Err(error) => return fail(&tty, error).await,
     };
-    match carry(&client, pane.command, typed, &tty, sizes).await {
+    match carry(&client, command, typed, &tty, sizes).await {
         Ok(code) => code,
         Err(error) => fail(&tty, error).await,
     }
@@ -203,6 +207,7 @@ async fn carry(client: &Client, command: Option<String>, typed: Vec<u8>, tty: &T
     channel.request_pty(true, "xterm-256color", cols, rows, size.width.into(), size.height.into(), &[]).await.map_err(failed)?;
     // Most servers don't take it.
     let _ = channel.set_env(false, "COLORTERM", "truecolor").await;
+    client.show_windows(&channel).await;
     match command {
         Some(command) => channel.exec(true, command).await,
         None => channel.request_shell(true).await,

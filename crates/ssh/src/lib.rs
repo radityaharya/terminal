@@ -10,7 +10,10 @@ mod auth;
 mod client;
 pub mod config;
 mod exec;
+mod forward;
+mod kerberos;
 pub mod known;
+mod x11;
 
 pub use client::{Client, Error, Found, connect, look_up};
 pub use exec::{Child, Exec, LOST, Status};
@@ -33,6 +36,21 @@ pub fn expand_home(path: &str) -> PathBuf {
     }
 }
 
+pub(crate) fn local_user() -> Option<String> {
+    // Android names each app's user itself, which no server knows.
+    if cfg!(target_os = "android") {
+        return None;
+    }
+    let user = nix::unistd::User::from_uid(nix::unistd::Uid::current()).ok().flatten();
+    user.map(|user| user.name)
+}
+
+/// What runs the commands that the config names.
+pub(crate) fn shell() -> std::ffi::OsString {
+    let own = std::env::var_os("SHELL").filter(|shell| !shell.is_empty());
+    own.unwrap_or_else(|| if cfg!(target_os = "android") { "/system/bin/sh".into() } else { "/bin/sh".into() })
+}
+
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -53,8 +71,11 @@ pub struct Env {
     /// `~/.ssh`
     pub folder: PathBuf,
     pub config: PathBuf,
+    pub system_config: Option<PathBuf>,
     pub system_known_hosts: Option<PathBuf>,
     pub agent: Option<PathBuf>,
+    /// Where windows are shown, as `DISPLAY` names it.
+    pub display: Option<String>,
     /// Seconds between signs of life, where the config sets none.
     pub alive_interval: Option<u64>,
 }
@@ -65,8 +86,10 @@ impl Env {
         Self {
             config: folder.join("config"),
             folder,
+            system_config: Some("/etc/ssh/ssh_config".into()),
             system_known_hosts: Some("/etc/ssh/ssh_known_hosts".into()),
             agent: std::env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty()).map(PathBuf::from),
+            display: std::env::var("DISPLAY").ok().filter(|display| !display.is_empty()),
             alive_interval: None,
         }
     }

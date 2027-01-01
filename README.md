@@ -81,9 +81,11 @@ Terminal asks GitHub for a newer release every few hours and offers to install i
 
 ## SSH
 
-Terminal has its own SSH client, built on [russh](https://github.com/Eugeny/russh), so servers don't need OpenSSH on this computer. From `~/.ssh/config` it reads `Host`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `ProxyJump`, `ProxyCommand`, `HostKeyAlias`, the known-hosts files, `StrictHostKeyChecking`, the keep-alive settings and `ConnectTimeout`. It uses your keys and agent, and checks and adds to `~/.ssh/known_hosts`.
+Terminal has its own SSH client, built on [russh](https://github.com/Eugeny/russh), so servers don't need OpenSSH on this computer. It reads `~/.ssh/config` and `/etc/ssh/ssh_config`, uses your keys, certificates and agent, and checks and adds to `~/.ssh/known_hosts`.
 
-It does not do what else the config can ask for: `Match` blocks other than `Match all`, shared connections (`ControlMaster`), GSSAPI, host certificates, forwardings and agent forwarding. FIDO keys work only through an agent.
+Besides the usual host, user, key and jump host settings, that covers `Match`, `SendEnv` and `SetEnv`, port and socket forwarding, agent and X11 forwarding, Kerberos tickets, host certificates, `RemoteCommand` and your own choice of algorithms. Keys on a security key need OpenSSH's `ssh-agent`, and X11 forwarding needs `xauth`.
+
+It does not do shared connections (`ControlMaster`), as the app already uses one connection for all of a tab's tools, nor `CanonicalizeHostname`, `KnownHostsCommand`, tunnels or host-based logins.
 
 ## Android
 

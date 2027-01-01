@@ -8,11 +8,9 @@ publish = false
 
 [dependencies]
 aws-lc-rs = { version = "=1.20.0", default-features = false }
-nix = { version = "=0.32.0", features = ["event", "fs", "ioctl", "poll", "process", "signal", "term", "user"] }
-russh = "=0.67.1"
+base64 = "=0.23.1"
+nix = { version = "=0.32.0", features = ["event", "fs", "hostname", "ioctl", "net", "poll", "process", "signal", "socket", "term", "uio", "user"] }
+russh = { version = "=0.67.1", features = ["cipher-3des"] }
+tempfile = "=3.27.0"
 tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 zeroize = { version = "=1.9.2", features = ["serde"] }
-
-[dev-dependencies]
-base64 = "=0.23.1"
-tempfile = "=3.27.0"

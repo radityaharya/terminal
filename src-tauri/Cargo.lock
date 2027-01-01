@@ -2813,6 +2813,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -3899,6 +3900,7 @@ dependencies = [
  "data-encoding",
  "delegate",
  "der",
+ "des",
  "digest",
  "ecdsa",
  "ed25519-dalek",
@@ -5187,8 +5189,10 @@ name = "terminal-ssh"
 version = "0.3.1"
 dependencies = [
  "aws-lc-rs",
+ "base64 0.23.1",
  "nix 0.32.0",
  "russh",
+ "tempfile",
  "tokio",
  "zeroize",
 ]

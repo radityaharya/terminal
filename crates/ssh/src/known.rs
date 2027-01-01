@@ -5,9 +5,11 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use aws_lc_rs::hmac;
+use aws_lc_rs::{hmac, rand};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use russh::keys::ssh_key::known_hosts::{Entry, HostPatterns, Marker};
-use russh::keys::ssh_key::{Algorithm, PublicKey};
+use russh::keys::ssh_key::certificate::CertType;
+use russh::keys::ssh_key::{Algorithm, Certificate, HashAlg, PublicKey};
 
 use super::config::matches;
 
@@ -34,6 +36,17 @@ pub fn name(host: &str, port: u16) -> String {
 
 fn recorded(name: &str, files: &[PathBuf]) -> Vec<Recorded> {
     let mut found = Vec::new();
+    entries(files, |entry, file, line| {
+        // What an authority vouches for is in `vouched`.
+        if !matches!(entry.marker(), Some(Marker::CertAuthority)) && names(entry.host_patterns(), name) {
+            let revoked = matches!(entry.marker(), Some(Marker::Revoked));
+            found.push(Recorded { key: entry.public_key().clone(), revoked, file: file.into(), line });
+        }
+    });
+    found
+}
+
+fn entries(files: &[PathBuf], mut take: impl FnMut(&Entry, &Path, usize)) {
     for file in files {
         let Ok(text) = fs::read_to_string(file) else { continue };
         for (index, line) in text.lines().enumerate() {
@@ -43,15 +56,60 @@ fn recorded(name: &str, files: &[PathBuf]) -> Vec<Recorded> {
             }
             // A line that can't be read, such as for a kind of key that isn't known, is passed over.
             let Ok(entry) = line.parse::<Entry>() else { continue };
-            // Certificates aren't asked of a server, so an authority says nothing about its key.
-            if matches!(entry.marker(), Some(Marker::CertAuthority)) || !names(entry.host_patterns(), name) {
-                continue;
-            }
-            let revoked = matches!(entry.marker(), Some(Marker::Revoked));
-            found.push(Recorded { key: entry.public_key().clone(), revoked, file: file.clone(), line: index + 1 });
+            take(&entry, file, index + 1);
         }
     }
+}
+
+/// The authorities whose certificates are taken for a server. One that is named without a port
+/// counts for all ports.
+pub fn authorities(name: &str, host: &str, files: &[PathBuf]) -> Vec<PublicKey> {
+    let mut found = Vec::new();
+    entries(files, |entry, _, _| {
+        let patterns = entry.host_patterns();
+        if matches!(entry.marker(), Some(Marker::CertAuthority)) && (names(patterns, name) || names(patterns, host)) {
+            found.push(entry.public_key().clone());
+        }
+    });
     found
+}
+
+/// Checks a server's certificate. `None` when no trusted authority signed it, and its key then
+/// counts as any other.
+pub fn vouched(certificate: &Certificate, name: &str, host: &str, files: &[PathBuf]) -> Option<Result<(), String>> {
+    let authorities = authorities(name, host, files);
+    let signer = authorities.iter().find(|key| key.key_data() == certificate.signature_key())?;
+    let revoked = recorded(name, files).into_iter().any(|other| {
+        other.revoked && (other.key.key_data() == certificate.signature_key() || other.key.key_data() == certificate.public_key())
+    });
+    let principals = certificate.valid_principals();
+    Some(if revoked {
+        Err("it was revoked".into())
+    } else if certificate.cert_type() != CertType::Host {
+        Err("it is for a user, not a server".into())
+    } else if matches!(certificate.signature().algorithm(), Algorithm::Rsa { hash: None }) {
+        Err("it is signed in a way that is no longer safe".into())
+    } else if certificate.critical_options().iter().next().is_some() {
+        Err("it asks for something that isn’t known here".into())
+    } else if !principals.is_empty() && !principals.iter().any(|principal| super::config::wildcard(principal, host)) {
+        Err(format!("it is for {}", principals.join(", ")))
+    } else if certificate.validate([&signer.fingerprint(HashAlg::Sha256)]).is_err() {
+        Err("it has expired, isn’t valid yet or was forged".into())
+    } else {
+        Ok(())
+    })
+}
+
+/// Whether a file of revoked keys names one of these. An error when that can't be told.
+pub fn revoked(file: &Path, keys: &[&PublicKey]) -> Result<bool, String> {
+    let unread = |why: String| format!("The revoked keys in {} couldn’t be read: {why}", file.display());
+    let data = fs::read(file).map_err(|error| unread(error.to_string()))?;
+    if data.starts_with(b"SSHKRL") {
+        return Err(unread("only a list of public keys is supported.".into()));
+    }
+    let text = String::from_utf8(data).map_err(|_| unread("it isn’t text.".into()))?;
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
+    Ok(lines.filter_map(|line| PublicKey::from_openssh(line).ok()).any(|other| keys.iter().any(|key| key.key_data() == other.key_data())))
 }
 
 fn names(patterns: &HostPatterns, name: &str) -> bool {
@@ -88,7 +146,7 @@ pub fn kinds(name: &str, files: &[PathBuf]) -> Vec<Algorithm> {
 }
 
 /// Adds a server's key to a file, which is made if it isn't there.
-pub fn learn(name: &str, key: &PublicKey, file: &Path) -> io::Result<()> {
+pub fn learn(name: &str, key: &PublicKey, file: &Path, hashed: bool) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     }
@@ -103,6 +161,14 @@ pub fn learn(name: &str, key: &PublicKey, file: &Path) -> io::Result<()> {
             line.push('\n');
         }
     }
+    let name = if hashed {
+        let mut salt = [0; 20];
+        rand::fill(&mut salt).map_err(|_| io::Error::other("no random numbers"))?;
+        let hash = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, &salt), name.as_bytes());
+        format!("|1|{}|{}", STANDARD.encode(salt), STANDARD.encode(hash.as_ref()))
+    } else {
+        name.to_owned()
+    };
     let key = PublicKey::from(key.key_data().clone()).to_openssh().map_err(io::Error::other)?;
     line.push_str(&format!("{name} {key}\n"));
     to.write_all(line.as_bytes())
@@ -147,7 +213,6 @@ mod tests {
         // Made with `ssh-keygen -H` from a line for the host "web".
         let salt = b"01234567890123456789";
         let hash = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, salt), b"web");
-        use base64::{Engine, engine::general_purpose::STANDARD};
         let (_folder, files) = file(&format!("|1|{}|{} {ONE}\n", STANDARD.encode(salt), STANDARD.encode(hash.as_ref())));
         assert_eq!(check("web", &key(ONE), &files), Verdict::Known);
         assert_eq!(check("db", &key(ONE), &files), Verdict::Unknown);
@@ -156,8 +221,19 @@ mod tests {
     #[test]
     fn a_new_key_goes_on_a_line_of_its_own() {
         let (_folder, files) = file(&format!("db {ONE}"));
-        learn("web", &key(TWO), &files[0]).unwrap();
-        assert_eq!(check("db", &key(ONE), &files), Verdict::Known);
-        assert_eq!(check("web", &key(TWO), &files), Verdict::Known);
+        learn("web", &key(TWO), &files[0], false).unwrap();
+        learn("nas", &key(TWO), &files[0], true).unwrap();
+        for (name, known) in [("db", ONE), ("web", TWO), ("nas", TWO)] {
+            assert_eq!(check(name, &key(known), &files), Verdict::Known);
+        }
+        assert!(!fs::read_to_string(&files[0]).unwrap().contains("nas"));
+    }
+
+    #[test]
+    fn a_list_of_revoked_keys_is_heeded_or_the_login_ends() {
+        let (folder, files) = file(&format!("# gone\n{ONE}\n"));
+        assert_eq!(revoked(&files[0], &[&key(ONE)]), Ok(true));
+        assert_eq!(revoked(&files[0], &[&key(TWO)]), Ok(false));
+        assert!(revoked(&folder.path().join("none"), &[&key(TWO)]).is_err());
     }
 }

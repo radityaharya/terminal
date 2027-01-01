@@ -389,7 +389,8 @@ mod tests {
         let path = file.display().to_string();
         let send = |said: usize, data: &[u8], replace: bool| {
             let mut shell = Command::new("sh").arg("-c").arg(upload_command(&path, said, replace)).stdin(Stdio::piped()).spawn().unwrap();
-            shell.stdin.take().unwrap().write_all(data).unwrap();
+            // One that refuses at once may be gone before it is sent anything.
+            let _ = shell.stdin.take().unwrap().write_all(data);
             shell.wait().unwrap().code()
         };
         assert_eq!(send(3, b"one", false), Some(0));
