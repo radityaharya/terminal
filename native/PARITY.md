@@ -3,7 +3,7 @@
 Every screen and feature of the desktop app needs an equivalent here. The look is
 its own: see “Look” in `ARCHITECTURE.md`.
 
-**Nothing here has run on a physical device.** How it is checked:
+It has been used on a phone, but not every row below was checked there. How each was checked:
 
 - **emulator**: used by hand on an Android 11 x86_64 emulator without hardware acceleration,
   against a real sshd. Too slow there to judge speed or smoothness.
@@ -36,7 +36,7 @@ its own: see “Look” in `ARCHITECTURE.md`.
 ## Not here
 
 - Line spacing and ligatures: the terminal widget has no setting for them.
-- Updates: releases carry no native APK yet, so there is nothing to check against.
+- Updates: a new version is downloaded and installed by hand.
 - OpenCode: undo and the per-turn change cards, which the desktop does with file snapshots of its own.
 - Docker: CPU and memory per container. Monitor: full command lines and older journal pages.
 - Left out on purpose, because a phone has nothing for them: local shells, window splits and widths,

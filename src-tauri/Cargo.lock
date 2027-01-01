@@ -5154,7 +5154,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "android-native-keyring-store",
  "argon2",

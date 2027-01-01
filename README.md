@@ -1,6 +1,6 @@
 # Terminal
 
-A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, React and Ghostty's terminal core.
+A terminal for Linux with tabs, splits and saved SSH servers, and an Android app to reach them from a phone. Built with Tauri, React and Ghostty's terminal core.
 
 ![A terminal beside the file that was opened from it, with saved servers on the left](screenshots/files.png)
 
@@ -89,28 +89,21 @@ It does not do shared connections (`ControlMaster`), as the app already uses one
 
 ## Android
 
-The Android app is for reaching servers: it opens no shell on the phone itself. A row above the keyboard has Esc, Tab, Ctrl shortcuts and the arrows. To set up sync, scan the QR code that a computer shows under Settings, Sync, then enter the passphrase. Private keys reach the phone through sync; without one, sign in with a password. It can't yet import or export themes, choose folders from a picker or update itself.
+The Android app is for reaching servers: it opens no shell on the phone itself. It has the terminal, files, Docker, the monitor, Zellij, ports and sync, on its own screens made for a phone. [`native/PARITY.md`](native/PARITY.md) compares it with the desktop app.
 
-It is early: it builds, but it has not been tried on a device. With the Android SDK and NDK installed, and `ANDROID_HOME` and `NDK_HOME` set:
+Download the `.apk` from [Releases](https://github.com/radityaharya/terminal/releases) and open it on the phone. It needs Android 10 or later on arm64, and doesn't update itself. To set up sync, scan the QR code that a computer shows under Settings, Sync, then enter the passphrase.
 
-```sh
-rustup target add aarch64-linux-android
-bunx tauri android init
-cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/app/terminal/
-bunx tauri android build --apk --target aarch64
-```
+It is early. Sync hasn't been tried between a phone and a real bucket yet.
 
-### The app with its own screens
-
-[`native/`](native/) is a second Android app, written in Jetpack Compose over the same Rust SSH and sync code, so it has no web view. It needs Android 10 or later on arm64, and is being built up screen by screen: [`native/PARITY.md`](native/PARITY.md) says what it has, and [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) how it is built.
-
-With the Android SDK and NDK installed, `cargo-ndk`, and `ANDROID_HOME` and `ANDROID_NDK_HOME` set:
+To build it, install the Android SDK and NDK and set `ANDROID_HOME` and `ANDROID_NDK_HOME`:
 
 ```sh
 rustup target add aarch64-linux-android
 cargo install cargo-ndk --locked --version 4.1.2
 native/build-app.sh
 ```
+
+It is written in Jetpack Compose over the same Rust SSH and sync code as the desktop app; [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) says how. The desktop interface also builds for Android with `bunx tauri android build`, but that version isn't released.
 
 ## Sync
 
