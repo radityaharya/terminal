@@ -43,6 +43,8 @@ export interface PaneEngine {
   /** Resolves once the program runs, or rejects with the reason it could not. */
   start(program: Program): Promise<void>
   send(text: string): void
+  /** As if a key of the keyboard had been pressed: the held modifiers count, and so does the cursor mode. */
+  type(text: string): void
   /** Sends only if the pane is still what it was at the stamp, and says whether it did. */
   sendIfSame(text: string, stamp: Stamp | null): Promise<boolean>
   /** What is typed after this waits until the text is there and sent. Without text, `otherwise` runs in its place. */

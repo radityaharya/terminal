@@ -204,7 +204,9 @@ function Recorder({ action, presses: limit, onSave, onCancel, onLeave }: Recorde
   const keys = presses.join(" ")
   const view = useRef<HTMLDivElement>(null)
 
-  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [])
+  useEffect(() => {
+    view.current?.scrollIntoView({ block: "nearest" })
+  }, [])
   useEffect(() => {
     store.setState({ recording: true })
     return () => store.setState({ recording: false })

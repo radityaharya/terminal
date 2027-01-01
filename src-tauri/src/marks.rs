@@ -4,7 +4,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 
-/// Sent by ssh's LocalCommand once the server has accepted the login.
+/// Written into a pane once the server has accepted the login.
 pub const CONNECTED: &str = "7777;connected";
 /// The same from a jump host, followed by its place in the route.
 pub const HOP: &str = "7777;hop;";

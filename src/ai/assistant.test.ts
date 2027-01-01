@@ -39,7 +39,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
     ai: { baseUrl: "http://model.test/v1", model: "maple", efforts: {}, favourites: [], ...ai },
   } as unknown as Settings
   const backend: Partial<Backend> = {
-    startup: async () => ({ current: { revision: 1, settings }, defaultTheme: madeTheme("default", "Default"), tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    startup: async () => ({ current: { revision: 1, settings }, defaultTheme: madeTheme("default", "Default"), tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, localShells: true, openedWith: null }) as unknown as Startup,
     busySessions: async () => [],
     saveSettings: async (_, next) => ({ revision: 1, settings: next }),
     saveTabs: async () => {},
@@ -74,6 +74,7 @@ async function open(replies: Reply[], ai: Partial<Settings["ai"]> = {}, shell: "
     }
     return {
       attach: nothing, detach: nothing, start: async () => {}, paste: async () => {}, selection: () => "", clearSelection: nothing, selectAll: nothing,
+      type: send,
       send,
       sendIfSame: async (text, stamp) => {
         if (stamp?.inputs !== happened[id]) return false

@@ -1,6 +1,6 @@
 # Terminal
 
-A terminal for Linux with tabs, splits and saved SSH servers. Built with Tauri, React and Ghostty's terminal core.
+A terminal for Linux with tabs, splits and saved SSH servers, and an Android app to reach them from a phone. Built with Tauri, React and Ghostty's terminal core.
 
 ![A terminal beside the file that was opened from it, with saved servers on the left](screenshots/files.png)
 
@@ -79,6 +79,32 @@ This installs to `~/.local`. Run `scripts/uninstall` to remove it.
 
 Terminal asks GitHub for a newer release every few hours and offers to install it. Turn this off under Settings, About.
 
+## SSH
+
+Terminal has its own SSH client, built on [russh](https://github.com/Eugeny/russh), so servers don't need OpenSSH on this computer. It reads `~/.ssh/config` and `/etc/ssh/ssh_config`, uses your keys, certificates and agent, and checks and adds to `~/.ssh/known_hosts`.
+
+Besides the usual host, user, key and jump host settings, that covers `Match`, `SendEnv` and `SetEnv`, port and socket forwarding, agent and X11 forwarding, Kerberos tickets, host certificates, `RemoteCommand` and your own choice of algorithms. Keys on a security key need OpenSSH's `ssh-agent`, and X11 forwarding needs `xauth`.
+
+It does not do shared connections (`ControlMaster`), as the app already uses one connection for all of a tab's tools, nor `CanonicalizeHostname`, `KnownHostsCommand`, tunnels or host-based logins.
+
+## Android
+
+The Android app is for reaching servers: it opens no shell on the phone itself. It has the terminal, files, Docker, the monitor, Zellij, ports and sync, on its own screens made for a phone. [`native/PARITY.md`](native/PARITY.md) compares it with the desktop app.
+
+Download the `.apk` from [Releases](https://github.com/radityaharya/terminal/releases) and open it on the phone. It needs Android 10 or later on arm64, and doesn't update itself. To set up sync, scan the QR code that a computer shows under Settings, Sync, then enter the passphrase.
+
+It is early. Sync hasn't been tried between a phone and a real bucket yet.
+
+To build it, install the Android SDK and NDK and set `ANDROID_HOME` and `ANDROID_NDK_HOME`:
+
+```sh
+rustup target add aarch64-linux-android
+cargo install cargo-ndk --locked --version 4.1.2
+native/build-app.sh
+```
+
+It is written in Jetpack Compose over the same Rust SSH and sync code as the desktop app; [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) says how. The desktop interface also builds for Android with `bunx tauri android build`, but that version isn't released.
+
 ## Sync
 
 Settings, Sync keeps profiles, settings, themes and shortcuts the same on your computers. They are encrypted before they leave your computer and stored in your own [Cloudflare R2](https://developers.cloudflare.com/r2/) bucket. You need its address and an API token with Object Read & Write. SSH and AI keys only sync if you turn that on.
@@ -127,4 +153,4 @@ cd src-tauri && cargo test
 
 ## License
 
-[MIT](LICENSE). [ghostty-web](vendor/ghostty-web/LICENSE) and [Ghostty](vendor/ghostty-web/LICENSE-Ghostty) are MIT too. The fonts in `public/fonts` are under the SIL Open Font License.
+[MIT](LICENSE). [ghostty-web](vendor/ghostty-web/LICENSE) and [Ghostty](vendor/ghostty-web/LICENSE-Ghostty) are MIT too. The fonts in `public/fonts` and the Android app are under the SIL Open Font License; its terminal font is the JetBrains Mono patched by [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts).

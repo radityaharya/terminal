@@ -4,7 +4,10 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
-use std::process::{Child, Command, Stdio};
+#[cfg(test)]
+use std::process::Command;
+#[cfg(test)]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -15,6 +18,7 @@ use tauri::State;
 
 use crate::files::{self, Encoding, FileRead, FileSave};
 use crate::guard;
+use crate::ssh::{Child, Exec};
 use crate::share::{ANSWER, CLOSED, Connection, Shares, blocking};
 
 /// What one read or write asks for, and how many are under way at once.
@@ -234,9 +238,8 @@ struct Seen {
 }
 
 impl Session {
-    fn open(mut command: Command, patience: Duration) -> Result<Self> {
-        let piped = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        let mut child = piped.spawn().map_err(|_| Error::Broken("Couldn’t run ssh."))?;
+    fn open(command: impl Into<Exec>, patience: Duration) -> Result<Self> {
+        let mut child = command.into().spawn(true, false).map_err(|_| Error::Broken("Couldn’t open a session."))?;
         let (mut input, mut output) = (child.stdin.take().ok_or(Error::Broken(CLOSED))?, child.stdout.take().ok_or(Error::Broken(CLOSED))?);
         // Threads of their own, so that a server that neither reads nor answers can be given up on.
         let (send, sending) = channel::<Vec<u8>>();

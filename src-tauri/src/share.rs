@@ -1,41 +1,37 @@
-//! One ssh connection for all that a pane needs from its server, so its Docker is reached without a
-//! second login. The pane's own ssh opens it and asks its questions; everything else goes through its
-//! control socket. When the user's ssh config shares connections already, theirs is used and never ended.
+//! One SSH connection for all that a pane needs from its server, so its Docker is reached without a
+//! second login. The pane logs in and asks its questions; everything else goes over its connection.
 
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::{Pid, Uid};
+use nix::unistd::Uid;
 use tauri::State;
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
 use tauri::ipc::Channel;
-use tokio::net::UnixListener;
+use tokio::io::copy_bidirectional;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::oneshot;
+use tokio::task::JoinSet;
 
 use crate::guard;
 use crate::launch::quote;
 use crate::ports::Ports;
-use crate::session::Launch;
+use crate::ssh::{Client, Exec, LOST};
 
 mod find;
 pub use find::{Program, find_here, script};
 use find::{Found, find, find_near};
 
 pub const CLOSED: &str = "The connection to this server has closed. Reconnect its tab, then try again.";
-/// Seconds the connection stays without anyone using it. The app ends it sooner; this is for when it can't.
-const PERSIST: &str = "ControlPersist=10";
-/// For what the connection's own process answers.
-const SOON: Duration = Duration::from_secs(3);
 pub const ANSWER: Duration = Duration::from_secs(20);
 pub const SMALL: u64 = 64 * 1024;
 pub const TOO_LONG: &str = "The server took too long to answer.";
@@ -61,21 +57,20 @@ pub struct Output {
 }
 
 /// Runs a program to its end, but no longer than `time`. One that says more than `most` bytes is
-/// ended there. Whoever holds its pipes after that, such as a shared connection, isn't waited for.
-pub fn finish(command: Command, most: u64, time: Duration) -> Result<Output, String> {
-    fed(command, None, most, time)
+/// ended there. Whoever holds its pipes after that isn't waited for.
+pub fn finish(command: impl Into<Exec>, most: u64, time: Duration) -> Result<Output, String> {
+    fed(command.into(), None, most, time)
 }
 
 /// `finish` for a program that also reads something.
-fn fed(mut command: Command, input: Option<&[u8]>, most: u64, time: Duration) -> Result<Output, String> {
-    let from = if input.is_some() { Stdio::piped() } else { Stdio::null() };
-    let piped = command.stdin(from).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = piped.spawn().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
+fn fed(command: Exec, input: Option<&[u8]>, most: u64, time: Duration) -> Result<Output, String> {
+    let remote = !matches!(command, Exec::Local(_));
+    let mut child = command.spawn(input.is_some(), true).map_err(|error| format!("Couldn’t run it: {error}"))?;
     if let (Some(input), Some(mut to)) = (input, child.stdin.take()) {
         let input = input.to_vec();
         thread::spawn(move || to.write_all(&input));
     }
-    fn reader(from: Option<impl Read + Send + 'static>, most: u64) -> thread::JoinHandle<Vec<u8>> {
+    fn reader(from: Option<Box<dyn Read + Send>>, most: u64) -> thread::JoinHandle<Vec<u8>> {
         thread::spawn(move || {
             let mut read = Vec::new();
             if let Some(from) = from {
@@ -110,77 +105,12 @@ fn fed(mut command: Command, input: Option<&[u8]>, most: u64, time: Duration) ->
     if let Some(out) = out {
         read = out.join().unwrap_or_default();
     }
-    // ssh's own failure. It never opens a connection of its own here, so the shared one is gone,
-    // unless it failed because nobody read on.
-    if status.code() == Some(255) && (read.len() as u64) < most {
+    // The connection is gone, unless it ended because nobody read on.
+    if remote && status.code() == Some(LOST) && (read.len() as u64) < most {
         return Err(CLOSED.into());
     }
     let said = said.join().unwrap_or_default();
     Ok(Output { ok: status.success(), out: read, said: String::from_utf8_lossy(&said).into_owned() })
-}
-
-/// An ssh that can only use the connection behind this socket, and never opens another.
-pub fn through(control: &Path) -> Command {
-    by(Path::new("ssh"), control)
-}
-
-fn by(ssh: &Path, control: &Path) -> Command {
-    let mut command = Command::new(ssh);
-    command.args(["-F", "none", "-S"]).arg(control);
-    command.args(["-o", "ControlMaster=no", "-o", "BatchMode=yes", "-o", "ProxyCommand=false"]);
-    command
-}
-
-/// Asks the connection's own process for something, such as “check” or “exit”.
-fn ask(control: &Path, what: &str, forward: Option<&str>) -> bool {
-    let mut command = through(control);
-    command.args(["-O", what]);
-    if let Some(forward) = forward {
-        command.args(["-L", forward]);
-    }
-    command.args(["--", "server"]);
-    finish(command, SMALL, SOON).is_ok_and(|done| done.ok)
-}
-
-/// All that ssh would use for this connection, the user's ssh config included.
-fn configured(launch: &Launch) -> Option<String> {
-    let mut command = Command::new(&launch.program);
-    command.arg("-G").args(&launch.args);
-    let done = finish(command, SMALL, SOON).ok()?;
-    Some(String::from_utf8_lossy(&done.out).into_owned())
-}
-
-fn value<'a>(config: &'a str, name: &str) -> Option<&'a str> {
-    let value = config.lines().find_map(|line| line.split_once(' ').filter(|(key, _)| *key == name).map(|(_, value)| value));
-    value.filter(|value| *value != "none")
-}
-
-/// Runs a proxy in the user's shell, as ssh does.
-const DEAF: &str = r#"sh -c 'trap "" HUP; exec "${SHELL:-/bin/sh}" -c "exec $1"' sh"#;
-
-/// An ssh that shares its connection drops what its proxy says, such as why a jump host was refused.
-/// This is the same proxy, saying it in the terminal. It also stays when its pane is hung up, as the
-/// connection may be used by others, and ends with that connection.
-fn heard(config: &str) -> Option<String> {
-    let proxy = match (value(config, "proxycommand"), value(config, "proxyjump")) {
-        (Some(command), _) => command.to_owned(),
-        (None, Some(jumps)) => {
-            let (before, last) = jumps.rsplit_once(',').map_or((None, jumps), |(before, last)| (Some(before), last));
-            let before = before.map(|before| format!("-J {} ", quote(before))).unwrap_or_default();
-            let last = if last.starts_with("ssh://") { last.into() } else { format!("ssh://{last}") };
-            format!("ssh {before}-W '[%h]:%p' -- {}", quote(&last))
-        }
-        _ => return None,
-    };
-    // The redirection comes last, as fish refuses one before a command.
-    Some(format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote(&proxy)))
-}
-
-/// What the config says about sharing: the socket, and whether ssh may make it.
-fn sharing(config: &str) -> Option<(PathBuf, bool)> {
-    let path = value(config, "controlpath")?;
-    let makes = value(config, "controlmaster").is_some_and(|master| !matches!(master, "false" | "no"));
-    Some((path.into(), makes))
 }
 
 #[derive(Default)]
@@ -191,57 +121,64 @@ struct Docker {
 
 pub struct Connection {
     pub id: String,
-    control: PathBuf,
-    /// The user's, so only what was added to it is taken back.
-    borrowed: bool,
+    /// None until the pane that opens it has logged in.
+    client: Mutex<Option<Arc<Client>>>,
     folder: PathBuf,
     docker: tokio::sync::Mutex<Docker>,
     found: Mutex<Found>,
     /// Where the server's Docker is, for its command, once it was found.
     host: Mutex<Option<String>>,
-    /// The program that reaches the server, so that a test can stand in for it.
-    ssh: PathBuf,
-    /// Shared with every pane that uses the same connection of the user's.
-    pub ports: Arc<Ports>,
-    /// The pane's processes, until the server has let them in.
-    waiting: AtomicI32,
+    pub ports: Ports,
+    /// A program that runs command lines in place of a server.
+    #[cfg(test)]
+    stand_in: Option<PathBuf>,
 }
 
 impl Connection {
-    pub fn started(&self, group: i32) {
-        // Unless it was let in before this was noted.
-        let _ = self.waiting.compare_exchange(0, group, Ordering::Relaxed, Ordering::Relaxed);
-    }
-
-    pub fn let_in(&self) {
-        self.waiting.store(-1, Ordering::Relaxed);
-    }
-
-    /// Jump hosts ignore the hang-up of their pane, so one that never answered has to be ended.
-    fn give_up(&self) {
-        let group = self.waiting.swap(-1, Ordering::Relaxed);
-        if group > 0 {
-            let _ = killpg(Pid::from_raw(group), Signal::SIGKILL);
+    fn new(id: String, folder: PathBuf) -> Self {
+        Self {
+            id,
+            client: Mutex::default(),
+            folder,
+            docker: Default::default(),
+            found: Mutex::default(),
+            host: Mutex::default(),
+            ports: Ports::default(),
+            #[cfg(test)]
+            stand_in: None,
         }
     }
 
-    /// An ssh that speaks SFTP with this server over its input and output.
-    pub fn sftp(&self) -> Command {
-        let mut command = by(&self.ssh, &self.control);
-        command.args(["-T", "-s", "--", "server", "sftp"]);
-        command
+    pub fn logged_in(&self, client: Arc<Client>) {
+        *guard(&self.client) = Some(client);
     }
 
-    /// Whether the connection's own process still runs.
+    pub fn client(&self) -> Option<Arc<Client>> {
+        guard(&self.client).clone()
+    }
+
+    /// What speaks SFTP with this server over its input and output.
+    pub fn sftp(&self) -> Exec {
+        self.client().map_or(Exec::Closed, |client| Exec::Subsystem(client, "sftp"))
+    }
+
     pub fn alive(&self) -> bool {
-        ask(&self.control, "check", None)
+        #[cfg(test)]
+        if self.stand_in.is_some() {
+            return true;
+        }
+        self.client().is_some_and(|client| !client.closed())
     }
 
-    /// The ssh that runs a command on the server, read by its login shell.
-    pub fn command(&self, line: &str) -> Command {
-        let mut command = by(&self.ssh, &self.control);
-        command.args(["-T", "--", "server", line]);
-        command
+    /// Runs a command on the server, read by its login shell.
+    pub fn command(&self, line: &str) -> Exec {
+        #[cfg(test)]
+        if let Some(program) = &self.stand_in {
+            let mut command = Command::new(program);
+            command.arg(line);
+            return Exec::Local(command);
+        }
+        self.client().map_or(Exec::Closed, |client| Exec::Remote(client, line.into()))
     }
 
     /// Runs a command on the server, read by its login shell.
@@ -253,7 +190,6 @@ impl Connection {
     pub fn run_words(&self, words: &[String], time: Duration) -> Result<Output, String> {
         self.run(&line(words), SMALL, time)
     }
-
     /// Where a program is on this server, or `None` if it isn't there.
     pub fn find(&self, program: &Program) -> Result<Option<String>, String> {
         find(&self.found, program, &|words| self.run_words(words, ANSWER))
@@ -271,8 +207,8 @@ impl Connection {
         Ok(aimed(docker, guard(&self.host).as_deref(), args))
     }
 
-    /// A program for a pane of its own on this server, from where it was found.
-    pub fn launch(&self, words: &[String]) -> Launch {
+    /// The command line for a pane of its own on this server, with the program where it was found.
+    pub fn pane_line(&self, words: &[String]) -> Option<String> {
         let mut words = words.to_vec();
         // While something is being looked for, the name has to do: a new tab waits for nothing.
         if let Some(name) = words.first_mut()
@@ -286,23 +222,30 @@ impl Connection {
         {
             words.splice(1..1, ["-H".into(), host.into()]);
         }
-        let mut args: Vec<_> = through(&self.control).get_args().map(OsStr::to_owned).collect();
-        args.extend(["-tt", "--", "server", &line(&words)].map(Into::into));
-        Launch { program: "ssh".into(), args, env: Vec::new(), cwd: None }
-    }
-
-    /// Uses the connection until its input is closed, which also happens when the app crashes.
-    /// ssh ends a connection that nobody uses.
-    fn hold(&self) -> std::io::Result<Child> {
-        let mut command = through(&self.control);
-        command.args(["-T", "--", "server", "cat"]);
-        command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        (!words.is_empty()).then(|| line(&words))
     }
 
     fn file(&self, kind: &str) -> PathBuf {
         self.folder.join(format!("{}.{kind}", self.id))
     }
 
+    /// A socket of this computer that leads to the server's Docker, and whether it answers.
+    async fn lead(self: &Arc<Self>, docker: &mut Docker, kind: &str, dial: Dial) -> Result<Option<PathBuf>, String> {
+        let socket = self.file(kind);
+        let _ = fs::remove_file(&socket);
+        let listener = {
+            let _runtime = tauri::async_runtime::handle();
+            UnixListener::bind(&socket).map_err(|error| error.to_string())?
+        };
+        if let Some(old) = docker.bridge.replace(spawn(bridge(listener, Arc::downgrade(self), dial))) {
+            old.abort();
+        }
+        if answers(&socket).await {
+            docker.socket = Some(socket.clone());
+            return Ok(Some(socket));
+        }
+        Ok(None)
+    }
     /// A local socket that leads to the server's Docker.
     pub async fn docker(self: &Arc<Self>) -> Result<PathBuf, String> {
         let mut docker = self.docker.lock().await;
@@ -338,17 +281,10 @@ impl Connection {
             _ => return Err("This server didn’t say where its Docker is.".into()),
         }
         *guard(&self.host) = (state == "there").then(|| format!("unix://{path}"));
-        if state == "there" {
-            let own = self.clone();
-            let socket = blocking(move || Ok(add_forward(&own.folder, &own.id, &own.control, &path))).await?;
-            if let Some(socket) = socket {
-                if answers(&socket).await {
-                    docker.socket = Some(socket.clone());
-                    return Ok(socket);
-                }
-                let own = self.clone();
-                blocking(move || Ok(take_back(&own.folder, &own.id))).await?;
-            }
+        if state == "there"
+            && let Some(socket) = self.lead(&mut docker, "socket", Dial::Socket(path)).await?
+        {
+            return Ok(socket);
         }
         let own = self.clone();
         let command = match command {
@@ -359,31 +295,19 @@ impl Connection {
             return Err("This server doesn’t let its Docker be reached over ssh.".into());
         };
         // The server refuses to forward sockets, or its Docker has none. Its own command can still connect.
-        let socket = self.file("dial");
-        let _ = fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).map_err(|error| error.to_string())?;
-        if let Some(old) = docker.bridge.replace(spawn(bridge(listener, self.ssh.clone(), self.control.clone(), aimed(command, guard(&self.host).as_deref(), &["system".into(), "dial-stdio".into()])))) {
-            old.abort();
+        let words = aimed(command, guard(&self.host).as_deref(), &["system".into(), "dial-stdio".into()]);
+        match self.lead(&mut docker, "dial", Dial::Command(line(&words))).await? {
+            Some(socket) => Ok(socket),
+            None => Err(NOT_RUNNING.into()),
         }
-        if answers(&socket).await {
-            docker.socket = Some(socket.clone());
-            return Ok(socket);
-        }
-        Err(NOT_RUNNING.into())
     }
 
     /// Looks for Docker again, and says why it can't be reached.
     pub async fn why(self: &Arc<Self>) -> String {
-        let own = self.clone();
         {
             let mut docker = self.docker.lock().await;
             docker.socket = None;
-            let forget = move || {
-                guard(&own.found).forget(&DOCKER);
-                take_back(&own.folder, &own.id);
-                Ok(())
-            };
-            let _ = blocking(forget).await;
+            guard(&self.found).forget(&DOCKER);
         }
         self.docker().await.err().unwrap_or_else(|| "The connection to Docker broke off.".into())
     }
@@ -394,37 +318,12 @@ const DENIED: &str = "You may not use Docker on this server. Have your user adde
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.give_up();
         if let Some(bridge) = self.docker.get_mut().bridge.take() {
             bridge.abort();
         }
-        take_back(&self.folder, &self.id);
-        if !self.borrowed {
-            ask(&self.control, "exit", None);
-        }
+        let _ = fs::remove_file(self.file("socket"));
         let _ = fs::remove_file(self.file("dial"));
     }
-}
-
-/// A local socket that leads through a connection to a socket or port of its server.
-pub fn add_forward(folder: &Path, id: &str, control: &Path, to: &str) -> Option<PathBuf> {
-    let socket = folder.join(format!("{id}.socket"));
-    let forward = format!("{}:{to}", socket.display());
-    // Written first, so that it can be taken back even after a crash.
-    fs::write(folder.join(format!("{id}.forward")), format!("{}\n{forward}", control.display())).ok()?;
-    ask(control, "forward", Some(&forward)).then_some(socket)
-}
-
-/// Removes the forward added to a connection, whoever the connection belongs to.
-pub fn take_back(folder: &Path, id: &str) {
-    let note = folder.join(format!("{id}.forward"));
-    if let Ok(text) = fs::read_to_string(&note)
-        && let Some((control, forward)) = text.split_once('\n')
-    {
-        ask(Path::new(control), "cancel", Some(forward));
-    }
-    let _ = fs::remove_file(folder.join(format!("{id}.socket")));
-    let _ = fs::remove_file(note);
 }
 
 pub async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -432,23 +331,57 @@ pub async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T, String>
 }
 
 async fn answers(socket: &Path) -> bool {
-    let Ok(client) = reqwest::Client::builder().unix_socket(socket).timeout(ANSWER).build() else { return false };
+    let Ok(client) = crate::web::client().unix_socket(socket).timeout(ANSWER).build() else { return false };
     client.get("http://docker/_ping").send().await.is_ok()
 }
 
-/// Gives every connection to this socket to a `docker system dial-stdio` on the server.
-async fn bridge(listener: UnixListener, ssh: PathBuf, control: PathBuf, words: Vec<String>) {
-    let dial = line(&words);
+/// How a connection to Docker is made on the server.
+#[derive(Clone)]
+enum Dial {
+    Socket(String),
+    /// A `docker system dial-stdio`.
+    Command(String),
+}
+
+/// Gives every connection to this socket to the server's Docker.
+async fn bridge(listener: UnixListener, connection: Weak<Connection>, dial: Dial) {
+    let mut streams = JoinSet::new();
     while let Ok((stream, _)) = listener.accept().await {
-        let Ok(stream) = stream.into_std() else { continue };
-        let _ = stream.set_nonblocking(false);
-        let Ok(other) = stream.try_clone() else { continue };
-        let mut command = by(&ssh, &control);
-        command.args(["-T", "--", "server", &dial]);
-        command.stdin(OwnedFd::from(stream)).stdout(OwnedFd::from(other)).stderr(Stdio::null());
-        if let Ok(mut child) = command.spawn() {
-            thread::spawn(move || child.wait());
+        while streams.try_join_next().is_some() {}
+        let Some(connection) = connection.upgrade() else { return };
+        #[cfg(test)]
+        if let (Some(_), Dial::Command(line)) = (&connection.stand_in, &dial) {
+            stand_in_dial(stream, connection.command(line));
+            continue;
         }
+        let Some(client) = connection.client() else { continue };
+        streams.spawn(carry(stream, client, dial.clone()));
+    }
+}
+
+async fn carry(mut here: UnixStream, client: Arc<Client>, dial: Dial) {
+    let channel = match dial {
+        Dial::Socket(path) => client.unix(&path).await.ok(),
+        Dial::Command(line) => match client.session().await {
+            Ok(channel) => channel.exec(true, line).await.ok().map(|()| channel),
+            Err(_) => None,
+        },
+    };
+    if let Some(channel) = channel {
+        let _ = copy_bidirectional(&mut here, &mut channel.into_stream()).await;
+    }
+}
+
+#[cfg(test)]
+fn stand_in_dial(stream: UnixStream, command: Exec) {
+    use std::os::fd::OwnedFd;
+    let Exec::Local(mut command) = command else { return };
+    let Ok(stream) = stream.into_std() else { return };
+    let _ = stream.set_nonblocking(false);
+    let Ok(other) = stream.try_clone() else { return };
+    command.stdin(OwnedFd::from(stream)).stdout(OwnedFd::from(other)).stderr(std::process::Stdio::null());
+    if let Ok(mut child) = command.spawn() {
+        thread::spawn(move || child.wait());
     }
 }
 
@@ -464,7 +397,7 @@ pub fn run_on(server: Option<&Connection>, words: &[String], input: Option<&[u8]
         None => {
             let mut command = Command::new(&words[0]);
             command.args(&words[1..]);
-            command
+            command.into()
         }
     };
     fed(command, input, most, time)
@@ -479,7 +412,8 @@ pub struct Shares {
     folder: Option<(PathBuf, File)>,
     known: Mutex<HashMap<String, Weak<Connection>>>,
     next: AtomicU32,
-    kept: Mutex<Option<ChildStdin>>,
+    /// Dropped to stop keeping the connection.
+    kept: Mutex<Option<oneshot::Sender<()>>>,
 }
 
 /// Keeps a server's connection open without a pane, in place of the one kept before, and tells when
@@ -493,8 +427,13 @@ pub fn keep_server(shares: State<Shares>, machine: Option<String>, ended: Channe
 
 impl Shares {
     pub fn new() -> Self {
-        let base = runtime_base(std::env::var_os("XDG_RUNTIME_DIR"));
-        let made = own_folder(&base).inspect_err(|error| eprintln!("Connections can’t be shared: {error}"));
+        Self::inside(std::env::var_os("XDG_RUNTIME_DIR"))
+    }
+
+    /// With its sockets in a folder of their own below `runtime`.
+    pub fn inside(runtime: Option<OsString>) -> Self {
+        let base = runtime_base(runtime);
+        let made = own_folder(&base).inspect_err(|error| eprintln!("Sockets can’t be made: {error}"));
         let folder = made.ok().inspect(|made| {
             let own = made.0.clone();
             // What an app that crashed has left.
@@ -503,33 +442,16 @@ impl Shares {
         Self { folder, known: Mutex::default(), next: AtomicU32::new(1), kept: Mutex::default() }
     }
 
-    /// Makes this ssh share its connection. Also says whether the server has let it in already.
-    pub fn share(&self, launch: &mut Launch) -> Option<(Arc<Connection>, bool)> {
-        let (folder, _) = self.folder.as_ref()?;
+    /// A connection that is about to be logged in to.
+    pub fn open(&self) -> Arc<Connection> {
         let id = format!("server-{}", self.next.fetch_add(1, Ordering::Relaxed));
-        let config = configured(launch).unwrap_or_default();
-        if let Some(proxy) = heard(&config) {
-            launch.args.splice(0..0, ["-o".into(), proxy.into()]);
-        }
-        let theirs = sharing(&config).map(|(path, makes)| (ask(&path, "check", None), path, makes));
-        let (control, borrowed, open) = match theirs {
-            Some((open, path, makes)) if open || makes => (path, true, open),
-            _ => (folder.join(format!("{id}.ssh")), false, false),
-        };
-        // Theirs is named too: its name can depend on the jump host, which `heard` has replaced.
-        let path = format!("ControlPath=\"{}\"", control.display().to_string().replace('%', "%%"));
-        launch.args.splice(0..0, ["-o", &path].map(Into::into));
-        if !borrowed {
-            launch.args.splice(0..0, ["-o", "ControlMaster=auto", "-o", PERSIST].map(Into::into));
-        }
-        let docker = tokio::sync::Mutex::default();
+        // Without a folder no socket can be made in it, and the rest works.
+        let folder = self.folder.as_ref().map_or_else(|| PathBuf::from("/dev/null"), |(folder, _)| folder.clone());
+        let connection = Arc::new(Connection::new(id.clone(), folder));
         let mut known = guard(&self.known);
         known.retain(|_, connection| connection.strong_count() > 0);
-        let same = known.values().filter_map(Weak::upgrade).find(|other| other.control == control);
-        let ports = same.map_or_else(|| Arc::new(Ports::new(folder.clone(), id.clone(), control.clone())), |other| other.ports.clone());
-        let connection = Arc::new(Connection { id: id.clone(), control, borrowed, folder: folder.clone(), docker, found: Mutex::default(), host: Mutex::default(), ssh: "ssh".into(), ports, waiting: AtomicI32::new(0) });
         known.insert(id, Arc::downgrade(&connection));
-        Some((connection, open))
+        connection
     }
 
     /// Only ever this very connection: one that was opened again since has another id.
@@ -542,10 +464,15 @@ impl Shares {
         *kept = None;
         let Some(machine) = machine else { return Ok(()) };
         let connection = self.find(machine)?;
-        let mut held = connection.hold().map_err(|error| format!("Couldn’t run ssh: {error}"))?;
-        *kept = held.stdin.take();
-        thread::spawn(move || {
-            let _ = held.wait();
+        let (keep, mut dropped) = oneshot::channel();
+        *kept = Some(keep);
+        spawn(async move {
+            while connection.alive() {
+                tokio::select! {
+                    _ = &mut dropped => break,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                }
+            }
             drop(connection);
             ended();
         });
@@ -554,16 +481,13 @@ impl Shares {
 
     /// Before the app ends, because its threads end with it.
     pub fn end(&self) {
-        for connection in guard(&self.known).values().filter_map(Weak::upgrade) {
-            connection.give_up();
-        }
         if let Some((folder, _)) = &self.folder {
-            sweep(folder);
+            let _ = fs::remove_dir_all(folder);
         }
     }
 }
 
-/// Where the control sockets go. Some systems set no XDG_RUNTIME_DIR, so then it is in /tmp,
+/// Where the sockets go. Some systems set no XDG_RUNTIME_DIR, so then it is in /tmp,
 /// whatever TMPDIR says: a socket's path may only be short.
 fn runtime_base(runtime: Option<OsString>) -> PathBuf {
     match runtime.filter(|runtime| !runtime.is_empty()) {
@@ -594,34 +518,14 @@ fn sweep_others(base: &Path, own: &Path) {
         let folder = entry.path();
         // Without a lock file it is being made right now.
         if folder != own && File::open(folder.join("lock")).is_ok_and(|lock| lock.try_lock().is_ok()) {
-            sweep(&folder);
+            let _ = fs::remove_dir_all(&folder);
         }
     }
-}
-
-pub fn sweep(folder: &Path) {
-    let files: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
-    let of_kind = |kind: &'static str| files.iter().filter(move |file| file.extension() == Some(OsStr::new(kind)));
-    for note in of_kind("forward") {
-        take_back(folder, &note.file_stem().unwrap_or_default().to_string_lossy());
-    }
-    for control in of_kind("ssh") {
-        ask(control, "exit", None);
-    }
-    let _ = fs::remove_dir_all(folder);
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-
-    #[test]
-    fn respects_what_the_ssh_config_shares() {
-        assert_eq!(sharing("user me\ncontrolmaster false\ncontrolpersist no\n"), None);
-        assert_eq!(sharing("controlmaster auto\ncontrolpath none\n"), None);
-        assert_eq!(sharing("controlmaster auto\ncontrolpath /a b/c\n"), Some(("/a b/c".into(), true)));
-        assert_eq!(sharing("controlmaster false\ncontrolpath /a\n"), Some(("/a".into(), false)));
-    }
 
     #[test]
     fn sockets_go_only_in_a_private_folder() {
@@ -637,15 +541,6 @@ pub(crate) mod tests {
         let link = folder.path().join("link");
         std::os::unix::fs::symlink(folder.path(), &link).unwrap();
         assert!(own_folder(&link).is_err());
-    }
-
-    #[test]
-    fn a_proxy_is_heard_in_the_terminal() {
-        assert_eq!(heard("user me\nproxycommand none\n"), None);
-        assert_eq!(heard("proxycommand nc -x p %h %p\n").unwrap(), format!("ProxyCommand={DEAF} 'nc -x p %h %p' 2>/dev/tty"));
-        assert_eq!(heard("proxyjump gate\n").unwrap(), format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote("ssh -W '[%h]:%p' -- 'ssh://gate'")));
-        let two = heard("proxyjump me@gate:2201,mid\n").unwrap();
-        assert_eq!(two, format!("ProxyCommand={DEAF} {} 2>/dev/tty", quote("ssh -J 'me@gate:2201' -W '[%h]:%p' -- 'ssh://mid'")));
     }
 
     #[test]
@@ -666,7 +561,7 @@ pub(crate) mod tests {
         assert!(live.exists() && own.exists());
         drop(lock);
         // Another test may be starting a program, which holds a copy of the lock for a moment.
-        let deadline = Instant::now() + SOON;
+        let deadline = Instant::now() + Duration::from_secs(3);
         while live.exists() && Instant::now() < deadline {
             sweep_others(&base, &own);
             thread::sleep(Duration::from_millis(20));
@@ -704,18 +599,8 @@ case "$*" in
 *dial-stdio) cr=$(printf '\r'); while read -r line && [ "$line" != "$cr" ]; do :; done; printf 'HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK' ;;
 esac"#));
         let ssh = script("ssh", format!(r#"for last; do :; done; exec env -i HOME='{home}' XDG_RUNTIME_DIR='{home}' PATH=/usr/bin:/bin SHELL=/bin/sh DOCKER_HOST="$(cat '{home}/host' 2>/dev/null)" sh -c "$last""#));
-        let connection = Connection {
-            id: "far".into(),
-            control: folder.path().join("far.ssh"),
-            borrowed: true,
-            folder: folder.path().to_owned(),
-            docker: Default::default(),
-            found: Mutex::default(),
-            host: Mutex::default(),
-            ssh,
-            ports: Arc::new(Ports::new(folder.path().to_owned(), "far".into(), folder.path().join("far.ssh"))),
-            waiting: AtomicI32::new(0),
-        };
+        let mut connection = Connection::new("far".into(), folder.path().to_owned());
+        connection.stand_in = Some(ssh);
         guard(&connection.found).put(&DOCKER, folder.path().join("bin/docker").display().to_string());
         (folder, Arc::new(connection))
     }
@@ -741,8 +626,8 @@ esac"#));
         assert_eq!(words, [&program, "-H", "unix:///a b.sock", "compose", "-p", "forest", "stop"]);
         assert!(server.run_words(&words, ANSWER).unwrap().ok);
         assert_eq!(fs::read_to_string(home.path().join("asked")).unwrap(), "-H unix:///a b.sock compose -p forest stop\n");
-        let launch = server.launch(&["docker".into(), "exec".into(), "web".into()]);
-        assert_eq!(launch.args.last().unwrap(), line(&[program, "-H".into(), "unix:///a b.sock".into(), "exec".into(), "web".into()]).as_str());
+        let pane = server.pane_line(&["docker".into(), "exec".into(), "web".into()]);
+        assert_eq!(pane, Some(line(&[program, "-H".into(), "unix:///a b.sock".into(), "exec".into(), "web".into()])));
     }
 
     #[test]
@@ -781,12 +666,13 @@ esac"#));
 
     #[test]
     fn an_answer_that_is_too_long_is_not_a_closed_connection() {
-        let ends = |script: &str| {
-            let mut command = Command::new("sh");
-            command.args(["-c", script]);
-            finish(command, 10, ANSWER).map(|done| (done.ok, done.out.len()))
-        };
+        let (_home, server) = far();
+        let ends = |script: &str| server.run(script, 10, ANSWER).map(|done| (done.ok, done.out.len()));
         assert_eq!(ends("yes 2>/dev/null; exit 255"), Ok((false, 10)));
-        assert_eq!(ends("echo short; exit 255"), Err(CLOSED.into()));
+        assert_eq!(finish(Exec::Closed, 10, ANSWER).err().as_deref(), Some(CLOSED));
+        // Only a server's 255 means that the connection is gone.
+        let mut local = Command::new("sh");
+        local.args(["-c", "echo short; exit 255"]);
+        assert!(finish(local, 10, ANSWER).is_ok());
     }
 }

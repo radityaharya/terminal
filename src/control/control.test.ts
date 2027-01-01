@@ -57,6 +57,7 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
     tabbyFound: false,
     home: "/home/someone",
     systemDark: true,
+    localShells: true,
     openedWith: options.openedWith ?? null,
   }
   const backend: Partial<Backend> = {
@@ -102,6 +103,9 @@ async function open(options: { tabs?: SavedTabs; profiles?: Profile[]; startErro
         pane.zellij = zellij
         if (fake.startError) throw new Error(fake.startError)
         pane.running = true
+      },
+      type: (text) => {
+        pane.sent += text
       },
       send: (text) => {
         pane.sent += text

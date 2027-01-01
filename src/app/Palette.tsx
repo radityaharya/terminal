@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog"
-import { FileSearch, Import, PanelsRightBottom, Plus, Search } from "lucide-react"
+import { FileSearch, Import, PanelsRightBottom, Plus, Search, X } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Kbd } from "@/components/ui/kbd"
@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils"
 import { useStore } from "zustand"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
+import { useBack } from "./phone/back"
+import { Sheet } from "./phone/Sheet"
 import { describeTabs, type Findable, filterItems, marksOf, paneSought, placeIn, type Range, tabNote, withLastUsed } from "./filter"
 import { hideLoneHeadings } from "./headings"
 import { fileSought, whereIs } from "./files/sought"
@@ -28,6 +30,8 @@ type Item = Findable & {
   hint?: string
   /** Why it can’t be chosen now. */
   unavailable?: string
+  /** An open tab, which a phone offers to close from its row. */
+  close?(): void
   run(split: boolean, query: string): void
   /** What the row shows and does instead, when the search is for something inside it. */
   sought?(query: string): Partial<Item> | undefined
@@ -45,6 +49,7 @@ export function Switcher() {
   const settings = useApp((state) => state.settings)
   const home = useApp((state) => state.home)
   const tabbyFound = useApp((state) => state.tabbyFound)
+  const localShells = useApp((state) => state.localShells)
   const zellij = useStore(control.zellij.store, (state) => state.groups)
   // Sessions come and go outside the app. What was read last is there at once.
   useEffect(() => control.zellij.lookAll(), [control])
@@ -59,7 +64,7 @@ export function Switcher() {
     }
     const opens = tabs.length > 0 ? OPENS : OPENS_TAB
     const list: Item[] = [
-      { id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) },
+      ...(localShells ? [{ id: "shell", group: "New", label: "New shell", icon: <Plus className="size-4" />, keys: keysOf("newTab", settings)[0], hint: opens, run: open(null) }] : []),
     ]
     if (tabs.length > 0)
       list.push({
@@ -102,6 +107,7 @@ export function Switcher() {
         icon: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
+        close: () => void control.closeTab(tab.id).then((result) => control.report(result)),
         sought: (query) => {
           const file = fileSought(label, files, query)
           return (
@@ -152,7 +158,7 @@ export function Switcher() {
         })
       }
     return list
-  }, [control, tabs, activeTab, panes, settings, home, tabbyFound, zellij])
+  }, [control, tabs, activeTab, panes, settings, home, tabbyFound, localShells, zellij])
 
   return <Palette label="Search tabs and servers" placeholder="Search tabs and servers" items={items} />
 }
@@ -285,6 +291,8 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
   const input = useRef<HTMLInputElement>(null)
   const [before] = useState(() => findOrigin(control.store.getState().activeTab))
   const chosen = useRef(false)
+  const phone = useApp((state) => !state.localShells)
+  useBack(phone, () => control.closeSearch())
   const shown = useMemo(
     () =>
       filterItems(items, query).map((found) => {
@@ -365,6 +373,93 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
     event.preventDefault()
   }
 
+  const field = (
+    <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5 in-data-phone:h-14 in-data-phone:border-t in-data-phone:border-b-0">
+      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
+        <Search className="size-4" />
+      </span>
+      <input
+        ref={input}
+        // The dialog itself focuses it a few frames later, and until then typing went to the terminal.
+        autoFocus={!phone}
+        role="combobox"
+        aria-expanded
+        aria-controls={`${id}-list`}
+        aria-activedescendant={shown[current] && `${id}-${current}`}
+        aria-label={label}
+        placeholder={placeholder}
+        dir="auto"
+        spellCheck={false}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          setSelected({ ...FIRST })
+        }}
+        onKeyDown={onKeyDown}
+        className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
+      />
+    </div>
+  )
+  const rows = (
+    <div ref={list} onScroll={(event) => hideLoneHeadings(event.currentTarget)} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] in-data-phone:max-h-none in-data-phone:flex-1 soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
+      {shown.map((item, index) => (
+        <div key={item.id} role="presentation">
+          {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
+            <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
+              {item.group}
+            </div>
+          )}
+          <div
+            id={`${id}-${index}`}
+            role="option"
+            aria-selected={index === current}
+            aria-disabled={item.unavailable !== undefined || undefined}
+            // The web view also reports a move when the list scrolls under a pointer at rest.
+            onPointerMove={({ clientX, clientY }) => {
+              const last = pointer.current
+              pointer.current = { x: clientX, y: clientY }
+              if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
+            }}
+            onClick={(event) => run(item, event.ctrlKey)}
+            className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui pointer-coarse:h-13 pointer-coarse:shrink-0", index === current && !phone && "bg-hover", "active:bg-hover", item.unavailable && "text-muted-foreground")}
+          >
+            {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
+            <span dir="auto" className={cn("truncate text-left", !item.detail ? "min-w-0 flex-1" : item.noted ? "min-w-1/2" : "w-1/2 shrink-0")} title={item.label}>
+              <Marked text={item.label} ranges={item.marks.label} />
+            </span>
+            {item.detail && (
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
+                <Marked text={item.detail} ranges={item.marks.detail} />
+              </span>
+            )}
+            {item.keys && <Kbd keys={item.keys} />}
+            {phone && item.close && (
+              <button
+                type="button"
+                aria-label={`Close ${item.label}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  item.close?.()
+                }}
+                className="-mr-3 grid size-12 shrink-0 place-items-center text-muted-foreground active:text-destructive-text"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
+    </div>
+  )
+  // A phone has the search at the bottom, by the thumb, and raises no keyboard until it is tapped.
+  if (phone)
+    return (
+      <Sheet label={label} onClose={() => control.closeSearch()} className="h-[85%]">
+        {rows}
+        {field}
+      </Sheet>
+    )
   return (
     <Dialog.Root open onOpenChange={(open) => !open && control.closeSearch()}>
       <Dialog.Portal>
@@ -378,72 +473,12 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
           onFocus={(event) => event.target !== input.current && input.current?.focus()}
           className="fixed top-[12vh] left-1/2 z-40 flex max-h-[calc(88vh-8px)] w-140 max-w-[calc(100vw-40px)] -translate-x-1/2 animate-enter flex-col overflow-hidden rounded-2xl bg-card shadow-float outline-none"
         >
-          <div className="flex h-bar shrink-0 items-center gap-2 border-b px-5">
-            <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
-              <Search className="size-4" />
-            </span>
-            <input
-              ref={input}
-              // The dialog itself focuses it a few frames later, and until then typing went to the terminal.
-              autoFocus
-              role="combobox"
-              aria-expanded
-              aria-controls={`${id}-list`}
-              aria-activedescendant={shown[current] && `${id}-${current}`}
-              aria-label={label}
-              placeholder={placeholder}
-              dir="auto"
-              spellCheck={false}
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setSelected({ ...FIRST })
-              }}
-              onKeyDown={onKeyDown}
-              className="h-full min-w-0 flex-1 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground"
-            />
-          </div>
+          {field}
           {/* It leaves room for the field and one line below, so more lines there grow the window and not into the rows. */}
           {/* The scrollbar’s 8px are the padding on the right, so rows keep their width while typing. */}
-          <div ref={list} onScroll={(event) => hideLoneHeadings(event.currentTarget)} id={`${id}-list`} role="listbox" aria-label={label} className="max-h-[calc(76vh-89px)] soft-edges min-h-0 overflow-y-scroll py-2 pl-2 [--above:8px] [--below:8px] [--under:var(--card)]">
-            {shown.map((item, index) => (
-              <div key={item.id} role="presentation">
-                {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
-                  <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
-                    {item.group}
-                  </div>
-                )}
-                <div
-                  id={`${id}-${index}`}
-                  role="option"
-                  aria-selected={index === current}
-                  aria-disabled={item.unavailable !== undefined || undefined}
-                  // The web view also reports a move when the list scrolls under a pointer at rest.
-                  onPointerMove={({ clientX, clientY }) => {
-                    const last = pointer.current
-                    pointer.current = { x: clientX, y: clientY }
-                    if (last && (last.x !== clientX || last.y !== clientY) && index !== current) select(index, true)
-                  }}
-                  onClick={(event) => run(item, event.ctrlKey)}
-                  className={cn("flex h-9 items-center gap-2 rounded-lg px-3 text-ui", index === current && "bg-hover", item.unavailable && "text-muted-foreground")}
-                >
-                  {item.icon && <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">{item.icon}</span>}
-                  <span dir="auto" className={cn("truncate text-left", !item.detail ? "min-w-0 flex-1" : item.noted ? "min-w-1/2" : "w-1/2 shrink-0")} title={item.label}>
-                    <Marked text={item.label} ranges={item.marks.label} />
-                  </span>
-                  {item.detail && (
-                    <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
-                      <Marked text={item.detail} ranges={item.marks.detail} />
-                    </span>
-                  )}
-                  {item.keys && <Kbd keys={item.keys} />}
-                </div>
-              </div>
-            ))}
-            {shown.length === 0 && <p className="px-3 py-5 text-center text-ui wrap-anywhere text-muted-foreground">Nothing matches “<bdi>{query}</bdi>”.</p>}
-          </div>
+          {rows}
           {shown[current] && (labelCut || detailCut || shown[current].hint) && (
-            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground">
+            <div className="flex shrink-0 flex-col gap-1 border-t px-5 py-3 text-caption text-muted-foreground has-[>[data-keys-only]:only-child]:in-data-phone:hidden">
               {labelCut && (
                 <p dir="auto" className="line-clamp-6 text-left wrap-anywhere text-foreground">
                   <Marked text={shown[current].label} ranges={shown[current].marks.label} />
@@ -454,7 +489,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
                   <Marked text={shown[current].detail ?? ""} ranges={shown[current].marks.detail} />
                 </p>
               )}
-              {!labelCut && !detailCut && <p>{shown[current].hint}</p>}
+              {!labelCut && !detailCut && <p data-keys-only={shown[current].hint?.startsWith("Enter ") || undefined}>{shown[current].hint}</p>}
             </div>
           )}
         </Dialog.Popup>

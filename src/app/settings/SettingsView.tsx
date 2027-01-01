@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Import, X } from "lucide-react"
+import { ArrowLeft, ChevronRight, Import, X } from "lucide-react"
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -7,9 +7,10 @@ import { Choice } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { keysOf } from "@/control/actions"
 import { shortcutOf } from "@/control/shortcuts"
-import { type SettingsSection, themeOf } from "@/control/store"
+import { type SettingsSection, settingsPage, themeOf } from "@/control/store"
 import { isComposing } from "../composing"
 import { useApp, useControl } from "../context"
+import { useBack } from "../phone/back"
 import { importFromTabby } from "../profiles"
 import { About } from "./About"
 import { Ai } from "./Ai"
@@ -41,6 +42,10 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   const control = useControl()
   const view = useRef<HTMLDivElement>(null)
   const page = useRef<HTMLDivElement>(null)
+  const phone = useApp((state) => !state.localShells)
+  const index = useApp((state) => settingsPage(state)?.index === true)
+  // Back goes from a section to the list, and from the list to the terminal.
+  useBack(phone, () => (index ? control.showTerminal() : control.openSettingsIndex()))
   useLayoutEffect(() => {
     if (place.section !== section) place = { section, top: 0 }
     else if (page.current) page.current.scrollTop = place.top
@@ -49,7 +54,9 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   useEffect(() => {
     if (!view.current?.contains(document.activeElement)) view.current?.focus()
   }, [])
-  useEffect(() => view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [section])
+  useEffect(() => {
+    view.current?.querySelector("nav [aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [section])
   useEffect(() => {
     // On the window, because focus may be nowhere after a button went away.
     const onKeyDown = (event: KeyboardEvent) => {
@@ -79,7 +86,27 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
   const Content = { appearance: Appearance, themes: Themes, terminal: Terminal, profiles: Profiles, shortcuts: Shortcuts, ai: Ai, sync: Sync, about: About }[section]
   return (
     <div ref={view} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
-      <header className="shrink-0 border-b pr-7 pl-5">
+      {phone && (
+        <header className="flex h-14 shrink-0 items-center gap-1 border-b px-1">
+          <Button variant="ghost" size="icon" aria-label="Back" onClick={() => (index ? control.showTerminal() : control.openSettingsIndex())}>
+            <ArrowLeft className="size-5!" />
+          </Button>
+          <h1 className="text-sub">{index ? "Settings" : SECTIONS[section]}</h1>
+        </header>
+      )}
+      {phone && index && (
+        <nav aria-label="Settings" className="min-h-0 flex-1 overflow-y-auto p-2">
+          {(Object.keys(SECTIONS) as SettingsSection[])
+            .filter((id) => id !== "shortcuts")
+            .map((id) => (
+              <button key={id} type="button" onClick={() => control.openSettings(id)} className="flex h-14 w-full items-center justify-between rounded-xl px-4 text-left text-ui active:bg-hover">
+                {SECTIONS[id]}
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </button>
+            ))}
+        </nav>
+      )}
+      <header className={cn("shrink-0 border-b pr-7 pl-5", phone && "hidden")}>
         <div className={cn(column, "flex h-bar items-center gap-2")}>
           {/* The buttons' text, not their edge, lines up with the rows below. */}
           <nav aria-label="Settings" className="-ml-4 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 max-[900px]:gap-0 [&::-webkit-scrollbar]:hidden">
@@ -95,7 +122,7 @@ export default function SettingsView({ section }: { section: SettingsSection }) 
         </div>
       </header>
       {/* What has the focus scrolls to below the part that stays at the top. */}
-      <div key={section} ref={page} onScroll={(event) => (place.top = event.currentTarget.scrollTop)} className="soft-edges min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 [--above:12px] [--below:28px] has-data-pinned:scroll-pt-28">
+      <div key={section} ref={page} onScroll={(event) => (place.top = event.currentTarget.scrollTop)} hidden={phone && index} className="soft-edges min-h-0 flex-1 overflow-y-scroll px-5 pt-3 pb-7 [--above:12px] [--below:28px] has-data-pinned:scroll-pt-28">
         <div className={cn(column, "flex flex-col")}>
           <Content />
         </div>
@@ -264,6 +291,11 @@ export function useFontFamilies(current: string): string[] {
   return [...new Set([current, BUNDLED_FONT, ...fonts])].sort((a, b) => a.localeCompare(b))
 }
 
+/** What a phone has no use for: it has no tab strip, mouse or Tabby. */
+function DesktopOnly({ children }: { children: ReactNode }) {
+  return useApp((state) => state.localShells) && children
+}
+
 function Appearance() {
   const control = useControl()
   const themes = useApp((state) => state.settings.themes)
@@ -276,19 +308,21 @@ function Appearance() {
   const absent = installed.length > 0 && ![BUNDLED_FONT, "monospace", ...installed].includes(font)
   return (
     <>
-      <ChoiceSetting
-        setting="tabLayout"
-        label="Tabs"
-        options={[
-          { value: "top", label: "Top" },
-          { value: "left", label: "Left sidebar" },
-        ]}
-      />
+      <DesktopOnly>
+        <ChoiceSetting
+          setting="tabLayout"
+          label="Tabs"
+          options={[
+            { value: "top", label: "Top" },
+            { value: "left", label: "Left sidebar" },
+          ]}
+        />
+      </DesktopOnly>
       <ChoiceSetting
         setting="appearance"
         label="Dark or light"
         options={[
-          { value: "system", label: "Follow the desktop" },
+          { value: "system", label: "Follow the system" },
           { value: "light", label: "Light" },
           { value: "dark", label: "Dark" },
         ]}
@@ -332,18 +366,22 @@ function Terminal() {
       />
       <Toggle setting="cursorBlink" label="Blinking cursor" />
       <Toggle setting="copyOnSelect" label="Copy on select" />
-      <ChoiceSetting
-        setting="rightClick"
-        label="Right click"
-        detail="In programs that use the mouse too. Hold Shift to give them the click."
-        options={[
-          { value: "paste", label: "Pastes" },
-          { value: "menu", label: "Opens a menu" },
-        ]}
-      />
+      <DesktopOnly>
+        <ChoiceSetting
+          setting="rightClick"
+          label="Right click"
+          detail="In programs that use the mouse too. Hold Shift to give them the click."
+          options={[
+            { value: "paste", label: "Pastes" },
+            { value: "menu", label: "Opens a menu" },
+          ]}
+        />
+      </DesktopOnly>
       <NumberField setting="scrollbackLines" label="Scrollback lines" detail="Kept for each pane, up to 200,000" min={0} max={200000} step={1000} />
       <Toggle setting="restoreTabs" label="Restore tabs" detail="Opens your tabs and splits again at the next start" />
-      <TabbyImport />
+      <DesktopOnly>
+        <TabbyImport />
+      </DesktopOnly>
     </>
   )
 }

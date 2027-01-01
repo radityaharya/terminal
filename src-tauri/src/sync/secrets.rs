@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use keyring_core::{Error, api::CredentialStoreApi};
-use zbus_secret_service_keyring_store::Store as Keyring;
+use crate::keyring::Keyring;
 use zeroize::Zeroizing;
 
 use super::bucket::Credentials;

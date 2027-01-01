@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { failed, type Result } from "@/control/result"
 import { inWords, previewLines } from "@/control/sync"
+import { useScanner } from "../Scanner"
 import type { SyncBackend } from "@/ipc/backend"
 import type { Code, SetupCode, SetupStep, SyncPreview, SyncStatus } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
@@ -74,17 +75,26 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
   /** What the button is waiting for. */
   const [doing, setDoing] = useState<string | null>(null)
 
+  const scanner = useScanner()
+  /** A phone reads the code another computer shows, so nobody has to type it. */
+  const scans = !useApp((state) => state.localShells)
+
   const typeAddress = (text: string) => {
     setAddress(text)
     keptAddress = isBucketAddress(text) ? text : ""
   }
-  const connect = async () => {
+  const connect = async (scanned?: string) => {
     setDoing("Connecting…")
-    const result = await run((sync) => (withCode ? sync.connectWithCode(secret) : sync.connect(address, secret)))
+    const result = await run((sync) => (scanned !== undefined ? sync.connectWithCode(scanned) : withCode ? sync.connectWithCode(secret) : sync.connect(address, secret)))
     setDoing(null)
     if (!result.ok) return
     setSecret("")
     setStep(result.value)
+  }
+  const scan = async () => {
+    forget()
+    const text = await scanner.scan()
+    if (text !== null) await connect(text)
   }
   const unlock = async (passphrase: string) => {
     const result = await run((sync) => sync.unlock(passphrase))
@@ -164,8 +174,14 @@ function Setup({ first, onEnd }: { first: SetupStep | null; onEnd(): void }) {
           </FieldRow>
         </>
       )}
-      <Problem>{error}</Problem>
+      <Problem>{error ?? scanner.error}</Problem>
+      {scanner.view}
       <Actions>
+        {scans && (
+          <Button type="button" disabled={busy} onClick={() => void scan()}>
+            Scan QR code
+          </Button>
+        )}
         <Button type="submit" disabled={busy || !ready} focusableWhenDisabled={busy}>
           {doing ?? "Continue"}
         </Button>
@@ -458,7 +474,9 @@ function ShownCode() {
     void run((sync) => sync.setupCode()).then((result) => result.ok && setCode(result.value))
   }, [control])
   const view = useRef<HTMLDivElement>(null)
-  useEffect(() => view.current?.scrollIntoView({ block: "nearest" }), [code])
+  useEffect(() => {
+    view.current?.scrollIntoView({ block: "nearest" })
+  }, [code])
   if (!code) return <Problem>{error}</Problem>
   return (
     <div ref={view} className="flex flex-wrap items-start gap-5 pb-4">

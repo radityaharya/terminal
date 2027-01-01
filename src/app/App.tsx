@@ -10,10 +10,12 @@ import { paint } from "@/theme/theme"
 import { useApp, useControl, useKeys } from "./context"
 import { EmptyState } from "./EmptyState"
 import { KeyHintBar } from "./KeyHints"
+import { TouchKeys } from "./TouchKeys"
 import { loadable } from "./loadable"
 import { placeOfNotice } from "./noticePlace"
 import { Commands, Switcher } from "./Palette"
 import { OpenFile } from "./files/OpenFile"
+import { PhoneBar, useSideways } from "./PhoneBar"
 import { Panes } from "./Panes"
 import { Sidebar } from "./Sidebar"
 import { keepFocus } from "./tabs"
@@ -48,7 +50,10 @@ export function App() {
   const theme = useApp(themeOf)
   const view = useApp((state) => state.view)
   const page = useApp(settingsPage)
-  const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar)
+  /** Android, where one row of chrome is all there is room for. */
+  const phone = useApp((state) => !state.localShells)
+  const sideways = useSideways()
+  const sidebar = useApp((state) => state.settings.tabLayout === "left" && state.settings.sidebar && state.localShells)
   const toolOpen = useApp((state) => state.tool !== null)
   const toolFull = useApp((state) => state.toolFull)
   const tab = useApp((state) => state.tabs.find((other) => other.id === state.activeTab))
@@ -59,6 +64,11 @@ export function App() {
   }, [loaded, theme, dark])
 
   useEffect(() => keepTyping(control), [control])
+
+  // On the document, so that dialogs and menus, which are outside the app, know it too.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-phone", phone)
+  }, [phone])
 
   useEffect(() => {
     if (!loaded) return
@@ -71,13 +81,13 @@ export function App() {
     <div onKeyDown={wrapFocus} className="flex h-full">
       {sidebar && <Sidebar givesWay={toolOpen} />}
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
-        <main className={cn("relative flex min-h-0 flex-1 gap-2 px-2 pb-2 [--edge:8px]", sidebar && (toolOpen ? "min-[1000px]:pl-0 min-[1000px]:[--edge:0px]" : "pl-0"))}>
+        {phone ? !page && !(sideways && tab) && <PhoneBar /> : <TopBar />}
+        <main className={cn("relative flex min-h-0 flex-1 gap-2 px-2 pb-2 [--edge:8px]", sidebar && (toolOpen ? "min-[1000px]:pl-0 min-[1000px]:[--edge:0px]" : "pl-0"), phone && "gap-0 p-0")}>
           <div
             inert={toolFull}
             // The sheet takes the terminal's own colour, so no edge shows around the text.
             style={!page && tab ? { background: paper } : undefined}
-            className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background"
+            className={cn("relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background", phone ? "border-t" : "rounded-xl border")}
           >
             {page ? (
               <Settings.View section={page.section} />
@@ -86,10 +96,11 @@ export function App() {
             ) : (
               <Empty />
             )}
+            {!page && tab && <TouchKeys />}
             <KeyHintBar />
           </div>
           <ToolSheet />
-          <ToolRail />
+          {!phone && <ToolRail />}
         </main>
       </div>
       {view.type === "switcher" && <Switcher />}
@@ -106,22 +117,30 @@ function Empty() {
   const control = useControl()
   const newTab = useKeys("newTab")
   const reopen = useKeys("reopenTab")
+  const localShells = useApp((state) => state.localShells)
   return (
     <EmptyState
       large
       title="No open tabs"
       detail={
-        reopen && (
+        reopen &&
+        localShells && (
           <>
             <Kbd keys={reopen} className="mr-1" /> brings back the last tab
           </>
         )
       }
     >
-      <Button autoFocus title={newTab} onClick={() => control.openTab()}>
-        New shell
-      </Button>
-      <Button variant="outline" onClick={() => control.openSwitcher()}>
+      {localShells ? (
+        <Button autoFocus title={newTab} onClick={() => control.openTab()}>
+          New shell
+        </Button>
+      ) : (
+        <Button variant="outline" onClick={() => control.openSettings("profiles")}>
+          Add a server
+        </Button>
+      )}
+      <Button variant={localShells ? "outline" : "default"} onClick={() => control.openSwitcher()}>
         Open a server
       </Button>
     </EmptyState>

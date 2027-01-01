@@ -12,6 +12,7 @@ import { useAgentChats, useApp, useAssistant, useControl, useKeys } from "../con
 import { KeyHint } from "../KeyHints"
 import { loadable } from "../loadable"
 import { Resizer, roomFor, useWidth } from "../Resizer"
+import { useBack } from "../phone/back"
 import { keepFocus } from "../tabs"
 import { RoomSheet } from "./room"
 
@@ -34,8 +35,8 @@ export const preloadTools = () => Promise.all([AiTool.preload(), DockerTool.prel
 /** Looking for Zellij waits until the window is up and the first terminal has started. */
 const LOOK_AFTER = 1500
 
-/** The tools at the window's edge. One opens at a time, beside the terminal. */
-export function ToolRail() {
+/** Looks for Zellij while the tools are within reach, and says whether it was found. */
+export function useZellij() {
   const control = useControl()
   const zellij = useApp((state) => state.zellijFound)
   useEffect(() => {
@@ -51,6 +52,12 @@ export function ToolRail() {
   useEffect(() => {
     if (zellij) void ZellijTool.preload().catch(() => {})
   }, [zellij])
+  return zellij
+}
+
+/** The tools at the window's edge. One opens at a time, beside the terminal. */
+export function ToolRail() {
+  const zellij = useZellij()
   return (
     <nav aria-label="Tools" onMouseDown={keepFocus} className="flex w-8 shrink-0 flex-col gap-1">
       {/* The last one, so that the others never move when it appears. */}
@@ -134,6 +141,7 @@ export function ToolSheet() {
   const full = useApp((state) => state.toolFull)
   const was = useRef(false)
   const wrote = useRef(false)
+  useBack(tool !== null, () => control.closeTool())
   // Nobody types into a terminal they can't see.
   useLayoutEffect(() => {
     const sheet = document.querySelector<HTMLElement>("aside[data-tool]")
@@ -164,7 +172,7 @@ export function ToolSheet() {
         data-tool={tool}
         aria-label={name}
         onMouseDown={keepFocusInTool}
-        className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background", full ? "absolute top-0 right-12 bottom-2 left-(--edge) z-20" : "flex-1")}
+        className={cn("flex min-w-0 flex-col overflow-hidden rounded-xl border bg-background", full ? "absolute top-0 right-12 bottom-2 left-(--edge) z-20 in-data-phone:right-0 in-data-phone:bottom-0 in-data-phone:left-0" : "flex-1", "in-data-phone:rounded-none in-data-phone:border-0")}
       >
         {/* Where the keyboard waits when nothing else takes it. Menus and questions give it back to an element with nothing inside, and to the first button of one with. */}
         {full && <span data-rest tabIndex={-1} role="group" aria-label={name} className="sr-only" onKeyDown={(event) => event.key === "Escape" && control.showTerminal()} />}
@@ -217,6 +225,9 @@ function Waiting() {
 /** On its own, so a drag of its edge draws nothing inside it again. The rail and the gaps take 48px. */
 function Sized({ expanded, full, children }: { expanded: boolean; full: boolean; children: ReactNode }) {
   const width = useWidth("toolWidth")
+  // A phone has no room for both, so the tool takes the terminal's place.
+  const phone = useApp((state) => !state.localShells)
+  if (phone) return <div className="absolute inset-0 z-20 flex bg-background">{children}</div>
   return (
     <div style={{ width: expanded ? "60%" : `clamp(${WIDTHS.toolWidth.min}px, ${width}px, 100% - ${TERMINAL + 48}px)` }} className={cn("flex shrink-0", !full && "relative")}>
       {children}

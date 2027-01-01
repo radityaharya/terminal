@@ -495,7 +495,11 @@ setAside: string | null,
 /**
  * Whether Tabby has a config file to import.
  */
-tabbyFound: boolean, home: string, systemDark: boolean, openedWith: CommandLine | null, };
+tabbyFound: boolean, home: string, systemDark: boolean, 
+/**
+ * Whether programs run on this computer, or only on servers.
+ */
+localShells: boolean, openedWith: CommandLine | null, };
 
 /**
  * A prompt as the interface shows it.

@@ -18,7 +18,7 @@ async function open(themes: Theme[] = [dusk]) {
   } as unknown as Settings
   const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0, quits: 0 }
   const backend: Partial<Backend> = {
-    startup: async () => ({ current: { revision: 1, settings }, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, openedWith: null }) as unknown as Startup,
+    startup: async () => ({ current: { revision: 1, settings }, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, localShells: true, openedWith: null }) as unknown as Startup,
     saveSettings: async (_, next) => {
       fake.saved.push(next)
       return { revision: fake.saved.length + 1, settings: next }
@@ -34,7 +34,7 @@ async function open(themes: Theme[] = [dusk]) {
   }
   const nothing = () => {}
   const engine: EngineFactory = () => ({
-    attach: nothing, detach: nothing, start: async () => void fake.starts++, send: nothing, sendIfSame: async () => false, paste: async () => {}, selection: () => "",
+    attach: nothing, detach: nothing, start: async () => void fake.starts++, type: nothing, send: nothing, sendIfSame: async () => false, paste: async () => {}, selection: () => "",
     clearSelection: nothing, selectAll: nothing, screen: () => "", watchOutput: () => () => null, scrollback: () => "", find: () => ({ index: 0, count: 0 }), findCount: () => ({ index: 0, count: 0 }), endFind: nothing, scroll: nothing, clear: nothing,
     takesMouse: () => false, takesOver: () => false, apply: (look) => void fake.looks.push(look), focus: nothing, dispose: () => void fake.disposed++,
   })

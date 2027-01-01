@@ -10,6 +10,8 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
+use std::future::Future;
+use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,10 +27,13 @@ use nix::sys::eventfd::{EfdFlags, EventFd};
 use nix::sys::signal::{Signal, killpg};
 use nix::sys::stat::Mode;
 use nix::unistd::{Pid, tcgetpgrp};
+use tauri::async_runtime::{JoinHandle, spawn};
+use tokio::sync::watch;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use zeroize::Zeroizing;
 
+use crate::ssh;
 use crate::sudo::Asking;
 
 const READ_SIZE: usize = 64 * 1024;
@@ -70,13 +75,28 @@ impl From<Size> for libc::winsize {
     }
 }
 
+/// What to run on a server, and the way there.
+#[derive(Debug)]
+pub struct Remote {
+    pub jumps: Vec<ssh::Hop>,
+    pub target: ssh::Hop,
+    /// Without one it is the login shell.
+    pub command: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Launch {
+    /// Set for a server, and then there is no program here to start.
+    pub remote: Option<Remote>,
     pub program: OsString,
     pub args: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
     pub cwd: Option<PathBuf>,
 }
+
+/// What stands in for a program in a pane: it has the other end of the PTY, hears of new sizes,
+/// and says at last how it ended.
+pub type Carried = Box<dyn FnOnce(OwnedFd, watch::Receiver<Size>) -> Pin<Box<dyn Future<Output = Option<i32>> + Send>> + Send>;
 
 #[derive(Debug, PartialEq)]
 pub enum Output {
@@ -135,7 +155,10 @@ pub struct Session {
     shared: Arc<Mutex<Shared>>,
     wake: Arc<EventFd>,
     master: Arc<File>,
+    /// The program's process, or for a carried pane a number below zero that no process has.
     pid: Pid,
+    /// Set for a carried pane.
+    resized: Option<watch::Sender<Size>>,
     id: u32,
     pub activity: Activity,
     /// None where a password is never offered.
@@ -148,6 +171,41 @@ impl Session {
         launch: &Launch,
         size: Size,
         emit: impl FnMut(Pid, Output) -> bool + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::open(size, emit, |slave| {
+            let mut child = start(launch, slave)?;
+            let pid = Pid::from_raw(child.id() as i32);
+            let process = process_descriptor(pid).inspect_err(|_| {
+                let _ = child.kill();
+                let _ = child.wait();
+            })?;
+            Ok((pid, process, Program::Child(child), None))
+        })
+    }
+
+    /// A pane whose program is a task of the app, such as a login to a server.
+    pub fn carry(size: Size, carried: Carried, emit: impl FnMut(Pid, Output) -> bool + Send + 'static) -> io::Result<Self> {
+        Self::open(size, emit, |slave| {
+            static CARRIED: AtomicU32 = AtomicU32::new(1);
+            let pid = Pid::from_raw(-(CARRIED.fetch_add(1, Ordering::Relaxed) as i32));
+            let (resized, sizes) = watch::channel(size);
+            // The writing end stays with the task, so this one hangs up when the task is done.
+            let (ended, running) = nix::unistd::pipe2(OFlag::O_CLOEXEC)?;
+            let code = Arc::new(Mutex::new(None));
+            let told = code.clone();
+            let task = spawn(async move {
+                let ended_with = carried(slave, sizes).await;
+                *told.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = ended_with;
+                drop(running);
+            });
+            Ok((pid, ended, Program::Task(task, code), Some(resized)))
+        })
+    }
+
+    fn open(
+        size: Size,
+        emit: impl FnMut(Pid, Output) -> bool + Send + 'static,
+        start: impl FnOnce(OwnedFd) -> io::Result<(Pid, OwnedFd, Program, Option<watch::Sender<Size>>)>,
     ) -> io::Result<Self> {
         let master = posix_openpt(OFlag::O_RDWR | OFlag::O_NOCTTY | OFlag::O_CLOEXEC)?;
         grantpt(&master)?;
@@ -164,12 +222,7 @@ impl Session {
         let wake = Arc::new(EventFd::from_flags(
             EfdFlags::EFD_CLOEXEC | EfdFlags::EFD_NONBLOCK,
         )?);
-        let mut child = start(launch, slave)?;
-        let pid = Pid::from_raw(child.id() as i32);
-        let process = process_descriptor(pid).inspect_err(|_| {
-            let _ = child.kill();
-            let _ = child.wait();
-        })?;
+        let (pid, process, program, resized) = start(slave)?;
         // SAFETY: PtyMaster gives up its descriptor here, so File is the only owner.
         let master = Arc::new(unsafe { File::from_raw_fd(master.into_raw_fd()) });
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -180,13 +233,14 @@ impl Session {
             // A second descriptor would keep the PTY open after close, so it is shared.
             master: Some(master.clone()),
             process,
-            child,
+            program,
+            pid,
         };
         thread::Builder::new()
             .name("pty".into())
             .spawn(move || driver.run(emit))?;
         let id = SESSIONS.fetch_add(1, Ordering::Relaxed);
-        Ok(Self { shared, wake, master, pid, id, activity: Activity::default(), asking: None })
+        Ok(Self { shared, wake, master, pid, resized, id, activity: Activity::default(), asking: None })
     }
 
     pub fn write(&self, data: &[u8]) {
@@ -266,12 +320,10 @@ impl Session {
     pub fn resize(&self, size: Size) -> io::Result<()> {
         // SAFETY: the session holds the descriptor open and winsize outlives the call.
         unsafe { set_window_size(self.master.as_raw_fd(), &size.into()) }?;
+        if let Some(resized) = &self.resized {
+            let _ = resized.send(size);
+        }
         Ok(())
-    }
-
-    /// The process group of the program itself.
-    pub fn group(&self) -> i32 {
-        self.pid.as_raw()
     }
 
     pub fn working_directory(&self) -> Option<PathBuf> {
@@ -287,11 +339,18 @@ impl Session {
 
     /// The name of whatever reads the keys, which may be the program the pane was opened with.
     pub fn name_in_front(&self) -> Option<String> {
+        // What is on a server is elsewhere, as it was when ssh was in front.
+        if self.resized.is_some() {
+            return Some("ssh".into());
+        }
         let group = tcgetpgrp(&*self.master).ok()?;
         Some(std::fs::read_to_string(format!("/proc/{group}/comm")).ok()?.trim().to_string())
     }
 
     fn in_front(&self) -> Option<Pid> {
+        if self.resized.is_some() {
+            return None;
+        }
         tcgetpgrp(&*self.master).ok().filter(|group| *group != self.pid)
     }
 
@@ -340,6 +399,8 @@ fn start(launch: &Launch, slave: OwnedFd) -> io::Result<Child> {
             Errno::result(libc::setsid())?;
             Errno::result(libc::ioctl(0, libc::TIOCSCTTY, 0))?;
             // Libraries in this process may have opened descriptors without CLOEXEC.
+            // Not on Android, whose system call filter ends a program for one it does not list.
+            #[cfg(not(target_os = "android"))]
             libc::syscall(
                 libc::SYS_close_range,
                 3,
@@ -365,13 +426,20 @@ struct Driver {
     wake: Arc<EventFd>,
     /// Gone once the PTY reports end of file.
     master: Option<Arc<File>>,
+    /// Readable or hung up once the program has ended.
     process: OwnedFd,
-    child: Child,
+    program: Program,
+    pid: Pid,
+}
+
+enum Program {
+    Child(Child),
+    Task(JoinHandle<()>, Arc<Mutex<Option<i32>>>),
 }
 
 impl Driver {
     fn run(mut self, mut emit: impl FnMut(Pid, Output) -> bool) {
-        let pid = Pid::from_raw(self.child.id() as i32);
+        let pid = self.pid;
         let mut buffer = vec![0; READ_SIZE];
         let mut exited = false;
         loop {
@@ -384,9 +452,13 @@ impl Driver {
                 (!shared.paused, !shared.input.is_empty())
             };
             if exited && self.master.is_none() {
-                let status = self.child.wait().ok();
-                let code = status.and_then(|status| status.code());
-                let signal = status.and_then(|status| status.signal());
+                let (code, signal) = match &mut self.program {
+                    Program::Child(child) => {
+                        let status = child.wait().ok();
+                        (status.and_then(|status| status.code()), status.and_then(|status| status.signal()))
+                    }
+                    Program::Task(_, code) => (*code.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), None),
+                };
                 emit(pid, Output::Exit { code, signal });
                 return;
             }
@@ -485,9 +557,15 @@ impl Driver {
     /// Closing the PTY hangs up its foreground job. Anything in the shell's own
     /// group that ignores that is killed after a short grace.
     fn hang_up(mut self) {
-        let group = Pid::from_raw(self.child.id() as i32);
-        let _ = killpg(group, Signal::SIGHUP);
-        let _ = killpg(group, Signal::SIGCONT);
+        let group = match &self.program {
+            Program::Child(child) => Some(Pid::from_raw(child.id() as i32)),
+            Program::Task(..) => None,
+        };
+        if let Some(group) = group {
+            let _ = killpg(group, Signal::SIGHUP);
+            let _ = killpg(group, Signal::SIGCONT);
+        }
+        // A task hears of this as the end of its input.
         self.master = None;
         let deadline = Instant::now() + HANGUP_GRACE;
         loop {
@@ -498,12 +576,20 @@ impl Driver {
                 Err(Errno::EINTR) => continue,
                 Ok(count) if count > 0 => break,
                 _ => {
-                    let _ = killpg(group, Signal::SIGKILL);
+                    match (group, &self.program) {
+                        (Some(group), _) => {
+                            let _ = killpg(group, Signal::SIGKILL);
+                        }
+                        (None, Program::Task(task, _)) => task.abort(),
+                        (None, Program::Child(_)) => {}
+                    }
                     break;
                 }
             }
         }
-        let _ = self.child.wait();
+        if let Program::Child(child) = &mut self.program {
+            let _ = child.wait();
+        }
     }
 }
 

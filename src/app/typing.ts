@@ -48,7 +48,8 @@ export function keepTyping(control: Control): () => void {
     last = text?.closest("[data-tool]")?.querySelector("textarea") ?? text?.closest("section[aria-label=Terminal]")?.querySelector<HTMLElement>(".terminal-host") ?? text?.closest<HTMLElement>("[data-file]") ?? last
   }
   const onClick = () => {
-    if (isAway() && (getSelection()?.isCollapsed ?? true)) goBack()
+    // On a phone this would raise the keyboard. There only a tap on the terminal does.
+    if (control.store.getState().localShells && isAway() && (getSelection()?.isCollapsed ?? true)) goBack()
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !isTyped(event) || !isAway()) return

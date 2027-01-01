@@ -13,8 +13,9 @@ use tauri::State;
 use tauri::async_runtime::{JoinHandle, spawn, spawn_blocking};
 use tauri::ipc::Channel;
 use ts_rs::TS;
-use zbus_secret_service_keyring_store::Store as Keyring;
+use crate::keyring::Keyring;
 
+pub use crate::config::base;
 use crate::guard;
 use crate::sync::service::Service;
 
@@ -79,17 +80,6 @@ pub struct Model {
     id: String,
     /// The efforts it takes, when the server says so.
     efforts: Option<Vec<String>>,
-}
-
-pub fn base(url: &str) -> Result<Url, String> {
-    let url = Url::parse(url.trim()).map_err(|_| "The server address isn’t a valid URL.")?;
-    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
-        return Err("The server address must start with http:// or https://.".into());
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err("Put the key in its own field, not in the address.".into());
-    }
-    Ok(url)
 }
 
 fn endpoint(base: &Url, path: &str) -> Url {
@@ -170,7 +160,7 @@ pub async fn save_ai_key(sync: State<'_, Arc<Service>>, base_url: String, key: S
 }
 
 fn client() -> Result<Client, String> {
-    Client::builder()
+    crate::web::client()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(SILENCE_TIMEOUT)
         // A redirect could carry the conversation to a server nobody chose.

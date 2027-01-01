@@ -67,7 +67,7 @@ export type Pin = Login & {
 export type SettingsSection = "appearance" | "themes" | "terminal" | "profiles" | "shortcuts" | "ai" | "sync" | "about"
 export type ToolId = "ai" | "docker" | "monitor" | "zellij"
 export type SettingsPage = Extract<View, { type: "settings" }>
-export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "files" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean } }
+export type View = { type: "terminal" } | { type: "switcher" } | { type: "commands" } | { type: "files" } | { type: "settings"; section: SettingsSection; editing?: { profile: string; back: boolean }; /** The list of sections, which a phone shows before a section. */ index?: boolean }
 
 export type Question = {
   title: string
@@ -111,6 +111,8 @@ export type AppState = {
   draft: Draft | null
   home: string
   tabbyFound: boolean
+  /** Whether programs run on this computer. On Android they only run on servers. */
+  localShells: boolean
   systemDark: boolean
   zoom: number
   view: View
@@ -155,6 +157,7 @@ export const initialState = (startup: Startup): Partial<AppState> => ({
   defaultTheme: startup.defaultTheme,
   home: startup.home,
   tabbyFound: startup.tabbyFound,
+  localShells: startup.localShells,
   systemDark: startup.systemDark,
 })
 
@@ -170,6 +173,7 @@ export const createAppStore = () =>
     draft: null,
     home: "",
     tabbyFound: false,
+    localShells: true,
     systemDark: true,
     zoom: 0,
     view: { type: "terminal" },

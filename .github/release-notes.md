@@ -1,12 +1,9 @@
-- **Updates:** Terminal now looks for new releases on GitHub and can install them. You can turn this off under Settings, Terminal.
-- **Tabs:** the right-click menu can close the other tabs, those on one side or all of them, duplicate a tab, copy its folder path and start an ended terminal again.
-- **Splits:** a pane can move to a tab of its own, and its program goes on running.
-- **Reopening** goes back through the last 50 closed tabs and panes, up from 20.
-- **Fixed:** a pinch on the touchpad no longer enlarges the whole window.
+- **Android:** there is now an app for your phone, with the terminal, files, Docker, the monitor, Zellij and ports on your servers.
+- **SSH:** Terminal now has its own SSH client, so the `ssh` program is no longer needed. It follows your ssh config, keys, certificates, agent and known servers, and does port, agent and X11 forwarding.
 
-0.3.0 can't update itself, so install this version by hand once.
+If a server worked in 0.3.1 and doesn't now, please [open an issue](https://github.com/radityaharya/terminal/issues). The [README](https://github.com/radityaharya/terminal#ssh) lists the few ssh settings that aren't supported.
 
-Your settings and sync keep working. Unsaved changes in a file are lost if the app crashes; the other limits are in the [README](https://github.com/radityaharya/terminal#status).
+Terminal 0.3.1 offers this update by itself. From an older version, install it by hand.
 
 For Linux on 64-bit Intel and AMD computers:
 
@@ -14,4 +11,6 @@ For Linux on 64-bit Intel and AMD computers:
 - **Fedora:** `sudo dnf install ./terminal-*.rpm`
 - **Others:** install WebKitGTK 4.1 and GTK 3, then `tar -xzf terminal_*.tar.gz -C ~/.local --strip-components=1`
 
-This is an early version. It has only been used on Ubuntu with COSMIC on Wayland.
+For phones with Android 10 or later on arm64, download `terminal-0.4.0-arm64.apk` and open it. It doesn't update itself, and sync hasn't been tried between a phone and a real bucket yet.
+
+This is an early version. On Linux it has only been used on Ubuntu with COSMIC on Wayland.

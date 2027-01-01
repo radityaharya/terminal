@@ -1,19 +1,15 @@
 //! SSH key files: which ones there are, and checking and saving those that arrive.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use aws_lc_rs::digest;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
-use nix::sys::memfd::{MFdFlags, memfd_create};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
-
-use super::way::output_for;
 
 const MAX_KEY: u64 = 64 << 10;
 
@@ -81,14 +77,9 @@ fn is_private(text: &str) -> bool {
     first.starts_with("-----BEGIN ") && first.ends_with("PRIVATE KEY-----")
 }
 
-/// The public key of a private one that has no passphrase. ssh-keygen gets it from memory: a file
-/// could be left behind, and it refuses the user's own when others may read it.
+/// The public key of a private one that has no passphrase.
 fn derived(text: &str) -> Option<String> {
-    let mut file = fs::File::from(memfd_create(c"key", MFdFlags::MFD_CLOEXEC).ok()?);
-    file.set_permissions(fs::Permissions::from_mode(0o600)).ok()?;
-    file.write_all(text.as_bytes()).ok()?;
-    file.rewind().ok()?;
-    output_for(Command::new("ssh-keygen").args(["-y", "-P", "", "-f", "/dev/stdin"]), file.into())
+    russh::keys::decode_secret_key(text, None).ok()?.public_key().to_openssh().ok()
 }
 
 /// Whether a private key has a passphrase, as the file itself says. None when it can't be read.
@@ -210,6 +201,8 @@ pub fn save(folder: &Path, wish: &str, key: &Arrived) -> io::Result<PathBuf> {
 mod tests {
     use super::super::format::tests::vectors;
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
 
     fn made(folder: &Path, name: &str, passphrase: &str) -> KeyFile {
         let path = folder.join(name);

@@ -1,17 +1,14 @@
 //! Where an ssh profile really leads, for apps that don't have this computer's ~/.ssh/config.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::keys;
 use super::records::is_address;
-use crate::config::{Profile, Target, expand_home, home};
+use crate::config::{Profile, Target, expand_home};
 use crate::launch::{Hop, MOST_HOPS, route};
-
-/// A config may run programs of its own to decide, and one of them may hang.
-const PATIENCE: Duration = Duration::from_secs(5);
+use crate::ssh::{self, Env};
 
 /// One server as ssh sees it.
 #[derive(Debug, Default, PartialEq)]
@@ -87,77 +84,25 @@ fn written(seen: &Seen) -> Value {
     json!({ "host": seen.host, "user": seen.user, "port": seen.port, "keys": keys })
 }
 
-/// What ssh would use for this server. It connects to nothing.
+/// What a login would use for this server. It connects to nothing.
 fn ask(hop: &Hop) -> Option<Seen> {
     if hop.host.is_empty() || !is_address(hop.host) || !is_address(hop.user) {
         return None;
     }
-    let mut command = Command::new("ssh");
-    command.arg("-G");
-    if let Some(port) = hop.port {
-        command.args(["-p", &port.to_string()]);
-    }
-    if !hop.user.is_empty() {
-        command.args(["-l", hop.user]);
-    }
-    for file in hop.identity_files {
-        command.arg("-i").arg(expand_home(file));
-    }
-    read(&output(command.arg("--").arg(hop.host))?)
+    let hop = ssh::Hop { host: hop.host.into(), user: hop.user.into(), port: hop.port, identity_files: hop.identity_files.to_vec() };
+    read(ssh::look_up(&hop, &Env::of_this_user())?)
 }
 
-fn read(text: &str) -> Option<Seen> {
-    let mut seen = Seen::default();
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once(' ') else { continue };
-        match key {
-            "hostname" => seen.host = value.into(),
-            "user" => seen.user = value.into(),
-            "port" => seen.port = value.parse().ok()?,
-            "identityfile" => seen.files.push(value.into()),
-            "proxyjump" if value != "none" => seen.jump = Some(value.into()),
-            "proxycommand" if value != "none" => seen.command = true,
-            _ => {}
-        }
-    }
+/// Only what can be written into a record.
+fn read(found: ssh::Found) -> Option<Seen> {
+    let ssh::Found { host, user, port, identity_files, jump, command } = found;
     let named = |text: &str| !text.is_empty() && is_address(text);
-    (named(&seen.host) && named(&seen.user) && seen.port != 0).then_some(seen)
-}
-
-/// The output of a program that ends well and in time.
-pub fn output(command: &mut Command) -> Option<String> {
-    output_for(command, Stdio::null())
-}
-
-pub fn output_for(command: &mut Command, input: Stdio) -> Option<String> {
-    let mut out = tempfile::tempfile().ok()?;
-    let mut child =
-        command.current_dir(home()).stdin(input).stdout(out.try_clone().ok()?).stderr(Stdio::null()).spawn().ok()?;
-    let end = Instant::now() + PATIENCE;
-    let status = loop {
-        match child.try_wait().ok()? {
-            Some(status) => break status,
-            None if Instant::now() > end => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            None => std::thread::sleep(Duration::from_millis(5)),
-        }
-    };
-    let mut text = String::new();
-    std::io::Seek::rewind(&mut out).ok()?;
-    std::io::Read::read_to_string(&mut out, &mut text).ok()?;
-    status.success().then_some(text)
+    (named(&host) && named(&user) && port != 0).then_some(Seen { host, user, port, files: identity_files, jump, command })
 }
 
 /// Of the key in a file, as `ssh-keygen -l` shows it.
 pub fn fingerprint(file: &Path) -> Option<String> {
-    if !file.is_file() {
-        return None;
-    }
-    let text = output(Command::new("ssh-keygen").arg("-l").arg("-f").arg(file))?;
-    text.split(' ').nth(1).filter(|print| print.starts_with("SHA256:")).map(String::from)
+    keys::read(file).map(|key| key.fingerprint)
 }
 
 #[cfg(test)]
@@ -210,7 +155,8 @@ mod tests {
         // Even through a server with the very same address.
         assert_eq!(find(&behind.target, &profiles, &config).unwrap()["jumps"].as_array().unwrap().len(), 1);
         assert_eq!(find(&server("a", "a").target, &[], &config).unwrap()["jumps"], json!([]));
-        assert_eq!(read("hostname a;b\nuser me\nport 22\n"), None, "not to be written");
+        let odd = ssh::Found { host: "a;b".into(), user: "me".into(), port: 22, identity_files: Vec::new(), jump: None, command: false };
+        assert_eq!(read(odd), None, "not to be written");
     }
 
     #[test]
@@ -228,12 +174,5 @@ mod tests {
         assert_eq!(address("ssh://me@[::1]:22"), Some(("me", "::1", Some(22))));
         assert_eq!(address("fe80::1"), Some(("", "fe80::1", None)));
         assert_eq!(address("gate:x"), None);
-    }
-
-    #[test]
-    fn a_program_that_hangs_is_given_up() {
-        let start = Instant::now();
-        assert_eq!(output(Command::new("sleep").arg("60")), None);
-        assert!(start.elapsed() < PATIENCE * 2);
     }
 }

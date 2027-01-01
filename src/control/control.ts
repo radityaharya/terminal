@@ -338,6 +338,10 @@ export class Control {
     if (profile !== null && !profileOf(this.store.getState().settings, profile))
       return failed("notFound", "There is no such profile.")
     if (command && (profile !== null || !command[0])) return failed("invalid", "Give either a profile or a command.")
+    if (!this.store.getState().localShells && profile === null && machine.id === null) {
+      this.openSwitcher()
+      return failed("refused", "Choose a saved server. Nothing runs on this device itself.")
+    }
     const pane = this.addPane(profile, cwd, command, machine)
     if (title) this.patchPane(pane, { title })
     const tab = this.insertTab({ name: null, root: { type: "pane", id: pane }, activePane: pane })
@@ -1484,6 +1488,11 @@ export class Control {
     return this.attempt(() => this.backend.stampSession(pane))
   }
 
+  /** A key of the on-screen row, taken as one typed into the pane. */
+  typeKey(pane: string, text: string): Result {
+    return this.withEngine(pane, (engine) => engine.type(text))
+  }
+
   /** Names like `Enter`, `Up`, `Ctrl+C` or `Alt+b`. */
   async sendKeys(pane: string, keys: string[], stamp?: Stamp | null): Promise<Result> {
     let text = ""
@@ -2138,6 +2147,10 @@ export class Control {
     this.setView(section || !behind ? { type: "settings", section: section ?? this.lastSection } : behind)
   }
 
+  openSettingsIndex() {
+    this.setView({ type: "settings", section: this.lastSection, index: true })
+  }
+
   /** Opens the dialog of one profile. From the terminal, closing it leads back there. */
   editProfile(profile: string) {
     this.setView({ type: "settings", section: "profiles", editing: { profile, back: this.store.getState().view.type !== "settings" } })
@@ -2616,7 +2629,7 @@ export class Control {
       const ids = tabs.map((tab) => this.restoreTab(tab))
       this.restoring = false
       this.focusTab(ids[Math.min(active, ids.length - 1)])
-    } else if (!startup.openedWith) {
+    } else if (!startup.openedWith && startup.localShells) {
       this.openTab()
     }
     if (startup.openedWith) this.openFromOutside(startup.openedWith)

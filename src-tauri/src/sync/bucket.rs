@@ -8,7 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use reqwest::{Client, Method, Response, StatusCode, redirect};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::async_runtime::block_on;
+use crate::runtime::block_on;
 use zeroize::Zeroizing;
 
 use super::Code;
@@ -169,7 +169,7 @@ fn date(seconds: u64) -> String {
 }
 
 fn client() -> Result<Client, Code> {
-    Client::builder()
+    crate::web::client()
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TIMEOUT)
