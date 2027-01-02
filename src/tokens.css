@@ -1,98 +1,98 @@
 /* Colours, type and spacing */
 :root, [data-theme="light"] {
-  --background: #f7f7f5; /* Page ground. The same as the terminal, so the two are one surface. */
-  --panel: #f7f7f5; /* Sidebars, code blocks, tab strips. Told apart by a line, not a fill. */
+  --background: #f5f3ee; /* Page ground. Warm paper in light, warm near-black in dark. */
+  --panel: #fbfaf7; /* Sidebars, code blocks, tab strips. One step off the page. */
   --card: #ffffff; /* Cards, inputs, menus, dialogs. */
-  --muted: #e6e6e3; /* Quiet fills: current nav item, neutral tags, tracks, skeletons. */
-  --hover: rgba(29,29,27,0.06); /* Hover wash on rows, ghost buttons and menu items, over any surface. */
-  --foreground: #1d1d1b; /* Text and icons. */
-  --muted-foreground: #5a5a58; /* Secondary text: descriptions, labels, meta. */
-  --border: #dcdcd8; /* Decorative hairlines and card outlines. Never the only edge of a control. */
-  --input: #868682; /* Edges of controls: inputs, outline buttons, unselected chips. At least 3:1. */
+  --muted: #e9e6de; /* Quiet fills: current nav item, neutral tags, tracks, skeletons. */
+  --hover: rgba(22,20,15,0.06); /* Hover wash on rows, ghost buttons and menu items, over any surface. */
+  --foreground: #16140f; /* Text and icons. */
+  --muted-foreground: #5e5a51; /* Secondary text: descriptions, labels, meta. */
+  --border: #e2ded4; /* Decorative hairlines and card outlines. Never the only edge of a control. */
+  --input: #8f897b; /* Edges of controls: inputs, outline buttons, unselected chips. At least 3:1. */
   --dot: rgba(22,20,15,0.13); /* The 24px dot field behind pages. */
-  --primary: #4f6312; /* Default action fill: buttons, selected chips, switch track. */
-  --primary-foreground: #ffffff; /* Text on primary. */
-  --brand: #c5dc7a; /* Soft lime. A fill, for the one thing that matters on a view. */
-  --brand-foreground: #1d1d1b; /* Text and icons on brand, in both themes. */
+  --primary: #16140f; /* Default action fill: buttons, selected chips, switch track. */
+  --primary-foreground: #f5f3ee; /* Text on primary. */
+  --brand: #c9f25d; /* Signal lime. A fill, for the one thing that matters on a view. */
+  --brand-foreground: #16140f; /* Text and icons on brand, in both themes. */
   --brand-foreground-muted: #2e3a10; /* Secondary text on brand, in both themes. */
-  --brand-text: #4f6312; /* Links and lime-coloured text on background, panel and card. Olive in light, lime in dark. */
-  --brand-on-primary: #ffffff; /* Small lime detail inside a primary button. */
-  --brand-halo: rgba(197,220,122,0.55); /* 3px focus halo around fields. Always with a ring-coloured border. */
-  --ring: #4f6312; /* Focus ring: 2px, offset 2px. */
+  --brand-text: #486100; /* Links and lime-coloured text on background, panel and card. Olive in light, lime in dark. */
+  --brand-on-primary: #c9f25d; /* Small lime detail inside a primary button. */
+  --brand-halo: rgba(201,242,93,0.55); /* 3px focus halo around fields. Always with a ring-coloured border. */
+  --ring: #16140f; /* Focus ring: 2px, offset 2px. */
   --night: #16140f; /* Ground of dark blocks: call-to-action band, toast, surface-night. Dark in both themes. */
   --night-raised: #2a2822; /* Controls and raised parts on night. */
   --night-foreground: #f5f3ee; /* Text on night, in both themes. */
   --night-muted: #b9b4a7; /* Secondary text on night, in both themes. */
   --night-border: #2e2b25; /* Hairlines on night. */
-  --peach: #b57a10; /* Category fill. Ink text only. */
+  --peach: #ffb38a; /* Category fill. Ink text only. */
   --lilac: #c7b8ff; /* Category fill. Ink text only. */
   --aqua: #9fe3e8; /* Category fill. Ink text only. */
-  --success: #396126; /* Success text, icons and status dots. */
+  --success: #2f7a45; /* Success text, icons and status dots. */
   --warning: #8a5a00; /* Warning text and icons. */
   --warning-soft: #fbebc5; /* Ground behind warning text. */
-  --destructive: #a52934; /* Destructive fill, with white text. */
-  --destructive-text: #a52934; /* Error text and icons, destructive outline buttons. */
+  --destructive: #c2410c; /* Destructive fill, with white text. */
+  --destructive-text: #b23a0c; /* Error text and icons, destructive outline buttons. */
   --destructive-soft: #fde4d6; /* Ground behind destructive-text. */
-  --chart-1: #1d1d1b; /* First data series, or the only one when it isn't the story. */
-  --chart-2: #4f6312; /* Second series, or the one series being talked about. */
+  --chart-1: #16140f; /* First data series, or the only one when it isn't the story. */
+  --chart-2: #486100; /* Second series, or the one series being talked about. */
   --chart-3: #b8562a; /* Third series. */
   --chart-4: #1c7f88; /* Fourth series. Traffic and time-series bars. */
   --chart-5: #7059c4; /* Fifth series. Past five, group the rest as Other. */
-  --chart-rest: #868682; /* The Other series and anything de-emphasised. */
+  --chart-rest: #8f897b; /* The Other series and anything de-emphasised. */
   --heat-1: #b5bda0; /* Heat scale step 1 of 4 (step 0 is muted). Contribution grids, heatmaps. */
   --heat-2: #8d9b6d; /* Heat scale step 2 of 4 (step 0 is muted). Contribution grids, heatmaps. */
   --heat-3: #697d3e; /* Heat scale step 3 of 4 (step 0 is muted). Contribution grids, heatmaps. */
   --heat-4: #486100; /* Heat scale step 4 of 4 (step 0 is muted). Contribution grids, heatmaps. */
-  --scrim: rgba(20,20,20,0.40); /* Behind dialogs and the command palette. */
-  --shadow-float: 0 16px 40px -12px rgba(0,0,0,0.22), 0 0 0 1px #dcdcd8; /* Menus, toasts, dialogs, the save bar. Cards never have a shadow. */
-  --shadow-press: 0 1px 2px rgba(0,0,0,0.10); /* The selected item in a segmented control. */
+  --scrim: rgba(22,20,15,0.45); /* Behind dialogs and the command palette. */
+  --shadow-float: 0 18px 40px -12px rgba(22,20,15,0.28), 0 2px 6px rgba(22,20,15,0.08); /* Menus, toasts, dialogs, the save bar. Cards never have a shadow. */
+  --shadow-press: 0 1px 2px rgba(22,20,15,0.10); /* The selected item in a segmented control. */
 }
 [data-theme="dark"] {
-  --background: #17181a;
-  --panel: #17181a;
-  --card: #1f2022;
-  --muted: #2b2c2f;
-  --hover: rgba(234,232,227,0.06);
-  --foreground: #eae8e3;
-  --muted-foreground: #a3a19c;
-  --border: #303134;
-  --input: #6c6d70;
+  --background: #12110e;
+  --panel: #171613;
+  --card: #1c1a16;
+  --muted: #2a2822;
+  --hover: rgba(243,241,234,0.07);
+  --foreground: #f3f1ea;
+  --muted-foreground: #a39e91;
+  --border: #2e2b25;
+  --input: #6b665a;
   --dot: rgba(243,241,234,0.09);
-  --primary: #c5dc7a;
-  --primary-foreground: #17181a;
-  --brand: #c5dc7a;
-  --brand-foreground: #17181a;
+  --primary: #f3f1ea;
+  --primary-foreground: #12110e;
+  --brand: #c9f25d;
+  --brand-foreground: #16140f;
   --brand-foreground-muted: #2e3a10;
-  --brand-text: #c5dc7a;
-  --brand-on-primary: #17181a;
-  --brand-halo: rgba(197,220,122,0.30);
-  --ring: #c5dc7a;
+  --brand-text: #c9f25d;
+  --brand-on-primary: #486100;
+  --brand-halo: rgba(201,242,93,0.35);
+  --ring: #c9f25d;
   --night: #1c1a16;
   --night-raised: #2a2822;
   --night-foreground: #f5f3ee;
   --night-muted: #b9b4a7;
   --night-border: #2e2b25;
-  --peach: #d2b678;
+  --peach: #ffb38a;
   --lilac: #c7b8ff;
   --aqua: #9fe3e8;
-  --success: #9abf89;
+  --success: #6fd08f;
   --warning: #f5c460;
   --warning-soft: #3a2e10;
-  --destructive: #b5433f;
-  --destructive-text: #e68c8a;
+  --destructive: #c2410c;
+  --destructive-text: #ff8a5c;
   --destructive-soft: #3a1e12;
-  --chart-1: #eae8e3;
-  --chart-2: #c5dc7a;
+  --chart-1: #f3f1ea;
+  --chart-2: #c9f25d;
   --chart-3: #ffb38a;
   --chart-4: #9fe3e8;
   --chart-5: #c7b8ff;
-  --chart-rest: #6c6d70;
+  --chart-rest: #6b665a;
   --heat-1: #555e37;
   --heat-2: #7d9046;
   --heat-3: #a3c152;
   --heat-4: #c9f25d;
   --scrim: rgba(0,0,0,0.60);
-  --shadow-float: 0 18px 40px -12px rgba(0,0,0,0.7), 0 0 0 1px #303134;
+  --shadow-float: 0 18px 40px -12px rgba(0,0,0,0.7), 0 0 0 1px #2e2b25;
   --shadow-press: 0 1px 2px rgba(0,0,0,0.5);
 }
 :root {

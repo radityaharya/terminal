@@ -132,44 +132,8 @@ fn terminal(base: [&str; 5], colors: [&str; 16]) -> ColorScheme {
 }
 
 impl Theme {
-    /// The one built in. Its interface colours are those of src/tokens.css.
+    /// The one the app starts with. Its interface colours are those of src/tokens.css.
     pub fn default_theme() -> Self {
-        let dark = Palette {
-            interface: interface([
-                "#17181a", "#17181a", "#1f2022", "#2b2c2f", "#eae8e3", "#a3a19c", "#303134",
-                "#6c6d70", "#c5dc7a", "#17181a", "#c5dc7a", "#17181a", "#c5dc7a", "#17181a",
-                "#c5dc7a", "#d2b678", "#9abf89", "#b5433f", "#e68c8a",
-            ]),
-            terminal: terminal(
-                ["#eae8e3", "#17181a", "#c5dc7a", "#17181a", "#33363b"],
-                [
-                    "#232528", "#e68c8a", "#9abf89", "#d2b678", "#8db2e0", "#b9a3da", "#85bfbc",
-                    "#c9c7c1", "#8a8985", "#f0a5a2", "#b2d3a2", "#e3cb93", "#a8c7ec", "#cdbbe8",
-                    "#a0d3d0", "#ffffff",
-                ],
-            ),
-        };
-        let light = Palette {
-            interface: interface([
-                "#f7f7f5", "#f7f7f5", "#ffffff", "#e6e6e3", "#1d1d1b", "#5a5a58", "#dcdcd8",
-                "#868682", "#4f6312", "#ffffff", "#c5dc7a", "#1d1d1b", "#4f6312", "#ffffff",
-                "#4f6312", "#b57a10", "#396126", "#a52934", "#a52934",
-            ]),
-            terminal: terminal(
-                ["#1d1d1b", "#f7f7f5", "#4f6312", "#f7f7f5", "#d5dcea"],
-                [
-                    "#1d1d1b", "#a52934", "#396126", "#6e5200", "#285999", "#634298", "#1c605e",
-                    "#62625e", "#62625e", "#b93542", "#457031", "#7a5c00", "#3366a8", "#7350a8",
-                    "#24706d", "#1d1d1b",
-                ],
-            ),
-        };
-        Self { id: DEFAULT_THEME.into(), name: "Default".into(), dark, light, font: None }
-    }
-
-    /// The colours the app had before, which come with it too. Choosing it adds it to the settings like any other theme,
-    /// so a device that doesn't come with it gets it by sync.
-    pub fn classic() -> Self {
         let dark = Palette {
             interface: interface([
                 "#12110e", "#171613", "#1c1a16", "#2a2822", "#f3f1ea", "#a39e91", "#2e2b25",
@@ -200,7 +164,43 @@ impl Theme {
                 ],
             ),
         };
-        Self { id: "classic".into(), name: "Classic".into(), dark, light, font: None }
+        Self { id: DEFAULT_THEME.into(), name: "Default".into(), dark, light, font: None }
+    }
+
+    /// A greyer, softer one that comes with the app too. Choosing it adds it to the settings like any other theme,
+    /// so a device that doesn't come with it gets it by sync.
+    pub fn slate() -> Self {
+        let dark = Palette {
+            interface: interface([
+                "#17181a", "#17181a", "#1f2022", "#2b2c2f", "#eae8e3", "#a3a19c", "#303134",
+                "#6c6d70", "#c5dc7a", "#17181a", "#c5dc7a", "#17181a", "#c5dc7a", "#17181a",
+                "#c5dc7a", "#d2b678", "#9abf89", "#b5433f", "#e68c8a",
+            ]),
+            terminal: terminal(
+                ["#eae8e3", "#17181a", "#c5dc7a", "#17181a", "#33363b"],
+                [
+                    "#232528", "#e68c8a", "#9abf89", "#d2b678", "#8db2e0", "#b9a3da", "#85bfbc",
+                    "#c9c7c1", "#8a8985", "#f0a5a2", "#b2d3a2", "#e3cb93", "#a8c7ec", "#cdbbe8",
+                    "#a0d3d0", "#ffffff",
+                ],
+            ),
+        };
+        let light = Palette {
+            interface: interface([
+                "#f7f7f5", "#f7f7f5", "#ffffff", "#e6e6e3", "#1d1d1b", "#5a5a58", "#dcdcd8",
+                "#868682", "#4f6312", "#ffffff", "#c5dc7a", "#1d1d1b", "#4f6312", "#ffffff",
+                "#4f6312", "#b57a10", "#396126", "#a52934", "#a52934",
+            ]),
+            terminal: terminal(
+                ["#1d1d1b", "#f7f7f5", "#4f6312", "#f7f7f5", "#d5dcea"],
+                [
+                    "#1d1d1b", "#a52934", "#396126", "#6e5200", "#285999", "#634298", "#1c605e",
+                    "#62625e", "#62625e", "#b93542", "#457031", "#7a5c00", "#3366a8", "#7350a8",
+                    "#24706d", "#1d1d1b",
+                ],
+            ),
+        };
+        Self { id: "slate".into(), name: "Slate".into(), dark, light, font: None }
     }
 
     /// The default theme with other terminal colours.
@@ -498,8 +498,8 @@ mod tests {
 
     #[test]
     fn the_default_terminal_colours_differ_and_can_be_read() {
-        let (design, classic) = (Theme::default_theme(), Theme::classic());
-        assert!(classic.is_usable());
+        let (design, slate) = (Theme::default_theme(), Theme::slate());
+        assert!(slate.is_usable());
         for ColorScheme { background, colors, .. } in [design.dark.terminal, design.light.terminal] {
             let hues: Vec<_> = colors[1..7].iter().chain(&colors[9..15]).collect();
             for (index, color) in hues.iter().enumerate() {

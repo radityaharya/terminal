@@ -485,7 +485,7 @@ front: number | null, };
 
 export type Startup = { current: Current, 
 /**
- * The theme that is built in.
+ * The theme the app starts with.
  */
 defaultTheme: Theme, 
 /**

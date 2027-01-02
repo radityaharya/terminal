@@ -154,7 +154,7 @@ fn command_line(args: &[String], cwd: String) -> Option<Option<CommandLine>> {
 #[ts(export, export_to = "bindings.ts")]
 struct Startup {
     current: Current,
-    /// The theme that is built in.
+    /// The theme the app starts with.
     default_theme: Theme,
     /// Others that come with the app, until they are chosen and are in the settings.
     more_themes: Vec<Theme>,
@@ -211,7 +211,7 @@ fn startup(app: AppHandle, state: State<App>, sync: State<Arc<Service>>) -> Star
     Startup {
         current,
         default_theme: Theme::default_theme(),
-        more_themes: vec![Theme::classic()],
+        more_themes: vec![Theme::slate()],
         tabs: state.saved.store.tabs(),
         first_run: loaded.first_run,
         set_aside: loaded.set_aside.map(|path| path.display().to_string()),
