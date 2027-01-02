@@ -148,7 +148,8 @@ In full control mode, the AI can run commands without asking.
 bun install
 bunx tauri dev
 bun test src
-cd src-tauri && cargo test
+(cd crates/backend && cargo test)
+(cd src-tauri && cargo test)
 ```
 
 ## License

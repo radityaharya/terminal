@@ -5,14 +5,14 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-#[path = "../../../src-tauri/src/config.rs"]
+#[path = "../../backend/src/config.rs"]
 pub mod config;
-#[path = "../../../src-tauri/src/theme.rs"]
+#[path = "../../backend/src/theme.rs"]
 pub mod theme;
-#[path = "../../../src-tauri/src/web.rs"]
+#[path = "../../backend/src/web.rs"]
 mod web;
 
-#[path = "../../../src-tauri/src/sync"]
+#[path = "../../backend/src/sync"]
 pub mod sync {
     #[path = "bucket.rs"]
     pub mod bucket;

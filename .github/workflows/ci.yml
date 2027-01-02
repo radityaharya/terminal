@@ -33,13 +33,16 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            crates/backend
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun test src
       - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test --locked
+        run: |
+          (cd crates/backend && cargo test --locked)
+          (cd src-tauri && cargo test --locked)
       - name: Generated types are up to date
         run: git diff --exit-code -- src/ipc/bindings.ts
       - name: Release build

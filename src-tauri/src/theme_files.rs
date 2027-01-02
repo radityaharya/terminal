@@ -14,7 +14,7 @@ use tauri::{AppHandle, WebviewWindow};
 
 #[cfg(not(target_os = "android"))]
 use crate::desktop::on_main;
-use crate::theme::{Theme, file_name, read, write};
+use terminal_backend::theme::{Theme, file_name, read, write};
 
 #[cfg(target_os = "android")]
 async fn choose(_: &AppHandle, _: WebviewWindow, _: Option<String>) -> Result<Option<PathBuf>, String> {
