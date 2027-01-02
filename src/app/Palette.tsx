@@ -7,10 +7,11 @@ import { ACTION_IDS, ACTIONS, type Action, type ActionId, isUseful, keysOf, reas
 import { type Control, isFailure } from "@/control/control"
 import { fileName, searchTerms } from "@/control/files"
 import { paneIds } from "@/control/layout"
-import { paneTitle, profileOf, tabTitle } from "@/control/store"
+import { paneTitle, profileOf, tabTitle, themesOf } from "@/control/store"
 import { onMachine, shownName, useOf } from "@/control/zellij"
 import { cn } from "@/lib/utils"
 import { useStore } from "zustand"
+import { useShallow } from "zustand/react/shallow"
 import { isComposing } from "./composing"
 import { useApp, useControl } from "./context"
 import { useBack } from "./phone/back"
@@ -104,7 +105,7 @@ export function Switcher() {
         label,
         ...about[index],
         terms: searchTerms(files),
-        icon: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />,
+        icon: <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} name={profile?.name} />,
         keys: index < 10 ? keysOf(`tab${index + 1}` as "tab1", settings)[0] : undefined,
         hint: "Enter goes to the tab",
         close: () => void control.closeTab(tab.id).then((result) => control.report(result)),
@@ -138,7 +139,7 @@ export function Switcher() {
           group,
           label: profile.name,
           detail: describeTarget(profile),
-          icon: <ProfileGlyph icon={profile.icon} color={profile.color} />,
+          icon: <ProfileGlyph icon={profile.icon} color={profile.color} name={profile.name} />,
           hint: opens,
           run: open(profile.id),
         })
@@ -200,7 +201,7 @@ const LAST_USED = 3
 export function Commands() {
   const control = useControl()
   const settings = useApp((state) => state.settings)
-  const defaultTheme = useApp((state) => state.defaultTheme)
+  const themes = useApp(useShallow(themesOf))
   const items = useMemo(
     () => [
       ...ACTION_IDS.filter((id) => id !== "openCommands" && isUseful(id, control.store.getState()) && canRun(id, control.store.getState())).map((id): Item => {
@@ -232,7 +233,7 @@ export function Commands() {
         },
       })),
     ],
-    [control, settings, defaultTheme],
+    [control, settings, themes],
   )
   const [first] = useState(lastUsed)
   const list = useMemo(
@@ -405,7 +406,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
       {shown.map((item, index) => (
         <div key={item.id} role="presentation">
           {item.group !== shown[index - 1]?.group && (item.group !== "New" || index > 0) && (
-            <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption text-muted-foreground">
+            <div data-heading dir="auto" title={item.group} className="truncate px-3 text-left pt-3 pb-1 text-caption font-medium text-muted-foreground">
               {item.group}
             </div>
           )}
@@ -428,7 +429,7 @@ function Palette({ label, placeholder, items }: { label: string; placeholder: st
               <Marked text={item.label} ranges={item.marks.label} />
             </span>
             {item.detail && (
-              <span className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground" title={item.detail}>
+              <span className="min-w-0 flex-1 truncate tabular-nums text-meta text-muted-foreground" title={item.detail}>
                 <Marked text={item.detail} ranges={item.marks.detail} />
               </span>
             )}

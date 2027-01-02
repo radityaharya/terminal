@@ -1,13 +1,14 @@
 import { File, KeyRound, Monitor, Server, SquareTerminal, Unplug, X } from "lucide-react"
-import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { Button } from "@/components/ui/button"
 import type { ActionId } from "@/control/actions"
 import { isFailure } from "@/control/control"
 import { arrange, type LayoutNode, paneIds, type TabsBeside, tabsBeside } from "@/control/layout"
-import { type Pane, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
+import { type Pane, paletteOf, profileOf, settingsPage, type Tab, tabTitle } from "@/control/store"
 import type { Direction, Profile, ProfileIcon } from "@/ipc/bindings"
 import { cn } from "@/lib/utils"
+import { accentOf, lettersOf } from "./badge"
 import { isComposing } from "./composing"
 import { useApp, useControl, useKeys } from "./context"
 import { KeyHint } from "./KeyHints"
@@ -17,15 +18,14 @@ import { type MenuItem, type MenuPoint, PointMenu } from "./PointMenu"
 
 const ICONS = { terminal: SquareTerminal, server: Server, key: KeyRound, monitor: Monitor, file: File }
 
-/** Always 20px wide, so names line up whether or not a profile has a colour. */
-export function ProfileGlyph({ icon, color }: { icon: ProfileIcon | "file"; color?: string }) {
+/** Always 20px wide, so names line up. A profile has a badge in its colour, filled where the user is, and a server its letters. */
+export function ProfileGlyph({ icon, color, name, here }: { icon: ProfileIcon | "file"; color?: string; /** Of the profile. */ name?: string; here?: boolean }) {
+  const accent = useApp((state) => (name ? paletteOf(state).terminal.colors[accentOf(name)] : undefined))
   const Icon = ICONS[icon]
+  const fill = color || (icon === "server" ? accent : undefined)
   return (
-    <span
-      style={{ background: color }}
-      className={cn("grid size-5 shrink-0 place-items-center rounded-xs", color && "text-brand-foreground")}
-    >
-      <Icon className={color ? "size-3.5" : "size-4"} />
+    <span aria-hidden style={{ "--fill": fill } as CSSProperties} className={cn("grid size-5 shrink-0 place-items-center rounded-xs", fill && (here ? "badge-here" : "badge"))}>
+      {icon === "server" && name ? <span className="text-[11px]/none font-semibold">{lettersOf(name)}</span> : <Icon className={fill ? "size-3.5" : "size-4"} />}
     </span>
   )
 }
@@ -56,7 +56,7 @@ export function Status({ panes }: { panes: Pane[] }) {
   const failed = panes.find((pane) => isFailure(pane.lastCode))
   if (!failed) return null
   return (
-    <span title={statusText(panes)} className="font-mono text-key text-destructive-text">
+    <span title={statusText(panes)} className="tabular-nums text-key text-destructive-text">
       {failed.lastCode}
     </span>
   )
@@ -287,7 +287,7 @@ export function useTab(tab: Tab) {
     // Changes that aren't saved show beside the icon, in any pane of the tab.
     glyph: (
       <>
-        <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} />
+        <ProfileGlyph icon={iconOf(panes[tab.activePane], profile)} color={profile?.color} name={profile?.name} here={current} />
         {paneIds(tab.root).some((id) => panes[id]?.files?.open.some((file) => file.unsaved)) && <span role="img" aria-label="Not saved" className="size-2 shrink-0 rounded-full bg-peach" />}
       </>
     ),

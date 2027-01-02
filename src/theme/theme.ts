@@ -76,9 +76,8 @@ export function currentMatch({ interface: colors, terminal }: Palette, dark: boo
   return (dark ? [lime, olive] : [olive, lime]).find(clear) ?? [terminal.foreground, terminal.background]
 }
 
-/** A match that isn't the current one: the system's first heat step, or the same idea in a theme's own colours. */
+/** A match that isn't the current one. */
 export function matchColor(theme: Theme, dark: boolean) {
-  if (theme.id === DEFAULT_THEME) return dark ? "#555e37" : "#b5bda0"
   const { interface: colors, terminal } = dark ? theme.dark : theme.light
   return mix(terminal.background, colors.brandText, 0.37)
 }

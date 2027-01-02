@@ -175,8 +175,8 @@ export function DockerLogs({ machine, of, looked, quiet, lost, extra, past }: { 
   return (
     <>
       <div className="flex shrink-0 items-center border-b pr-2">
-        <SearchField label="Search the log" value={query} onChange={setQuery} className="min-w-0 flex-1 border-b-0">
-          {wanted && <span className="shrink-0 font-mono text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
+        <SearchField label="Search the log" value={query} onChange={setQuery} className="min-w-0 flex-1">
+          {wanted && <span className="shrink-0 tabular-nums text-key text-muted-foreground">{lines.length.toLocaleString("en")}</span>}
         </SearchField>
         {extra}
         <Button

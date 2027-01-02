@@ -6,7 +6,7 @@ type Props = { title: string; /** For the main sheet, where nothing else is on s
 export const EmptyState = ({ title, large, detail, children }: Props) => (
   <div className="m-auto flex flex-col items-center gap-4 p-5 text-center">
     <div>
-      {large ? <h1 className="font-display text-sub">{title}</h1> : <p className="text-ui wrap-anywhere">{title}</p>}
+      {large ? <h1 className="text-sub">{title}</h1> : <p className="text-ui wrap-anywhere">{title}</p>}
       {detail && <p className="mt-1 text-caption text-muted-foreground">{detail}</p>}
     </div>
     {children && <div className="flex flex-wrap justify-center gap-2">{children}</div>}

@@ -39,7 +39,7 @@ export function UpdateCard() {
   return (
     <section aria-label="Update" onMouseDown={keepFocus} className="fixed right-14 bottom-5 z-40 flex w-88 max-w-[calc(100vw-72px)] animate-enter flex-col gap-4 rounded-2xl bg-card p-5 shadow-float">
       <div role="status">
-        <h2 className="font-display text-sub">{step === "ready" ? `Terminal ${version} is installed` : `Terminal ${version} is available`}</h2>
+        <h2 className="text-sub">{step === "ready" ? `Terminal ${version} is installed` : `Terminal ${version} is available`}</h2>
         <p className="mt-1 text-ui text-muted-foreground">{detail}</p>
       </div>
       <div className="flex flex-wrap justify-end gap-2">

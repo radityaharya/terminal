@@ -187,7 +187,7 @@ function TabStrip() {
 function HiddenTabs({ count, side, onClick }: { count: number; side: "before" | "after"; onClick(): void }) {
   const label = `${count} more ${count === 1 ? "tab" : "tabs"} on the ${side === "before" ? "left" : "right"}`
   return (
-    <Button variant="ghost" size="row" disabled={count === 0} aria-label={label} title={label} onClick={onClick} className="min-w-12 gap-1 px-2 font-mono text-key">
+    <Button variant="ghost" size="row" disabled={count === 0} aria-label={label} title={label} onClick={onClick} className="min-w-12 gap-1 px-2 tabular-nums text-key">
       {side === "before" && <ChevronLeft />}
       {count > 0 && count}
       {side === "after" && <ChevronRight />}
@@ -213,7 +213,7 @@ function StripTab({ tab, index, width, chosen }: { tab: Tab; index: number; widt
       style={width === undefined ? { width: chosen, minWidth: leastTab(chosen) } : { width, flexShrink: 0 }}
       className={cn(
         "group relative flex h-8 shrink items-center rounded-sm text-label transition-colors",
-        renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-input" : "text-muted-foreground hover:bg-hover",
+        renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-border" : "text-muted-foreground hover:bg-hover",
       )}
     >
       {renaming ? (

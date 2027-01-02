@@ -134,7 +134,7 @@ export function AgentComposer({ agent, takesKeys }: { agent: AgentSession; takes
         )}
         <div
           className={cn(
-            "rounded-lg border border-input bg-card transition-shadow",
+            "rounded-lg border bg-card transition-shadow",
             waiting
               ? "has-[textarea:focus]:border-foreground has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-foreground"
               : "has-[textarea:focus]:border-ring has-[textarea:focus]:ring-3 has-[textarea:focus]:ring-brand-halo",

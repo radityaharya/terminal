@@ -159,7 +159,7 @@ export const ACTIONS = {
   openAbout: { label: "About Terminal", group: "App", keys: [], run: (control) => control.openSettings("about") },
   editTheme: { label: "Edit the theme", group: "App", keys: [], run: (control) => control.editTheme(control.store.getState().settings.theme) },
   importTheme: { label: "Import a theme", group: "App", keys: [], run: (control) => control.importTheme() },
-  restoreTheme: { label: "Go back to the built-in theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },
+  restoreTheme: { label: "Go back to the default theme", group: "App", keys: [], run: (control) => control.chooseTheme(DEFAULT_THEME) },
   toggleFullscreen: {
     label: "Full screen",
     group: "App",
@@ -238,7 +238,7 @@ export function reasonAgainst(id: ActionId, { tabs, activeTab, zoom, settings }:
   if (id === "closeTabsLeft" && tabsBeside(tabs, "left", activeTab).length === 0) return "No tab is to the left of this one."
   if (id === "closeTabsRight" && tabsBeside(tabs, "right", activeTab).length === 0) return "No tab is to the right of this one."
   if (id === "resetZoom" && zoom === 0) return "The text is at its normal size."
-  if (id === "restoreTheme" && settings.theme === DEFAULT_THEME) return "The built-in theme is already in use."
+  if (id === "restoreTheme" && settings.theme === DEFAULT_THEME) return "The default theme is already in use."
   const direction = RESIZES[id]
   // A divider moves the pane only when the pane is on one side of it.
   if (direction && tab && !isDivided(tab.root, tab.activePane, direction))

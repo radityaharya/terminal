@@ -421,8 +421,8 @@ function Item({ label, detail, button, onClick, children }: { label: string; det
     }
   }, [open])
   return (
-    <div ref={view} className="scroll-my-3 border-b last:border-b-0">
-      <div className={cn(rowClass, "justify-between gap-5 border-b-0")}>
+    <div ref={view} className="scroll-my-3">
+      <div className={cn(rowClass, "justify-between gap-5")}>
         <div className="min-w-0">
           <p className="text-ui">{label}</p>
           <p className="text-caption text-muted-foreground">{detail}</p>

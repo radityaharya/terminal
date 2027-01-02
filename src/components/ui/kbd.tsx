@@ -18,7 +18,7 @@ export function Kbd({ keys, className }: { keys: string; className?: string }) {
       {keys.split(" ").map((press, index) => (
         <Fragment key={index}>
           {index > 0 && "then"}
-          <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border bg-card px-1 font-mono text-key whitespace-nowrap">{readable(press)}</kbd>
+          <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-xs border bg-card px-1 font-sans text-key tabular-nums whitespace-nowrap">{readable(press)}</kbd>
         </Fragment>
       ))}
     </span>

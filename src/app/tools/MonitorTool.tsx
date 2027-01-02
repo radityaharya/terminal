@@ -188,7 +188,7 @@ function Monitor({ site, list, setList, order, setOrder, tree, setTree, range, s
                     )}
                   </nav>
                   {/* One open service leaves nothing to filter. */}
-                  {!(shownList === "services" && service) && <SearchField label={`Filter ${shownList}`} value={query} onChange={setQuery} className={cn("border-b-0", joined && "min-w-0 flex-1")} />}
+                  {!(shownList === "services" && service) && <SearchField label={`Filter ${shownList}`} value={query} onChange={setQuery} className={cn(joined && "min-w-0 flex-1")} />}
                 </div>
                 {shownList === "services" ? (
                   <Services machine={machine} lost={lost !== null} services={all.value?.services} problem={all.problem} onRetry={all.retry} query={query} open={service} onOpen={setService} troubled={problem !== null} root={failed.value?.root ?? false} onActed={() => (failed.retry(), all.retry())} />

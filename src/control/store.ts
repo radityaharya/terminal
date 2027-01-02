@@ -108,6 +108,8 @@ export type AppState = {
   sync: SyncStatus
   /** The theme that is built in. */
   defaultTheme: Theme
+  /** Others that come with the app. */
+  moreThemes: Theme[]
   draft: Draft | null
   home: string
   tabbyFound: boolean
@@ -155,6 +157,7 @@ export const initialState = (startup: Startup): Partial<AppState> => ({
   loaded: true,
   settings: startup.current.settings,
   defaultTheme: startup.defaultTheme,
+  moreThemes: startup.moreThemes,
   home: startup.home,
   tabbyFound: startup.tabbyFound,
   localShells: startup.localShells,
@@ -170,6 +173,7 @@ export const createAppStore = () =>
     settings: { profiles: [], themes: [], shortcuts: {}, ai: { baseUrl: "", model: "", efforts: {}, favourites: [] } } as unknown as Settings,
     sync: { on: false, address: "", syncing: false, lastSync: null, trouble: null, keys: false, picked: [], aiKey: false, leaving: 0 },
     defaultTheme: {} as Theme,
+    moreThemes: [],
     draft: null,
     home: "",
     tabbyFound: false,
@@ -215,6 +219,13 @@ export const isDark = (state: LookState) =>
 
 export const themeOf = (state: LookState): Theme =>
   shownDraft(state)?.theme ?? state.settings.themes.find((theme) => theme.id === state.settings.theme) ?? state.defaultTheme
+
+/** All there are to choose from. One that comes with the app is in the settings once it was chosen. */
+export const themesOf = ({ settings: { themes }, defaultTheme, moreThemes }: Pick<AppState, "settings" | "defaultTheme" | "moreThemes">): Theme[] => [
+  defaultTheme,
+  ...moreThemes.filter((more) => !themes.some((theme) => theme.id === more.id)),
+  ...themes,
+]
 
 export const paletteOf = (state: LookState): Palette => themeOf(state)[isDark(state) ? "dark" : "light"]
 

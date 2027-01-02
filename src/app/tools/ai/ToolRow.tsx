@@ -75,7 +75,7 @@ export function ToolRow({ tool, folder, home, waiting, over }: { tool: ToolItem;
           {verb}
           <span className="font-mono text-meta"> {visible(what.split("\n")[0])}</span>
         </span>
-        {tool.diffs.length > 0 && <span className="shrink-0 font-mono text-meta">{counts(tool.diffs)}</span>}
+        {tool.diffs.length > 0 && <span className="shrink-0 tabular-nums text-meta">{counts(tool.diffs)}</span>}
         {outside && <span className="shrink-0">outside the project</span>}
         <span className={cn("shrink-0", ["Running", "Done"].includes(state.word) && "sr-only")}>{state.word}</span>
         {more && <ChevronRight className={cn("ml-auto transition-transform", open && "rotate-90")} />}

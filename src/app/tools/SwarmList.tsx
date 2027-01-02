@@ -131,7 +131,7 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
-    estimateSize: () => 53,
+    estimateSize: () => 52,
     getItemKey: (index) => rows[index].key,
     paddingEnd: END,
     overscan: 6,
@@ -158,7 +158,7 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
       return
     }
     const at = rows.findIndex(({ key }) => key === (event.target as HTMLElement).dataset.row)
-    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / 53) - 1)
+    const page = Math.max(1, Math.floor((list.current?.clientHeight ?? 0) / 52) - 1)
     const to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1, PageUp: at - page, PageDown: at + page }[event.key]
     if (at < 0 || to === undefined) return
     event.preventDefault()
@@ -197,10 +197,10 @@ export function SwarmList({ label, rows, stale, from, focus, onOpen, onMenu, cur
                   <bdi>{row.aside}</bdi>
                 </span>
               )}
-              {row.count && <span className="shrink-0 font-mono text-meta">{row.count}</span>}
+              {row.count && <span className="shrink-0 tabular-nums text-meta">{row.count}</span>}
             </>
           )
-          const className = "flex min-h-13 w-full items-center gap-3 border-b py-2 pr-4 pl-4"
+          const className = "ml-2 flex min-h-13 w-[calc(100%-8px)] items-center gap-3 rounded-lg py-2 pr-4 pl-2"
           return (
             <div key={key} ref={virtual.measureElement} data-index={index} style={{ transform: `translateY(${start}px)` }} onContextMenu={(event) => onMenu(event, row.name, row.key)} className="absolute inset-x-0 top-0">
               {/* One that only has a menu is a button too, so that the keyboard reaches it. */}

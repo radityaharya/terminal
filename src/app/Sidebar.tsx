@@ -29,7 +29,7 @@ export function Sidebar({ givesWay }: { givesWay: boolean }) {
       <button
         type="button"
         onClick={() => control.openSwitcher()}
-        className="relative flex h-8 shrink-0 items-center gap-2 rounded-sm border border-input bg-card px-[7px] text-label text-muted-foreground transition-colors hover:text-foreground"
+        className="relative flex h-8 shrink-0 items-center gap-2 rounded-sm border bg-card px-[7px] text-label text-muted-foreground transition-colors hover:text-foreground"
       >
         <span className="grid size-5 place-items-center">
           <Search className="size-4" />
@@ -107,10 +107,10 @@ function Frame({ givesWay, children }: { givesWay: boolean; children: ReactNode 
 }
 
 const row =
-  "relative flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:text-foreground aria-[current]:inset-ring aria-[current]:inset-ring-input"
+  "relative flex h-8 w-full shrink-0 items-center gap-2 rounded-sm px-2 text-left text-label text-muted-foreground transition-colors hover:bg-hover hover:text-foreground aria-[current]:bg-muted aria-[current]:text-foreground aria-[current]:inset-ring aria-[current]:inset-ring-border"
 
 const Heading = ({ children }: { children: ReactNode }) => (
-  <h2 className="mt-2 flex h-mini shrink-0 items-center justify-between pr-1 pl-2 text-caption text-muted-foreground">{children}</h2>
+  <h2 className="mt-2 flex h-mini shrink-0 items-center justify-between pr-1 pl-2 text-caption font-medium text-muted-foreground">{children}</h2>
 )
 
 /** The hint of a whole row sits at its end, in line with the tabs' hints. */
@@ -141,7 +141,7 @@ function ProfileRow({ profile }: { profile: Profile }) {
           setMenu({ x: event.clientX, y: event.clientY })
         }}
       >
-        <ProfileGlyph icon={profile.icon} color={profile.color} />
+        <ProfileGlyph icon={profile.icon} color={profile.color} name={profile.name} />
         <span dir="auto" className="truncate">
           {profile.name}
         </span>
@@ -181,7 +181,7 @@ function TabRow({ tab, index }: { tab: Tab; index: number }) {
         ref={inView}
         className={cn(
           "group flex h-8 items-center rounded-sm text-label transition-colors",
-          renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-input" : "text-muted-foreground hover:bg-hover",
+          renaming ? renamingClass : current ? "bg-muted text-foreground inset-ring inset-ring-border" : "text-muted-foreground hover:bg-hover",
         )}
       >
         {renaming ? (
@@ -224,7 +224,7 @@ function PaneRow({ id, place, tabTitle, current }: { id: string; place: string; 
         current && "text-foreground",
       )}
     >
-      <ProfileGlyph icon={iconOf(pane, profile)} color={profile?.color} />
+      <ProfileGlyph icon={iconOf(pane, profile)} color={profile?.color} name={profile?.name} here={current} />
       <span className="shrink-0">{place}</span>
       <span dir="auto" className="mr-auto min-w-0 truncate font-normal text-muted-foreground">
         {title !== tabTitle && title}

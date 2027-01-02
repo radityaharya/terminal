@@ -77,7 +77,7 @@ export function FindBar({ pane, file = false, replace = false }: { pane: string;
         }}
         className="h-full min-w-0 flex-1 in-data-replace:h-8 bg-transparent text-ui outline-none select-text placeholder:text-muted-foreground @max-xs:h-8 @max-xs:basis-full @max-xs:px-2"
       />
-      <span role="status" className="px-1 font-mono text-key whitespace-nowrap text-muted-foreground @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-2 @max-[12rem]:wrap-anywhere @max-[12rem]:whitespace-normal">
+      <span role="status" className="px-1 tabular-nums text-key whitespace-nowrap text-muted-foreground @max-[12rem]:min-w-0 @max-[12rem]:basis-full @max-[12rem]:px-2 @max-[12rem]:wrap-anywhere @max-[12rem]:whitespace-normal">
         {status}
       </span>
       <div className="flex gap-1 @max-xs:ml-auto @max-[12rem]:flex-wrap @max-[12rem]:justify-end @max-[12rem]:gap-0 @max-[12rem]:[&>button]:size-mini">

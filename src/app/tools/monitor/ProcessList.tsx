@@ -249,7 +249,7 @@ export function ProcessList({ machine, lost, rows: given, order: chosen, onOrder
                     openMenu(row, { x: event.clientX, y: event.clientY }, "start")
                   }}
                   style={{ transform: `translateY(${start}px)` }}
-                  className={cn("absolute inset-x-0 top-0 pl-4 -outline-offset-2 aria-selected:bg-hover", !lost && "hover:bg-hover")}
+                  className={cn("absolute top-0 right-0 left-2 rounded-lg pl-2 -outline-offset-2 aria-selected:bg-hover", !lost && "hover:bg-hover")}
                 >
                   <div role="gridcell">
                     <UsageLine
@@ -347,15 +347,15 @@ function UsageLine({ row: { name, cpu, memory, process, depth, open: branch, gon
           <bdi>{detail?.user}</bdi>
         </span>
       )}
-      {wide && <span className="w-18 shrink-0 text-right font-mono text-meta text-muted-foreground">{process?.pid}</span>}
+      {wide && <span className="w-18 shrink-0 text-right tabular-nums text-meta text-muted-foreground">{process?.pid}</span>}
       {gone ? (
         <span className="w-37 shrink-0 text-right text-caption">Ended</span>
       ) : (
         <>
-          <span title={branch === false ? "With all below it" : undefined} className={cn("w-18 shrink-0 text-right font-mono text-meta", cpu < 0.05 && "text-muted-foreground")}>
+          <span title={branch === false ? "With all below it" : undefined} className={cn("w-18 shrink-0 text-right tabular-nums text-meta", cpu < 0.05 && "text-muted-foreground")}>
             {percent(cpu)}
           </span>
-          <span title={branch === false ? "With all below it. Memory that processes share is counted for each." : undefined} className="w-18 shrink-0 text-right font-mono text-meta">
+          <span title={branch === false ? "With all below it. Memory that processes share is counted for each." : undefined} className="w-18 shrink-0 text-right tabular-nums text-meta">
             {sizeOf(memory)}
           </span>
         </>

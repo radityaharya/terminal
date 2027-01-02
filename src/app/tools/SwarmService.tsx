@@ -140,7 +140,7 @@ function Scale({ service, off, change, focus }: { service: SwarmService; off: bo
             setTyped(null)
           }
         }}
-        className="h-8 w-10 rounded-sm bg-transparent text-center font-mono text-meta outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        className="h-8 w-10 rounded-sm bg-transparent text-center tabular-nums text-meta outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       />
       <Button variant="ghost" size="icon" aria-label="One replica more" title="One replica more" disabled={off || shown >= MOST} focusableWhenDisabled onClick={() => set(shown + 1)}>
         <Plus />

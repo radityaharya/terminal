@@ -8,7 +8,7 @@ import { wholeAddress } from "./address"
 import { saveAi } from "./aiSave"
 
 export const FieldRow = ({ id, label, detail, children }: { id: string; label: string; detail: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-2 border-b py-4 last:border-b-0">
+  <div className="flex flex-col gap-2 py-4">
     <label htmlFor={id} className="text-ui">
       {label}
     </label>
@@ -134,7 +134,7 @@ export function Ai() {
           </Button>
         )}
       </FieldRow>
-      <div className="flex items-center gap-3 border-b py-4">
+      <div className="flex items-center gap-3 py-4">
         <Button variant="outline" disabled={!unsaved} onClick={() => void save()}>
           Save
         </Button>

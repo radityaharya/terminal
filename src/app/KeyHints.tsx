@@ -45,7 +45,7 @@ export function KeyHint({ action }: { action: ActionId }) {
     <span
       data-hint={action}
       className={cn(
-        "pointer-events-none absolute z-10 grid h-5 w-fit min-w-5 place-items-center rounded-xs bg-primary px-1 font-mono text-key whitespace-nowrap text-primary-foreground",
+        "pointer-events-none absolute z-10 grid h-5 w-fit min-w-5 place-items-center rounded-xs bg-primary px-1 tabular-nums text-key whitespace-nowrap text-primary-foreground",
         PLACES[place],
       )}
     >

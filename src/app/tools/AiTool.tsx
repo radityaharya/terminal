@@ -394,7 +394,7 @@ function Request({ label, detail }: { label: string; detail?: string }) {
     return () => tool?.removeEventListener("keydown", onKeyDown)
   }, [assistant, writing])
   return (
-    <div ref={card} role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border border-input bg-card p-3">
+    <div ref={card} role="group" aria-label={label} className="flex flex-col gap-3 rounded-lg border bg-card p-3">
       <p className="text-label wrap-anywhere">{label}?</p>
       {detail && <Exact text={detail} />}
       <div className="flex flex-wrap items-center gap-2">
@@ -492,7 +492,7 @@ function Composer({ takesKeys }: { takesKeys: boolean }) {
       <div
         className={cn(
           // 8px wider on both sides than the answers, so that its text lines up with theirs.
-          "mx-auto max-w-[calc(var(--container-2xl)+16px)] rounded-lg border border-input bg-card transition-shadow",
+          "mx-auto max-w-[calc(var(--container-2xl)+16px)] rounded-lg border bg-card transition-shadow",
           // While a request waits, its Allow button is the one lime thing here.
           waiting
             ? "has-[textarea:focus]:border-foreground has-[textarea:focus]:ring-1 has-[textarea:focus]:ring-foreground"

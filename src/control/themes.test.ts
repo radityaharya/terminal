@@ -11,6 +11,8 @@ import { createAppStore, isDark, themeOf } from "./store"
 const defaultTheme = madeTheme(DEFAULT_THEME, "Default")
 const dusk = madeTheme("dusk", "Dusk", { font: { family: "Fira Code", size: 15, weight: 400, weightBold: 700 } })
 
+const classic = madeTheme("classic", "Classic", { dark: dusk.light })
+
 async function open(themes: Theme[] = [dusk]) {
   const settings = {
     appearance: "dark", theme: DEFAULT_THEME, themes, fontFamily: "JetBrains Mono", fontSize: 13, fontWeight: 500, fontWeightBold: 700,
@@ -18,7 +20,7 @@ async function open(themes: Theme[] = [dusk]) {
   } as unknown as Settings
   const fake = { file: null as Theme | null | Error, saved: [] as Settings[], exported: [] as Theme[], looks: [] as Look[], starts: 0, disposed: 0, quits: 0 }
   const backend: Partial<Backend> = {
-    startup: async () => ({ current: { revision: 1, settings }, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", systemDark: true, localShells: true, openedWith: null }) as unknown as Startup,
+    startup: async () => ({ current: { revision: 1, settings }, defaultTheme, tabs: { tabs: [], active: 0 }, home: "/home/someone", moreThemes: [classic], systemDark: true, localShells: true, openedWith: null }) as unknown as Startup,
     saveSettings: async (_, next) => {
       fake.saved.push(next)
       return { revision: fake.saved.length + 1, settings: next }
@@ -56,6 +58,7 @@ test("switching recolours the terminals, uses the theme's font and restarts noth
   value(await control.chooseTheme("dusk"))
   expect(control.listThemes()).toEqual([
     { id: DEFAULT_THEME, name: "Default", builtIn: true, inUse: false },
+    { id: "classic", name: "Classic", builtIn: true, inUse: false },
     { id: "dusk", name: "Dusk", builtIn: false, inUse: true },
   ])
   expect(fake.looks.at(-1)).toMatchObject({ theme: { id: "dusk" }, fontSize: 15, settings: { fontFamily: "Fira Code" } })
@@ -82,6 +85,19 @@ test("editing the built-in theme makes a copy, and it can't be deleted", async (
   expect(code(await control.deleteTheme(DEFAULT_THEME))).toBe("invalid")
   value(await control.deleteTheme(settings.theme))
   expect(store.getState().settings).toMatchObject({ theme: DEFAULT_THEME, themes: [] })
+})
+
+test("another theme that comes with the app is an own one once it is chosen", async () => {
+  const { control, store } = await open([])
+  value(await control.chooseTheme("classic"))
+  expect(store.getState().settings).toMatchObject({ theme: "classic", themes: [classic] })
+  expect(control.listThemes()).toMatchObject([{ id: DEFAULT_THEME }, { id: "classic", builtIn: false, inUse: true }])
+  value(await control.deleteTheme("classic"))
+  expect(store.getState().settings).toMatchObject({ theme: DEFAULT_THEME, themes: [] })
+  expect(control.listThemes()).toMatchObject([{ id: DEFAULT_THEME }, { id: "classic", builtIn: true }])
+  value(control.editTheme("classic"))
+  expect(store.getState().draft).toMatchObject({ before: null, theme: { name: "Classic copy" } })
+  expect(code(await control.deleteTheme("classic"))).toBe("notFound")
 })
 
 test("a draft shows only in its editor, and waits there with its changes", async () => {

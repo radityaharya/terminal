@@ -537,7 +537,7 @@ function NameField({ label, value, placeholder, onChange, problem, onEnter, onEs
           else return
           event.preventDefault()
         }}
-        className="h-9 w-full rounded-lg border border-input bg-card px-2 text-ui outline-none select-text focus:border-ring focus:ring-3 focus:ring-brand-halo"
+        className="h-9 w-full rounded-lg border bg-card px-2 text-ui outline-none select-text focus:border-ring focus:ring-3 focus:ring-brand-halo"
       />
       {problem && (
         <p role="alert" className="px-2 pt-1 text-caption wrap-anywhere text-destructive-text">
