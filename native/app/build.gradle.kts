@@ -20,8 +20,8 @@ android {
         // What the terminal widget needs.
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.4.0"
+        versionCode = 3
+        versionName = "0.5.0"
         ndk { abiFilters += System.getenv("ABI") ?: "arm64-v8a" }
     }
     buildTypes {
