@@ -53,6 +53,10 @@ impl Readable {
         Self { ratio, known: HashMap::new() }
     }
 
+    pub fn keeps(&self, ratio: f64) -> bool {
+        self.ratio == ratio
+    }
+
     /// `text`, changed only when it is too close to `background`.
     pub fn on(&mut self, text: u32, background: u32) -> u32 {
         // Text in its background's colour is hidden on purpose.

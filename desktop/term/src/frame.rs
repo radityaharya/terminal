@@ -155,7 +155,7 @@ impl Reader {
     }
 }
 
-fn read_line(row: &RowIteration<'_, '_>, cells: &mut CellIterator<'static>, palette: &[u32; 256], (foreground, background): (u32, u32), readable: &mut Readable) -> Result<Line, Error> {
+fn read_line(row: &RowIteration<'static, '_>, cells: &mut CellIterator<'static>, palette: &[u32; 256], (foreground, background): (u32, u32), readable: &mut Readable) -> Result<Line, Error> {
     let mut line = Line { selection: row.selection()?.map(|selected| (selected.start_x, selected.end_x)), ..Line::default() };
     let resolve = |color: StyleColor| match color {
         StyleColor::None => None,

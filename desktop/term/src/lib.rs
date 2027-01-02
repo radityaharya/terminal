@@ -16,3 +16,6 @@ pub use links::Link;
 pub use paths::{Candidate, candidates_in, longest_of};
 pub use printed::Printed;
 pub use search::Found;
+
+#[cfg(test)]
+mod tests;
